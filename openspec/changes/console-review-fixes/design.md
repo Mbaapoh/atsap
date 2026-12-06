@@ -45,9 +45,11 @@ console needs:
 
 2. **Errors live with the dialog that caused them.** `FlowDialog` gets an
    `error` prop and renders an `Alert` inside `modal-body`, with
-   `focusOnMount`. The page-level alert stays for row actions such as
-   delete and rollback, which run with no dialog open. The same pattern
-   is used elsewhere in the console (`AddExtensionDialog`).
+   `focusOnMount`. The page-level alert stays for actions that run with
+   no dialog open (delete, holidays). Rollback runs inside the Versions
+   dialog, which makes the page inert, so its refusal is shown inside that
+   dialog too (task 2.2). The same pattern is used elsewhere in the
+   console (`AddExtensionDialog`). Only the latest failure shows.
 
 3. **Menu parsing is a pure function** `parseMenu(text, extensions)`. It
    returns either `{menu}` or `{error}`, naming the first bad entry. Its

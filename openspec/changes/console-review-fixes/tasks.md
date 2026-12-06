@@ -32,10 +32,13 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
   - Proof (2026-12-06): red 2/10 then green 10/10 in `flows.test.tsx`;
     console vitest 516/516, oxlint 0, `tsc --noEmit` clean;
     code-reviewer approve.
-- [ ] 1.2 Create and publish refusals render inside the open `FlowDialog`
+- [x] 1.2 Create and publish refusals render inside the open `FlowDialog`
   (with focus), and the dialog keeps its input.
   - C: a server refusal on publish shows an alert in the dialog, and the
     dialog stays open.
+  - Proof (2026-12-06): red 2/12 then green 12/12 (plus a stale-alert
+    check after reopening); oxlint src 0, tsc clean for flows;
+    code-reviewer approve.
 - [ ] 1.3 Slice gate.
   - B: a Call flows browser spec (mocked transport) covers create, then
     publish unchanged with the menu kept, then the refusal visible in the
@@ -55,6 +58,9 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
 - [ ] 2.2 Rollback asks for confirmation, naming the flow and the
   version; declining sends nothing.
   - C: declining sends no request; accepting sends one.
+  - A refused rollback is shown inside the Versions dialog, not behind it
+    (1.2 review finding; design 2). C: a refused rollback's alert is
+    within the Versions dialog.
 - [ ] 2.3 Call flows is an administrator screen (design 6): the nav entry
   is hidden from non-administrators, and /flows shows "needs
   administrator rights" without sending flow or holiday requests.

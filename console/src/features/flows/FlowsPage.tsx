@@ -29,7 +29,14 @@ export function FlowsPage() {
   const [editing, setEditing] = useState<Flow | null>(null);
   const [versionsFor, setVersionsFor] = useState<Flow | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  // A create or publish refusal belongs to the open dialog, not the page.
+  const [dialogError, setDialogError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // One failure is shown at a time: the latest one, where it happened.
+  function pageFailure(err: unknown) {
+    setDialogError(null);
+    setFailure(toApiError(err).message);
+  }
 
   const extLabel = (id: string) => extensions.data?.find((e) => e.id === id)?.number ?? "—";
   const columns: Column<Flow>[] = [
@@ -44,12 +51,13 @@ export function FlowsPage() {
   async function onCreate(input: FlowInput) {
     setBusy(true);
     setFailure(null);
+    setDialogError(null);
     try {
       await create(input);
       setAdding(false);
       toast.show(`Call flow ${input.name} created.`);
     } catch (err) {
-      setFailure(toApiError(err).message);
+      setDialogError(toApiError(err).message);
     } finally {
       setBusy(false);
     }
@@ -58,12 +66,13 @@ export function FlowsPage() {
   async function onPublish(flow: Flow, config: FlowConfig) {
     setBusy(true);
     setFailure(null);
+    setDialogError(null);
     try {
       await publish({ id: flow.id, config });
       setEditing(null);
       toast.show(`Call flow ${flow.name} published as v${flow.activeVersion + 1}.`);
     } catch (err) {
-      setFailure(toApiError(err).message);
+      setDialogError(toApiError(err).message);
     } finally {
       setBusy(false);
     }
@@ -73,7 +82,7 @@ export function FlowsPage() {
     if (!window.confirm(`Delete call flow ${flow.name}? Its DID stops routing.`)) return;
     setBusy(true);
     try { await remove(flow.id); toast.show(`Call flow ${flow.name} deleted.`); }
-    catch (err) { setFailure(toApiError(err).message); }
+    catch (err) { pageFailure(err); }
     finally { setBusy(false); }
   }
 
@@ -82,7 +91,7 @@ export function FlowsPage() {
       <PageHeader
         title="Call flows"
         description="A DID enters a flow; open/closed destinations follow UTC business hours and holidays."
-        action={canAdminister ? <button type="button" className="button button-primary" onClick={() => setAdding(true)}>Add flow</button> : undefined}
+        action={canAdminister ? <button type="button" className="button button-primary" onClick={() => { setDialogError(null); setAdding(true); }}>Add flow</button> : undefined}
       />
       {failure ? <Alert tone="danger" title={failure} /> : null}
       {flows.isPending ? <p role="status">Loading call flows…</p> : null}
@@ -96,7 +105,7 @@ export function FlowsPage() {
           rowKey={(f) => f.id}
           rowActions={canAdminister ? (f) => (
             <div className="row-actions">
-              <button type="button" className="button" onClick={() => setEditing(f)} disabled={busy}>Publish…</button>
+              <button type="button" className="button" onClick={() => { setDialogError(null); setEditing(f); }} disabled={busy}>Publish…</button>
               <button type="button" className="button" onClick={() => setVersionsFor(f)} disabled={busy}>Versions</button>
               <button type="button" className="button button-danger" onClick={() => void onDelete(f)} disabled={busy}>Delete</button>
             </div>
@@ -111,7 +120,8 @@ export function FlowsPage() {
         flow={editing}
         extensions={extensions.data ?? []}
         busy={busy}
-        onClose={() => { setAdding(false); setEditing(null); }}
+        error={dialogError}
+        onClose={() => { setAdding(false); setEditing(null); setDialogError(null); }}
         onCreate={onCreate}
         onPublish={onPublish}
       />
@@ -121,7 +131,7 @@ export function FlowsPage() {
         onRollback={async (flow, version) => {
           setBusy(true);
           try { await rollback({ id: flow.id, version }); toast.show(`Call flow ${flow.name} rolled back to v${version}.`); setVersionsFor(null); }
-          catch (err) { setFailure(toApiError(err).message); }
+          catch (err) { pageFailure(err); }
           finally { setBusy(false); }
         }}
       />
@@ -131,7 +141,7 @@ export function FlowsPage() {
         <HolidayForm busy={busy} onAdd={async (day, name) => {
           setBusy(true);
           try { await holiday.add({ day, name }); toast.show("Holiday added."); }
-          catch (err) { setFailure(toApiError(err).message); }
+          catch (err) { pageFailure(err); }
           finally { setBusy(false); }
         }} />
         {holidays.data?.length ? (
@@ -139,7 +149,7 @@ export function FlowsPage() {
             { key: "day", header: "Day", render: (h) => h.day },
             { key: "name", header: "Name", render: (h) => h.name || "—" },
           ]} rows={holidays.data} rowKey={(h) => h.day} rowActions={canAdminister ? (h) => (
-            <button type="button" className="button" onClick={() => void holiday.remove(h.day).catch((err: unknown) => setFailure(toApiError(err).message))} disabled={busy}>Remove</button>
+            <button type="button" className="button" onClick={() => void holiday.remove(h.day).catch((err: unknown) => pageFailure(err))} disabled={busy}>Remove</button>
           ) : undefined} empty={<p>No holidays.</p>} />
         ) : null}
       </section>
@@ -147,8 +157,8 @@ export function FlowsPage() {
   );
 }
 
-function FlowDialog({ open, flow, extensions, busy, onClose, onCreate, onPublish }: {
-  open: boolean; flow: Flow | null; extensions: { id: string; number: string }[]; busy: boolean;
+function FlowDialog({ open, flow, extensions, busy, error, onClose, onCreate, onPublish }: {
+  open: boolean; flow: Flow | null; extensions: { id: string; number: string }[]; busy: boolean; error: string | null;
   onClose: () => void; onCreate: (i: FlowInput) => Promise<void>; onPublish: (f: Flow, c: FlowConfig) => Promise<void>;
 }) {
   const titleId = useId();
@@ -195,6 +205,7 @@ function FlowDialog({ open, flow, extensions, busy, onClose, onCreate, onPublish
       <h2 id={titleId} className="modal-title">{flow ? `Publish ${flow.name}` : "Add a call flow"}</h2>
       <form onSubmit={(e) => void submit(e)} noValidate>
         <div className="modal-body">
+          {error ? <Alert tone="danger" title={error} focusOnMount /> : null}
           {!flow ? <TextField label="DID number" value={number} onChange={(e) => setNumber(e.target.value)} required /> : <p>DID: <strong>{flow.number}</strong></p>}
           {!flow ? <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} required /> : null}
           <div className="field">

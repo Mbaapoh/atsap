@@ -280,3 +280,73 @@ describe("flow edit keeps the whole revision", () => {
     });
   });
 });
+
+// Scenarios: "A refused publish is visible in the dialog" and "A refused create is
+// visible in the dialog" (pbx-core/call-flows, console-review-fixes task 1.2).
+describe("flow refusals stay in the dialog", () => {
+  function listing(refusal: { rpc: "CreateFlow" | "PublishFlow"; code: string }) {
+    server.use(
+      http.post(BASE + "ListFlows", () => HttpResponse.json({ flows: [flow] })),
+      http.post(EXT_URL, () => HttpResponse.json({ extensions: [ext("x1", "1001"), ext("x2", "1002")] })),
+      http.post(BASE + "ListHolidays", () => HttpResponse.json({ holidays: [] })),
+      http.post(BASE + refusal.rpc, () => HttpResponse.json({ code: refusal.code, message: "refused" }, { status: refusal.code === "already_exists" ? 409 : 400 })),
+    );
+  }
+
+  it("shows a refused publish inside the open dialog and keeps the input", async () => {
+    listing({ rpc: "PublishFlow", code: "invalid_argument" });
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const row = await screen.findByRole("row", { name: /4420/ });
+    await waitFor(() => expect(row).toHaveTextContent("1001"));
+    await user.click(within(row).getByRole("button", { name: "Publish…" }));
+    const dialogEl = screen.getByRole("dialog", { name: "Publish Main line" });
+    const dialog = within(dialogEl);
+    // A menu without a prompt; the server's refusal is mocked.
+    await user.clear(dialog.getByLabelText("Prompt"));
+    await user.clear(dialog.getByLabelText("Menu (digit=extension, comma-separated)"));
+    await user.type(dialog.getByLabelText("Menu (digit=extension, comma-separated)"), "1=1001, 2=1002");
+    await user.selectOptions(dialog.getByLabelText("Closed destination"), "x1");
+    await user.click(dialog.getByRole("button", { name: "Publish version" }));
+
+    const alert = await dialog.findByRole("alert");
+    expect(alert).toHaveTextContent("Some details are not valid. Check them and try again.");
+    expect(alert.closest(".modal-body")).not.toBeNull();
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(screen.getByRole("dialog", { name: "Publish Main line" })).toBe(dialogEl);
+    expect(dialog.getByLabelText("Prompt")).toHaveValue("");
+    expect(dialog.getByLabelText("Menu (digit=extension, comma-separated)")).toHaveValue("1=1001, 2=1002");
+    expect(dialog.getByLabelText("Closed destination")).toHaveValue("x1");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+
+    // Closing and reopening the dialog shows no stale refusal.
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    await user.click(within(row).getByRole("button", { name: "Publish…" }));
+    expect(within(screen.getByRole("dialog", { name: "Publish Main line" })).queryByRole("alert")).toBeNull();
+  });
+
+  it("shows a refused create inside the open dialog and keeps the input", async () => {
+    listing({ rpc: "CreateFlow", code: "already_exists" });
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const row = await screen.findByRole("row", { name: /4420/ });
+    await waitFor(() => expect(row).toHaveTextContent("1001"));
+    await user.click(screen.getByRole("button", { name: "Add flow" }));
+    const dialogEl = screen.getByRole("dialog", { name: "Add a call flow" });
+    const dialog = within(dialogEl);
+    // A DID already in use; the server's refusal is mocked.
+    await user.type(dialog.getByLabelText("DID number"), "4420");
+    await user.type(dialog.getByLabelText("Name"), "Second line");
+    await user.selectOptions(dialog.getByLabelText("Open destination"), "x2");
+    await user.click(dialog.getByRole("button", { name: "Create flow" }));
+
+    const alert = await dialog.findByRole("alert");
+    expect(alert).toHaveTextContent("That already exists.");
+    expect(alert.closest(".modal-body")).not.toBeNull();
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(screen.getByRole("dialog", { name: "Add a call flow" })).toBe(dialogEl);
+    expect(dialog.getByLabelText("DID number")).toHaveValue("4420");
+    expect(dialog.getByLabelText("Name")).toHaveValue("Second line");
+    expect(dialog.getByLabelText("Open destination")).toHaveValue("x2");
+  });
+});
