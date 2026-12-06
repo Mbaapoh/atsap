@@ -1,0 +1,132 @@
+# Tasks — console review fixes (PROGRESS R5–R7)
+
+Shift-left cadence (D-93, `docs/TESTING.md` §8). Each task is one commit,
+pushed after its gates pass:
+1. `qa-engineer` writes the task's tests and shows them failing.
+2. `implementer` makes them pass and runs the fast tiers: console vitest
+   for the changed components, then `npm run lint` and `tsc` in `console/`.
+3. `code-reviewer` approves.
+4. The main session ticks the task, commits and pushes.
+
+The test plan is `coverage.md` and the acceptance map is `acceptance.md`.
+Tiers: C is component (vitest), B is browser (Playwright `e2e`, mocked
+transport), R is rig (Playwright `integration`, the real API) and A is UAT.
+
+## 0. Test plan
+
+- [ ] 0.1 `coverage.md` maps every delta-spec scenario to tiers and named
+  tests, and `acceptance.md` maps the scenarios to PRD stories and ACs
+  (qa-engineer, product-owner). Verify: both files exist, every
+  `#### Scenario` appears in `coverage.md`, and `openspec validate
+  console-review-fixes --strict` passes.
+
+## 1. Slice: Call flows stop losing data (R5)
+
+- [ ] 1.1 One `configFromWire` mapper for `useFlows` and
+  `useFlowVersions`, so republishing without edits keeps the menu,
+  timeout and fallbacks.
+  - C: a wire config with every field set round-trips read → dialog →
+    publish request unchanged.
+  - C: the failing case today is "Publish… on a flow with a menu, submit
+    unchanged".
+- [ ] 1.2 Create and publish refusals render inside the open `FlowDialog`
+  (with focus), and the dialog keeps its input.
+  - C: a server refusal on publish shows an alert in the dialog, and the
+    dialog stays open.
+- [ ] 1.3 Slice gate.
+  - B: a Call flows browser spec (mocked transport) covers create, then
+    publish unchanged with the menu kept, then the refusal visible in the
+    dialog.
+  - R: `flows.rig.spec.ts` on the real API covers create a flow with a
+    menu, republish unchanged, and `ListFlowVersions` showing the same
+    menu in v2.
+  - Run `make rig-restore` first.
+
+## 2. Slice: Call flows input safety (R7)
+
+- [ ] 2.1 A pure `parseMenu` with the server's rules (digit 0–9, no
+  repeated digit, a known extension). The dialog names the first bad
+  entry and sends nothing.
+  - U/C: a table test of accepted and refused shapes.
+  - C: `2=9999` is named and no request is sent.
+- [ ] 2.2 Rollback asks for confirmation, naming the flow and the
+  version; declining sends nothing.
+  - C: declining sends no request; accepting sends one.
+- [ ] 2.3 The holiday form and Remove are shown to administrators only;
+  everyone with access sees the list.
+  - C: a non-administrator sees the list but no form and no Remove.
+  - B: extend the Call flows browser spec with the non-administrator
+    view.
+  - Slice gate: R, the holiday add and remove as an administrator in
+    `flows.rig.spec.ts`.
+
+## 3. Slice: Outbound protection in currency units (R7)
+
+- [ ] 3.1 Caps entered and shown in units through
+  `parseCost`/`formatCost`, with per-field validation (caps, prefixes,
+  threshold, window, hours) before save, and labels without "micros".
+  - C: `5.25` is sent as 5,250,000.
+  - C: `-1` and `abc` each show an error and send nothing.
+  - C: the existing outbound-protection tests are updated.
+- [ ] 3.2 Slice gate.
+  - B: a mocked browser spec covers save, validation and resume.
+  - R: `outbound-protection.rig.spec.ts` saves a cap in units, reloads,
+    and sees the same value.
+
+## 4. Slice: the browser phone follows the session (R7)
+
+- [ ] 4.1 `SoftphoneProvider` disconnects (hang up, unregister, forget
+  the number and password) when the session leaves `signed-in` or the
+  tenant changes. Sign-out awaits the disconnect, with a 2 s timeout.
+  - C: a fake softphone client sees `disconnect` on sign-out and on
+    tenant switch.
+  - C: after the switch, the phone shows no extension.
+- [ ] 4.2 Slice gate.
+  - R: extend `browser-phone.rig.spec.ts`: connect, sign out, then check
+    that the engine shows no contact for the extension (`ps_contacts`).
+  - **Needs owner consent** only if the spec binds UDP 5070/5071. It
+    should not, because the browser uses WS.
+
+## 5. Slice: Reports, ownership and Google proof (R6, R7 Low)
+
+- [ ] 5.1 Reports shows direction and end reason through a copy table;
+  an unknown value reads "Other".
+  - C: `CALL_DIRECTION_OUTBOUND` reads "Outbound", and an unknown reason
+    reads "Other".
+  - R: `reports.rig.spec.ts` seeds calls with `seedCalls`, filters them,
+    sees words, and the export downloads a CSV.
+- [ ] 5.2 Proof for extension ownership.
+  - R: `ownership.rig.spec.ts` assigns an extension to a user, sees
+    "Assigned to", unassigns it, and checks the audit entry.
+  - B: a mocked spec covers the assign dialog.
+  - No product change is expected. If a defect appears, add the
+    lower-tier test in the same commit.
+- [ ] 5.3 The Google callback restores `returnTo` from `sessionStorage`
+  (local paths only, `/` as the fallback, try/catch) and uses the
+  console's sign-in wording for errors.
+  - C: `returnTo` is honoured; `//evil` falls back to `/`; storage that
+    throws falls back to `/`.
+  - B: a `google.spec.ts` on mocked transport covers the redirect, the
+    callback, the cancelled state and the error state.
+  - Live Google stays `docs/uat/google-sign-in.md`. The recorded gap
+    (design D9) is that there is no rig IdP.
+
+## 6. Change end
+
+- [ ] 6.1 Run the change-end tiers (qa-engineer) and record the results
+  in `coverage.md`.
+  - `make console-check` (component, browser, rig, UAT, audit),
+    `make quality` and `make coverage-ratchet`.
+  - The full Go e2e and the phone UATs, **with owner consent for UDP
+    5070/5071**.
+  - `docs/uat/ivr-menu.md`: add the "republish keeps the menu" step and
+    run it.
+- [ ] 6.2 Acceptance (product-owner): walk Call flows, Outbound
+  protection, Reports and the browser phone sign-out as the PRD
+  administrator persona, and give a verdict per AC in `acceptance.md`.
+  Verify: no `REJECT`.
+- [ ] 6.3 Docs (docs-steward).
+  - Close R5–R7 in PROGRESS (Done row, gaps, *Last updated*), and mark
+    HANDOFF §1 row 0 done.
+  - Run `make docs` and `openspec validate --specs --strict`, then
+    `/opsx:archive`.
