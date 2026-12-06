@@ -17,6 +17,10 @@ dialog, and the dialog SHALL stay open with the administrator's input.
 - **WHEN** the server refuses a publish (for example, a menu without a prompt)
 - **THEN** the refusal is announced inside the open dialog and the entered values are kept
 
+#### Scenario: A refused create is visible in the dialog
+- **WHEN** the server refuses a new flow (for example, a DID already in use)
+- **THEN** the refusal is announced inside the open Add dialog and the entered values are kept
+
 ### Requirement: Malformed menu entries are refused, never dropped
 
 The console SHALL refuse to send a menu entry that is not `digit=extension`,
@@ -41,12 +45,23 @@ version, before it rolls a flow back. Declining SHALL send nothing.
 - **WHEN** an administrator clicks Roll back on v1 and declines the confirmation
 - **THEN** no rollback request is sent and the active version is unchanged
 
-### Requirement: Holidays are edited by administrators only
+#### Scenario: Accepted rollback names what it does
+- **WHEN** an administrator clicks Roll back on v1 of flow "Main line"
+- **THEN** the confirmation names "Main line" and v1, and accepting it makes v1 the active version
 
-The console SHALL show the holiday form and the Remove action only to a
-person who may administer the tenant. Everyone who may view call flows
-SHALL still see the holiday list.
+### Requirement: Call flows are offered to administrators only
 
-#### Scenario: A non-administrator sees the list only
-- **WHEN** a person without administration rights opens Call flows
-- **THEN** the holidays are listed and no Add holiday form or Remove action is shown
+The server lets only a person who may manage flows read or change flows
+and holidays. The console SHALL therefore show Call flows in the
+navigation only to a person who may administer the tenant. A person
+without that right who opens the Call flows address SHALL see a plain
+statement that managing call flows needs administrator rights, and the
+console SHALL send no flow or holiday request for them.
+
+#### Scenario: A non-administrator is not offered Call flows
+- **WHEN** an agent or supervisor is signed in
+- **THEN** the navigation has no Call flows entry
+
+#### Scenario: A non-administrator opening the address is told why
+- **WHEN** an agent opens /flows directly
+- **THEN** the page says administrator rights are needed and no flow or holiday request is sent

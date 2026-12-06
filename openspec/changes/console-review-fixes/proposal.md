@@ -19,16 +19,22 @@ rebuilds the Call flows editor, so the new editor starts on a tested base.
 - **R6, High (proof debt).** Browser specs on mocked transport (`e2e`
   project) and real-API rig specs (`integration` project) for Reports,
   Call flows (with the IVR menu), Outbound protection, extension ownership
-  ("Assigned to"), and Google sign-in against the rig's stub OIDC issuer.
+  ("Assigned to"). Google sign-in gets a browser spec on mocked transport;
+  the rig has no stub OIDC issuer (design D10), so live Google stays the
+  manual UAT.
 - **R7, Medium.**
   - A menu entry that does not parse, or names an unknown extension, is
     refused in the dialog with a field error; it is never dropped.
   - Rolling back a flow asks for confirmation.
-  - The holiday form and Remove are shown to administrators only.
-  - Outbound protection takes spend caps in currency units (as routes do),
-    validates every field before sending, and shows field errors.
-  - The browser phone unregisters and forgets its session on sign-out and
-    on tenant switch (HLD-19 §6).
+  - Call flows (and so the holiday form) is offered to administrators
+    only, matching the server, which refuses flows and holidays to
+    everyone else.
+  - Outbound protection takes spend caps in route-cost units (as routes
+    do) and refuses what the server would refuse, before sending, with
+    field errors.
+  - The browser phone unregisters and forgets its session on sign-out,
+    session end and tenant switch (HLD-19 §6), and asks before ending a
+    call in progress.
 - **R7, Low.**
   - Reports shows direction and end reason in console words, not raw
     enums.
@@ -49,13 +55,15 @@ None.
 ### Modified Capabilities
 - `pbx-core/call-flows`: editing an existing flow starts from its whole
   active revision; rollback is confirmed; malformed menu entries are
-  refused, never dropped.
+  refused, never dropped; Call flows is offered to administrators only.
 - `pbx-core/call-placement`: outbound protection caps are entered in
-  currency units and validated before save.
+  route-cost units and validated before save.
 - `identity/sessions`: ending the session, or switching tenant, ends the
-  browser phone's registration.
+  browser phone's registration, with a confirmation during a call.
+- `identity/authentication`: Google sign-in returns to the page it
+  started from, and explains refusals in console wording.
 - `reporting/call-records`: records show direction and end reason in
-  plain words.
+  plain words; an unknown value shows "Other" with the raw value kept.
 
 ## Impact
 

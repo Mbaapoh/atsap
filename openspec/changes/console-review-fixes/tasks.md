@@ -14,7 +14,7 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
 
 ## 0. Test plan
 
-- [ ] 0.1 `coverage.md` maps every delta-spec scenario to tiers and named
+- [x] 0.1 `coverage.md` maps every delta-spec scenario to tiers and named
   tests, and `acceptance.md` maps the scenarios to PRD stories and ACs
   (qa-engineer, product-owner). Verify: both files exist, every
   `#### Scenario` appears in `coverage.md`, and `openspec validate
@@ -52,21 +52,25 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
 - [ ] 2.2 Rollback asks for confirmation, naming the flow and the
   version; declining sends nothing.
   - C: declining sends no request; accepting sends one.
-- [ ] 2.3 The holiday form and Remove are shown to administrators only;
-  everyone with access sees the list.
-  - C: a non-administrator sees the list but no form and no Remove.
-  - B: extend the Call flows browser spec with the non-administrator
-    view.
+- [ ] 2.3 Call flows is an administrator screen (design 6): the nav entry
+  is hidden from non-administrators, and /flows shows "needs
+  administrator rights" without sending flow or holiday requests.
+  - C: an agent sees no Call flows nav entry; an agent at /flows sees the
+    statement and no request is sent.
+  - B: extend the Call flows browser spec with the agent view.
   - Slice gate: R, the holiday add and remove as an administrator in
     `flows.rig.spec.ts`.
 
 ## 3. Slice: Outbound protection in currency units (R7)
 
 - [ ] 3.1 Caps entered and shown in units through
-  `parseCost`/`formatCost`, with per-field validation (caps, prefixes,
-  threshold, window, hours) before save, and labels without "micros".
+  `parseCost`/`formatCost`, with per-field validation that refuses only
+  what the server refuses (negative values) plus malformed numbers and
+  prefixes, and labels without "micros" (design 5).
   - C: `5.25` is sent as 5,250,000.
-  - C: `-1` and `abc` each show an error and send nothing.
+  - C: `-1` and `abc` each show an error and send nothing; `+44, 9a`
+    names `9a`.
+  - C: threshold 0 and hours 22:00–06:00 are saved as entered.
   - C: the existing outbound-protection tests are updated.
 - [ ] 3.2 Slice gate.
   - B: a mocked browser spec covers save, validation and resume.
@@ -78,9 +82,11 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
 - [ ] 4.1 `SoftphoneProvider` disconnects (hang up, unregister, forget
   the number and password) when the session leaves `signed-in` or the
   tenant changes. Sign-out awaits the disconnect, with a 2 s timeout.
-  - C: a fake softphone client sees `disconnect` on sign-out and on
-    tenant switch.
+  - C: a fake softphone client sees `disconnect` on sign-out, on
+    tenant switch and on session expiry.
   - C: after the switch, the phone shows no extension.
+  - C: during a call, Sign out and Switch tenant ask to confirm;
+    declining keeps the call and the session; expiry does not ask.
 - [ ] 4.2 Slice gate.
   - R: extend `browser-phone.rig.spec.ts`: connect, sign out, then check
     that the engine shows no contact for the extension (`ps_contacts`).
@@ -90,9 +96,10 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
 ## 5. Slice: Reports, ownership and Google proof (R6, R7 Low)
 
 - [ ] 5.1 Reports shows direction and end reason through a copy table;
-  an unknown value reads "Other".
-  - C: `CALL_DIRECTION_OUTBOUND` reads "Outbound", and an unknown reason
-    reads "Other".
+  an unknown value reads "Other" with the raw value as the cell's title.
+  - C: `CALL_DIRECTION_OUTBOUND` reads "Outbound", `caller_no_answer`
+    reads a plain phrase, and an unknown reason reads "Other" with its
+    raw value exposed.
   - R: `reports.rig.spec.ts` seeds calls with `seedCalls`, filters them,
     sees words, and the export downloads a CSV.
 - [ ] 5.2 Proof for extension ownership.
@@ -109,7 +116,7 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
   - B: a `google.spec.ts` on mocked transport covers the redirect, the
     callback, the cancelled state and the error state.
   - Live Google stays `docs/uat/google-sign-in.md`. The recorded gap
-    (design D9) is that there is no rig IdP.
+    (design D10) is that there is no rig IdP.
 
 ## 6. Change end
 

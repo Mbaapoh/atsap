@@ -61,11 +61,23 @@ console needs:
    is the console's own backlog item, not this change's.
 
 5. **Caps reuse `parseCost`/`formatCost`.** Labels lose "(micros)" and
-   read "Daily spend cap", with the hint "0 means unlimited". Validation
-   runs before `save`, and each field shows its own error, following the
-   `RouteDialogs` pattern.
+   read "Daily spend cap", with the hint "Same units as route cost; 0
+   means unlimited". There is no billing currency (D-85), so the hint
+   names none. Validation runs before `save`, refuses only what
+   `OutboundPolicy.Validate` refuses (negative values) plus malformed
+   numbers and prefixes, and keeps 0 thresholds, overnight windows and
+   equal start/end (business all day). Each field shows its own error,
+   following the `RouteDialogs` pattern.
 
-6. **The softphone follows the session.** `SoftphoneProvider` reads
+6. **Call flows is an administrator screen.** `ListFlows`,
+   `ListHolidays`, `AddHoliday` and `DeleteHoliday` all require
+   `flow.manage`, which only the administrator roles hold. The nav entry
+   carries `adminOnly` and `NavLinks` filters on `canAdminister`. The page
+   renders a "needs administrator rights" state, and does not call the
+   query hooks, when `canAdminister` is false. The other nav entries are
+   unchanged; filtering them is not this change's job.
+
+7. **The softphone follows the session.** `SoftphoneProvider` reads
    `useSession()` and calls `disconnect()`, which hangs up, unregisters
    and clears the stored number and password, when `status` leaves
    `signed-in` or `access.tenantId` changes. The sign-out path also
@@ -75,13 +87,18 @@ console needs:
    remounts it. Rejected, because an unmount cannot await the unregister,
    and a remount would leave the old registration alive on the server
    until it expired.
+   Sign out (Account) and Switch tenant check `useSoftphone().call`. When
+   a call is in progress they ask with `window.confirm` (design 4), and
+   declining does nothing. An expiry or withdrawal ends the call without
+   asking, because nobody can be asked.
 
-7. **Plain words come from a table.** A `features/reports/copy.ts` table
+8. **Plain words come from a table.** A `features/reports/copy.ts` table
    maps directions and termination reasons to words. Anything else
-   becomes "Other". Call history already shows words, and it reuses the
+   becomes "Other", with the raw value as the cell's `title`, so it is
+   never hidden. Call history already shows words, and it reuses the
    table if its own differs.
 
-8. **`returnTo` survives the redirect in `sessionStorage`.** The server
+9. **`returnTo` survives the redirect in `sessionStorage`.** The server
    keeps `return_to` but does not return it from `CompleteGoogleSignIn`.
    Changing that would change the API. The console stores the local path
    (it must start with `/` and not `//`) under one key before it
@@ -89,7 +106,7 @@ console needs:
    `/`, and every read is wrapped in try/catch. The callback's error text
    reuses `features/auth/copy.ts`.
 
-9. **Proof for Google stops at mocked transport.** The rig has no stub
+10. **Proof for Google stops at mocked transport.** The rig has no stub
    OIDC issuer, and adding one (a container or a fake IdP service) would
    be a new dependency, which needs the owner's approval. Google gets an
    `e2e` browser spec over mocked `Begin`/`Complete` responses: the
@@ -98,7 +115,7 @@ console needs:
    Live Google remains `docs/uat/google-sign-in.md`. If the owner wants a
    rig spec, that is a follow-up change.
 
-10. **Rig specs seed through the API.** The rig specs for Reports, Call
+11. **Rig specs seed through the API.** The rig specs for Reports, Call
     flows, Outbound protection and ownership create their data through
     the public API with the seeded administrator. Reports uses the
     existing `seedCalls`. Each spec cleans up after itself and uses its
