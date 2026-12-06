@@ -304,8 +304,8 @@ export function useEmergencyChanges() {
 }
 
 export interface OutboundPolicy {
-  dailySpendCapMicros: number;
-  monthlySpendCapMicros: number;
+  dailySpendCapMicros: bigint;
+  monthlySpendCapMicros: bigint;
   blockedPrefixes: string[];
   anomalyCallThreshold: number;
   anomalyWindowSeconds: number;
@@ -320,8 +320,8 @@ export type OutboundPolicyInput = Omit<OutboundPolicy, "suspended" | "suspendedA
 
 function toOutboundPolicy(p: import("../../api/gen/atsapbx/v1/pbx_pb").OutboundPolicy): OutboundPolicy {
   return {
-    dailySpendCapMicros: Number(p.dailySpendCapMicros),
-    monthlySpendCapMicros: Number(p.monthlySpendCapMicros),
+    dailySpendCapMicros: p.dailySpendCapMicros,
+    monthlySpendCapMicros: p.monthlySpendCapMicros,
     blockedPrefixes: [...p.blockedPrefixes],
     anomalyCallThreshold: p.anomalyCallThreshold,
     anomalyWindowSeconds: p.anomalyWindowSeconds,
@@ -358,8 +358,8 @@ export function useOutboundPolicyChanges() {
       callApi(async () => {
         await pbx.updateOutboundPolicy(createMessage(UpdateOutboundPolicyRequestSchema, {
           tenantId,
-          dailySpendCapMicros: BigInt(p.dailySpendCapMicros),
-          monthlySpendCapMicros: BigInt(p.monthlySpendCapMicros),
+          dailySpendCapMicros: p.dailySpendCapMicros,
+          monthlySpendCapMicros: p.monthlySpendCapMicros,
           blockedPrefixes: p.blockedPrefixes,
           anomalyCallThreshold: p.anomalyCallThreshold,
           anomalyWindowSeconds: p.anomalyWindowSeconds,

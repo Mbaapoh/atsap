@@ -1,5 +1,18 @@
 # Tasks — console review fixes (PROGRESS R5–R7)
 
+> **Resume note (2026-12-06, session stopped on a usage limit).** Done:
+> 0.1, 1.1, 1.2, 3.1. Uncommitted work in the tree, to verify and commit
+> one task at a time:
+> - 1.3a: Go fix plus integration test (`flow_store.go`,
+>   `flow_store_integration_test.go`). Needs review.
+> - 1.3: `e2e/flows.spec.ts` and `e2e/flows.rig.spec.ts`. The rig spec
+>   needs 1.3a.
+> - 2.1: `menu.test.ts`, the `flows.test.tsx` tests and `menu.ts` from
+>   the implementer. Needs a check and a review.
+> - 5.1: red tests in `features/reports`. The direction values are
+>   `INBOUND`, `OUTBOUND` and `INTERNAL`; fix the coverage row.
+
+
 Shift-left cadence (D-93, `docs/TESTING.md` §8). Each task is one commit,
 pushed after its gates pass:
 1. `qa-engineer` writes the task's tests and shows them failing.
@@ -39,6 +52,12 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
   - Proof (2026-12-06): red 2/12 then green 12/12 (plus a stale-alert
     check after reopening); oxlint src 0, tsc clean for flows;
     code-reviewer approve.
+- [ ] 1.3a Fix `ListFlowVersions`, which returns 500 for every flow: the
+  store's `Versions` query selects 8 columns but `scanVersion` reads 12
+  (since D-90 added the menu columns). Found by the 1.3 rig spec.
+  - I: `flow_store_integration_test.go` calls `Versions` on `atsapbx_test`
+    and asserts the menu, timeout and fallbacks round-trip (red, then
+    green). Run `make lint`, `make test` and the pbx integration package.
 - [ ] 1.3 Slice gate.
   - B: a Call flows browser spec (mocked transport) covers create, then
     publish unchanged with the menu kept, then the refusal visible in the
@@ -72,7 +91,7 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
 
 ## 3. Slice: Outbound protection in currency units (R7)
 
-- [ ] 3.1 Caps entered and shown in units through
+- [x] 3.1 Caps entered and shown in units through
   `parseCost`/`formatCost`, with per-field validation that refuses only
   what the server refuses (negative values) plus malformed numbers and
   prefixes, and labels without "micros" (design 5).
@@ -80,6 +99,11 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
   - C: `-1` and `abc` each show an error and send nothing; `+44, 9a`
     names `9a`.
   - C: threshold 0 and hours 22:00–06:00 are saved as entered.
+  - Proof (2026-12-06): red 9/14 then green 78/78 telephony; a refused
+    save focuses the first invalid field (review should-fix, applied);
+    caps are bigint end to end. Accepted nit: `parseCost` allows 12 whole
+    digits, below the server's int64 ceiling. code-reviewer: changes
+    requested, then fixed.
   - C: the existing outbound-protection tests are updated.
 - [ ] 3.2 Slice gate.
   - B: a mocked browser spec covers save, validation and resume.
