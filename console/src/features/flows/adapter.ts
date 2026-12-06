@@ -9,6 +9,7 @@ import {
   FlowConfigSchema,
   PublishFlowRequestSchema,
   RollbackFlowRequestSchema,
+  type FlowConfig as WireFlowConfig,
 } from "../../api/gen/atsapbx/v1/pbx_pb";
 import { useSession } from "../auth/adapter";
 
@@ -55,6 +56,20 @@ function configOf(c: Partial<FlowConfig> | undefined): FlowConfig {
   };
 }
 
+function configFromWire(c: WireFlowConfig | undefined): FlowConfig {
+  return configOf(c ? {
+    openExtensionId: c.openExtensionId,
+    closedExtensionId: c.closedExtensionId,
+    businessStartMinute: c.businessStartMinute,
+    businessEndMinute: c.businessEndMinute,
+    prompt: c.prompt,
+    menu: c.menu,
+    menuTimeoutSeconds: c.menuTimeoutSeconds,
+    noInputExtensionId: c.noInputExtensionId,
+    invalidExtensionId: c.invalidExtensionId,
+  } : undefined);
+}
+
 export function useFlows() {
   const { pbx } = useApiClients();
   const tenantId = useSession().access?.tenantId ?? "";
@@ -64,10 +79,7 @@ export function useFlows() {
       callApi(async () => {
         const { flows } = await pbx.listFlows({ tenantId });
         return flows.map((f) => ({
-          id: f.flowId, number: f.number, name: f.name, activeVersion: f.activeVersion, config: configOf(f.config ? {
-            openExtensionId: f.config.openExtensionId, closedExtensionId: f.config.closedExtensionId,
-            businessStartMinute: f.config.businessStartMinute, businessEndMinute: f.config.businessEndMinute, prompt: f.config.prompt,
-          } : undefined),
+          id: f.flowId, number: f.number, name: f.name, activeVersion: f.activeVersion, config: configFromWire(f.config),
         }));
       }),
     enabled: tenantId !== "",
@@ -139,12 +151,7 @@ export function useFlowVersions(id: string | null) {
         const { versions } = await pbx.listFlowVersions({ tenantId, flowId: id ?? "" });
         return versions.map((v) => ({
           version: v.version,
-          config: configOf(v.config ? {
-            openExtensionId: v.config.openExtensionId, closedExtensionId: v.config.closedExtensionId,
-            businessStartMinute: v.config.businessStartMinute, businessEndMinute: v.config.businessEndMinute, prompt: v.config.prompt,
-            menu: v.config.menu, menuTimeoutSeconds: v.config.menuTimeoutSeconds,
-            noInputExtensionId: v.config.noInputExtensionId, invalidExtensionId: v.config.invalidExtensionId,
-          } : undefined),
+          config: configFromWire(v.config),
           publishedAt: v.publishedAt ? timestampDate(v.publishedAt) : null,
           publishedBy: v.publishedBy,
         }));

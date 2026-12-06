@@ -32,7 +32,7 @@ UI-visible and has a C row.
 
 | Scenario | Tier | Test (file : name) | Task |
 |---|---|---|---|
-| Republishing without edits keeps the menu | U/C | `console/src/features/flows/flows.test.tsx` : describe `"flow edit keeps the whole revision"` / it `"round-trips a wire config with every field set through read and publish"` (one `configFromWire`, D1; a `FlowConfig` with prompt, menu, timeout, no-input and invalid destinations, holidays mode and hours goes ListFlows → dialog → `PublishFlow` request unchanged) | 1.1 |
+| Republishing without edits keeps the menu | U/C | `console/src/features/flows/flows.test.tsx` : describe `"flow edit keeps the whole revision"` / it `"round-trips a wire config with every field set through read and publish"` (one `configFromWire`, D1; a `FlowConfig` with prompt, menu, timeout, no-input and invalid destinations and business hours, i.e. all nine `FlowConfig` fields, goes ListFlows → dialog → `PublishFlow` request unchanged) | 1.1 |
 | | C | same file : it `"republishes a flow with a menu unchanged"` (today's failing case: Publish… on a menu flow, submit unchanged, the request carries the menu, timeout and fallbacks) | 1.1 |
 | | B | `console/e2e/flows.spec.ts` : `"call flows: create a flow, then publish it unchanged and keep its menu"` (asserts the intercepted `PublishFlow` body) | 1.3 |
 | | R | `console/e2e/flows.rig.spec.ts` : `"call flows: a flow with a menu republished unchanged has the same menu in v2"` (creates the flow and two extensions through the API, republishes in the console, reads `ListFlowVersions` and compares v1 and v2 config) | 1.3 |

@@ -226,3 +226,57 @@ describe("flow defaults and read-only", () => {
     expect(screen.queryByRole("button", { name: "Publish…" })).not.toBeInTheDocument();
   });
 });
+
+// Scenario: "Republishing without edits keeps the menu" (pbx-core/call-flows, console-review-fixes task 1.1).
+describe("flow edit keeps the whole revision", () => {
+  const fullConfig = {
+    openExtensionId: "x1", closedExtensionId: "x2",
+    businessStartMinute: 540, businessEndMinute: 1020,
+    prompt: "sound:welcome",
+    menu: { "1": "x1", "2": "x2" },
+    menuTimeoutSeconds: 7,
+    noInputExtensionId: "x2", invalidExtensionId: "x1",
+  };
+
+  async function publishUnchanged(config: Omit<typeof fullConfig, "menu"> & { menu: Record<string, string> }) {
+    let published: { flowId?: string; config?: unknown } | undefined;
+    const listed = { flowId: "f1", number: "4420", name: "Main line", activeVersion: 2, config };
+    server.use(
+      http.post(BASE + "ListFlows", () => HttpResponse.json({ flows: [listed] })),
+      http.post(EXT_URL, () => HttpResponse.json({ extensions: [ext("x1", "1001"), ext("x2", "1002")] })),
+      http.post(BASE + "ListHolidays", () => HttpResponse.json({ holidays: [] })),
+      http.post(BASE + "PublishFlow", async ({ request }) => {
+        published = (await request.json()) as typeof published;
+        return HttpResponse.json({ flow: listed });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const row = await screen.findByRole("row", { name: /4420/ });
+    // The extension directory has loaded once the row names the destinations.
+    await waitFor(() => expect(row).toHaveTextContent("1001"));
+    await user.click(within(row).getByRole("button", { name: "Publish…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Publish Main line" }));
+    await user.click(dialog.getByRole("button", { name: "Publish version" }));
+    await waitFor(() => expect(published).toBeDefined());
+    return published!;
+  }
+
+  it("round-trips a wire config with every field set through read and publish", async () => {
+    const published = await publishUnchanged(fullConfig);
+    expect(published.flowId).toBe("f1");
+    expect(published.config).toEqual(fullConfig);
+  });
+
+  it("republishes a flow with a menu unchanged", async () => {
+    const listed = { ...fullConfig, businessStartMinute: 480, businessEndMinute: 1080, menu: { "1": "x1" }, menuTimeoutSeconds: 5 };
+    const published = await publishUnchanged(listed);
+    expect(published.config).toMatchObject({
+      prompt: listed.prompt,
+      menu: listed.menu,
+      menuTimeoutSeconds: listed.menuTimeoutSeconds,
+      noInputExtensionId: listed.noInputExtensionId,
+      invalidExtensionId: listed.invalidExtensionId,
+    });
+  });
+});

@@ -22,13 +22,16 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
 
 ## 1. Slice: Call flows stop losing data (R5)
 
-- [ ] 1.1 One `configFromWire` mapper for `useFlows` and
+- [x] 1.1 One `configFromWire` mapper for `useFlows` and
   `useFlowVersions`, so republishing without edits keeps the menu,
   timeout and fallbacks.
   - C: a wire config with every field set round-trips read → dialog →
     publish request unchanged.
   - C: the failing case today is "Publish… on a flow with a menu, submit
     unchanged".
+  - Proof (2026-12-06): red 2/10 then green 10/10 in `flows.test.tsx`;
+    console vitest 516/516, oxlint 0, `tsc --noEmit` clean;
+    code-reviewer approve.
 - [ ] 1.2 Create and publish refusals render inside the open `FlowDialog`
   (with focus), and the dialog keeps its input.
   - C: a server refusal on publish shows an alert in the dialog, and the
