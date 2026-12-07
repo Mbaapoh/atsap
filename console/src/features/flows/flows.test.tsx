@@ -41,7 +41,7 @@ describe("call flows", () => {
     await user.clear(dialog.getByLabelText("Open until (UTC)"));
     await user.type(dialog.getByLabelText("Open until (UTC)"), "17:00");
     await user.type(dialog.getByLabelText("Prompt"), "sound:welcome");
-    await user.type(dialog.getByLabelText("Menu (digit=extension, comma-separated)"), "1=1001,2=1002,bogus,3=,4=9999");
+    await user.type(dialog.getByLabelText("Menu (digit=extension, comma-separated)"), "1=1001,2=1002");
     await user.clear(dialog.getByLabelText("Menu timeout (seconds)"));
     await user.selectOptions(dialog.getByLabelText("No input destination"), "x2");
     await user.selectOptions(dialog.getByLabelText("Invalid input destination"), "x2");
@@ -126,7 +126,7 @@ describe("flow edges", () => {
     server.use(
       http.post(BASE + "ListFlows", () => HttpResponse.json({ flows: [flow] })),
       http.post(BASE + "ListHolidays", () => HttpResponse.json({ holidays: [] })),
-      http.post(EXT_URL, () => HttpResponse.json({ extensions: [] })),
+      http.post(EXT_URL, () => HttpResponse.json({ extensions: [ext("x1", "1001")] })),
       http.post(BASE + "DeleteFlow", () => { deleted = true; return HttpResponse.json({}); }),
       http.post(BASE + "CreateFlow", () => HttpResponse.json({ code: "invalid_argument", message: "no" }, { status: 400 })),
       http.post(BASE + "PublishFlow", () => HttpResponse.json({ code: "invalid_argument", message: "no" }, { status: 400 })),
@@ -348,5 +348,180 @@ describe("flow refusals stay in the dialog", () => {
     expect(dialog.getByLabelText("DID number")).toHaveValue("4420");
     expect(dialog.getByLabelText("Name")).toHaveValue("Second line");
     expect(dialog.getByLabelText("Open destination")).toHaveValue("x2");
+  });
+});
+
+// Requirement "Malformed menu entries are refused, never dropped" (pbx-core/call-flows,
+// console-review-fixes task 2.1). Scenarios: "An unknown extension is named" and
+// "A duplicate digit is refused". The error is a field error on the Menu input.
+describe("menu input safety", () => {
+  const MENU = "Menu (digit=extension, comma-separated)";
+
+  async function publishWithMenu(text: string) {
+    let publishes = 0;
+    server.use(
+      http.post(BASE + "ListFlows", () => HttpResponse.json({ flows: [flow] })),
+      http.post(EXT_URL, () => HttpResponse.json({ extensions: [ext("x1", "1001"), ext("x2", "1002")] })),
+      http.post(BASE + "ListHolidays", () => HttpResponse.json({ holidays: [] })),
+      http.post(BASE + "PublishFlow", () => { publishes += 1; return HttpResponse.json({ flow }); }),
+    );
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const row = await screen.findByRole("row", { name: /4420/ });
+    await waitFor(() => expect(row).toHaveTextContent("1001"));
+    await user.click(within(row).getByRole("button", { name: "Publish…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Publish Main line" }));
+    await user.type(dialog.getByLabelText("Prompt"), "sound:welcome");
+    await user.clear(dialog.getByLabelText(MENU));
+    await user.type(dialog.getByLabelText(MENU), text);
+    await user.click(dialog.getByRole("button", { name: "Publish version" }));
+    return { dialog, publishes: () => publishes };
+  }
+
+  function literal(s: string) {
+    return new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  }
+
+  it("names 2=9999 and sends no publish request", async () => {
+    const { dialog, publishes } = await publishWithMenu("1=1001, 2=9999");
+    const message = 'Menu entry "2=9999" names no extension of this tenant.';
+    expect(await dialog.findByText(message)).toBeInTheDocument();
+    const input = dialog.getByLabelText(MENU);
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAccessibleDescription(literal(message));
+    expect(input).toHaveValue("1=1001, 2=9999");
+    expect(input).toHaveFocus();
+    expect(screen.getByRole("dialog", { name: "Publish Main line" })).toBeInTheDocument();
+    expect(publishes()).toBe(0);
+  });
+
+  it("names digit 1 for 1=1001, 1=1002 and sends no publish request", async () => {
+    const { dialog, publishes } = await publishWithMenu("1=1001, 1=1002");
+    const message = "Digit 1 is used more than once in the menu.";
+    expect(await dialog.findByText(message)).toBeInTheDocument();
+    const input = dialog.getByLabelText(MENU);
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAccessibleDescription(literal(message));
+    expect(input).toHaveFocus();
+    expect(screen.getByRole("dialog", { name: "Publish Main line" })).toBeInTheDocument();
+    expect(publishes()).toBe(0);
+  });
+
+  it("clears the field error once the menu is edited", async () => {
+    const user = userEvent.setup();
+    const { dialog } = await publishWithMenu("1=1001, 1=1002");
+    const message = "Digit 1 is used more than once in the menu.";
+    expect(await dialog.findByText(message)).toBeInTheDocument();
+    await user.type(dialog.getByLabelText(MENU), "x");
+    expect(dialog.queryByText(message)).toBeNull();
+    expect(dialog.getByLabelText(MENU)).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("refuses 2=9999 on create and sends no create request", async () => {
+    let creates = 0;
+    server.use(
+      http.post(BASE + "ListFlows", () => HttpResponse.json({ flows: [flow] })),
+      http.post(EXT_URL, () => HttpResponse.json({ extensions: [ext("x1", "1001"), ext("x2", "1002")] })),
+      http.post(BASE + "ListHolidays", () => HttpResponse.json({ holidays: [] })),
+      http.post(BASE + "CreateFlow", () => { creates += 1; return HttpResponse.json({ flow }); }),
+    );
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const row = await screen.findByRole("row", { name: /4420/ });
+    await waitFor(() => expect(row).toHaveTextContent("1001"));
+    await user.click(screen.getByRole("button", { name: "Add flow" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Add a call flow" }));
+    await user.type(dialog.getByLabelText("DID number"), "4421");
+    await user.type(dialog.getByLabelText("Name"), "Sales line");
+    await user.type(dialog.getByLabelText("Prompt"), "sound:welcome");
+    await user.type(dialog.getByLabelText(MENU), "1=1001, 2=9999");
+    await user.click(dialog.getByRole("button", { name: "Create flow" }));
+    expect(await dialog.findByText('Menu entry "2=9999" names no extension of this tenant.')).toBeInTheDocument();
+    expect(dialog.getByLabelText(MENU)).toHaveFocus();
+    expect(screen.getByRole("dialog", { name: "Add a call flow" })).toBeInTheDocument();
+    expect(creates).toBe(0);
+  });
+
+  it("replaces an earlier server refusal with the local menu refusal", async () => {
+    let publishes = 0;
+    server.use(
+      http.post(BASE + "ListFlows", () => HttpResponse.json({ flows: [flow] })),
+      http.post(EXT_URL, () => HttpResponse.json({ extensions: [ext("x1", "1001"), ext("x2", "1002")] })),
+      http.post(BASE + "ListHolidays", () => HttpResponse.json({ holidays: [] })),
+      http.post(BASE + "PublishFlow", () => { publishes += 1; return HttpResponse.json({ code: "invalid_argument", message: "refused" }, { status: 400 }); }),
+    );
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const row = await screen.findByRole("row", { name: /4420/ });
+    await waitFor(() => expect(row).toHaveTextContent("1001"));
+    await user.click(within(row).getByRole("button", { name: "Publish…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Publish Main line" }));
+    await user.click(dialog.getByRole("button", { name: "Publish version" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("Some details are not valid. Check them and try again.");
+    expect(publishes).toBe(1);
+
+    await user.clear(dialog.getByLabelText(MENU));
+    await user.type(dialog.getByLabelText(MENU), "1=1001, 1=1002");
+    await user.click(dialog.getByRole("button", { name: "Publish version" }));
+    expect(await dialog.findByText("Digit 1 is used more than once in the menu.")).toBeInTheDocument();
+    expect(dialog.queryByRole("alert")).toBeNull();
+    expect(publishes).toBe(1);
+  });
+
+  it("names a menu entry whose extension has since been deleted", async () => {
+    const orphaned = { ...flow, config: { ...flow.config, menu: { "1": "x1", "2": "x9" } } };
+    server.use(
+      http.post(BASE + "ListFlows", () => HttpResponse.json({ flows: [orphaned] })),
+      http.post(EXT_URL, () => HttpResponse.json({ extensions: [ext("x1", "1001"), ext("x2", "1002")] })),
+      http.post(BASE + "ListHolidays", () => HttpResponse.json({ holidays: [] })),
+    );
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const row = await screen.findByRole("row", { name: /4420/ });
+    await waitFor(() => expect(row).toHaveTextContent("1001"));
+    await user.click(within(row).getByRole("button", { name: "Publish…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Publish Main line" }));
+    expect(dialog.getByLabelText(MENU)).toHaveValue("1=1001, 2=x9");
+    await user.click(dialog.getByRole("button", { name: "Publish version" }));
+    expect(await dialog.findByText('Menu entry "2=x9" names an extension that no longer exists; choose another.')).toBeInTheDocument();
+  });
+});
+
+// The dialog builds its menu text from the extension directory when it opens, so
+// it cannot open before the directory has loaded (code review of task 2.1).
+describe("flow dialog waits for the extension directory", () => {
+  it("keeps Publish… and Add flow disabled until the directory loads, then shows numbers", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    server.use(
+      http.post(BASE + "ListFlows", () => HttpResponse.json({ flows: [flow] })),
+      http.post(EXT_URL, async () => { await gate; return HttpResponse.json({ extensions: [ext("x1", "1001"), ext("x2", "1002")] }); }),
+      http.post(BASE + "ListHolidays", () => HttpResponse.json({ holidays: [] })),
+    );
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const row = await screen.findByRole("row", { name: /4420/ });
+    expect(within(row).getByRole("button", { name: "Publish…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add flow" })).toBeDisabled();
+
+    release();
+    await waitFor(() => expect(within(row).getByRole("button", { name: "Publish…" })).toBeEnabled());
+    expect(screen.getByRole("button", { name: "Add flow" })).toBeEnabled();
+    await user.click(within(row).getByRole("button", { name: "Publish…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Publish Main line" }));
+    expect(dialog.getByLabelText("Menu (digit=extension, comma-separated)")).toHaveValue("1=1001");
+  });
+
+  it("shows the directory's load error and keeps the dialog shut", async () => {
+    server.use(
+      http.post(BASE + "ListFlows", () => HttpResponse.json({ flows: [flow] })),
+      http.post(EXT_URL, () => HttpResponse.json({ code: "unavailable", message: "down" }, { status: 503 })),
+      http.post(BASE + "ListHolidays", () => HttpResponse.json({ holidays: [] })),
+    );
+    renderApp(routes, "/flows");
+    const row = await screen.findByRole("row", { name: /4420/ });
+    expect(await screen.findByText("Extensions could not be loaded")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Publish…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add flow" })).toBeDisabled();
   });
 });

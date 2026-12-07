@@ -1,4 +1,5 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { toApiError } from "../../api/errors";
 import { Alert } from "../../components/Alert";
 import { DataTable, type Column } from "../../components/DataTable";
@@ -9,6 +10,7 @@ import { useToast } from "../../components/Toast";
 import { usePermissions } from "../auth/permissions";
 import { useExtensionDirectory } from "../extensions/adapter";
 import { useFlowChanges, useFlows, useFlowVersions, useHolidayChanges, useHolidays, type Flow, type FlowConfig, type FlowInput } from "./adapter";
+import { parseMenu } from "./menu";
 
 function clock(minute: number): string {
   return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
@@ -37,6 +39,11 @@ export function FlowsPage() {
     setDialogError(null);
     setFailure(toApiError(err).message);
   }
+
+  // The dialog builds its menu text from the extension directory once, when it
+  // opens; opening it before the directory has loaded would show raw ids and
+  // refuse the publish, so the dialog stays shut until the directory is here.
+  const directoryReady = extensions.isSuccess;
 
   const extLabel = (id: string) => extensions.data?.find((e) => e.id === id)?.number ?? "—";
   const columns: Column<Flow>[] = [
@@ -91,10 +98,12 @@ export function FlowsPage() {
       <PageHeader
         title="Call flows"
         description="A DID enters a flow; open/closed destinations follow UTC business hours and holidays."
-        action={canAdminister ? <button type="button" className="button button-primary" onClick={() => { setDialogError(null); setAdding(true); }}>Add flow</button> : undefined}
+        action={canAdminister ? <button type="button" className="button button-primary" onClick={() => { setDialogError(null); setAdding(true); }} disabled={!directoryReady}>Add flow</button> : undefined}
       />
       {failure ? <Alert tone="danger" title={failure} /> : null}
       {flows.isPending ? <p role="status">Loading call flows…</p> : null}
+      {extensions.isPending ? <p role="status">Loading extensions…</p> : null}
+      {extensions.isError ? <Alert tone="danger" title="Extensions could not be loaded"><p>{extensions.error.message}</p></Alert> : null}
       {flows.isError ? <Alert tone="danger" title="Call flows could not be loaded"><p>{flows.error.message}</p></Alert> : null}
       {flows.data ? (
         <DataTable
@@ -105,7 +114,7 @@ export function FlowsPage() {
           rowKey={(f) => f.id}
           rowActions={canAdminister ? (f) => (
             <div className="row-actions">
-              <button type="button" className="button" onClick={() => { setDialogError(null); setEditing(f); }} disabled={busy}>Publish…</button>
+              <button type="button" className="button" onClick={() => { setDialogError(null); setEditing(f); }} disabled={busy || !directoryReady}>Publish…</button>
               <button type="button" className="button" onClick={() => setVersionsFor(f)} disabled={busy}>Versions</button>
               <button type="button" className="button button-danger" onClick={() => void onDelete(f)} disabled={busy}>Delete</button>
             </div>
@@ -121,6 +130,7 @@ export function FlowsPage() {
         extensions={extensions.data ?? []}
         busy={busy}
         error={dialogError}
+        onRefused={() => setDialogError(null)}
         onClose={() => { setAdding(false); setEditing(null); setDialogError(null); }}
         onCreate={onCreate}
         onPublish={onPublish}
@@ -157,9 +167,11 @@ export function FlowsPage() {
   );
 }
 
-function FlowDialog({ open, flow, extensions, busy, error, onClose, onCreate, onPublish }: {
+function FlowDialog({ open, flow, extensions, busy, error, onRefused, onClose, onCreate, onPublish }: {
   open: boolean; flow: Flow | null; extensions: { id: string; number: string }[]; busy: boolean; error: string | null;
-  onClose: () => void; onCreate: (i: FlowInput) => Promise<void>; onPublish: (f: Flow, c: FlowConfig) => Promise<void>;
+  // onRefused clears an earlier server refusal when the form is refused locally,
+  // so only the latest failure shows (console-review-fixes design decision 2).
+  onRefused: () => void; onClose: () => void; onCreate: (i: FlowInput) => Promise<void>; onPublish: (f: Flow, c: FlowConfig) => Promise<void>;
 }) {
   const titleId = useId();
   const openId = useId();
@@ -174,22 +186,31 @@ function FlowDialog({ open, flow, extensions, busy, error, onClose, onCreate, on
   const [menuText, setMenuText] = useState(
     Object.entries(flow?.config.menu ?? {}).map(([d, id]) => `${d}=${extensions.find((x) => x.id === id)?.number ?? id}`).join(", "),
   );
+  // Menu targets the directory no longer lists (deleted extensions), shown by raw id.
+  const [retired] = useState(
+    () => new Set(Object.values(flow?.config.menu ?? {}).filter((id) => !extensions.some((x) => x.id === id))),
+  );
+  const menuRef = useRef<HTMLInputElement>(null);
   const [timeoutSeconds, setTimeoutSeconds] = useState(String(flow?.config.menuTimeoutSeconds ?? 5));
   const [noInput, setNoInput] = useState(flow?.config.noInputExtensionId ?? "");
   const [invalid, setInvalid] = useState(flow?.config.invalidExtensionId ?? "");
-  const menuId = useId();
+  const [menuError, setMenuError] = useState<string | null>(null);
   const noInputId = useId();
   const invalidId = useId();
 
   async function submit(ev: FormEvent) {
     ev.preventDefault();
-    const menu: Record<string, string> = {};
-    for (const part of menuText.split(",")) {
-      const [digit, extensionNumber] = part.split("=").map((v) => v.trim());
-      if (!digit || !extensionNumber) continue;
-      const ext = extensions.find((x) => x.number === extensionNumber);
-      if (ext) menu[digit] = ext.id;
+    const parsed = parseMenu(menuText, extensions, retired);
+    if ("error" in parsed) {
+      onRefused();
+      // Render the error before focusing, so the field is announced with
+      // aria-invalid and its description (CONSOLE-DESIGN "Forms").
+      flushSync(() => setMenuError(parsed.error));
+      menuRef.current?.focus();
+      return;
     }
+    setMenuError(null);
+    const { menu } = parsed;
     const config = {
       openExtensionId: openExt, closedExtensionId: closedExt,
       businessStartMinute: minutes(start), businessEndMinute: minutes(end), prompt,
@@ -225,10 +246,14 @@ function FlowDialog({ open, flow, extensions, busy, error, onClose, onCreate, on
           <TextField label="Open from (UTC)" type="time" value={start} onChange={(e) => setStart(e.target.value)} />
           <TextField label="Open until (UTC)" type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
           <TextField label="Prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} hint="Built-in Asterisk sound reference, e.g. sound:demo-congrats. Required when a menu is set." />
-          <div className="field">
-            <label className="field-label" htmlFor={menuId}>Menu (digit=extension, comma-separated)</label>
-            <input id={menuId} className="input" value={menuText} onChange={(e) => setMenuText(e.target.value)} placeholder="1=1001, 2=1002" />
-          </div>
+          <TextField
+            label="Menu (digit=extension, comma-separated)"
+            value={menuText}
+            onChange={(e) => { setMenuText(e.target.value); setMenuError(null); }}
+            placeholder="1=1001, 2=1002"
+            error={menuError}
+            inputRef={menuRef}
+          />
           <TextField label="Menu timeout (seconds)" inputMode="numeric" value={timeoutSeconds} onChange={(e) => setTimeoutSeconds(e.target.value)} />
           <div className="field">
             <label className="field-label" htmlFor={noInputId}>No input destination</label>

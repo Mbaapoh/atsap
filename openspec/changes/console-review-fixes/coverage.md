@@ -36,6 +36,7 @@ UI-visible and has a C row.
 | | C | same file : it `"republishes a flow with a menu unchanged"` (today's failing case: Publish… on a menu flow, submit unchanged, the request carries the menu, timeout and fallbacks) | 1.1 |
 | | B | `console/e2e/flows.spec.ts` : `"call flows: create a flow, then publish it unchanged and keep its menu"` (asserts the intercepted `PublishFlow` body) | 1.3 |
 | | R | `console/e2e/flows.rig.spec.ts` : `"call flows: a flow with a menu republished unchanged has the same menu in v2"` (creates the flow and two extensions through the API, republishes in the console, reads `ListFlowVersions` and compares v1 and v2 config) | 1.3 |
+| | I | `api/internal/pbx/postgres/flow_store_integration_test.go` : `TestFlowStore_VersionsKeepMenuTimeoutAndFallbacks` (creates a flow with prompt, two menu branches, timeout 7, no-input and invalid destinations, republishes it unchanged, and asserts `Versions` returns v2 and v1 with the whole config and publisher; red today on the 8-vs-12 column scan) | 1.3a |
 | | A | `docs/uat/ivr-menu.md` gains the step "Republish without edits; the menu still routes digit 1" | 6.1 |
 | A refused publish is visible in the dialog | C | `console/src/features/flows/flows.test.tsx` : it `"shows a refused publish inside the open dialog and keeps the input"` (alert inside `modal-body`, focused, dialog open, fields unchanged) | 1.2 |
 | A refused create is visible in the dialog | C | same file : it `"shows a refused create inside the open dialog and keeps the input"` | 1.2 |
@@ -46,7 +47,7 @@ UI-visible and has a C row.
 
 | Scenario | Tier | Test (file : name) | Task |
 |---|---|---|---|
-| An unknown extension is named | U | `console/src/features/flows/menu.test.ts` : describe `"parseMenu"` / it.each `"accepts the server's shapes: %s"` and it.each `"refuses %s naming %s"` (table: `1=1001`, `0=1001, 9=1002`, whitespace; refused: `2=9999` unknown, `x=1001`, `10=1001`, `1-1001`, `1=`, empty entry) | 2.1 |
+| An unknown extension is named | U | `console/src/features/flows/menu.test.ts` : describe `"parseMenu"` / it.each `"accepts the server's shapes: %j"` and it.each `"refuses %s naming %s"` (table: `1=1001`, `0=1001, 9=1002`, whitespace; refused: `2=9999` unknown, `x=1001`, `10=1001`, `1-1001`, `1=`, empty entry) | 2.1 |
 | | C | `console/src/features/flows/flows.test.tsx` : describe `"menu input safety"` / it `"names 2=9999 and sends no publish request"` | 2.1 |
 | | B | `console/e2e/flows.spec.ts` : `"call flows: a malformed menu entry is named and nothing is sent"` (counts intercepted `PublishFlow` calls = 0) | 2.3 |
 | A duplicate digit is refused | U | `console/src/features/flows/menu.test.ts` : it `"refuses a repeated digit and names it"` | 2.1 |
@@ -109,9 +110,9 @@ UI-visible and has a C row.
 
 | Scenario | Tier | Test (file : name) | Task |
 |---|---|---|---|
-| Directions read as words | U | `console/src/features/reports/copy.test.ts` : it.each `"reads %s as %s"` (every `CALL_DIRECTION_*` and termination reason in the table) and it `"reads an unknown value as Other"` | 5.1 |
+| Directions read as words | U | `console/src/features/reports/copy.test.ts` : it.each `"reads %s as %s"` (every direction, `INBOUND`/`OUTBOUND`/`INTERNAL`, and every termination reason the server writes) and it `"reads an unknown value as Other"` | 5.1 |
 | | C | `console/src/features/reports/reports.test.tsx` : it `"shows direction and end reason in words, and an unknown reason as Other"` (the existing `"lists terminated records with the person and exports CSV"` keeps proving the CSV is unchanged) | 5.1 |
-| | B | `console/e2e/reports.spec.ts` : `"reports: an outbound call reads Outbound, and the export downloads"` (R6 proof debt) | 5.1 |
+| | B | `console/e2e/reports.spec.ts` : `"reports: an outbound call reads Outbound, and the export downloads"` (R6 proof debt; the wire value is `OUTBOUND`) | 5.1 |
 | | R | `console/e2e/reports.rig.spec.ts` : `"reports: seeded calls filter by date, read as words, and export a CSV"` (`seedCalls` with OUTBOUND/INBOUND/INTERNAL; the download is a CSV with the raw rows) | 5.1 |
 | | A | product-owner walk, task 6.2 | 6.2 |
 | End reasons read as words | U | `console/src/features/reports/copy.test.ts` : the same it.each (includes `caller_no_answer`) | 5.1 |

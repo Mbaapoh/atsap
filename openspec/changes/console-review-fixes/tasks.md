@@ -5,8 +5,6 @@
 > one task at a time:
 > - 1.3: `e2e/flows.spec.ts` and `e2e/flows.rig.spec.ts`. The rig spec
 >   needs 1.3a.
-> - 2.1: `menu.test.ts`, the `flows.test.tsx` tests and `menu.ts` (flows 31/31 green; the old delete test now mocks extension x1). Implemented;
->   the implementer. Needs a check and a review.
 > - 5.1: red tests in `features/reports`. The direction values are
 >   `INBOUND`, `OUTBOUND` and `INTERNAL`; fix the coverage row.
 
@@ -71,11 +69,16 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
 
 ## 2. Slice: Call flows input safety (R7)
 
-- [ ] 2.1 A pure `parseMenu` with the server's rules (digit 0–9, no
+- [x] 2.1 A pure `parseMenu` with the server's rules (digit 0–9, no
   repeated digit, a known extension). The dialog names the first bad
   entry and sends nothing.
   - U/C: a table test of accepted and refused shapes.
   - C: `2=9999` is named and no request is sent.
+  - Proof (2026-12-07): red (menu.ts missing, publish still sent), then
+    flows 38/38. A refusal renders the field error, then focuses it.
+    "Add flow" and "Publish…" wait for the extension directory, so menu
+    text is never built from raw ids. A since-deleted extension is named
+    as such. code-reviewer: changes requested, then approve.
 - [ ] 2.2 Rollback asks for confirmation, naming the flow and the
   version; declining sends nothing.
   - C: declining sends no request; accepting sends one.
