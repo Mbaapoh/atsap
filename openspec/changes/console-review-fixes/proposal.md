@@ -71,7 +71,10 @@ None.
   `features/telephony/OutboundProtectionSection.tsx`, `features/softphone/`,
   `features/reports/` and `features/auth/GoogleCallbackPage.tsx`, with new
   Playwright specs in `console/e2e/`.
-- **APIs, dependencies and database:** none.
+- **APIs, dependencies and database:** no API, dependency or schema
+  change. One server defect was found by the rig spec and is fixed here
+  (task 1.3a): `ListFlowVersions` returned 500 because the store's query
+  missed the menu columns added by D-90.
 - **Docs:** PROGRESS (R5–R7 closed), HANDOFF §1 row 0, and
   `docs/uat/ivr-menu.md`, which gains a republish step.
 - **Decisions:** none new. D-85 (fraud guard), D-90 (IVR menu) and HLD-19

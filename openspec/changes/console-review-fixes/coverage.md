@@ -67,7 +67,7 @@ UI-visible and has a C row.
 
 | Scenario | Tier | Test (file : name) | Task |
 |---|---|---|---|
-| A non-administrator is not offered Call flows | C | `console/src/app/shell.test.tsx` (or the existing nav test file) : it `"hides Call flows from an agent and a supervisor"` | 2.3 |
+| A non-administrator is not offered Call flows | C | `console/src/app/routes.test.tsx` : describe `"Phase A route tree"` / it.each `"hides Call flows from a %s"` (AGENT, SUPERVISOR) | 2.3 |
 | | B | `console/e2e/flows.spec.ts` : `"call flows: an agent is not offered Call flows"` (`mockSession(page, ["AGENT"])`) | 2.3 |
 | A non-administrator opening the address is told why | C | `console/src/features/flows/flows.test.tsx` : it `"tells an agent at /flows that administrator rights are needed and sends no flow or holiday request"` (MSW counts zero `ListFlows`/`ListHolidays`) | 2.3 |
 | | B | `console/e2e/flows.spec.ts` : `"call flows: an agent at /flows is told administrator rights are needed"` | 2.3 |
@@ -166,7 +166,18 @@ Filled in at each gate with the exact command and its pass/fail output.
 
 ### Slice 1 gate (task 1.3): Call flows stop losing data
 
-_Not run yet._
+Run 2026-12-07, against the rig app rebuilt with the 1.3a fix.
+- C: flows vitest green (38/38 at 2.1; 40/40 at 2.2).
+- B: `npx playwright test --project=e2e e2e/flows.spec.ts --workers=1` →
+  2 passed.
+- R: `npx playwright test --project=integration e2e/flows.rig.spec.ts
+  --workers=1` → 2 passed. This run first found the `ListFlowVersions`
+  500 (task 1.3a).
+- I (full): `go test -tags integration -count=1 -p 1 ./...` on
+  `atsapbx_test` → 40 packages ok, 0 FAIL.
+- `-race`: not run. The host toolchain is still broken (HANDOFF §6), and
+  the only Go change is a SQL column list. Run it at change end in the
+  §6 container.
 
 ### Slice 2 gate (task 2.3): Call flows input safety
 

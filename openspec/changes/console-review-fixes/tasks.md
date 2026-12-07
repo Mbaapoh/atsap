@@ -1,11 +1,5 @@
 # Tasks — console review fixes (PROGRESS R5–R7)
 
-> **Resume note (2026-12-06, session stopped on a usage limit).** Done:
-> 0.1, 1.1, 1.2, 3.1. Uncommitted work in the tree, to verify and commit
-> one task at a time:
-> - 1.3: `e2e/flows.spec.ts` and `e2e/flows.rig.spec.ts`. The rig spec
->   needs 1.3a.
-
 
 Shift-left cadence (D-93, `docs/TESTING.md` §8). Each task is one commit,
 pushed after its gates pass:
@@ -56,7 +50,7 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
     red (8 vs 12 columns), then green on `atsapbx_test`; make lint 0,
     make test ok, `./internal/pbx/...` integration ok; one shared
     `flowVersionColumns` for both queries; code-reviewer approve.
-- [ ] 1.3 Slice gate.
+- [x] 1.3 Slice gate.
   - B: a Call flows browser spec (mocked transport) covers create, then
     publish unchanged with the menu kept, then the refusal visible in the
     dialog.
