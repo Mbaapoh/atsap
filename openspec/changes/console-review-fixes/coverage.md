@@ -195,7 +195,17 @@ Run 2026-12-07.
 
 ### Slice 3 gate (task 3.2): Outbound protection in currency units
 
-_Not run yet._
+Run 2026-12-07.
+- C: telephony vitest 78/78 (task 3.1).
+- B: `npx playwright test --project=e2e e2e/outbound-protection.spec.ts
+  --workers=1` → 3 passed. The exact `UpdateOutboundPolicy` wire body has
+  int64 micros as strings; the read-back runs after a reload.
+- R: `npx playwright test --project=integration
+  e2e/outbound-protection.rig.spec.ts --workers=1` → 1 passed. 5.25,
+  threshold 0 and 22:00–06:00 read back after a reload, and
+  `GetOutboundPolicy` returns 5250000 / 0 / 1320 / 360.
+- Full I: there was no Go change in slice 3, so the slice-1 run stands.
+- Code review: approve. The read-back was fixed to reload first.
 
 ### Slice 4 gate (task 4.2): the browser phone follows the session
 

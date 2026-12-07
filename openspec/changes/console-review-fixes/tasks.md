@@ -106,7 +106,7 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
     digits, below the server's int64 ceiling. code-reviewer: changes
     requested, then fixed.
   - C: the existing outbound-protection tests are updated.
-- [ ] 3.2 Slice gate.
+- [x] 3.2 Slice gate.
   - B: a mocked browser spec covers save, validation and resume.
   - R: `outbound-protection.rig.spec.ts` saves a cap in units, reloads,
     and sees the same value.
