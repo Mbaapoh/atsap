@@ -3,7 +3,7 @@ import { errorDetail, toApiError } from "../../api/errors";
 // Words for call values. The value itself is never replaced by a
 // different meaning; an unknown value is shown as the server sent it.
 
-const directions: Record<string, string> = { INBOUND: "Inbound", OUTBOUND: "Outbound", INTERNAL: "Internal" };
+export const directions: Readonly<Record<string, string>> = { INBOUND: "Inbound", OUTBOUND: "Outbound", INTERNAL: "Internal" };
 
 export function directionLabel(direction: string): string {
   return directions[direction] ?? direction;

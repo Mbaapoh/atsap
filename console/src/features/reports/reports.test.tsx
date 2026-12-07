@@ -12,7 +12,7 @@ const EXPORT = "http://localhost:3000/atsapbx.v1.ReportingService/ExportCallReco
 const record = {
   callId: "c1", direction: "OUTBOUND", sourceNumber: "1001", destNumber: "+4420",
   startedAt: "2026-11-04T10:00:00Z", answeredAt: "2026-11-04T10:00:01Z", endedAt: "2026-11-04T10:01:00Z",
-  durationSeconds: 59, terminationReason: "normal_clearing",
+  durationSeconds: 59, terminationReason: "normal clearing",
   participants: [{ participantId: "p1", role: "CALLER", extensionId: "x1", principalId: "pr1", billableSeconds: 59, usageSeconds: 59 }],
 };
 
@@ -55,6 +55,52 @@ describe("reports", () => {
     server.use(http.post(LIST, () => HttpResponse.json({ records: [] })));
     renderApp(routes, "/reports");
     expect(await screen.findByText("No terminated calls match these filters.")).toBeInTheDocument();
+  });
+});
+
+// reporting/call-records: "Call records are shown in plain words".
+describe("call records in plain words", () => {
+  it("shows direction and end reason in words, and an unknown reason as Other", async () => {
+    server.use(
+      http.post(LIST, () => HttpResponse.json({ records: [
+        { ...record, callId: "w1", direction: "OUTBOUND", sourceNumber: "1001", destNumber: "+4420", terminationReason: "caller_no_answer" },
+        { ...record, callId: "w2", direction: "INBOUND", sourceNumber: "+4431", destNumber: "1002", terminationReason: "normal clearing" },
+        { ...record, callId: "w3", direction: "INTERNAL", sourceNumber: "1003", destNumber: "1004", terminationReason: "carrier_said_no" },
+      ] })),
+    );
+    renderApp(routes, "/reports");
+    const table = within(await screen.findByRole("table", { name: "Call records of this tenant" }));
+
+    const outbound = table.getByRole("row", { name: /\+4420/ });
+    expect(outbound).toHaveTextContent("Outbound");
+    expect(outbound).toHaveTextContent("Caller did not answer");
+    expect(outbound).not.toHaveTextContent("OUTBOUND");
+    expect(outbound).not.toHaveTextContent("caller_no_answer");
+
+    const inbound = table.getByRole("row", { name: /\+4431/ });
+    expect(inbound).toHaveTextContent("Inbound");
+    expect(inbound).toHaveTextContent("Hung up");
+    expect(inbound).not.toHaveTextContent("INBOUND");
+    expect(inbound).not.toHaveTextContent("normal clearing");
+
+    const internal = table.getByRole("row", { name: /1004/ });
+    expect(internal).toHaveTextContent("Internal");
+    expect(internal).toHaveTextContent("Other");
+    expect(internal).not.toHaveTextContent("INTERNAL");
+  });
+
+  it("shows an unknown reason as Other with the raw value as its title", async () => {
+    server.use(
+      http.post(LIST, () => HttpResponse.json({ records: [
+        { ...record, callId: "u1", sourceNumber: "1003", destNumber: "1004", terminationReason: "carrier_said_no" },
+      ] })),
+    );
+    renderApp(routes, "/reports");
+    const table = within(await screen.findByRole("table", { name: "Call records of this tenant" }));
+    const row = within(table.getByRole("row", { name: /1004/ }));
+    const other = row.getByText("Other");
+    expect(other.closest("[title]")).toHaveAttribute("title", "carrier_said_no");
+    expect(row.queryByText("carrier_said_no")).not.toBeInTheDocument();
   });
 });
 

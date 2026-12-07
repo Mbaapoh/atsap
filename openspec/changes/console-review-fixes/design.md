@@ -97,8 +97,11 @@ console needs:
 8. **Plain words come from a table.** A `features/reports/copy.ts` table
    maps directions and termination reasons to words. Anything else
    becomes "Other", with the raw value as the cell's `title`, so it is
-   never hidden. Call history already shows words, and it reuses the
-   table if its own differs.
+   never hidden. Directions share Call history's wording table
+   (`features/calls/copy.ts`). Call history's end reasons are out of
+   scope: its list shows the server's reason and the live call bar has
+   its own few phrases. Moving both onto `reasonWords` is recorded as a
+   follow-up gap at archive, not done here.
 
 9. **`returnTo` survives the redirect in `sessionStorage`.** The server
    keeps `return_to` but does not return it from `CompleteGoogleSignIn`.

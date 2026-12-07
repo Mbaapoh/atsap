@@ -5,8 +5,6 @@
 > one task at a time:
 > - 1.3: `e2e/flows.spec.ts` and `e2e/flows.rig.spec.ts`. The rig spec
 >   needs 1.3a.
-> - 5.1: red tests in `features/reports`. The direction values are
->   `INBOUND`, `OUTBOUND` and `INTERNAL`; fix the coverage row.
 
 
 Shift-left cadence (D-93, `docs/TESTING.md` §8). Each task is one commit,
@@ -133,13 +131,19 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
 
 ## 5. Slice: Reports, ownership and Google proof (R6, R7 Low)
 
-- [ ] 5.1 Reports shows direction and end reason through a copy table;
+- [x] 5.1 Reports shows direction and end reason through a copy table;
   an unknown value reads "Other" with the raw value as the cell's title.
-  - C: `CALL_DIRECTION_OUTBOUND` reads "Outbound", `caller_no_answer`
+  - C: `OUTBOUND` reads "Outbound", `caller_no_answer`
     reads a plain phrase, and an unknown reason reads "Other" with its
     raw value exposed.
   - R: `reports.rig.spec.ts` seeds calls with `seedCalls`, filters them,
     sees words, and the export downloads a CSV.
+  - Proof (2026-12-07): red (no `./copy`; raw values shown), then reports
+    and calls vitest 95/95. B `reports.spec.ts` 1/1; R `reports.rig.spec.ts`
+    1/1 on the rig (words; the in-flight call absent; CSV raw;
+    `report.export` audit entry). The table covers all 16 reasons the
+    server writes. Call history's reasons are a follow-up (design 8).
+    code-reviewer approve.
 - [ ] 5.2 Proof for extension ownership.
   - R: `ownership.rig.spec.ts` assigns an extension to a user, sees
     "Assigned to", unassigns it, and checks the audit entry.

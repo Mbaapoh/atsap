@@ -8,6 +8,13 @@ import { TextField } from "../../components/TextField";
 import { useExtensionDirectory } from "../extensions/adapter";
 import { useUsers } from "../users/adapter";
 import { blankReportFilters, useCallRecords, useExportCallRecords, type CallRecord, type ReportFilters } from "./adapter";
+import { directionWords, reasonWords, type CellWords } from "./copy";
+
+// Words renders a value read as words; an unknown value keeps its raw
+// form as the title.
+function Words({ words }: { words: CellWords }) {
+  return words.title ? <span title={words.title}>{words.text}</span> : <>{words.text}</>;
+}
 
 function shortDate(d: Date | null): string {
   return d ? d.toLocaleString() : "—";
@@ -39,11 +46,11 @@ export function ReportsPage() {
 
   const columns: Column<CallRecord>[] = [
     { key: "started", header: "Started", render: (r) => shortDate(r.startedAt) },
-    { key: "direction", header: "Direction", render: (r) => r.direction },
+    { key: "direction", header: "Direction", render: (r) => <Words words={directionWords(r.direction)} /> },
     { key: "from", header: "From", render: (r) => r.from, numeric: true },
     { key: "to", header: "To", render: (r) => r.to, numeric: true },
     { key: "duration", header: "Duration", render: (r) => `${r.durationSeconds}s`, numeric: true },
-    { key: "reason", header: "Ended", render: (r) => r.reason || "—" },
+    { key: "reason", header: "Ended", render: (r) => (r.reason ? <Words words={reasonWords(r.reason)} /> : "—") },
     {
       key: "people", header: "Participants", render: (r) =>
         r.participants.map((p) => {
