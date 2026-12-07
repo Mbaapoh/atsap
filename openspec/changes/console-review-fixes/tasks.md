@@ -77,12 +77,16 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
     "Add flow" and "Publish…" wait for the extension directory, so menu
     text is never built from raw ids. A since-deleted extension is named
     as such. code-reviewer: changes requested, then approve.
-- [ ] 2.2 Rollback asks for confirmation, naming the flow and the
+- [x] 2.2 Rollback asks for confirmation, naming the flow and the
   version; declining sends nothing.
   - C: declining sends no request; accepting sends one.
   - A refused rollback is shown inside the Versions dialog, not behind it
     (1.2 review finding; design 2). C: a refused rollback's alert is
     within the Versions dialog.
+  - Proof (2026-12-07): red 2/40, then flows 40/40. The confirmation names
+    the flow and version; a refusal is focused inside the Versions
+    dialog; its buttons are disabled while a rollback runs.
+    code-reviewer approve.
 - [ ] 2.3 Call flows is an administrator screen (design 6): the nav entry
   is hidden from non-administrators, and /flows shows "needs
   administrator rights" without sending flow or holiday requests.
@@ -145,6 +149,11 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
     server writes. Call history's reasons are a follow-up (design 8).
     code-reviewer approve.
 - [ ] 5.2 Proof for extension ownership.
+  - Defect found by the rig spec (2026-12-07): `toProtoExtension` sends
+    the all-zeros UUID as `assignedPrincipalId` for an unowned extension,
+    so the row reads "Unassigned" but offers "Change owner…". Fix: send
+    an empty value. U/W: the rpc test shows an unassigned extension
+    carries no `assignedPrincipalId`.
   - R: `ownership.rig.spec.ts` assigns an extension to a user, sees
     "Assigned to", unassigns it, and checks the audit entry.
   - B: a mocked spec covers the assign dialog.

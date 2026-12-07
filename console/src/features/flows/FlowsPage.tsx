@@ -33,10 +33,13 @@ export function FlowsPage() {
   const [failure, setFailure] = useState<string | null>(null);
   // A create or publish refusal belongs to the open dialog, not the page.
   const [dialogError, setDialogError] = useState<string | null>(null);
+  // A rollback refusal belongs to the open Versions dialog.
+  const [versionsError, setVersionsError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // One failure is shown at a time: the latest one, where it happened.
   function pageFailure(err: unknown) {
     setDialogError(null);
+    setVersionsError(null);
     setFailure(toApiError(err).message);
   }
 
@@ -115,7 +118,7 @@ export function FlowsPage() {
           rowActions={canAdminister ? (f) => (
             <div className="row-actions">
               <button type="button" className="button" onClick={() => { setDialogError(null); setEditing(f); }} disabled={busy || !directoryReady}>Publish…</button>
-              <button type="button" className="button" onClick={() => setVersionsFor(f)} disabled={busy}>Versions</button>
+              <button type="button" className="button" onClick={() => { setVersionsError(null); setVersionsFor(f); }} disabled={busy}>Versions</button>
               <button type="button" className="button button-danger" onClick={() => void onDelete(f)} disabled={busy}>Delete</button>
             </div>
           ) : undefined}
@@ -136,12 +139,17 @@ export function FlowsPage() {
         onPublish={onPublish}
       />
       <VersionsDialog
+        busy={busy}
         flow={versionsFor}
-        onClose={() => setVersionsFor(null)}
+        error={versionsError}
+        onClose={() => { setVersionsFor(null); setVersionsError(null); }}
         onRollback={async (flow, version) => {
+          if (!window.confirm(`Roll back ${flow.name} to v${version}? Calls to its DID use v${version} straight away.`)) return;
           setBusy(true);
+          setFailure(null);
+          setVersionsError(null);
           try { await rollback({ id: flow.id, version }); toast.show(`Call flow ${flow.name} rolled back to v${version}.`); setVersionsFor(null); }
-          catch (err) { pageFailure(err); }
+          catch (err) { setVersionsError(toApiError(err).message); }
           finally { setBusy(false); }
         }}
       />
@@ -279,24 +287,25 @@ function FlowDialog({ open, flow, extensions, busy, error, onRefused, onClose, o
   );
 }
 
-function VersionsDialog({ flow, onClose, onRollback }: { flow: Flow | null; onClose: () => void; onRollback: (f: Flow, v: number) => Promise<void> }) {
+function VersionsDialog({ flow, error, busy, onClose, onRollback }: { flow: Flow | null; error: string | null; busy: boolean; onClose: () => void; onRollback: (f: Flow, v: number) => Promise<void> }) {
   const versions = useFlowVersions(flow?.id ?? null);
   if (!flow) return null;
   return (
     <Modal open onClose={onClose} labelledBy="versions-title">
       <h2 id="versions-title" className="modal-title">Versions of {flow.name}</h2>
       <div className="modal-body">
+        {error ? <Alert tone="danger" title={error} focusOnMount /> : null}
         {versions.isPending ? <p role="status">Loading versions…</p> : null}
         <DataTable caption="Flow versions" captionHidden columns={[
           { key: "version", header: "Version", render: (v) => `v${v.version}` },
           { key: "published", header: "Published", render: (v) => v.publishedAt?.toLocaleString() ?? "—" },
         ]} rows={versions.data ?? []} rowKey={(v) => String(v.version)} rowActions={(v) => (
           v.version === flow.activeVersion ? null : (
-            <button type="button" className="button" onClick={() => void onRollback(flow, v.version)}>Roll back</button>
+            <button type="button" className="button" onClick={() => void onRollback(flow, v.version)} disabled={busy}>Roll back</button>
           )
         )} empty={<p>No versions.</p>} />
       </div>
-      <div className="modal-actions"><button type="button" className="button" onClick={onClose}>Close</button></div>
+      <div className="modal-actions"><button type="button" className="button" onClick={onClose} disabled={busy}>Close</button></div>
     </Modal>
   );
 }

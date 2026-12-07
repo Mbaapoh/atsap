@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { routes } from "../../app/routes";
 import { server } from "../../test/msw";
 import { renderApp, signedIn, tenantA } from "../../test/session";
@@ -72,6 +72,7 @@ describe("call flows", () => {
     await user.click(publish.getByRole("button", { name: "Publish version" }));
     await waitFor(() => expect(published).toMatchObject({ flowId: "f1", config: { closedExtensionId: "x2" } }));
 
+    vi.spyOn(window, "confirm").mockReturnValue(true);
     await user.click(within(row).getByRole("button", { name: "Versions" }));
     const versions = within(await screen.findByRole("dialog", { name: "Versions of Main line" }));
     await user.click(await versions.findByRole("button", { name: "Roll back" }));
@@ -194,6 +195,78 @@ describe("flow failure paths", () => {
     await user.click(screen.getByRole("button", { name: "Add flow" }));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog", { name: "Add a call flow" })).not.toBeInTheDocument();
+  });
+});
+
+// Spec call-flows "Rolling back a flow is confirmed" (task 2.2, design 2
+// and 4): rollback asks first, naming the flow and the version, and a
+// refusal is shown inside the Versions dialog, not behind it.
+describe("rollback is confirmed", () => {
+  function listing(rollback: Parameters<typeof http.post>[1]) {
+    server.use(
+      http.post(BASE + "ListFlows", () => HttpResponse.json({ flows: [flow] })),
+      http.post(EXT_URL, () => HttpResponse.json({ extensions: [ext("x1", "1001"), ext("x2", "1002")] })),
+      http.post(BASE + "ListHolidays", () => HttpResponse.json({ holidays: [] })),
+      http.post(BASE + "ListFlowVersions", () => HttpResponse.json({ versions: [
+        { version: 2, config: flow.config, publishedAt: "2026-11-04T10:00:00Z" },
+        { version: 1, config: flow.config, publishedAt: "2026-11-03T10:00:00Z" },
+      ] })),
+      http.post(BASE + "RollbackFlow", rollback),
+    );
+  }
+
+  it("asks before a rollback naming the flow and version; declining sends nothing, accepting sends one", async () => {
+    const sent: unknown[] = [];
+    listing(async ({ request }) => { sent.push(await request.json()); return HttpResponse.json({ flow: { ...flow, activeVersion: 1 } }); });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const row = await screen.findByRole("row", { name: /4420/ });
+    await user.click(within(row).getByRole("button", { name: "Versions" }));
+    const dialogEl = await screen.findByRole("dialog", { name: "Versions of Main line" });
+    const versions = within(dialogEl);
+
+    // Declined rollback changes nothing.
+    await user.click(await versions.findByRole("button", { name: "Roll back" }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    const message = String(confirm.mock.calls[0]?.[0]);
+    expect(message).toContain("Main line");
+    expect(message).toMatch(/\bv1\b/);
+    // Let any (wrongly) sent request land before asserting none was sent.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(sent).toHaveLength(0);
+    expect(screen.getByRole("dialog", { name: "Versions of Main line" })).toBe(dialogEl);
+    expect(row).toHaveTextContent("v2");
+
+    // Accepted rollback names what it does and sends exactly one request.
+    confirm.mockReturnValue(true);
+    await user.click(versions.getByRole("button", { name: "Roll back" }));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(String(confirm.mock.calls[1]?.[0])).toContain("Main line");
+    expect(String(confirm.mock.calls[1]?.[0])).toMatch(/\bv1\b/);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ flowId: "f1", version: 1 });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(sent).toHaveLength(1);
+  });
+
+  it("shows a refused rollback inside the Versions dialog", async () => {
+    listing(() => HttpResponse.json({ code: "failed_precondition", message: "refused" }, { status: 400 }));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const row = await screen.findByRole("row", { name: /4420/ });
+    await user.click(within(row).getByRole("button", { name: "Versions" }));
+    const dialogEl = await screen.findByRole("dialog", { name: "Versions of Main line" });
+    const versions = within(dialogEl);
+    await user.click(await versions.findByRole("button", { name: "Roll back" }));
+
+    const alert = await versions.findByRole("alert");
+    expect(alert.closest(".modal-body")).not.toBeNull();
+    await waitFor(() => expect(alert).toHaveFocus());
+    // The Versions dialog stays open, and nothing is shown behind it.
+    expect(screen.getByRole("dialog", { name: "Versions of Main line" })).toBe(dialogEl);
+    expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
   });
 });
 
