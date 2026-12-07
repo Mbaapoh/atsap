@@ -5,6 +5,7 @@ import { Alert } from "../../components/Alert";
 import { useSession, useSessionController } from "./adapter";
 import { AuthLayout } from "./AuthLayout";
 import { WRONG_CREDENTIALS } from "./copy";
+import { takeGoogleReturn } from "./googleReturn";
 
 // GoogleCallbackPage finishes "Sign in with Google" (D-67). Google sends
 // the browser here with code and state. A signed-in person is linking an
@@ -29,6 +30,12 @@ export function GoogleCallbackPage() {
         ? "This sign-in link is incomplete. Start again from the sign-in page."
         : null;
 
+  // The stored return path is read once on every exit — cancelled,
+  // refused, incomplete or completed — so a later sign-in never reuses it.
+  useEffect(() => {
+    if (early !== null) takeGoogleReturn();
+  }, [early]);
+
   useEffect(() => {
     if (early !== null || started.current || session.status === "restoring") return;
     started.current = true;
@@ -36,12 +43,14 @@ export function GoogleCallbackPage() {
       try {
         if (session.status === "signed-in") {
           await controller.completeGoogleLink(state, code);
+          takeGoogleReturn();
           void navigate("/account?google=linked", { replace: true });
           return;
         }
         await controller.completeGoogle(state, code);
-        void navigate("/", { replace: true });
+        void navigate(takeGoogleReturn(), { replace: true });
       } catch (err) {
+        takeGoogleReturn();
         const e = toApiError(err);
         setFailure(e.kind === "unauthenticated" ? WRONG_CREDENTIALS : e.message);
       }

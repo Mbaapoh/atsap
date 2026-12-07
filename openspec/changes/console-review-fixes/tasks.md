@@ -153,7 +153,7 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
   - B: a mocked spec covers the assign dialog.
   - No product change is expected. If a defect appears, add the
     lower-tier test in the same commit.
-- [ ] 5.3 The Google callback restores `returnTo` from `sessionStorage`
+- [x] 5.3 The Google callback restores `returnTo` from `sessionStorage`
   (local paths only, `/` as the fallback, try/catch) and uses the
   console's sign-in wording for errors.
   - C: `returnTo` is honoured; `//evil` falls back to `/`; storage that
@@ -163,6 +163,12 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
   - Live Google stays `docs/uat/google-sign-in.md`. The recorded gap
     (design D10) is that there is no rig IdP.
 
+  - Proof (2026-12-07): red (start page lost, key never cleared), then
+    auth vitest 110/110 and B `google.spec.ts` 6/6. One `isLocalPath`
+    refuses `//`, backslashes and control characters (the review found
+    that `/\evil` and `/<tab>/evil` resolve off-site). The key is removed
+    on every callback exit. code-reviewer: changes requested, then
+    approve.
 ## 6. Change end
 
 - [ ] 6.1 Run the change-end tiers (qa-engineer) and record the results

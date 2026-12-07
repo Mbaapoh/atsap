@@ -6,6 +6,7 @@ import { TextField } from "../../components/TextField";
 import { useSession, useSessionController, type SignInMethodView } from "./adapter";
 import { AuthLayout } from "./AuthLayout";
 import { throttleMessage, WRONG_CREDENTIALS } from "./copy";
+import { rememberGoogleReturn } from "./googleReturn";
 import { NoAccess } from "./NoAccess";
 import { returnPath } from "./routerState";
 import { useThrottle } from "./useThrottle";
@@ -98,7 +99,10 @@ export function SignInPage() {
     setFailure(null);
     setBusy(true);
     try {
-      window.location.assign(await controller.googleSignInURL(returnPath(location.state)));
+      const returnTo = returnPath(location.state);
+      const url = await controller.googleSignInURL(returnTo);
+      rememberGoogleReturn(returnTo);
+      window.location.assign(url);
     } catch (err) {
       fail(err);
       setBusy(false);
