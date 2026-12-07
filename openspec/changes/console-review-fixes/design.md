@@ -79,7 +79,14 @@ console needs:
    query hooks, when `canAdminister` is false. The other nav entries are
    unchanged; filtering them is not this change's job.
 
-7. **The softphone follows the session.** `SoftphoneProvider` reads
+7. **The softphone follows the session.** *(Amended 2026-12-07 after
+   the 4.1 tests: the provider sat inside the signed-in routes, so
+   `RequireSession`'s redirect and the `/select-tenant` route unmounted
+   it before any effect could see the change. It now sits above the
+   route tree, under the session provider, so it outlives navigation.
+   `AccountPage` and the tenant switch reach it through an optional hook,
+   which returns nothing outside a provider, so the auth screens still
+   render alone in tests.)* `SoftphoneProvider` reads
    `useSession()` and calls `disconnect()`, which hangs up, unregisters
    and clears the stored number and password, when `status` leaves
    `signed-in` or `access.tenantId` changes. The sign-out path also

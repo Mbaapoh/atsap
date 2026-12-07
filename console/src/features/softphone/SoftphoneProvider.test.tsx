@@ -1,22 +1,64 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { http, HttpResponse } from "msw";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createApiClients } from "../../api/clients";
+import { createApiTransport } from "../../api/transport";
+import { routes } from "../../app/routes";
+import { server } from "../../test/msw";
+import { renderApp, signedIn, tenantA, tenantB, TEST_BASE } from "../../test/session";
+import { SessionContext, SessionController } from "../auth/adapter";
+import { SessionStore } from "../auth/session";
+import { SipSoftphone } from "./client";
 import { SoftphoneProvider, useSoftphone } from "./SoftphoneProvider";
 
+// phones records every SIP client the provider creates and what happened
+// to it, in order, next to the server's SignOut (logged by its handler).
+// hold, when set, keeps a disconnect pending: the unregister still in
+// flight. connectHold does the same for a connect: the registration still
+// in flight.
+type Delegate = { onRegistration(state: string, error?: string): void; onCall(state: string, remote?: string, error?: string): void };
+interface Recorded {
+  delegate: Delegate;
+  connection: { password: string; number?: string } | null;
+  connects: number;
+  disconnects: number;
+}
+const phones = vi.hoisted(() => ({
+  instances: [] as Recorded[],
+  log: [] as string[],
+  hold: null as Promise<void> | null,
+  connectHold: null as Promise<void> | null,
+}));
+
 // The dynamic import is mocked so the provider's lazy SIP.js loading and
-// its failure paths are testable without a browser or an engine.
+// its failure paths are testable without a browser or an engine. The app
+// routes' own SoftphoneProvider loads this mock too.
 vi.mock("./client", () => {
   class MockClient {
-    delegate: { onRegistration(state: string, error?: string): void; onCall(state: string, remote?: string, error?: string): void } = {
-      onRegistration() {},
-      onCall() {},
-    };
-    async connect(c: { password: string }) {
+    delegate: Delegate = { onRegistration() {}, onCall() {} };
+    connection: { password: string; number?: string } | null = null;
+    connects = 0;
+    disconnects = 0;
+    constructor() {
+      phones.instances.push(this);
+    }
+    async connect(c: { password: string; number?: string }) {
       if (c.password === "fail") throw new Error("sip failed");
+      if (phones.connectHold) await phones.connectHold;
+      this.connects++;
+      this.connection = c;
+      phones.log.push("connect");
       this.delegate.onRegistration("registered");
     }
     async disconnect() {
+      this.disconnects++;
+      phones.log.push("disconnect");
+      if (phones.hold) await phones.hold;
+      this.connection = null;
       this.delegate.onRegistration("idle");
+      this.delegate.onCall("idle");
     }
     async call() {}
     async answer() {}
@@ -26,6 +68,24 @@ vi.mock("./client", () => {
   }
   return { SipSoftphone: MockClient };
 });
+
+beforeEach(() => {
+  phones.instances.length = 0;
+  phones.log.length = 0;
+  phones.hold = null;
+  phones.connectHold = null;
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+// withSession gives the provider the signed-in session it reads.
+function withSession(children: ReactNode, store = new SessionStore(signedIn())) {
+  const clients = createApiClients(createApiTransport({ baseUrl: TEST_BASE, accessToken: store.accessToken, refresh: () => Promise.resolve(false) }));
+  const controller = new SessionController(clients.auth, store);
+  return <SessionContext.Provider value={controller}>{children}</SessionContext.Provider>;
+}
 
 function Probe() {
   const phone = useSoftphone();
@@ -50,9 +110,11 @@ describe("softphone provider", () => {
   it("loads the SIP client lazily, connects and disconnects", async () => {
     const user = userEvent.setup();
     render(
-      <SoftphoneProvider>
-        <Probe />
-      </SoftphoneProvider>,
+      withSession(
+        <SoftphoneProvider>
+          <Probe />
+        </SoftphoneProvider>,
+      ),
     );
     await user.click(screen.getByRole("button", { name: "connect" }));
     expect(await screen.findByText("registered")).toBeInTheDocument();
@@ -63,12 +125,369 @@ describe("softphone provider", () => {
   it("reports a client that cannot connect", async () => {
     const user = userEvent.setup();
     render(
-      <SoftphoneProvider>
-        <Probe />
-      </SoftphoneProvider>,
+      withSession(
+        <SoftphoneProvider>
+          <Probe />
+        </SoftphoneProvider>,
+      ),
     );
     await user.click(screen.getByRole("button", { name: "fail" }));
     expect(await screen.findByText("error")).toBeInTheDocument();
     expect(screen.getByText("The browser phone could not connect. Check the extension password and signalling address.")).toBeInTheDocument();
+  });
+
+  it("clears the error on disconnect", async () => {
+    const user = userEvent.setup();
+    render(
+      withSession(
+        <SoftphoneProvider>
+          <Probe />
+        </SoftphoneProvider>,
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "fail" }));
+    expect(await screen.findByText("error")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "disconnect" }));
+    expect(await screen.findByText("idle")).toBeInTheDocument();
+    expect(screen.getByText("no-error")).toBeInTheDocument();
+  });
+});
+
+// --- a connect that outlives its scope (console-review-fixes 4.1 review):
+// the tenant changes while SIP.js is still loading, or while the client is
+// still registering. The connect must not publish state or stay connected
+// under the new tenant.
+
+describe("softphone connect races a scope change", () => {
+  const inTenantB = () =>
+    signedIn({
+      access: { token: "tok-b", expiresAt: null, tenantId: tenantB.tenantId, principalId: tenantB.principalId },
+      memberships: [tenantA, tenantB],
+    });
+
+  it("abandons a connect whose tenant changed while SIP.js loaded", async () => {
+    const user = userEvent.setup();
+    const store = new SessionStore(signedIn({ memberships: [tenantA, tenantB] }));
+    let loaded!: (phone: SipSoftphone) => void;
+    const load = vi.fn<() => Promise<SipSoftphone>>(
+      () =>
+        new Promise<SipSoftphone>((r) => {
+          loaded = r;
+        }),
+    );
+    render(
+      withSession(
+        <SoftphoneProvider load={load}>
+          <Probe />
+        </SoftphoneProvider>,
+        store,
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "connect" }));
+    expect(load).toHaveBeenCalledTimes(1);
+
+    // The tenant changes before the import resolves.
+    act(() => store.set(inTenantB()));
+    const phone = new SipSoftphone() as unknown as Recorded;
+    await act(async () => {
+      loaded(phone as unknown as SipSoftphone);
+    });
+    await settle();
+
+    // Never connected, nothing published, no password held.
+    expect(phone.connects).toBe(0);
+    expect(phone.connection).toBeNull();
+    expect(screen.getByText("idle")).toBeInTheDocument();
+    expect(screen.getByText("no-error")).toBeInTheDocument();
+  });
+
+  it("ends a connect whose tenant changed while it registered", async () => {
+    const user = userEvent.setup();
+    const store = new SessionStore(signedIn({ memberships: [tenantA, tenantB] }));
+    let registered!: () => void;
+    phones.connectHold = new Promise<void>((r) => {
+      registered = r;
+    });
+    render(
+      withSession(
+        <SoftphoneProvider>
+          <Probe />
+        </SoftphoneProvider>,
+        store,
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "connect" }));
+    await settle();
+    const phone = phones.instances.at(-1);
+    if (!phone) throw new Error("no SIP client was created");
+
+    // The tenant changes while the registration is in flight, then it
+    // completes.
+    act(() => store.set(inTenantB()));
+    await act(async () => {
+      registered();
+    });
+    await settle();
+
+    // The late "registered" is not shown, and the client is disconnected.
+    expect(screen.getByText("idle")).toBeInTheDocument();
+    expect(phone.connection).toBeNull();
+    expect(phone.disconnects).toBeGreaterThanOrEqual(1);
+    expect(phones.log.at(-1)).toBe("disconnect");
+  });
+});
+
+// --- identity/sessions: the browser phone ends with the session or the
+// tenant (console-review-fixes 4.1, design 7). These render the app's own
+// routes, so the provider, Account's Sign out and the tenant switch are
+// the real ones; only the SIP client is the mock above.
+
+const auth = (method: string) => `${TEST_BASE}/atsapbx.v1.AuthService/${method}`;
+const EXTENSIONS_URL = `${TEST_BASE}/atsapbx.v1.PbxService/ListExtensions`;
+const wireMember = (m: typeof tenantA) => ({ tenantId: m.tenantId, tenantName: m.tenantName, principalId: m.principalId, roles: m.roles });
+const ext = (id: string, number: string, displayName: string) => ({
+  extensionId: id,
+  number,
+  displayName,
+  deviceType: "DEVICE_TYPE_WEBRTC",
+  authUsername: `e_${number}`,
+  registration: "REGISTRATION_STATUS_REGISTERED",
+});
+// ENDS_CALL is the confirmation's meaning: it says the call will end.
+const ENDS_CALL = expect.stringMatching(/end.*call/i);
+
+// Each tenant sees only its own WEBRTC extension: tenant A 1001, tenant B
+// (token tok-b) 3001.
+function rigHandlers() {
+  server.use(
+    http.post(EXTENSIONS_URL, ({ request }) =>
+      HttpResponse.json({
+        extensions: request.headers.get("authorization")?.includes("tok-b") ? [ext("e-3001", "3001", "Globex desk")] : [ext("e-1001", "1001", "Reception")],
+      }),
+    ),
+    http.post(auth("SignOut"), () => {
+      phones.log.push("SignOut");
+      return HttpResponse.json({});
+    }),
+    http.post(auth("RefreshSession"), async ({ request }) => {
+      const body = (await request.json()) as { tenantId?: string };
+      if (body.tenantId === tenantB.tenantId) {
+        return HttpResponse.json({
+          access: { token: "tok-b", tenantId: tenantB.tenantId, principalId: tenantB.principalId, expiresAt: "2030-01-01T00:00:00Z" },
+          memberships: [wireMember(tenantA), wireMember(tenantB)],
+        });
+      }
+      return HttpResponse.json({ code: "unauthenticated", message: "session ended" }, { status: 401 });
+    }),
+  );
+}
+
+// connect1001 registers tenant A's extension 1001 from the Browser phone
+// page and returns the SIP client that did it.
+async function connect1001(user: ReturnType<typeof userEvent.setup>): Promise<Recorded> {
+  const select = await screen.findByLabelText("WEBRTC extension");
+  await within(select).findByRole("option", { name: "1001 · Reception" });
+  await user.type(screen.getByLabelText("SIP password"), "secret");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect(await screen.findByText("Registered as 1001")).toBeInTheDocument();
+  const phone = phones.instances.at(-1);
+  if (!phone) throw new Error("no SIP client was created");
+  return phone;
+}
+
+// settle lets pending promises and requests run without advancing past
+// any two-second timeout.
+async function settle(ms = 50) {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, ms));
+  });
+}
+
+describe("softphone follows the session", () => {
+  it("disconnects the phone when the session signs out", async () => {
+    rigHandlers();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+    const { router, store } = renderApp(routes, "/phone");
+    const phone = await connect1001(user);
+
+    await act(() => router.navigate("/account"));
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(await screen.findByText("You have signed out")).toBeInTheDocument();
+
+    // Hung up, unregistered, and the client no longer holds the password.
+    expect(phone.disconnects).toBe(1);
+    expect(phone.connection).toBeNull();
+    // No call was in progress, so nobody was asked.
+    expect(confirm).not.toHaveBeenCalled();
+
+    // The next person in this browser sees a disconnected phone.
+    act(() => store.set(signedIn()));
+    await act(() => router.navigate("/phone"));
+    expect(await screen.findByLabelText("SIP password")).toHaveValue("");
+    expect(screen.queryByText(/Registered as/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Browser phone" })).toBeInTheDocument();
+  });
+
+  it("awaits the disconnect before the server sign-out, and signs out anyway after 2 s", async () => {
+    rigHandlers();
+    const user = userEvent.setup();
+
+    // 1. The unregister is still in flight: SignOut waits for it.
+    let release!: () => void;
+    const first = renderApp(routes, "/phone");
+    await connect1001(user);
+    await act(() => first.router.navigate("/account"));
+    phones.hold = new Promise<void>((r) => {
+      release = r;
+    });
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    await settle();
+    expect(phones.log).toEqual(["connect", "disconnect"]);
+    act(() => release());
+    expect(await screen.findByText("You have signed out")).toBeInTheDocument();
+    expect(phones.log).toEqual(["connect", "disconnect", "SignOut"]);
+    first.unmount();
+
+    // 2. The unregister never finishes: after 2 s the person is signed
+    // out anyway.
+    phones.log.length = 0;
+    phones.hold = new Promise<void>(() => {});
+    const second = renderApp(routes, "/phone");
+    await connect1001(user);
+    await act(() => second.router.navigate("/account"));
+    const signOut = await screen.findByRole("button", { name: "Sign out" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.click(signOut);
+    await act(() => vi.advanceTimersByTimeAsync(1900));
+    expect(phones.log).toEqual(["connect", "disconnect"]);
+    expect(second.store.get().status).toBe("signed-in");
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    vi.useRealTimers();
+    expect(await screen.findByText("You have signed out")).toBeInTheDocument();
+    expect(phones.log).toEqual(["connect", "disconnect", "SignOut"]);
+  });
+
+  it("disconnects when the tenant changes and shows no extension from the old tenant", async () => {
+    rigHandlers();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+    const { router, store } = renderApp(routes, "/phone", signedIn({ memberships: [tenantA, tenantB] }));
+    const phone = await connect1001(user);
+
+    await user.click(screen.getByRole("link", { name: "Switch tenant" }));
+    await user.click(await screen.findByRole("button", { name: /Globex/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
+    expect(store.get().access?.tenantId).toBe(tenantB.tenantId);
+
+    // Tenant A's registration ended, without asking (no call).
+    await waitFor(() => expect(phone.disconnects).toBe(1));
+    expect(phone.connection).toBeNull();
+    expect(confirm).not.toHaveBeenCalled();
+
+    // In tenant B the phone is disconnected, offers B's extension, and
+    // shows nothing of A's.
+    await act(() => router.navigate("/phone"));
+    const select = await screen.findByLabelText("WEBRTC extension");
+    await within(select).findByRole("option", { name: "3001 · Globex desk" });
+    expect(screen.getByLabelText("SIP password")).toHaveValue("");
+    expect(screen.queryByText(/Registered as/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Browser phone" })).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("1001");
+
+    // It does not reconnect until the person connects again.
+    await settle();
+    expect(phones.instances.reduce((n, p) => n + p.connects, 0)).toBe(1);
+  });
+
+  it("ignores the old tenant's unregister finishing after the phone reconnected in the new tenant", async () => {
+    rigHandlers();
+    const user = userEvent.setup();
+    const { router } = renderApp(routes, "/phone", signedIn({ memberships: [tenantA, tenantB] }));
+    const old = await connect1001(user);
+
+    // Tenant A's unregister is slow to finish.
+    let release!: () => void;
+    phones.hold = new Promise<void>((r) => {
+      release = r;
+    });
+    await user.click(screen.getByRole("link", { name: "Switch tenant" }));
+    await user.click(await screen.findByRole("button", { name: /Globex/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
+    await waitFor(() => expect(old.disconnects).toBe(1));
+
+    // The person connects tenant B's extension before it finishes.
+    await act(() => router.navigate("/phone"));
+    const select = await screen.findByLabelText("WEBRTC extension");
+    await within(select).findByRole("option", { name: "3001 · Globex desk" });
+    await user.type(screen.getByLabelText("SIP password"), "secret");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    expect(await screen.findByText("Registered as 3001")).toBeInTheDocument();
+
+    // Tenant A's unregister completes: tenant B's phone stays registered.
+    act(() => release());
+    await settle();
+    expect(old.connection).toBeNull();
+    expect(screen.getByText("Registered as 3001")).toBeInTheDocument();
+  });
+
+  it("asks before Sign out or Switch tenant ends a call; declining keeps the call and session", async () => {
+    rigHandlers();
+    const user = userEvent.setup();
+    const { router, store } = renderApp(routes, "/phone", signedIn({ memberships: [tenantA, tenantB] }));
+    const phone = await connect1001(user);
+    act(() => phone.delegate.onCall("in-call", "1002"));
+    expect(await screen.findByText("In call with 1002")).toBeInTheDocument();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+
+    // Sign out, declined.
+    await act(() => router.navigate("/account"));
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenLastCalledWith(ENDS_CALL);
+    await settle();
+    expect(phones.log).toEqual(["connect"]);
+    expect(phone.disconnects).toBe(0);
+    expect(store.get().status).toBe("signed-in");
+    expect(router.state.location.pathname).toBe("/account");
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled();
+    expect(screen.getByRole("link", { name: "Phone: in call" })).toBeInTheDocument();
+
+    // Switch tenant, declined.
+    await user.click(screen.getByRole("link", { name: "Switch tenant" }));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(confirm).toHaveBeenLastCalledWith(ENDS_CALL);
+    await settle();
+    expect(router.state.location.pathname).toBe("/account");
+    expect(store.get().access?.tenantId).toBe(tenantA.tenantId);
+    expect(phones.log).toEqual(["connect"]);
+    expect(phone.disconnects).toBe(0);
+    expect(screen.getByRole("link", { name: "Phone: in call" })).toBeInTheDocument();
+
+    // Sign out, accepted: the call ends and the person is signed out.
+    confirm.mockReturnValue(true);
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByText("You have signed out")).toBeInTheDocument();
+    expect(phones.log).toEqual(["connect", "disconnect", "SignOut"]);
+  });
+
+  it("disconnects without asking when the session expires", async () => {
+    rigHandlers();
+    const user = userEvent.setup();
+    const { controller, router } = renderApp(routes, "/phone");
+    const phone = await connect1001(user);
+    act(() => phone.delegate.onCall("in-call", "1002"));
+    expect(await screen.findByText("In call with 1002")).toBeInTheDocument();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+
+    // The server will no longer renew the session.
+    await act(async () => {
+      await controller.refresh();
+    });
+    await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
+
+    await waitFor(() => expect(phone.disconnects).toBe(1));
+    expect(phone.connection).toBeNull();
+    expect(confirm).not.toHaveBeenCalled();
   });
 });

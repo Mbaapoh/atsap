@@ -1,4 +1,4 @@
-import type { RouteObject } from "react-router";
+import { Outlet, type RouteObject } from "react-router";
 import { AccountPage } from "../features/auth/AccountPage";
 import { ForgotPasswordPage } from "../features/auth/ForgotPasswordPage";
 import { GoogleCallbackPage } from "../features/auth/GoogleCallbackPage";
@@ -31,7 +31,12 @@ import { NotFound } from "./NotFound";
 // Sign-in, recovery and Tenant choice sit outside the shell; everything
 // else needs a session with a chosen Tenant. /reset and /invite are the
 // paths of the server's emailed links (LLD-02 §6).
-export const routes: RouteObject[] = [
+//
+// The browser phone's provider wraps the whole tree, under the session
+// provider, so it outlives the RequireSession redirect and the tenant
+// choice and can end the phone when the session or tenant changes
+// (console-review-fixes design 7). SIP.js still loads only on Connect.
+const appRoutes: RouteObject[] = [
   { path: "/sign-in", element: <SignInPage /> },
   { path: "/select-tenant", element: <SelectTenantPage /> },
   { path: "/forgot-password", element: <ForgotPasswordPage /> },
@@ -42,16 +47,14 @@ export const routes: RouteObject[] = [
     element: (
       <RequireSession>
         <CallSessionProvider>
-          <SoftphoneProvider>
-            <AppShell
-              tenant={<TenantIndicator />}
-              licence={<LicenceIndicator />}
-              notice={<SessionExpiryNotice />}
-              callAction={<NewCallAction />}
-              callBar={<CallSessionBar />}
-              phoneAction={<PhoneIndicator />}
-            />
-          </SoftphoneProvider>
+          <AppShell
+            tenant={<TenantIndicator />}
+            licence={<LicenceIndicator />}
+            notice={<SessionExpiryNotice />}
+            callAction={<NewCallAction />}
+            callBar={<CallSessionBar />}
+            phoneAction={<PhoneIndicator />}
+          />
         </CallSessionProvider>
       </RequireSession>
     ),
@@ -110,5 +113,16 @@ export const routes: RouteObject[] = [
       { path: "account", element: <AccountPage /> },
       { path: "*", element: <NotFound /> },
     ],
+  },
+];
+
+export const routes: RouteObject[] = [
+  {
+    element: (
+      <SoftphoneProvider>
+        <Outlet />
+      </SoftphoneProvider>
+    ),
+    children: appRoutes,
   },
 ];

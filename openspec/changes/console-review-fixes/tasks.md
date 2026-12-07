@@ -113,7 +113,7 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
 
 ## 4. Slice: the browser phone follows the session (R7)
 
-- [ ] 4.1 `SoftphoneProvider` disconnects (hang up, unregister, forget
+- [x] 4.1 `SoftphoneProvider` disconnects (hang up, unregister, forget
   the number and password) when the session leaves `signed-in` or the
   tenant changes. Sign-out awaits the disconnect, with a 2 s timeout.
   - C: a fake softphone client sees `disconnect` on sign-out, on
@@ -121,6 +121,11 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
   - C: after the switch, the phone shows no extension.
   - C: during a call, Sign out and Switch tenant ask to confirm;
     declining keeps the call and the session; expiry does not ask.
+  - Proof (2026-12-07): 6 red, then whole console vitest 613/613. The
+    provider now sits above the routes (design 7 amended). Disconnect is
+    idempotent and detaches the old client, and a connect whose scope
+    changes mid-load is abandoned. Each race fix was mutation-checked.
+    code-reviewer approve, then its should-fixes applied.
 - [ ] 4.2 Slice gate.
   - R: extend `browser-phone.rig.spec.ts`: connect, sign out, then check
     that the engine shows no contact for the extension (`ps_contacts`).

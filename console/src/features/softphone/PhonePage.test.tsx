@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -7,6 +7,9 @@ import { ApiProvider } from "../../api/ApiProvider";
 import { createApiClients } from "../../api/clients";
 import { createApiTransport } from "../../api/transport";
 import { ToastProvider } from "../../components/Toast";
+import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
+import { AccountPage } from "../auth/AccountPage";
+import { RequireSession } from "../auth/RequireSession";
 import { SessionContext, SessionController } from "../auth/adapter";
 import { SessionStore } from "../auth/session";
 import { REGISTRAR_URL, server } from "../../test/msw";
@@ -293,4 +296,69 @@ it("maps several TURN URLs and leaves empty credentials unset", async () => {
   await user.click(screen.getByRole("button", { name: "Connect" }));
   await screen.findByText("Registered as 1001");
   expect(fake.connected?.iceServers).toEqual([{ urls: ["turn:one.example:3478", "turns:two.example:5349"] }]);
+});
+
+// identity/sessions "Signing out unregisters the phone" (console-review-fixes
+// 4.1). The provider here sits above the router, so it outlives the
+// sign-out: only following the session can disconnect it, not an unmount.
+it("shows a disconnected phone with no extension to the next person", async () => {
+  const fake = new FakeSoftphone();
+  server.use(
+    extensions([webrtc]),
+    http.post(`${TEST_BASE}/atsapbx.v1.AuthService/SignOut`, () => HttpResponse.json({})),
+  );
+  const store = new SessionStore(signedIn());
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  let controller: SessionController | undefined;
+  const clients = createApiClients(
+    createApiTransport({ baseUrl: TEST_BASE, accessToken: store.accessToken, refresh: () => controller?.refresh() ?? Promise.resolve(false) }),
+  );
+  controller = new SessionController(clients.auth, store, { onScopeChange: () => queryClient.clear() });
+  const router = createMemoryRouter(
+    [
+      { path: "/sign-in", element: <p>Sign-in page</p> },
+      {
+        element: (
+          <RequireSession>
+            <Outlet />
+          </RequireSession>
+        ),
+        children: [
+          { path: "phone", element: <PhonePage /> },
+          { path: "account", element: <AccountPage /> },
+        ],
+      },
+    ],
+    { initialEntries: ["/phone"] },
+  );
+  render(
+    <QueryClientProvider client={queryClient}>
+      <ApiProvider clients={clients}>
+        <SessionContext.Provider value={controller}>
+          <ToastProvider>
+            <SoftphoneProvider client={fake}>
+              <RouterProvider router={router} />
+            </SoftphoneProvider>
+          </ToastProvider>
+        </SessionContext.Provider>
+      </ApiProvider>
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("SIP password"), "secret");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect(await screen.findByText("Registered as 1001")).toBeInTheDocument();
+
+  await act(() => router.navigate("/account"));
+  await user.click(await screen.findByRole("button", { name: "Sign out" }));
+  expect(await screen.findByText("Sign-in page")).toBeInTheDocument();
+  // The client forgot the connection, password included.
+  expect(fake.connected).toBeNull();
+
+  // The next person signs in in the same browser.
+  act(() => store.set(signedIn()));
+  await act(() => router.navigate("/phone"));
+  expect(await screen.findByRole("button", { name: "Connect" })).toBeInTheDocument();
+  expect(screen.getByLabelText("SIP password")).toHaveValue("");
+  expect(screen.queryByText(/Registered as/)).not.toBeInTheDocument();
 });

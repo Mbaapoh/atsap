@@ -4,14 +4,20 @@ import { toApiError } from "../../api/errors";
 import { Alert } from "../../components/Alert";
 import { PageHeader } from "../../components/PageHeader";
 import { TextField } from "../../components/TextField";
+import { callInProgress, useOptionalSoftphone } from "../softphone/SoftphoneProvider";
 import { useSession, useSessionController } from "./adapter";
 import { ChangePasswordForm } from "./ChangePasswordForm";
+
+// DISCONNECT_WAIT bounds how long Sign out waits for the browser phone to
+// unregister before signing out anyway (design 7).
+const DISCONNECT_WAIT = 2000;
 
 // AccountPage: change password and sign out (CONSOLE-DESIGN "Routes").
 // With a must-change password it is the only page the console shows.
 export function AccountPage() {
   const session = useSession();
   const controller = useSessionController();
+  const phone = useOptionalSoftphone();
   const [busy, setBusy] = useState(false);
   const [params] = useSearchParams();
   const [linkPassword, setLinkPassword] = useState("");
@@ -27,6 +33,25 @@ export function AccountPage() {
       setLinkFailure(toApiError(err).kind === "unauthenticated" ? "That password is not correct." : toApiError(err).message);
       setLinking(false);
     }
+  }
+
+  // onSignOut ends the browser phone first, so its unregister leaves while
+  // the session still allows the WebSocket, then signs out even if the
+  // unregister has not finished within DISCONNECT_WAIT.
+  async function onSignOut() {
+    if (phone && callInProgress(phone.call) && !window.confirm("Signing out will end your call. Sign out anyway?")) return;
+    setBusy(true);
+    if (phone) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        phone.disconnect().catch(() => undefined),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, DISCONNECT_WAIT);
+        }),
+      ]);
+      clearTimeout(timer);
+    }
+    await controller.signOut().catch(() => undefined);
   }
 
   return (
@@ -64,10 +89,7 @@ export function AccountPage() {
             type="button"
             className="button"
             disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              void controller.signOut().catch(() => undefined);
-            }}
+            onClick={() => void onSignOut()}
           >
             Sign out
           </button>
