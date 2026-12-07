@@ -147,12 +147,18 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
     `report.export` audit entry). The table covers all 16 reasons the
     server writes. Call history's reasons are a follow-up (design 8).
     code-reviewer approve.
-- [ ] 5.2 Proof for extension ownership.
+- [x] 5.2 Proof for extension ownership.
   - Defect found by the rig spec (2026-12-07): `toProtoExtension` sends
     the all-zeros UUID as `assignedPrincipalId` for an unowned extension,
     so the row reads "Unassigned" but offers "Change owner…". Fix: send
     an empty value. U/W: the rpc test shows an unassigned extension
     carries no `assignedPrincipalId`.
+  - Proof (2026-12-07): the Go unit and W tests went red (zeros UUID),
+    then green. make lint 0, make test ok, pbx integration on
+    `atsapbx_test` ok. With the fix on the rig: B `ownership.spec.ts` 1/1
+    and R `ownership.rig.spec.ts` 1/1 (assign, reload, unassign, both
+    audit entries). This matches the proto contract ("empty when the
+    extension has no owner", D-65). code-reviewer approve.
   - R: `ownership.rig.spec.ts` assigns an extension to a user, sees
     "Assigned to", unassigns it, and checks the audit entry.
   - B: a mocked spec covers the assign dialog.

@@ -608,18 +608,24 @@ func mapErr(err error) error {
 }
 
 func toProtoExtension(v ports.ExtensionView) *atsapbxv1.Extension {
-	return &atsapbxv1.Extension{
+	out := &atsapbxv1.Extension{
 		ExtensionId:            v.ID.String(),
 		Number:                 v.Number,
 		DisplayName:            v.DisplayName,
 		AuthUsername:           v.AuthUsername,
 		DeviceType:             deviceTypeToProto(v.DeviceType),
 		OutboundClass:          outboundToProto(v.Outbound),
-		AssignedPrincipalId:    v.AssignedPrincipalID.String(),
 		AssignedPrincipalName:  v.AssignedPrincipalName,
 		AssignedPrincipalEmail: v.AssignedPrincipalEmail,
 		Registration:           registrationToProto(v.Registration),
 	}
+	// An unowned extension carries no owner on the wire: the zero
+	// PrincipalID would stringify to the all-zeros UUID, which a client
+	// reads as an owner (console-review-fixes 5.2).
+	if !v.AssignedPrincipalID.IsZero() {
+		out.AssignedPrincipalId = v.AssignedPrincipalID.String()
+	}
+	return out
 }
 
 // deviceTypeFromProto maps the wire enum onto the domain type. An
