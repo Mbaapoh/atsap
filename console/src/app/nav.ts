@@ -5,6 +5,9 @@
 export interface NavItem {
   path: string;
   label: string;
+  // adminOnly hides the entry from members who cannot administer the tenant
+  // (console-review-fixes design decision 6).
+  adminOnly?: boolean;
 }
 
 export const primaryNav: NavItem[] = [
@@ -12,7 +15,7 @@ export const primaryNav: NavItem[] = [
   { path: "/users", label: "Users" },
   { path: "/extensions", label: "Extensions" },
   { path: "/trunks", label: "Trunks & routes" },
-  { path: "/flows", label: "Call flows" },
+  { path: "/flows", label: "Call flows", adminOnly: true },
   { path: "/calls", label: "Call history" },
   { path: "/reports", label: "Reports" },
 ];

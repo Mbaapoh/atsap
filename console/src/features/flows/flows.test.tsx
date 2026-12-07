@@ -270,7 +270,7 @@ describe("rollback is confirmed", () => {
   });
 });
 
-describe("flow defaults and read-only", () => {
+describe("flow defaults", () => {
   it("renders a flow without config and a version without a date", async () => {
     server.use(
       http.post(BASE + "ListFlows", () => HttpResponse.json({ flows: [{ flowId: "f2", number: "4422", name: "Bare", activeVersion: 1 }] })),
@@ -286,15 +286,28 @@ describe("flow defaults and read-only", () => {
     const versions = within(await screen.findByRole("dialog", { name: "Versions of Bare" }));
     expect(await versions.findByRole("row", { name: /v1/ })).toHaveTextContent("—");
   });
+});
 
-  it("is read-only for an agent", async () => {
+// Requirement "Call flows are offered to administrators only" (pbx-core/call-flows,
+// console-review-fixes task 2.3, design 6).
+describe("call flows are an administrator screen", () => {
+  // Scenario: "A non-administrator opening the address is told why".
+  it("tells an agent at /flows that administrator rights are needed and sends no flow or holiday request", async () => {
+    let flowCalls = 0;
+    let holidayCalls = 0;
     server.use(
-      http.post(BASE + "ListFlows", () => HttpResponse.json({ flows: [flow] })),
-      http.post(BASE + "ListHolidays", () => HttpResponse.json({ holidays: [] })),
+      http.post(BASE + "ListFlows", () => { flowCalls++; return HttpResponse.json({ flows: [flow] }); }),
+      http.post(BASE + "ListHolidays", () => { holidayCalls++; return HttpResponse.json({ holidays: [] }); }),
       http.post(EXT_URL, () => HttpResponse.json({ extensions: [] })),
     );
     renderApp(routes, "/flows", signedIn({ memberships: [{ ...tenantA, roles: ["AGENT"] }] }));
-    await screen.findByRole("row", { name: /4420/ });
+    expect(await screen.findByRole("heading", { level: 1, name: "Call flows" })).toBeInTheDocument();
+    expect(await screen.findByText(/managing call flows needs administrator rights/i)).toBeInTheDocument();
+    // Give any query a chance to fire before counting.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(flowCalls).toBe(0);
+    expect(holidayCalls).toBe(0);
+    expect(screen.queryByRole("row", { name: /4420/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add flow" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Publish…" })).not.toBeInTheDocument();
   });

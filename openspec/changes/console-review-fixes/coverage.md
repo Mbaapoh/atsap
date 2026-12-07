@@ -181,7 +181,17 @@ Run 2026-12-07, against the rig app rebuilt with the 1.3a fix.
 
 ### Slice 2 gate (task 2.3): Call flows input safety
 
-_Not run yet._
+Run 2026-12-07.
+- C: app and flows vitest 57/57; oxlint and tsc clean.
+- B: `npx playwright test --project=e2e e2e/flows.spec.ts --workers=1` →
+  7 passed (agent nav, the agent at /flows, malformed menu, rollback
+  declined and accepted).
+- R: `npx playwright test --project=integration e2e/flows.rig.spec.ts
+  --workers=1` → 3 passed (holiday add and remove included).
+- Full I: there was no Go change in slice 2, so the slice-1 run stands
+  (40 packages ok).
+- Code review: 2.3 approve. The menu and rollback tasks 2.1 and 2.2 were
+  reviewed separately.
 
 ### Slice 3 gate (task 3.2): Outbound protection in currency units
 

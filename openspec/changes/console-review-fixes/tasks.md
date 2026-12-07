@@ -81,7 +81,7 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
     the flow and version; a refusal is focused inside the Versions
     dialog; its buttons are disabled while a rollback runs.
     code-reviewer approve.
-- [ ] 2.3 Call flows is an administrator screen (design 6): the nav entry
+- [x] 2.3 Call flows is an administrator screen (design 6): the nav entry
   is hidden from non-administrators, and /flows shows "needs
   administrator rights" without sending flow or holiday requests.
   - C: an agent sees no Call flows nav entry; an agent at /flows sees the

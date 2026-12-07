@@ -140,3 +140,45 @@ test("call flows: the server's refusal of a menu without a prompt shows in the d
   // Nothing was published.
   expect((await flow.versions()).map((v) => v.version)).toEqual([1]);
 });
+
+// console-review-fixes slice 2 gate (R6): pbx-core/call-flows "Call flows
+// are offered to administrators only" — the administrator keeps the
+// holiday controls, against the real API. ListHolidays is the evidence.
+test("call flows: an administrator adds and removes a holiday", async ({ page, request }) => {
+  user = seedUser(["Acme"]);
+  const tenantId = user.tenants[0]!.id;
+  const signedIn = await request.post("/atsapbx.v1.AuthService/SignIn", { data: { email: user.email, password: FIXTURE_PASSWORD } });
+  expect(signedIn.status()).toBe(200);
+  const token = ((await signedIn.json()) as { access: { token: string } }).access.token;
+  const call = (rpc: string, data: Record<string, unknown>) =>
+    request.post(`/atsapbx.v1.PbxService/${rpc}`, { data: { tenantId, ...data }, headers: { Authorization: `Bearer ${token}` } });
+  const holidays = async () => {
+    const res = await call("ListHolidays", {});
+    expect(res.status()).toBe(200);
+    return ((await res.json()) as { holidays?: { day: string; name: string }[] }).holidays ?? [];
+  };
+  const day = "2031-12-25";
+  const name = `Rig holiday ${String(Date.now()).slice(-6)}`;
+  teardown = async () => {
+    if ((await holidays()).some((h) => h.day === day)) await call("DeleteHoliday", { day });
+  };
+
+  await signIn(page, user.email);
+  await page.goto("/flows");
+  const section = page.getByRole("region", { name: "Holidays" });
+  await expect(section.getByText("No holidays.").or(section.getByRole("button", { name: "Add holiday" }))).toBeVisible();
+  await section.getByLabel("Day").fill(day);
+  await section.getByLabel("Name").fill(name);
+  const added = page.waitForResponse("**/atsapbx.v1.PbxService/AddHoliday");
+  await section.getByRole("button", { name: "Add holiday" }).click();
+  expect((await added).status()).toBe(200);
+  const row = section.getByRole("table", { name: "Holidays" }).getByRole("row", { name: new RegExp(day) });
+  await expect(row).toContainText(name);
+  expect(await holidays()).toEqual([{ day, name }]);
+
+  const removed = page.waitForResponse("**/atsapbx.v1.PbxService/DeleteHoliday");
+  await row.getByRole("button", { name: "Remove" }).click();
+  expect((await removed).status()).toBe(200);
+  await expect(row).toHaveCount(0);
+  expect(await holidays()).toEqual([]);
+});

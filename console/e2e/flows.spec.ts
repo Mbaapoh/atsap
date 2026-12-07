@@ -138,3 +138,134 @@ test("call flows: a refused publish is announced inside the dialog", async ({ pa
   await expect(row).toContainText("v1");
   expect(publishes).toBe(1);
 });
+
+// console-review-fixes slice 2 (R7): pbx-core/call-flows "Call flows are
+// offered to administrators only", "Malformed menu entries are refused,
+// never dropped" and "Rolling back a flow is confirmed".
+
+test("call flows: an agent is not offered Call flows", async ({ page }) => {
+  await mockSession(page, ["AGENT"]);
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav.getByRole("link", { name: "Call history" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Call flows" })).toHaveCount(0);
+});
+
+test("call flows: an agent at /flows is told administrator rights are needed", async ({ page }) => {
+  await mockSession(page, ["AGENT"]);
+  const sent: string[] = [];
+  page.on("request", (req) => {
+    const rpc = /PbxService\/(ListFlows|ListHolidays|ListFlowVersions)$/.exec(req.url());
+    if (rpc) sent.push(rpc[1]!);
+  });
+  await page.route("**/atsapbx.v1.PbxService/ListFlows", (r) => r.fulfill(json({ flows: [menuFlow] })));
+  await page.route("**/atsapbx.v1.PbxService/ListHolidays", (r) => r.fulfill(json({ holidays: [] })));
+
+  await page.goto("/flows");
+  await expect(page.getByRole("heading", { level: 1, name: "Call flows" })).toBeVisible();
+  await expect(page.getByText("Managing call flows needs administrator rights.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add flow" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Holidays" })).toHaveCount(0);
+  await page.waitForLoadState("networkidle");
+  expect(sent).toEqual([]);
+});
+
+test("call flows: a malformed menu entry is named and nothing is sent", async ({ page }) => {
+  await mockFlows(page, [menuFlow]);
+  let publishes = 0;
+  await page.route("**/atsapbx.v1.PbxService/PublishFlow", (r) => {
+    publishes += 1;
+    return r.fulfill(json({ flow: { ...menuFlow, activeVersion: 2 } }));
+  });
+
+  await page.goto("/flows");
+  const row = page.getByRole("table", { name: "Call flows of this tenant" }).getByRole("row", { name: /4420/ });
+  await expect(row).toContainText("1001");
+  await row.getByRole("button", { name: "Publish…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Publish Main line" });
+  const menu = dialog.getByLabel("Menu (digit=extension, comma-separated)");
+
+  // An unknown extension is named.
+  await menu.fill("1=1001, 2=9999");
+  await dialog.getByRole("button", { name: "Publish version" }).click();
+  await expect(menu).toHaveAccessibleDescription(/Menu entry "2=9999" names no extension of this tenant\./);
+  await expect(menu).toHaveAttribute("aria-invalid", "true");
+  await expect(menu).toBeFocused();
+  await expect(menu).toHaveValue("1=1001, 2=9999");
+
+  // A repeated digit is named.
+  await menu.fill("1=1001, 1=1002");
+  await dialog.getByRole("button", { name: "Publish version" }).click();
+  await expect(menu).toHaveAccessibleDescription(/Digit 1 is used more than once in the menu\./);
+  await expect(menu).toBeFocused();
+  await expect(menu).toHaveValue("1=1001, 1=1002");
+
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(row).toContainText("v1");
+  expect(publishes).toBe(0);
+});
+
+// mockVersions answers ListFlowVersions with v1 and v2 of the flow, and
+// counts RollbackFlow calls, moving the held flow to the rolled-back version.
+async function mockVersions(page: Page, flows: FlowWire[]) {
+  const rollbacks: { flowId: string; version: number }[] = [];
+  await page.route("**/atsapbx.v1.PbxService/ListFlowVersions", (r) =>
+    r.fulfill(json({ versions: [
+      { version: 1, config: menuFlow.config, publishedAt: "2026-12-01T10:00:00Z" },
+      { version: 2, config: menuFlow.config, publishedAt: "2026-12-02T10:00:00Z" },
+    ] })),
+  );
+  await page.route("**/atsapbx.v1.PbxService/RollbackFlow", (r) => {
+    const body = r.request().postDataJSON() as { flowId: string; version: number };
+    rollbacks.push(body);
+    flows[0] = { ...flows[0]!, activeVersion: body.version };
+    return r.fulfill(json({ flow: flows[0] }));
+  });
+  return rollbacks;
+}
+
+test("call flows: rollback asks first, and declining sends nothing", async ({ page }) => {
+  const flows: FlowWire[] = [{ ...menuFlow, activeVersion: 2 }];
+  await mockFlows(page, flows);
+  const rollbacks = await mockVersions(page, flows);
+
+  await page.goto("/flows");
+  const row = page.getByRole("table", { name: "Call flows of this tenant" }).getByRole("row", { name: /4420/ });
+  await expect(row).toContainText("v2");
+  await row.getByRole("button", { name: "Versions" }).click();
+  const dialog = page.getByRole("dialog", { name: "Versions of Main line" });
+  const v1 = dialog.getByRole("row", { name: /v1/ });
+
+  let asked = "";
+  page.once("dialog", (d) => { asked = d.message(); void d.dismiss(); });
+  await v1.getByRole("button", { name: "Roll back" }).click();
+  await expect.poll(() => asked).toContain("Roll back Main line to v1?");
+
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(row).toContainText("v2");
+  expect(rollbacks).toEqual([]);
+});
+
+test("call flows: an accepted rollback names the flow and version", async ({ page }) => {
+  const flows: FlowWire[] = [{ ...menuFlow, activeVersion: 2 }];
+  await mockFlows(page, flows);
+  const rollbacks = await mockVersions(page, flows);
+
+  await page.goto("/flows");
+  const row = page.getByRole("table", { name: "Call flows of this tenant" }).getByRole("row", { name: /4420/ });
+  await expect(row).toContainText("v2");
+  await row.getByRole("button", { name: "Versions" }).click();
+  const dialog = page.getByRole("dialog", { name: "Versions of Main line" });
+
+  let asked = "";
+  page.once("dialog", (d) => { asked = d.message(); void d.accept(); });
+  await dialog.getByRole("row", { name: /v1/ }).getByRole("button", { name: "Roll back" }).click();
+  await expect(dialog).toBeHidden();
+  expect(asked).toBe("Roll back Main line to v1? Calls to its DID use v1 straight away.");
+  expect(rollbacks).toEqual([{ tenantId: "11111111-1111-4111-8111-111111111111", flowId: "f1", version: 1 }]);
+  await expect(page.getByRole("status", { name: "Notifications" })).toContainText("Call flow Main line rolled back to v1.");
+  await expect(row).toContainText("v1");
+});

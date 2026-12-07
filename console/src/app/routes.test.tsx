@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { primaryNav } from "./nav";
 import { routes } from "./routes";
 import type { SessionState } from "../features/auth/session";
-import { renderApp } from "../test/session";
+import { renderApp, signedIn, tenantA } from "../test/session";
 import { initialSession } from "../features/auth/session";
 
 function renderAt(path: string, state?: SessionState) {
@@ -48,6 +48,19 @@ describe("Phase A route tree", () => {
     for (const dormant of ["Licence", "Queues", "Voicemail", "Recordings", "Agents", "Google"]) {
       expect(nav).not.toHaveTextContent(dormant);
     }
+  });
+
+  // Scenario: "A non-administrator is not offered Call flows" (pbx-core/call-flows,
+  // console-review-fixes task 2.3, design 6).
+  it.each(["AGENT", "SUPERVISOR"])("hides Call flows from a %s", async (role) => {
+    renderApp(routes, "/", signedIn({ memberships: [{ ...tenantA, roles: [role] }] }));
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Call history" })).toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "Call flows" })).not.toBeInTheDocument();
+    // The small-screen drawer shares NavLinks and must agree.
+    await userEvent.setup().click(screen.getByRole("button", { name: "Open navigation" }));
+    const drawer = screen.getByRole("dialog", { name: "AtsaPBX" });
+    expect(within(drawer).queryByRole("link", { name: "Call flows" })).not.toBeInTheDocument();
   });
 
   it("moves focus to the new page heading and announces it after navigation", async () => {

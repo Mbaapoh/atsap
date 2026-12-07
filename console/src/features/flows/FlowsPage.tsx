@@ -19,11 +19,26 @@ function minutes(v: string): number {
   const [h, m] = v.split(":").map(Number);
   return (h || 0) * 60 + (m || 0);
 }
+const pageDescription = "A DID enters a flow; open/closed destinations follow UTC business hours and holidays.";
+
+// Call flows are offered to administrators only (console-review-fixes design
+// decision 6). Anyone else reaching /flows is told why, and no flow or holiday
+// request is sent: the queries live in FlowsAdmin, which is never mounted.
 export function FlowsPage() {
+  const { canAdminister } = usePermissions();
+  if (canAdminister) return <FlowsAdmin />;
+  return (
+    <section className="page" aria-labelledby="page-title">
+      <PageHeader title="Call flows" description={pageDescription} />
+      <p>Managing call flows needs administrator rights. Ask a tenant administrator to change routing.</p>
+    </section>
+  );
+}
+
+function FlowsAdmin() {
   const flows = useFlows();
   const holidays = useHolidays();
   const extensions = useExtensionDirectory();
-  const { canAdminister } = usePermissions();
   const { create, publish, rollback, remove } = useFlowChanges();
   const holiday = useHolidayChanges();
   const toast = useToast();
@@ -100,8 +115,8 @@ export function FlowsPage() {
     <section className="page" aria-labelledby="page-title">
       <PageHeader
         title="Call flows"
-        description="A DID enters a flow; open/closed destinations follow UTC business hours and holidays."
-        action={canAdminister ? <button type="button" className="button button-primary" onClick={() => { setDialogError(null); setAdding(true); }} disabled={!directoryReady}>Add flow</button> : undefined}
+        description={pageDescription}
+        action={<button type="button" className="button button-primary" onClick={() => { setDialogError(null); setAdding(true); }} disabled={!directoryReady}>Add flow</button>}
       />
       {failure ? <Alert tone="danger" title={failure} /> : null}
       {flows.isPending ? <p role="status">Loading call flows…</p> : null}
@@ -115,13 +130,13 @@ export function FlowsPage() {
           columns={columns}
           rows={flows.data}
           rowKey={(f) => f.id}
-          rowActions={canAdminister ? (f) => (
+          rowActions={(f) => (
             <div className="row-actions">
               <button type="button" className="button" onClick={() => { setDialogError(null); setEditing(f); }} disabled={busy || !directoryReady}>Publish…</button>
               <button type="button" className="button" onClick={() => { setVersionsError(null); setVersionsFor(f); }} disabled={busy}>Versions</button>
               <button type="button" className="button button-danger" onClick={() => void onDelete(f)} disabled={busy}>Delete</button>
             </div>
-          ) : undefined}
+          )}
           empty={<p>No call flows yet.</p>}
         />
       ) : null}
@@ -166,9 +181,9 @@ export function FlowsPage() {
           <DataTable caption="Holidays" captionHidden columns={[
             { key: "day", header: "Day", render: (h) => h.day },
             { key: "name", header: "Name", render: (h) => h.name || "—" },
-          ]} rows={holidays.data} rowKey={(h) => h.day} rowActions={canAdminister ? (h) => (
+          ]} rows={holidays.data} rowKey={(h) => h.day} rowActions={(h) => (
             <button type="button" className="button" onClick={() => void holiday.remove(h.day).catch((err: unknown) => pageFailure(err))} disabled={busy}>Remove</button>
-          ) : undefined} empty={<p>No holidays.</p>} />
+          )} empty={<p>No holidays.</p>} />
         ) : null}
       </section>
     </section>
