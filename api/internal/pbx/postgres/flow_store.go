@@ -155,7 +155,7 @@ func (s *FlowStore) Rollback(ctx context.Context, tx pgx.Tx, tenantID shareddoma
 }
 
 func (s *FlowStore) Versions(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID) ([]ports.FlowVersionView, error) {
-	rows, err := tx.Query(ctx, `SELECT version, open_extension_id, closed_extension_id, business_start_minute, business_end_minute, prompt, published_at, published_by
+	rows, err := tx.Query(ctx, `SELECT `+flowVersionColumns+`
 		FROM ivr_flow_versions WHERE tenant_id=$1 AND flow_id=$2 ORDER BY version DESC`, tenantID.String(), id.String())
 	if err != nil {
 		return nil, err
@@ -218,8 +218,7 @@ func (s *FlowStore) IsHoliday(ctx context.Context, tx pgx.Tx, tenantID shareddom
 }
 
 func (s *FlowStore) version(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID, version int) (domain.FlowVersion, error) {
-	row := tx.QueryRow(ctx, `SELECT version, open_extension_id, closed_extension_id, business_start_minute, business_end_minute, prompt,
-		menu, menu_timeout_seconds, no_input_extension_id, invalid_extension_id, published_at, published_by
+	row := tx.QueryRow(ctx, `SELECT `+flowVersionColumns+`
 		FROM ivr_flow_versions WHERE tenant_id=$1 AND flow_id=$2 AND version=$3`, tenantID.String(), id.String(), version)
 	vv, err := scanVersion(row)
 	if err != nil {
@@ -230,6 +229,11 @@ func (s *FlowStore) version(ctx context.Context, tx pgx.Tx, tenantID shareddomai
 	}
 	return domain.FlowVersion{FlowID: id, Version: vv.Version, Config: vv.Config, PublishedAt: vv.PublishedAt, PublishedBy: vv.PublishedBy}, nil
 }
+
+// flowVersionColumns is the column list scanVersion reads, in scan order.
+// Every query that feeds scanVersion selects exactly these columns.
+const flowVersionColumns = `version, open_extension_id, closed_extension_id, business_start_minute, business_end_minute, prompt,
+	menu, menu_timeout_seconds, no_input_extension_id, invalid_extension_id, published_at, published_by`
 
 func scanVersion(row pgx.Row) (ports.FlowVersionView, error) {
 	var (
