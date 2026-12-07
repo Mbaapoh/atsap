@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { FIXTURE_PASSWORD, rigAvailable, seedUser, signIn, type RigUser } from "./support/rig";
+import { engineContacts, FIXTURE_PASSWORD, rigAvailable, seedUser, signIn, type RigUser } from "./support/rig";
 
 // console-browser-phone: two real browsers register WEBRTC extensions over
 // the rig's WebSocket transport and call each other. Audio is not measured
@@ -33,6 +33,16 @@ async function apiToken(request: APIRequestContext, email: string): Promise<stri
   return ((await res.json()) as { access: { token: string } }).access.token;
 }
 
+// apiTokenIn signs a person with several memberships in and chooses the
+// tenant: SignIn issues no access token until RefreshSession names one.
+async function apiTokenIn(request: APIRequestContext, email: string, tenantId: string): Promise<string> {
+  const signedIn = await request.post("/atsapbx.v1.AuthService/SignIn", { data: { email, password: FIXTURE_PASSWORD } });
+  expect(signedIn.status()).toBe(200);
+  const res = await request.post("/atsapbx.v1.AuthService/RefreshSession", { data: { tenantId } });
+  expect(res.status()).toBe(200);
+  return ((await res.json()) as { access: { token: string } }).access.token;
+}
+
 interface WebRTC {
   id: string;
   number: string;
@@ -50,8 +60,18 @@ async function createWebRTC(request: APIRequestContext, token: string, tenantId:
   return { id: body.extension.extensionId, number: body.extension.number, name: body.extension.displayName, secret: body.secret };
 }
 
+// endpointId is the engine endpoint id of an extension ("e_" + its UUID's
+// hex), as pbx/domain derives it.
+function endpointId(ext: WebRTC): string {
+  return `e_${ext.id.replace(/-/g, "")}`;
+}
+
 async function connect(page: Page, email: string, ext: WebRTC) {
   await signIn(page, email);
+  await registerOnPhonePage(page, ext);
+}
+
+async function registerOnPhonePage(page: Page, ext: WebRTC) {
   await page.goto("/phone");
   const select = page.getByLabel("WEBRTC extension");
   await expect(select.locator("option", { hasText: ext.number })).toHaveCount(1);
@@ -71,7 +91,7 @@ test("browser phone: two WEBRTC extensions register, call, answer and hang up", 
   const b = await createWebRTC(request, token, tenantId, `82${stamp}`, "Browser B");
   teardown = async () => {
     for (const id of [a.id, b.id]) {
-      await request.post("/atsapbx.v1/PbxService/DeleteExtension", { data: { tenantId, extensionId: id }, headers: { Authorization: `Bearer ${token}` } });
+      await request.post("/atsapbx.v1.PbxService/DeleteExtension", { data: { tenantId, extensionId: id }, headers: { Authorization: `Bearer ${token}` } });
     }
   };
 
@@ -107,4 +127,68 @@ test("browser phone: two WEBRTC extensions register, call, answer and hang up", 
   } finally {
     await contextB.close();
   }
+});
+
+// console-review-fixes 4.2 (R7, HLD-19 §6): the browser phone ends with the
+// session or the tenant. The phone registers over the rig's WebSocket
+// transport (SIP_WEBRTC_URL), never UDP 5070/5071. The engine's contact
+// row is the proof: it exists while registered and is gone once the
+// console unregisters. A contact that outlived the session would expire
+// only after the registration interval, far beyond the poll below.
+
+test("browser phone: signing out unregisters, and the engine holds no contact", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  user = seedUser(["Acme"]);
+  const tenantId = user.tenants[0]!.id;
+  const token = await apiToken(request, user.email);
+  const a = await createWebRTC(request, token, tenantId, `83${String(Date.now()).slice(-4)}`, "Browser A");
+  teardown = async () => {
+    await request.post("/atsapbx.v1.PbxService/DeleteExtension", { data: { tenantId, extensionId: a.id }, headers: { Authorization: `Bearer ${token}` } });
+  };
+
+  await connect(page, user.email, a);
+  await expect.poll(() => engineContacts(endpointId(a)).length, { timeout: 10_000 }).toBe(1);
+
+  await page.getByRole("link", { name: "Account" }).first().click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+
+  await expect.poll(() => engineContacts(endpointId(a)), { timeout: 10_000 }).toEqual([]);
+});
+
+test("browser phone: switching tenant disconnects, and the engine holds no contact", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  user = seedUser(["Acme", "Globex"]);
+  const [acme, globex] = user.tenants;
+  const token = await apiTokenIn(request, user.email, acme!.id);
+  const a = await createWebRTC(request, token, acme!.id, `84${String(Date.now()).slice(-4)}`, "Acme phone");
+  teardown = async () => {
+    await request.post("/atsapbx.v1.PbxService/DeleteExtension", { data: { tenantId: acme!.id, extensionId: a.id }, headers: { Authorization: `Bearer ${token}` } });
+  };
+
+  // Two memberships: sign-in lands on the Tenant choice, not the overview.
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill(user.email);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Choose a tenant" })).toBeVisible();
+  await page.getByRole("button", { name: new RegExp(acme!.name) }).click();
+  await expect(page.locator(".tenant-indicator")).toContainText(acme!.name);
+
+  await registerOnPhonePage(page, a);
+  await expect.poll(() => engineContacts(endpointId(a)).length, { timeout: 10_000 }).toBe(1);
+
+  await page.getByRole("link", { name: "Switch tenant" }).click();
+  await page.getByRole("button", { name: new RegExp(globex!.name) }).click();
+  await expect(page.locator(".tenant-indicator")).toContainText(globex!.name);
+
+  await expect.poll(() => engineContacts(endpointId(a)), { timeout: 10_000 }).toEqual([]);
+
+  // The next tenant's phone page offers nothing from the old one.
+  await page.goto("/phone");
+  await expect(page.getByRole("heading", { level: 1, name: "Browser phone" })).toBeVisible();
+  await expect(page.getByText(`Registered as ${a.number}`)).toHaveCount(0);
+  await expect(page.getByText("No WEBRTC extension yet")).toBeVisible();
+  await expect(page.getByLabel("WEBRTC extension").locator("option", { hasText: a.number })).toHaveCount(0);
 });

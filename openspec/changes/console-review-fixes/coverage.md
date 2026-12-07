@@ -209,7 +209,27 @@ Run 2026-12-07.
 
 ### Slice 4 gate (task 4.2): the browser phone follows the session
 
-_Not run yet._
+Run 2026-12-07.
+- C: the 4.1 proof stands (the whole console vitest run, 613/613).
+- R: `npx playwright test --project=integration
+  e2e/browser-phone.rig.spec.ts --workers=1` → 3 passed (the existing
+  call test plus both new tests). Each new test first waits for exactly
+  one `ps_contacts` row for the endpoint, then for none after Sign out or
+  Switch tenant. After the switch, the phone page shows "No WEBRTC
+  extension yet" and no Acme number. The new read-only helper is
+  `engineContacts(endpointId)` in `e2e/support/rig.ts`.
+- Control (a throwaway spec, since deleted): with no sign-out, the
+  contact was still there after 11 s, so the 10 s empty poll measures the
+  disconnect and not the registration expiring. The contact URI carries
+  `transport=ws`, and the owner's 1000/1001 contacts on 5070 were not
+  touched. No UDP 5070/5071 was used.
+- Typecheck and `oxlint --type-aware --deny-warnings src e2e` are clean.
+- Full I: there was no Go change in slice 4, so the slice-1 run stands.
+- Found: the older call test's teardown posts to
+  `/atsapbx.v1/PbxService/DeleteExtension` (a slash where the dot should
+  be), so its two extensions are never deleted through the API. The
+  orphan `e_` rows in `ps_endpoints` rose from 11 to 13 in one run. This
+  is a test bug, not a product bug, and is left for the main session.
 
 ### Slice 5 gate (tasks 5.1–5.3): Reports, ownership and Google proof
 

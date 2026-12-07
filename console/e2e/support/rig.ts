@@ -179,6 +179,16 @@ export function engineCredential(endpointId: string): string {
   return psql(`SELECT COALESCE(md5_cred, '') FROM ps_auths WHERE id = '${endpointId}';`).trim();
 }
 
+// engineContacts lists the contact URIs Asterisk holds for an endpoint id
+// (ps_contacts), so a spec can prove a device registered, or that it
+// unregistered and the engine forgot it. Read-only.
+export function engineContacts(endpointId: string): string[] {
+  return psql(`SELECT uri FROM ps_contacts WHERE endpoint = '${endpointId}' ORDER BY uri;`)
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l !== "");
+}
+
 // seedContact makes the platform observe an extension as registered: the
 // engine's realtime contact row is what RegistrationStatus reads. The
 // contact points nowhere, so a call to it rings until the test ends it.

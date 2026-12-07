@@ -126,7 +126,7 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
     idempotent and detaches the old client, and a connect whose scope
     changes mid-load is abandoned. Each race fix was mutation-checked.
     code-reviewer approve, then its should-fixes applied.
-- [ ] 4.2 Slice gate.
+- [x] 4.2 Slice gate.
   - R: extend `browser-phone.rig.spec.ts`: connect, sign out, then check
     that the engine shows no contact for the extension (`ps_contacts`).
   - **Needs owner consent** only if the spec binds UDP 5070/5071. It
