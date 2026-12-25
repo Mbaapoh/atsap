@@ -312,3 +312,69 @@ e2e `placement_test.go` proves it). The script now creates the UAT
 extension as `OUTBOUND_CLASS_INTERNATIONAL`, and the rerun passes. No
 lower-tier test is missing: the classifier and the refusal are already
 proven by U, W and E tests.
+
+### Re-run 2026-12-25, part A (console tiers)
+
+After F1 (seed rotated, licensing-daily-confirmation worker live, rig
+licence Valid) and F2 (react-router 8.5.5, vite 8.3.7, Go 1.26.12).
+Node 24.21.0; recipes' underlying commands run directly; Playwright with
+`--workers=1`; sequential. baresip was not running (`pgrep -x baresip`
+empty), so nothing was stopped.
+
+| Command | Result (verbatim) |
+|---|---|
+| `make rig-restore` (recipe run directly) | `Objects found: 9` (exit 0) |
+| console lint (`npm run lint`) | `oxlint --type-aware --deny-warnings src e2e` exit 0, no findings |
+| `make console-test` (C) | typecheck exit 0; `Test Files  38 passed (38)`, `Tests  617 passed (617)`; coverage Statements 97.18%, Branches 90.14%, Functions 98.94%, Lines 98.33% (exit 0) |
+| `make console-e2e` (B) | `51 passed (1.2m)` |
+| `make console-integration` (R, rig) | `36 passed (1.8m)` |
+| `make console-uat` | `3 passed (29.0s)` |
+| `make console-audit` | `found 0 vulnerabilities` |
+| `make secrets` | `no leaks found` |
+
+Part A verdict: green. F1 and F2 no longer block the console tiers.
+
+### Re-run 2026-12-25, part B (Go, phones, gate, specs)
+
+Sequential, after part A. Go 1.26.12 (GOROOT unset), Node 24.21.0.
+`pgrep -x baresip` was empty and nothing held UDP 5070/5071, so the
+owner's phones were not running; nothing was stopped or started.
+
+| Command | Result (verbatim) |
+|---|---|
+| `make rig-restore` (recipe run directly) | `Objects found: 9` (exit 0) |
+| Go e2e `go test -tags e2e -count=1 -p 1 ./...` | exit 0; 35 packages `ok`, incl. `ok  atsap-api/internal/pbx/e2e 152.204s`, `ok  atsap-api/internal/telephony/e2e 5.582s`, `ok  atsap-api/internal/identity/e2e 1.502s`; no FAIL |
+| `make uat-auto` | `UAT-AUTO: PASS: automated UAT green — signaling, records, events, and bidirectional media on real phones` |
+| `make uat-placement` | `UAT-PLACEMENT: PASS: a call placed through the public API crossed a carrier trunk between real phones, with media both ways` |
+| `make uat-inbound` | `UAT-INBOUND: PASS: a carrier's call to a DID, a desk phone's call out and a call between two phones all connected real phones with media both ways, were recorded with their direction and caller, and one hang-up released both` |
+| `make quality` (via `mise exec`, no hang) | **FAIL** at `coverage`: lint `0 issues.`; console-lint clean; `DONE 1071 tests, 1 skipped`; `Go coverage (unit): 47.7% of 8862 statements (floor 79.7%)` / `BELOW FLOOR: total 47.7% < 79.7%` / `make: *** [Makefile:236: coverage] Error 1` |
+| remaining gate steps (`make -k console-test sca secrets console-audit`) | exit 0: `Tests  617 passed (617)`; OSV `No vulnerabilities found.`; govulncheck `Your code is affected by 0 vulnerabilities.`; gitleaks `no leaks found`; npm audit `found 0 vulnerabilities` |
+| `openspec validate --specs --strict` | `Totals: 22 passed, 0 failed (22 items)` |
+| `openspec validate console-review-fixes --strict` | `Change 'console-review-fixes' is valid` |
+| `docker exec deploy-app-1 /usr/local/bin/atsap-api pbx reconcile` (no `--fix`) | exit 1; 13 `ORPHANED  projected endpoint for extension …, which no longer exists`; `Nothing was changed.` (count unchanged from slice 4) |
+
+**F4. Go unit coverage is a measurement shift, not lost tests.** At
+4265525 the same unit run measures `79.8%` (5240 statements); at HEAD it
+measures 47.7% (8862) on both Go 1.26.10 and 1.26.12, so the toolchain
+bump is not the cause. `licensing-daily-confirmation` 1.4 added
+`api/cmd/atsap-api/licensing_test.go`, the first untagged unit test in
+`package main`. Its test binary links every package, so `-coverpkg`
+now writes metadata into the unit tier for integration-only code
+(`pbx/application` 1468, `pbx/postgres` 733, `identity/postgres` 626,
+`cmd/atsap-api` 434, other postgres/mail/nats adapters), all at 0%.
+Proposed fix (main session, not done here): move the tested licensing
+helper out of `package main` into a testable package, or give that test
+the `integration` tag. Do not lower the floor.
+
+6.1 verdict (part B): **not green**. Every tier except one passes; the
+exception is `make quality`, which fails the Go unit coverage floor (F4).
+The 13 orphaned endpoints remain (HANDOFF, teardown fix pending).
+
+**F4 resolved (main session, 2026-12-25).** `confirmer.New` replaces
+`newConfirmer` in package main and its test moved to
+`internal/licensing/confirmer/new_test.go`. `TIERS=unit
+./scripts/coverage-go.sh` → `Go coverage (unit): 79.9% of 5296
+statements (floor 79.7%)`; lint (integration,e2e tags) 0 issues;
+licensing, config and cmd unit tests and the `cmd/atsap-api`
+integration package on `atsapbx_test` ok. With part A and the rest of
+part B green, **6.1 verdict: green.**

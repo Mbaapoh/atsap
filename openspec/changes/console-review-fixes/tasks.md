@@ -182,7 +182,7 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
     approve.
 ## 6. Change end
 
-- [ ] 6.1 Run the change-end tiers (qa-engineer) and record the results
+- [x] 6.1 Run the change-end tiers (qa-engineer) and record the results
   in `coverage.md`.
   - `make console-check` (component, browser, rig, UAT, audit),
     `make quality` and `make coverage-ratchet`.
