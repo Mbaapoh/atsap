@@ -3,7 +3,6 @@ package application
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -95,16 +94,8 @@ func (s *Service) resolveTrunkCall(ctx context.Context, req telephonyports.Inbou
 		if s.flows != nil {
 			_, version, err := s.flows.FindByNumber(ctx, tx, req.TenantID, number)
 			if err == nil {
-				holidays, err := s.flows.ListHolidays(ctx, tx, req.TenantID)
-				if err != nil {
-					return err
-				}
-				schedules, err := s.pinnedSchedules(ctx, tx, req.TenantID, version.Graph)
-				if err != nil {
-					return err
-				}
-				flow = NewIVRFlow(version.Graph, flowCalendar(holidays, schedules), s.ivrResolver(req.TenantID))
-				return nil
+				flow, err = s.pinIVRFlow(ctx, tx, req.TenantID, req.CallID, version)
+				return err
 			}
 			if !errors.Is(err, ports.ErrNotFound) {
 				return err
@@ -157,34 +148,6 @@ func flowCalendar(holidays map[string]string, schedules map[string]domain.Schedu
 			_, ok := holidays[localDate]
 			return ok
 		},
-	}
-}
-
-// errIVRDestinationNotRoutable is a flow destination kind the session
-// cannot route to yet (flow, external: task 3.2). The session ends such a
-// call ivr_unroutable rather than leaving it silent.
-var errIVRDestinationNotRoutable = errors.New("flow destination kind is not routable yet")
-
-// ivrResolver resolves a flow's route targets for the tenant at call time,
-// so an extension deleted after publish fails here rather than ringing.
-func (s *Service) ivrResolver(tenantID shareddomain.TenantID) IVRResolver {
-	return func(ctx context.Context, d domain.FlowDestination) (telephonyports.IVRResolution, error) {
-		if d.Kind != domain.FlowDestExtension {
-			return telephonyports.IVRResolution{}, fmt.Errorf("%w: %q", errIVRDestinationNotRoutable, d.Kind)
-		}
-		extID, err := shareddomain.ParseExtensionID(d.Ref)
-		if err != nil {
-			return telephonyports.IVRResolution{}, fmt.Errorf("flow destination extension %q: %w", d.Ref, err)
-		}
-		err = s.pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-			_, err := s.store.Get(ctx, tx, tenantID, extID)
-			return err
-		})
-		if err != nil {
-			return telephonyports.IVRResolution{}, fmt.Errorf("resolve flow destination extension %s: %w", extID, err)
-		}
-		dest := s.ivrDestination(ctx, tenantID, extID)
-		return telephonyports.IVRResolution{Destination: &dest}, nil
 	}
 }
 

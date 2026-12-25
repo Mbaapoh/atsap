@@ -54,6 +54,8 @@ func (s *domainSink) CallArrived(context.Context, string, string, string, string
 
 func (s *domainSink) IVRDigit(context.Context, string, string) error { return nil }
 
+func (s *domainSink) IVRPlaybackFinished(context.Context, string, string) error { return nil }
+
 var fixedEventTime = time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC)
 
 func stasisStartEvent(t *testing.T, channelID string) ari.Event {
@@ -299,6 +301,7 @@ func TestEventLoop_ChannelHangupRequest(t *testing.T) {
 
 type recordingSink struct {
 	ivrDigits        []struct{ channelID, digit string }
+	playbacks        []struct{ channelID, playbackID string }
 	answeredCalls    int
 	leftCalls        int
 	lastAnsweredChan string
@@ -334,6 +337,11 @@ func (s *recordingSink) CallArrived(_ context.Context, tenantID, sourceEndpoint,
 
 func (s *recordingSink) IVRDigit(_ context.Context, channelID, digit string) error {
 	s.ivrDigits = append(s.ivrDigits, struct{ channelID, digit string }{channelID, digit})
+	return s.err
+}
+
+func (s *recordingSink) IVRPlaybackFinished(_ context.Context, channelID, playbackID string) error {
+	s.playbacks = append(s.playbacks, struct{ channelID, playbackID string }{channelID, playbackID})
 	return s.err
 }
 
@@ -419,4 +427,33 @@ func TestEventLoop_DTMFStarAndHashReachTheSession(t *testing.T) {
 	require.Len(t, sink.ivrDigits, 2)
 	assert.Equal(t, "*", sink.ivrDigits[0].digit)
 	assert.Equal(t, "#", sink.ivrDigits[1].digit)
+}
+
+// Task 3.2: a prompt finishing on a channel reaches the IVR session with
+// the channel and playback ids, so a v2 play node moves on. The session,
+// not the loop, decides whether the playback is its own.
+func TestEventLoop_PlaybackFinishedRoutesToSink(t *testing.T) {
+	sink := &recordingSink{}
+	loop := acl.NewEventLoop(acl.NewCorrelationRegistry(), sink, discardLogger())
+	loop.Handle(context.Background(), ari.Event{Type: "PlaybackFinished",
+		Raw: []byte(`{"type":"PlaybackFinished","playback":{"id":"pb-7","media_uri":"sound:hello","target_uri":"channel:chan-ivr","state":"done"}}`)})
+	require.Len(t, sink.playbacks, 1)
+	assert.Equal(t, "chan-ivr", sink.playbacks[0].channelID)
+	assert.Equal(t, "pb-7", sink.playbacks[0].playbackID)
+}
+
+// A playback on anything but a channel (a bridge), or one missing its
+// ids, is not an IVR prompt and is dropped.
+func TestEventLoop_PlaybackFinishedIgnoresNonChannelTargets(t *testing.T) {
+	sink := &recordingSink{}
+	loop := acl.NewEventLoop(acl.NewCorrelationRegistry(), sink, discardLogger())
+	for _, raw := range []string{
+		`{"playback":{"id":"pb-1","target_uri":"bridge:b-1"}}`,
+		`{"playback":{"id":"","target_uri":"channel:chan-ivr"}}`,
+		`{"playback":{"id":"pb-1","target_uri":"channel:"}}`,
+		`not json`,
+	} {
+		loop.Handle(context.Background(), ari.Event{Type: "PlaybackFinished", Raw: []byte(raw)})
+	}
+	assert.Empty(t, sink.playbacks)
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -21,6 +22,7 @@ import (
 	"atsap-api/internal/pbx/ports"
 	pbxpg "atsap-api/internal/pbx/postgres"
 	shareddomain "atsap-api/internal/shared/domain"
+	telephonyports "atsap-api/internal/telephony/ports"
 )
 
 // Publish/activate validation across aggregates (task 3.1, design D6).
@@ -334,4 +336,91 @@ func TestPublishFlow_ExternalInternationalRefusedForNationalTenant(t *testing.T)
 		"main":   menuNode(`"1":"douala"`),
 		"douala": gotoNode("external", "+237699000000"),
 	})), "a number the policy allows publishes")
+}
+
+// --- Call-time routing to flow destinations (task 3.2) ----------------------
+
+// arriveAt routes a carrier call to number and steps the pinned flow's
+// entry, returning the flow and the route target its entry node emits.
+func (h *flowHarness) arriveAt(t *testing.T, number string, callID shareddomain.CallID) (telephonyports.IVRFlow, telephonyports.IVRTarget) {
+	t.Helper()
+	decision, err := h.svc.ResolveInbound(h.ctx, telephonyports.InboundRequest{
+		TenantID: h.tenant, CallID: callID,
+		SourceEndpoint: domain.TrunkEndpointIdentifier(shareddomain.NewTrunkID()), Dialled: number,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, decision.Flow, "the number enters a flow")
+	_, cmds := decision.Flow.Step(decision.Flow.Entry(), telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, time.Now().UTC())
+	for _, c := range cmds {
+		if c.Kind == telephonyports.IVRCommandRoute {
+			return decision.Flow, c.Target
+		}
+	}
+	t.Fatalf("the entry routes nowhere: %+v", cmds)
+	return nil, telephonyports.IVRTarget{}
+}
+
+// enteredHangupReason enters a resolved flow and returns the hang-up
+// reason its entry node states.
+func enteredHangupReason(t *testing.T, f telephonyports.IVRFlow) string {
+	t.Helper()
+	_, cmds := f.Step(f.Entry(), telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, time.Now().UTC())
+	for _, c := range cmds {
+		if c.Kind == telephonyports.IVRCommandHangup {
+			return c.Reason
+		}
+	}
+	t.Fatalf("no hangup in %+v", cmds)
+	return ""
+}
+
+// Scenario "A menu option enters a second-level flow": a flow destination
+// resolves, at call time, to the target flow's ACTIVE revision — not its
+// latest — and that revision is entered at its own entry node.
+func TestResolveFlowDestination_UsesActiveRevision(t *testing.T) {
+	h := newFlowHarness(t)
+	second := h.createFlow(t, "4521")
+	require.NoError(t, h.publishCandidate(t, second.ID, graphDoc("bye", map[string]string{"bye": `{"kind":"hangup","hangup":{"reason":"second_v2"}}`})))
+	require.NoError(t, h.publishCandidate(t, second.ID, graphDoc("bye", map[string]string{"bye": `{"kind":"hangup","hangup":{"reason":"second_v3"}}`})))
+	_, err := h.svc.RollbackFlow(h.ctx, h.tenant, second.ID, 2)
+	require.NoError(t, err, "v2 is active again; v3 is the latest")
+
+	main := h.createFlow(t, "4520")
+	require.NoError(t, h.publishCandidate(t, main.ID, graphDoc("go", map[string]string{"go": gotoNode("flow", second.ID.String())})))
+
+	flow, target := h.arriveAt(t, "4520", shareddomain.NewCallID())
+	assert.Equal(t, telephonyports.IVRTarget{Kind: "flow", Ref: second.ID.String()}, target)
+	res, err := flow.Resolve(h.ctx, target)
+	require.NoError(t, err)
+	require.NotNil(t, res.Flow, "a flow destination resolves to a flow to enter")
+	assert.Nil(t, res.Destination)
+	assert.Empty(t, res.Refused)
+	assert.Equal(t, "second_v2", enteredHangupReason(t, res.Flow), "the active revision is entered, not the latest")
+}
+
+// A flow target with no active revision at call time (removed after
+// publish despite D7) resolves to a refusal, never an empty route, so the
+// session ends the call ivr_unroutable.
+func TestResolveFlowDestination_InactiveFlowIsUnroutable(t *testing.T) {
+	h := newFlowHarness(t)
+	main := h.createFlow(t, "4522")
+	gone := shareddomain.NewFlowID()
+	// Publish validation refuses a missing flow, so the revision is written
+	// the way a later deletion would leave it: active, naming a flow that
+	// no longer exists.
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions (tenant_id, flow_id, version, business_start_minute, business_end_minute, schema_version, graph, published_by)
+			VALUES ($1, $2, 2, 0, 0, 2, $3::jsonb, $4)`, h.tenant.String(), main.ID.String(),
+			graphDoc("go", map[string]string{"go": gotoNode("flow", gone.String())}), uuid.New()); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE ivr_flows SET active_version=2 WHERE id=$1`, main.ID.String())
+		return err
+	}))
+
+	flow, target := h.arriveAt(t, "4522", shareddomain.NewCallID())
+	res, err := flow.Resolve(h.ctx, target)
+	require.Error(t, err, "a flow with no active revision is unroutable")
+	assert.Nil(t, res.Flow)
+	assert.Nil(t, res.Destination)
 }

@@ -36,11 +36,16 @@ func (a callStatusAdapter) Status(ctx context.Context, tenantID shareddomain.Ten
 	if err != nil {
 		return pbxports.CallOutcome{}, err
 	}
+	legs := make([]pbxports.LegOutcome, 0, len(call.Participants))
+	for _, p := range call.Participants {
+		legs = append(legs, pbxports.LegOutcome{EndpointURI: p.EndpointURI, AnsweredAt: p.AnsweredAt, LeftAt: p.LeftAt})
+	}
 	return pbxports.CallOutcome{
 		StartedAt:  call.StartedAt,
 		AnsweredAt: call.AnsweredAt,
 		EndedAt:    call.EndedAt,
 		Ended:      call.State == telephonydomain.CallTerminated,
 		Reason:     call.TerminationReason,
+		Legs:       legs,
 	}, nil
 }

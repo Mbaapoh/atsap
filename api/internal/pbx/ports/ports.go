@@ -603,6 +603,18 @@ type CallOutcome struct {
 	// Reason is why the call ended, as telephony-core records it — for a
 	// call screened out, the refusal (e.g. capacity). Never engine text.
 	Reason string
+	// Legs are the call's participants by the endpoint each was rung on.
+	// An IVR's external leg is found here by its trunk address: its spend
+	// runs from when that leg answered, not from when the inbound caller
+	// was answered into the flow (pbx-ivr-flow-graph D9).
+	Legs []LegOutcome
+}
+
+// LegOutcome is one participant of a call as pbx-core needs it.
+type LegOutcome struct {
+	EndpointURI string
+	AnsweredAt  *time.Time
+	LeftAt      *time.Time
 }
 
 // CallStatus reads a call's outcome. Satisfied at the root over

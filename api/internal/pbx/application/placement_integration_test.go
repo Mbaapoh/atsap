@@ -578,3 +578,140 @@ func TestExtensionAssignment_OwnerLifecycle(t *testing.T) {
 	require.NoError(t, h.svc.DeleteExtension(h.ctx, h.tenant, ext.Extension.ID))
 	assert.Zero(t, h.countTenantRow(t, `SELECT count(*) FROM extension_assignments WHERE extension_id = $1`, ext.Extension.ID.String()))
 }
+
+// Scenario "An external destination refused at dial time ends the call
+// with a stated reason" (D9): a flow's external number published while
+// the policy allowed it is screened again by the placement path every time
+// the caller reaches it. Allowed, it is placed over the carrier route with
+// a trunk channel reserved for the call; refused — a blocked prefix added
+// after publish, the tenant suspended, the spend cap exhausted — nothing
+// is reserved and the resolution states ivr_external_refused. (The
+// outbound class is per extension and a flow has none: design D6's open
+// question; it is not re-checked here.)
+func TestPlaceCall_FlowExternalRescreenedAfterPolicyChange(t *testing.T) {
+	h := newFlowHarness(t)
+	trunk := h.createTrunk(t, "Carrier", "carrier.example.test", 5)
+	h.createRoute(t, "+237", trunk.ID, 0)
+	const number = "+237699000000"
+	f := h.createFlow(t, "4530")
+	require.NoError(t, h.publishCandidate(t, f.ID, graphDoc("go", map[string]string{"go": gotoNode("external", number)})))
+
+	liveLegs := func() int {
+		var n int
+		require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT count(*) FROM placed_call_legs WHERE released_at IS NULL`).Scan(&n)
+		}))
+		return n
+	}
+	setPolicy := func(p domain.OutboundPolicy) {
+		require.NoError(t, h.svc.SetOutboundPolicy(h.ctx, ports.SetOutboundPolicyCommand{TenantID: h.tenant, Policy: p}))
+	}
+	resolve := func() (telephonyports.IVRResolution, shareddomain.CallID, error) {
+		callID := shareddomain.NewCallID()
+		flow, target := h.arriveAt(t, "4530", callID)
+		require.Equal(t, telephonyports.IVRTarget{Kind: "external", Ref: number}, target)
+		res, err := flow.Resolve(h.ctx, target)
+		return res, callID, err
+	}
+
+	// Allowed: placed over the carrier route, a channel reserved for the call.
+	setPolicy(domain.DefaultOutboundPolicy())
+	res, callID, err := resolve()
+	require.NoError(t, err)
+	require.NotNil(t, res.Destination, "an allowed number is placed")
+	assert.Empty(t, res.Refused)
+	assert.Equal(t, asterisk.Addresser{}.TrunkAddress(trunk.ID, number), res.Destination.EndpointURI,
+		"the leg rings the carrier trunk the dial plan chose")
+	var legCall, legDest string
+	var legRoute *string
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT call_id::text, route_id::text, destination FROM placed_call_legs WHERE trunk_id=$1 AND released_at IS NULL`,
+			trunk.ID.String()).Scan(&legCall, &legRoute, &legDest)
+	}))
+	assert.Equal(t, callID.String(), legCall, "the trunk channel is reserved for this call")
+	// Recorded as placement records every carrier leg (trunk, route,
+	// destination); direction lives on the call, which stays inbound.
+	assert.NotNil(t, legRoute, "the leg names the carrier route that chose the trunk")
+	assert.Equal(t, number, legDest)
+
+	refusals := []struct {
+		name  string
+		apply func()
+	}{
+		{"a blocked prefix added after publish", func() {
+			p := domain.DefaultOutboundPolicy()
+			p.BlockedPrefixes = []string{"+237"}
+			setPolicy(p)
+		}},
+		{"the tenant suspended", func() {
+			setPolicy(domain.DefaultOutboundPolicy())
+			require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+				_, err := tx.Exec(ctx, `UPDATE tenant_outbound_policies SET suspended=true, suspended_at=now(), suspended_reason='manual' WHERE tenant_id=$1`, h.tenant.String())
+				return err
+			}))
+		}},
+		{"the spend cap exhausted", func() {
+			require.NoError(t, h.svc.ResumeOutbound(h.ctx, h.tenant))
+			require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+				_, err := tx.Exec(ctx, `INSERT INTO tenant_spend_ledger (tenant_id, day, cost_micros, call_count) VALUES ($1, $2::date, 100, 1)
+					ON CONFLICT (tenant_id, day) DO UPDATE SET cost_micros = 100`, h.tenant.String(), time.Now().UTC())
+				return err
+			}))
+			p := domain.DefaultOutboundPolicy()
+			p.DailySpendCapMicros = 100
+			setPolicy(p)
+		}},
+	}
+	for _, tc := range refusals {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.apply()
+			before := liveLegs()
+			res, _, err := resolve()
+			require.NoError(t, err, "a refusal is a stated outcome, not a lookup failure")
+			assert.Nil(t, res.Destination, "nothing is placed")
+			assert.Nil(t, res.Flow)
+			assert.Equal(t, "ivr_external_refused", res.Refused)
+			assert.Equal(t, before, liveLegs(), "no trunk channel is reserved for a refused number")
+		})
+	}
+}
+
+// Review finding: an IVR's external leg is carrier spend from when that
+// leg answers. The inbound call was answered into the flow ten minutes
+// earlier; that time in the flow is not carrier spend and is not rated.
+func TestPlaceCall_FlowExternalSpendRunsFromLegAnswer(t *testing.T) {
+	h := newFlowHarness(t)
+	trunk := h.createTrunk(t, "Carrier", "carrier.example.test", 5)
+	_, err := h.svc.CreateRoute(h.ctx, ports.CreateRouteCommand{
+		TenantID: h.tenant, PrefixPattern: "+237", TrunkID: trunk.ID, CostPerMinute: 60_000,
+	})
+	require.NoError(t, err)
+	const number = "+237699000000"
+	f := h.createFlow(t, "4531")
+	require.NoError(t, h.publishCandidate(t, f.ID, graphDoc("go", map[string]string{"go": gotoNode("external", number)})))
+
+	callID := shareddomain.NewCallID()
+	flow, target := h.arriveAt(t, "4531", callID)
+	res, err := flow.Resolve(h.ctx, target)
+	require.NoError(t, err)
+	require.NotNil(t, res.Destination)
+
+	end := time.Now().UTC()
+	inboundAnswered, legAnswered := end.Add(-10*time.Minute), end.Add(-time.Minute)
+	h.calls.set(callID, func(o *ports.CallOutcome) {
+		o.StartedAt, o.AnsweredAt, o.EndedAt, o.Ended = inboundAnswered, &inboundAnswered, &end, true
+		o.Legs = []ports.LegOutcome{
+			{EndpointURI: "PJSIP/caller", AnsweredAt: &inboundAnswered, LeftAt: &end},
+			{EndpointURI: res.Destination.EndpointURI, AnsweredAt: &legAnswered, LeftAt: &end},
+		}
+	})
+
+	var cost int64
+	require.Eventually(t, func() bool {
+		err := h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT COALESCE(SUM(cost_micros), 0) FROM tenant_spend_ledger`).Scan(&cost)
+		})
+		return err == nil && cost > 0
+	}, 2*time.Second, 10*time.Millisecond, "the external leg is rated when the call ends")
+	assert.Equal(t, int64(60_000), cost, "one minute of carrier time from the leg's answer, not eleven from the caller's")
+}

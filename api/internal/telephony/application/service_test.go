@@ -45,6 +45,11 @@ type fakeMediaGateway struct {
 	failCreateBridge  error
 	failAddToBridge   error
 	failDestroyBridge error
+
+	// onPlayback, when set, runs after StartPlayback recorded the prompt
+	// and before it returns, outside the fake's lock: it models the
+	// engine's PlaybackFinished overtaking the play response.
+	onPlayback func(playbackID string)
 }
 
 type rejectedChannel struct {
@@ -101,11 +106,16 @@ func (f *fakeMediaGateway) DestroyBridge(_ context.Context, bridgeID ports.Bridg
 
 func (f *fakeMediaGateway) StartPlayback(_ context.Context, _ ports.ChannelRef, prompt string) (string, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	if f.failPlayback != nil {
+		f.mu.Unlock()
 		return "", f.failPlayback
 	}
 	f.playedPrompts = append(f.playedPrompts, prompt)
+	hook := f.onPlayback
+	f.mu.Unlock()
+	if hook != nil {
+		hook("pb-1")
+	}
 	return "pb-1", nil
 }
 func (f *fakeMediaGateway) StopPlayback(context.Context, ports.ChannelRef, string) error { return nil }
@@ -1567,11 +1577,31 @@ type fakeDirectory struct {
 	mu       sync.Mutex
 	exts     map[string]ports.IVRDestination
 	flows    map[string]ports.IVRFlow
+	external map[string]ports.IVRResolution // number -> what the placement path answers
 	resolved []ports.IVRTarget
 }
 
 func newFakeDirectory() *fakeDirectory {
-	return &fakeDirectory{exts: map[string]ports.IVRDestination{}, flows: map[string]ports.IVRFlow{}}
+	return &fakeDirectory{exts: map[string]ports.IVRDestination{}, flows: map[string]ports.IVRFlow{},
+		external: map[string]ports.IVRResolution{}}
+}
+
+// addExternal models pbx's placement path screening number at dial time
+// and choosing a carrier trunk for it: the leg rings trunkURI.
+func (d *fakeDirectory) addExternal(number, trunkURI string) ports.IVRTarget {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.external[number] = ports.IVRResolution{Destination: &ports.IVRDestination{EndpointURI: trunkURI}}
+	return ports.IVRTarget{Kind: "external", Ref: number}
+}
+
+// refuseExternal models the placement path refusing number at dial time
+// (the policy, spend cap or a suspension changed after publish, D9).
+func (d *fakeDirectory) refuseExternal(number, reason string) ports.IVRTarget {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.external[number] = ports.IVRResolution{Refused: reason}
+	return ports.IVRTarget{Kind: "external", Ref: number}
 }
 
 func (d *fakeDirectory) addExtension(uri string) ports.IVRTarget {
@@ -1606,6 +1636,9 @@ func (d *fakeDirectory) resolve(t ports.IVRTarget) (ports.IVRResolution, error) 
 	if f, ok := d.flows[t.Ref]; ok && t.Kind == "flow" {
 		return ports.IVRResolution{Flow: f}, nil
 	}
+	if res, ok := d.external[t.Ref]; ok && t.Kind == "external" {
+		return res, nil
+	}
 	return ports.IVRResolution{}, fmt.Errorf("resolve %s %s: not found", t.Kind, t.Ref)
 }
 
@@ -1628,6 +1661,7 @@ type scriptedFlow struct {
 	noInput *ports.IVRTarget
 	invalid *ports.IVRTarget
 	route   *ports.IVRTarget // route-only flow
+	play    *ports.IVRTarget // play the prompt, then route here when it finishes
 	hangup  string           // hang-up-only flow
 
 	mu     sync.Mutex
@@ -1663,6 +1697,8 @@ func (f *scriptedFlow) Step(node string, ev ports.IVREvent, _ time.Time) (string
 			return "bye", []ports.IVRCommand{hangup(f.hangup)}
 		case f.route != nil:
 			return "goto", []ports.IVRCommand{route(*f.route)}
+		case f.play != nil:
+			return "play", []ports.IVRCommand{{Kind: ports.IVRCommandAnswer}, {Kind: ports.IVRCommandPlay, Prompt: f.prompt}}
 		}
 		return "menu", []ports.IVRCommand{
 			{Kind: ports.IVRCommandAnswer},
@@ -1689,6 +1725,9 @@ func (f *scriptedFlow) Step(node string, ev ports.IVREvent, _ time.Time) (string
 		}
 		return "goto", append(cmds, route(*target))
 	case ports.IVREventPlaybackFinished:
+		if node == "play" && f.play != nil {
+			return "goto", []ports.IVRCommand{route(*f.play)}
+		}
 	}
 	return node, nil
 }
@@ -2012,4 +2051,150 @@ func TestCallArrived_IVRFlowHopDoesNotAnswerTwice(t *testing.T) {
 	// End the waiting menu on this goroutine so its 1 s no-input timer never
 	// fires after the test and races the read above.
 	t.Cleanup(func() { _ = h.svc.IVRDigit(context.Background(), "chan-arriving", "9") })
+}
+
+// --- Routing to flow, external and hangup destinations (task 3.2) ---------
+
+// Scenario "A menu option enters a second-level flow": a flow destination
+// is resolved to that flow's active revision, entered at its entry node
+// (Entered, then its own menu), and the hop counts toward the bound.
+func TestCallArrived_IVRFlowDestinationEntersActiveRevisionAtEntry(t *testing.T) {
+	dir := newFakeDirectory()
+	sales := menuFlow(dir, "sound:sales", time.Second, map[string]ports.IVRTarget{"1": dir.addExtension("PJSIP/3001")})
+	salesTarget := dir.setFlow("sales", sales)
+	h := arrivedHarness(&fakeInboundRouter{decision: flowDecision(routeFlow(dir, salesTarget))})
+	arriveTestCall(t, h, shareddomain.NewTenantID().String())
+
+	events := sales.seen()
+	require.NotEmpty(t, events)
+	assert.Equal(t, ports.IVREventEntered, events[0].Kind, "the entered flow starts at its entry")
+	assert.Equal(t, []string{"sound:sales"}, h.mediaGW.prompts(), "the active revision's menu plays")
+
+	require.NoError(t, h.svc.IVRDigit(context.Background(), "chan-arriving", "1"))
+	require.Len(t, h.mediaGW.originated(), 1)
+	assert.Equal(t, "PJSIP/3001", h.mediaGW.originated()[0].EndpointURI)
+}
+
+// Scenario "An external destination refused at dial time ends the call
+// with a stated reason" (D9), allowed half: the external number goes
+// through the placement path (the flow's Resolve, which pbx backs with
+// the outbound screening and a carrier route), and the leg rings the trunk
+// address that path chose, never the raw number.
+func TestCallArrived_IVRExternalDestinationPlacesThroughPolicy(t *testing.T) {
+	dir := newFakeDirectory()
+	target := dir.addExternal("+237699000000", "PJSIP/+237699000000@t_trunk")
+	flow := menuFlow(dir, "sound:welcome", time.Second, map[string]ports.IVRTarget{"1": target})
+	h := arrivedHarness(&fakeInboundRouter{decision: flowDecision(flow)})
+	arriveTestCall(t, h, shareddomain.NewTenantID().String())
+
+	require.NoError(t, h.svc.IVRDigit(context.Background(), "chan-arriving", "1"))
+	dir.mu.Lock()
+	resolved := append([]ports.IVRTarget(nil), dir.resolved...)
+	dir.mu.Unlock()
+	assert.Contains(t, resolved, target, "the external number is screened through the placement path")
+	require.Len(t, h.mediaGW.originated(), 1)
+	assert.Equal(t, "PJSIP/+237699000000@t_trunk", h.mediaGW.originated()[0].EndpointURI,
+		"the leg rings the trunk the placement path chose")
+	assert.NotEqual(t, domain.CallTerminated, lastSavedCall(t, h).State)
+	assert.Equal(t, domain.Inbound, lastSavedCall(t, h).Direction,
+		"the call keeps the direction it arrived with; the trunk leg is a participant of it")
+}
+
+// Refused half: the placement path refuses the number at dial time;
+// nothing is originated, the caller is released and the call ends with
+// the stated reason, not ivr_unroutable.
+func TestCallArrived_IVRExternalRefusedAtDialTimeEndsWithReason(t *testing.T) {
+	dir := newFakeDirectory()
+	target := dir.refuseExternal("+237699000000", "ivr_external_refused")
+	flow := menuFlow(dir, "sound:welcome", time.Second, map[string]ports.IVRTarget{"1": target})
+	h := arrivedHarness(&fakeInboundRouter{decision: flowDecision(flow)})
+	arriveTestCall(t, h, shareddomain.NewTenantID().String())
+
+	require.NoError(t, h.svc.IVRDigit(context.Background(), "chan-arriving", "1"))
+	assert.Empty(t, h.mediaGW.originated(), "a refused external number is never dialled")
+	assert.True(t, h.mediaGW.released("chan-arriving"), "the caller is let go, not left silent")
+	call := lastSavedCall(t, h)
+	assert.Equal(t, domain.CallTerminated, call.State)
+	assert.Equal(t, "ivr_external_refused", call.TerminationReason)
+}
+
+// 1.5 as built: a play node waits for PlaybackFinished. The session steps
+// it when the engine reports the session's own prompt finished, and the
+// flow moves on.
+func TestIVRPlaybackFinished_MovesPlayNodeOn(t *testing.T) {
+	dir := newFakeDirectory()
+	next := dir.addExtension("PJSIP/1001")
+	flow := &scriptedFlow{dir: dir, prompt: "sound:hello", play: &next}
+	h := arrivedHarness(&fakeInboundRouter{decision: flowDecision(flow)})
+	arriveTestCall(t, h, shareddomain.NewTenantID().String())
+	require.Equal(t, []string{"sound:hello"}, h.mediaGW.prompts())
+	assert.Empty(t, h.mediaGW.originated(), "the play node waits for its prompt")
+
+	require.NoError(t, h.svc.IVRPlaybackFinished(context.Background(), "chan-arriving", "pb-1"))
+	require.Len(t, h.mediaGW.originated(), 1, "the finished prompt moves the flow on")
+	assert.Equal(t, "PJSIP/1001", h.mediaGW.originated()[0].EndpointURI)
+}
+
+// Only the session's own prompt moves it on: another playback's finish
+// on the channel, or one on a channel with no session, steps nothing.
+func TestIVRPlaybackFinished_IgnoresOtherPlaybacks(t *testing.T) {
+	dir := newFakeDirectory()
+	next := dir.addExtension("PJSIP/1001")
+	flow := &scriptedFlow{dir: dir, prompt: "sound:hello", play: &next}
+	h := arrivedHarness(&fakeInboundRouter{decision: flowDecision(flow)})
+	arriveTestCall(t, h, shareddomain.NewTenantID().String())
+
+	require.NoError(t, h.svc.IVRPlaybackFinished(context.Background(), "chan-arriving", "pb-other"))
+	require.NoError(t, h.svc.IVRPlaybackFinished(context.Background(), "no-such-channel", "pb-1"))
+	assert.Empty(t, h.mediaGW.originated(), "a foreign playback does not move the flow")
+	for _, ev := range flow.seen() {
+		assert.NotEqual(t, ports.IVREventPlaybackFinished, ev.Kind)
+	}
+
+	require.NoError(t, h.svc.IVRPlaybackFinished(context.Background(), "chan-arriving", "pb-1"))
+	assert.Len(t, h.mediaGW.originated(), 1, "the session still waits for its own prompt")
+}
+
+// A menu's prompt finishing must not cost it its no-input timer: the
+// interpreter ignores PlaybackFinished on a menu, so the session leaves
+// the wait (and its timer) untouched and the no-input fallback still runs.
+func TestIVRPlaybackFinished_MenuKeepsItsNoInputTimer(t *testing.T) {
+	dir := newFakeDirectory()
+	fallback := dir.addExtension("PJSIP/1009")
+	flow := menuFlow(dir, "sound:welcome", 50*time.Millisecond, nil)
+	flow.noInput = &fallback
+	h := arrivedHarness(&fakeInboundRouter{decision: flowDecision(flow)})
+	arriveTestCall(t, h, shareddomain.NewTenantID().String())
+
+	require.NoError(t, h.svc.IVRPlaybackFinished(context.Background(), "chan-arriving", "pb-1"))
+	require.Eventually(t, func() bool { return len(h.mediaGW.originated()) == 1 }, 2*time.Second, 10*time.Millisecond,
+		"the no-input timer still fires after the prompt finished")
+	assert.Equal(t, "PJSIP/1009", h.mediaGW.originated()[0].EndpointURI)
+}
+
+// Review finding (race): a step taken on a timer goroutine that reaches a
+// play node must not lose a PlaybackFinished the engine sends before the
+// session is waiting again (Asterisk answers a short or missing prompt
+// near-instantly). The fake delivers the finish synchronously from inside
+// StartPlayback, the worst interleaving, and the flow still moves on.
+func TestIVRPlaybackFinished_EarlyFinishOnTimerPathMovesOn(t *testing.T) {
+	dir := newFakeDirectory()
+	next := dir.addExtension("PJSIP/1001")
+	played := dir.setFlow("played", &scriptedFlow{dir: dir, prompt: "sound:short", play: &next})
+	flow := menuFlow(dir, "sound:welcome", 20*time.Millisecond, nil)
+	flow.noInput = &played
+	h := arrivedHarness(&fakeInboundRouter{decision: flowDecision(flow)})
+	h.mediaGW.mu.Lock()
+	h.mediaGW.onPlayback = func(id string) {
+		if len(h.mediaGW.prompts()) == 2 { // the play node's prompt, on the timer path
+			_ = h.svc.IVRPlaybackFinished(context.Background(), "chan-arriving", id)
+		}
+	}
+	h.mediaGW.mu.Unlock()
+	arriveTestCall(t, h, shareddomain.NewTenantID().String())
+
+	require.Eventually(t, func() bool { return len(h.mediaGW.originated()) == 1 }, 2*time.Second, 5*time.Millisecond,
+		"a finish that overtook the play response still moves the play node on")
+	assert.Equal(t, "PJSIP/1001", h.mediaGW.originated()[0].EndpointURI)
+	assert.Equal(t, []string{"sound:welcome", "sound:short"}, h.mediaGW.prompts())
 }

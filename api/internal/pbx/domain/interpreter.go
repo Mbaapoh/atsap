@@ -74,6 +74,9 @@ const (
 	ReasonIVRPromptFailed = "ivr_prompt_failed"
 	ReasonIVRUnroutable   = "ivr_unroutable"
 	ReasonIVRHangup       = "ivr_hangup"
+	// ReasonIVRExternalRefused ends a call whose external destination the
+	// placement path refused at dial time (design D9).
+	ReasonIVRExternalRefused = "ivr_external_refused"
 )
 
 // DefaultMenuTimeoutSeconds is the wait for a key when a menu sets none.
