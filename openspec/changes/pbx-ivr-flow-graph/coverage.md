@@ -269,3 +269,20 @@ confirmed"`, `"call flows are an administrator screen"`; `menu.test.ts`
 | G5 | E for "a call in progress keeps its revision" | Publishing between two DTMF digits of a live call depends on G1 and on timing | U on the fake session, I on loading a pinned revision after activation changes |
 | G6 | A | Needs phones 1001/1002 (UDP 5070/5071) | `NEEDS OWNER CONSENT: phones 1001/1002` at task 6.1 |
 | G7 | **Defect, fixed by task 1.6 (migration 0027; found by the slice gate, now task 1.7).** Full integration on `atsapbx_test` green after the fix (41 packages). A carrier call to a flow's DID is refused 404 before the flow is consulted: `carrier_ingress_match` (migration 0016, D-77) attributes a carrier call only when the dialled number is in `inbound_numbers`, never `ivr_flows.number`, so the app logs "arriving call without a tenant; refusing" and `resolveTrunkCall`'s flow branch is unreachable. This predates this change (flows, 0024, came after 0016), so no flow has been reachable from a carrier since D-77; the desk-phone path never consults flows either | Product fix needed (implementer): a new migration replacing `carrier_ingress_match` so the number matches `inbound_numbers` or `ivr_flows` of the trunk's tenant, with an `ingress_lookup` SELECT policy on `ivr_flows` like 0016's two | `TestIngressStore_AttributesAFlowNumber` (I) and the two `TestIVR_*` E tests are red until then; slice 1 is not gated |
+
+## Slice-1 gate re-run (task 1.7, after G7 fix bd0fdd2)
+
+Rig app: HEAD bd0fdd2 host-built with the Dockerfile ldflags (dev licence key), packaged on `distroless/static-debian12:nonroot` as `atsap-api:dev`, `up -d --no-build --no-deps app`. `schema_migrations` in `atsapbx`: `27|f`. Log: `licensing: entitlement in force","state":"Valid","channels":16`.
+
+| Command | Result |
+|---|---|
+| `make rig-restore` | 6 contacts listed |
+| `go test -tags e2e -count=1 -p 1 -run 'TestIVR_' -v ./internal/pbx/e2e/` | `--- PASS: TestIVR_CarrierCallThroughConvertedV1Flow (4.40s)` / `--- PASS: TestIVR_CarrierCallInsideHoursRingsOpenExtension (4.31s)` / `ok  	atsap-api/internal/pbx/e2e	8.711s` |
+| `go test -tags e2e -count=1 -p 1 ./...` (first run) | `--- FAIL: TestConsoleAPIs_LicenceConditions/usage_crosses_80%_then_100%_on_a_5-channel_licence` `Should be zero, but was 2` `the rig starts with no call held`; `FAIL	atsap-api/internal/pbx/e2e	163.141s` |
+| (diagnosis) | Test defect in `ivr_test.go`: its cleanup ended calls with `PbxService/HangupCall`, which ends only PlaceCall calls (D6), so the two answered carrier calls (container UAS never BYEs) stayed up holding 2 licence channels. Reproduced: licence test alone passes; after `TestIVR_` it fails with 2. Fixed in the test: cleanup hangs up the engine channels bridged with the carrier leg to the DID and asserts no call is left live. |
+| `make rig-restore`, `TestIVR_` re-run | both PASS, `ok  	atsap-api/internal/pbx/e2e	8.711s` |
+| `go test -tags e2e -count=1 -p 1 ./...` (after test fix) | exit 0; 36 `ok`; `ok  	atsap-api/internal/pbx/e2e	167.430s`, `ok  	atsap-api/internal/identity/e2e	1.571s`, `ok  	atsap-api/internal/telephony/e2e	6.339s` |
+| `make uat-inbound` (`pgrep -x baresip` empty) | exit 0; `UAT-INBOUND: PASS: a carrier's call to a DID, a desk phone's call out and a call between two phones all connected ...` |
+| `golangci-lint run --build-tags e2e ./...` | `0 issues.` |
+
+**Verdict:** slice 1 gate green (lint, unit, race and full integration from the previous run; E and A here). G7 closed. `ivr_test.go` is still uncommitted.
