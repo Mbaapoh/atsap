@@ -6,44 +6,44 @@ and `docs/DECISIONS.md`. The UAT procedure is written at task 6.2, in
 `docs/uat/console-review-fixes.md`, with the republish step also added to
 `docs/uat/ivr-menu.md`.
 
-The Verdict column stays empty until task 6.2. Its values will be
+The Verdict column was filled at task 6.2 (2026-12-25). Its values will be
 `accepted`, `rejected (reason)` or `blocked (OWNER STEP)`.
 
 ## 1. Scenario map
 
 | # | Delta-spec scenario | PRD story / AC | BRD / invariant | Catalogue flow | Persona at UAT | Expected observable outcome (UAT) | Verdict |
 |---|---|---|---|---|---|---|---|
-| S1 | call-flows: Republishing without edits keeps the menu | US-03.7, US-03.8, US-10.8; AC-03.8, AC-10.9 | FBR-R1-06 (versioning); INV-12; principle 5 | AD-06, PB-04 | Tenant administrator | Open Publish on a flow with a menu and submit unchanged. Versions then shows v(n+1) with the same prompt, digits, timeout and no-input and invalid destinations as v(n). A test call still reaches the menu (that step is an OWNER STEP). | |
-| S2 | call-flows: A refused publish is visible in the dialog | US-10.8; AC-03.7, AC-10.9 | Principle 5 (never lie about state) | AD-06 | Tenant administrator | Publish a menu with no prompt. The refusal appears inside the dialog, is focused and read by a screen reader, the dialog stays open, and the input is kept. | |
-| S3 | call-flows: An unknown extension is named | US-03.7; AC-03.7 (no dead end) | FBR-R1-06; D-90 | AD-06 | Tenant administrator | `1=1001, 2=9999` shows a field error naming `2=9999`. Network shows no PublishFlow request. | |
-| S4 | call-flows: A duplicate digit is refused | US-03.7; AC-03.7 | FBR-R1-06; D-90 | AD-06 | Tenant administrator | `1=1001, 1=1002` shows an error naming digit 1, and nothing is sent. | |
-| S5 | call-flows: Declined rollback changes nothing | US-03.8; AC-03.8 | FBR-R1-06 (rollback); INV-12 | AD-06 | Tenant administrator | Roll back asks for confirmation, naming the flow and the version. Cancel leaves the active version unchanged and sends no request. | |
-| S2b | call-flows: A refused create is visible in the dialog | US-10.8; AC-10.9 | Principle 5 | AD-06 | Tenant administrator | Add a flow on a DID already in use. The refusal appears inside the Add dialog and the input is kept. | |
-| S5b | call-flows: Accepted rollback names what it does | US-03.8; AC-03.8 | FBR-R1-06; INV-12 | AD-06 | Tenant administrator | The confirmation names the flow and v1. Accepting makes v1 active. | |
-| S6 | call-flows: A non-administrator is not offered Call flows | US-10.12; AC-10.8 | FBR-R1-08 | AD-06 | Supervisor or agent | No Call flows entry in the navigation. (Resolves C1.) | |
-| S6b | call-flows: A non-administrator opening the address is told why | US-10.12; AC-10.8; principle 5 | FBR-R1-08 | AD-06 | Agent | /flows says administrator rights are needed. Network shows no flow or holiday request. | |
-| S7 | call-placement: A cap in units is stored as micros | US-08.1, US-01.6; AC-08.1 | FBR-R1-05; D-85 | PB-02 | Partner engineer or tenant administrator | Enter `5.25`, save and reload. The form shows `5.25`. GetOutboundPolicy (curl) returns 5250000. The labels no longer say "micros". | |
-| S8 | call-placement: A malformed cap is refused in the form | US-08.1; AC-08.1, AC-10.9 | FBR-R1-05 | PB-02 | Partner engineer or tenant administrator | `-1` and `abc` each show a field error, and no Save request is sent. The stored policy is unchanged. | |
-| S8b | call-placement: A malformed blocked prefix is refused | US-08.1; AC-08.1 | FBR-R1-05 | PB-02 | Tenant administrator | `+44, 9a` names `9a`; nothing is sent. | |
-| S8c | call-placement: Server-valid settings are accepted | US-08.1; AC-08.1, AC-08.2 | FBR-R1-05; D-85; INV-07 | PB-02 | Tenant administrator | Threshold 0 and hours 22:00–06:00 save and read back as entered. (Resolves C2.) | |
-| S9 | sessions: Signing out unregisters the phone | US-03.12; AC-03.12, AC-01.5 | INV-11; HLD-19 §4, §6 | PB-07 | Employee (or the administrator in AC-03.12) | Connect the browser phone and sign out. The engine shows no contact for the extension. The next person to sign in sees "Disconnected" and no extension. Done over WS, so it needs no owner phones. | |
-| S10 | sessions: Switching tenant disconnects the phone | US-03.12; AC-03.12, AC-01.1 | INV-10, INV-11; HLD-19 §4 ("A change of person or Tenant empties…") | PB-07 | Partner engineer with two memberships | Register in tenant A and switch to B. The phone shows Disconnected and nothing from tenant A's extension or number. **See C4** (a call in progress). | |
-| S10b | sessions: Leaving during a call is confirmed | US-03.12; AC-03.10, AC-03.12 | INV-03 | PB-07 | Employee | In a browser-phone call, Sign out and Switch tenant ask first; declining keeps the call and the session. (Resolves C4.) | |
-| S10c | sessions: An expired session ends the phone | AC-03.12, AC-01.5 | INV-11 | PB-07 | Employee | After expiry the engine shows no contact; nothing was asked. | |
-| S11 | call-records: Directions read as words | US-07.6; AC-10.6, principle 4 | FBR-R1-10; D-88 | RC-04 | Support engineer (tenant administrator in R1.0 roles) | The Reports Direction column reads Inbound, Outbound or Internal, and no `CALL_DIRECTION_*` appears. The CSV export downloads unchanged. | |
-| S11b | call-records: End reasons read as words | US-07.6; AC-10.6 | FBR-R1-10 | RC-04 | Tenant administrator | `caller_no_answer` reads as a plain phrase. | |
-| S11c | call-records: An unknown value is still visible | US-07.6; principle 5 | HLD-19 §6 | RC-04 | Tenant administrator | An unknown reason reads "Other" and its tooltip shows the server's value. | |
-| S12 | authentication: The start page is restored | US-01.8; AC-01.8 | — | AD-11 | Employee | Sent to sign in from /reports, Google sign-in returns to /reports (mocked at B; live is an OWNER STEP). | |
-| S13 | authentication: A non-local return path is ignored | US-01.8 | T-9 (open redirect) | AD-11 | Employee | A stored `//evil.example` lands on the Overview. | |
-| S14 | authentication: A refused Google sign-in reads like the console | US-01.8; AC-01.8 | Principle 5 | AD-11 | Employee | An unlinked Google account shows the console's wrong-credentials wording and a link back. | |
+| S1 | call-flows: Republishing without edits keeps the menu | US-03.7, US-03.8, US-10.8; AC-03.8, AC-10.9 | FBR-R1-06 (versioning); INV-12; principle 5 | AD-06, PB-04 | Tenant administrator | Open Publish on a flow with a menu and submit unchanged. Versions then shows v(n+1) with the same prompt, digits, timeout and no-input and invalid destinations as v(n). A test call still reaches the menu (that step is an OWNER STEP). |  accepted (v2 equals v1 on the rig; handset step OWNER STEP, pending, non-blocking: C/B/R/Go integration cover the data path) |
+| S2 | call-flows: A refused publish is visible in the dialog | US-10.8; AC-03.7, AC-10.9 | Principle 5 (never lie about state) | AD-06 | Tenant administrator | Publish a menu with no prompt. The refusal appears inside the dialog, is focused and read by a screen reader, the dialog stays open, and the input is kept. |  accepted (finding F-A: generic wording) |
+| S3 | call-flows: An unknown extension is named | US-03.7; AC-03.7 (no dead end) | FBR-R1-06; D-90 | AD-06 | Tenant administrator | `1=1001, 2=9999` shows a field error naming `2=9999`. Network shows no PublishFlow request. |  accepted |
+| S4 | call-flows: A duplicate digit is refused | US-03.7; AC-03.7 | FBR-R1-06; D-90 | AD-06 | Tenant administrator | `1=1001, 1=1002` shows an error naming digit 1, and nothing is sent. |  accepted |
+| S5 | call-flows: Declined rollback changes nothing | US-03.8; AC-03.8 | FBR-R1-06 (rollback); INV-12 | AD-06 | Tenant administrator | Roll back asks for confirmation, naming the flow and the version. Cancel leaves the active version unchanged and sends no request. |  accepted |
+| S2b | call-flows: A refused create is visible in the dialog | US-10.8; AC-10.9 | Principle 5 | AD-06 | Tenant administrator | Add a flow on a DID already in use. The refusal appears inside the Add dialog and the input is kept. |  accepted (finding F-A) |
+| S5b | call-flows: Accepted rollback names what it does | US-03.8; AC-03.8 | FBR-R1-06; INV-12 | AD-06 | Tenant administrator | The confirmation names the flow and v1. Accepting makes v1 active. |  accepted |
+| S6 | call-flows: A non-administrator is not offered Call flows | US-10.12; AC-10.8 | FBR-R1-08 | AD-06 | Supervisor or agent | No Call flows entry in the navigation. (Resolves C1.) |  accepted |
+| S6b | call-flows: A non-administrator opening the address is told why | US-10.12; AC-10.8; principle 5 | FBR-R1-08 | AD-06 | Agent | /flows says administrator rights are needed. Network shows no flow or holiday request. |  accepted |
+| S7 | call-placement: A cap in units is stored as micros | US-08.1, US-01.6; AC-08.1 | FBR-R1-05; D-85 | PB-02 | Partner engineer or tenant administrator | Enter `5.25`, save and reload. The form shows `5.25`. GetOutboundPolicy (curl) returns 5250000. The labels no longer say "micros". |  accepted |
+| S8 | call-placement: A malformed cap is refused in the form | US-08.1; AC-08.1, AC-10.9 | FBR-R1-05 | PB-02 | Partner engineer or tenant administrator | `-1` and `abc` each show a field error, and no Save request is sent. The stored policy is unchanged. |  accepted |
+| S8b | call-placement: A malformed blocked prefix is refused | US-08.1; AC-08.1 | FBR-R1-05 | PB-02 | Tenant administrator | `+44, 9a` names `9a`; nothing is sent. |  accepted |
+| S8c | call-placement: Server-valid settings are accepted | US-08.1; AC-08.1, AC-08.2 | FBR-R1-05; D-85; INV-07 | PB-02 | Tenant administrator | Threshold 0 and hours 22:00–06:00 save and read back as entered. (Resolves C2.) |  accepted |
+| S9 | sessions: Signing out unregisters the phone | US-03.12; AC-03.12, AC-01.5 | INV-11; HLD-19 §4, §6 | PB-07 | Employee (or the administrator in AC-03.12) | Connect the browser phone and sign out. The engine shows no contact for the extension. The next person to sign in sees "Disconnected" and no extension. Done over WS, so it needs no owner phones. |  accepted |
+| S10 | sessions: Switching tenant disconnects the phone | US-03.12; AC-03.12, AC-01.1 | INV-10, INV-11; HLD-19 §4 ("A change of person or Tenant empties…") | PB-07 | Partner engineer with two memberships | Register in tenant A and switch to B. The phone shows Disconnected and nothing from tenant A's extension or number. **See C4** (a call in progress). |  accepted |
+| S10b | sessions: Leaving during a call is confirmed | US-03.12; AC-03.10, AC-03.12 | INV-03 | PB-07 | Employee | In a browser-phone call, Sign out and Switch tenant ask first; declining keeps the call and the session. (Resolves C4.) |  accepted (finding F-B) |
+| S10c | sessions: An expired session ends the phone | AC-03.12, AC-01.5 | INV-11 | PB-07 | Employee | After expiry the engine shows no contact; nothing was asked. |  accepted (C tier only; expiry not walked live) |
+| S11 | call-records: Directions read as words | US-07.6; AC-10.6, principle 4 | FBR-R1-10; D-88 | RC-04 | Support engineer (tenant administrator in R1.0 roles) | The Reports Direction column reads Inbound, Outbound or Internal, and no `CALL_DIRECTION_*` appears. The CSV export downloads unchanged. |  accepted |
+| S11b | call-records: End reasons read as words | US-07.6; AC-10.6 | FBR-R1-10 | RC-04 | Tenant administrator | `caller_no_answer` reads as a plain phrase. |  accepted |
+| S11c | call-records: An unknown value is still visible | US-07.6; principle 5 | HLD-19 §6 | RC-04 | Tenant administrator | An unknown reason reads "Other" and its tooltip shows the server's value. |  accepted |
+| S12 | authentication: The start page is restored | US-01.8; AC-01.8 | — | AD-11 | Employee | Sent to sign in from /reports, Google sign-in returns to /reports (mocked at B; live is an OWNER STEP). |  accepted (mocked B; live Google OWNER STEP, pending) |
+| S13 | authentication: A non-local return path is ignored | US-01.8 | T-9 (open redirect) | AD-11 | Employee | A stored `//evil.example` lands on the Overview. |  accepted |
+| S14 | authentication: A refused Google sign-in reads like the console | US-01.8; AC-01.8 | Principle 5 | AD-11 | Employee | An unlinked Google account shows the console's wrong-credentials wording and a link back. |  accepted (mocked B) |
 
 ## 2. Proof-only rows (R6: no delta scenario, accepted by UAT walk)
 
 | # | Item | PRD story / AC | Catalogue | Persona | Expected outcome | Verdict |
 |---|---|---|---|---|---|---|
-| P1 | Extension ownership, "Assigned to" | US-10.7; AC-01.3 (audit), AC-10.7 | AD-05 (D-87) | Tenant administrator | Assign an extension to a user and the row shows "Assigned to <name>". Unassign it and the row is cleared. The audit log has one entry for each action. | |
-| P2 | Reports filter and CSV export | US-07.6, US-07.7; AC-07.5 (export audited) | RC-04 (D-88) | Tenant administrator | Filter the seeded calls. The CSV downloads, and one audit entry names the person and the range. | |
-| P3 | Google callback `returnTo` and wording | US-01.8; AC-01.8 | AD-11 | Employee | Start from a deep link and sign in with Google, and you land back on that page. A cancelled or refused sign-in reads in the console's sign-in words. Live Google is an OWNER STEP (`docs/uat/google-sign-in.md`). | |
+| P1 | Extension ownership, "Assigned to" | US-10.7; AC-01.3 (audit), AC-10.7 | AD-05 (D-87) | Tenant administrator | Assign an extension to a user and the row shows "Assigned to <name>". Unassign it and the row is cleared. The audit log has one entry for each action. |  accepted |
+| P2 | Reports filter and CSV export | US-07.6, US-07.7; AC-07.5 (export audited) | RC-04 (D-88) | Tenant administrator | Filter the seeded calls. The CSV downloads, and one audit entry names the person and the range. |  accepted |
+| P3 | Google callback `returnTo` and wording | US-01.8; AC-01.8 | AD-11 | Employee | Start from a deep link and sign in with Google, and you land back on that page. A cancelled or refused sign-in reads in the console's sign-in words. Live Google is an OWNER STEP (`docs/uat/google-sign-in.md`). |  accepted (mocked B; live Google OWNER STEP, pending, non-blocking per design D10/G1) |
 
 ## 3. Conflicts (resolved 2026-12-06 before apply)
 
@@ -151,4 +151,4 @@ Smaller points:
 
 ## 5. Overall
 
-Pending (task 6.2). C1–C4 and the scenario gaps were resolved before apply.
+**ACCEPT WITH FINDINGS** (task 6.2, 2026-12-25). Every scenario and proof row is accepted; evidence and findings F-A, F-B are in `docs/uat/console-review-fixes.md` and the "Acceptance 2026-12-25" section of `coverage.md`. OWNER STEPs pending (non-blocking): `docs/uat/ivr-menu.md` step 9 handset half, live Google (`docs/uat/google-sign-in.md`).

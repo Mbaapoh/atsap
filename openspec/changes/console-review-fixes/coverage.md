@@ -378,3 +378,36 @@ statements (floor 79.7%)`; lint (integration,e2e tags) 0 issues;
 licensing, config and cmd unit tests and the `cmd/atsap-api`
 integration package on `atsapbx_test` ok. With part A and the rest of
 part B green, **6.1 verdict: green.**
+
+## Acceptance 2026-12-25 (task 6.2, product owner)
+
+Walked as the tenant administrator (an agent for S6/S6b, an employee with
+the browser phone for S9–S10b) against the running rig with Playwright
+(Node 24.21.0, `--workers=1`). baresip was not touched. Evidence:
+
+- R specs re-run: `flows`, `outbound-protection`, `reports`,
+  `browser-phone`, `ownership` → `9 passed (24.6s)`.
+- B specs re-run: `google`, `flows`, `outbound-protection` → `16 passed`.
+- Scratch persona walk (not committed) for S2b, S3, S4, S5, S5b, S6, S6b,
+  S8, S8b and S10b: all observed as specified, with 0 PublishFlow,
+  RollbackFlow (on cancel), save, ListFlows or ListHolidays requests where
+  nothing should be sent. Observed text is in
+  `docs/uat/console-review-fixes.md`, Executed record.
+
+| Item | Verdict |
+|---|---|
+| R5 (S1, S2, S2b) | accepted. S1's handset step is OWNER STEP, pending (`docs/uat/ivr-menu.md` step 9), non-blocking: the C test, the B and R `flows*` specs and `TestFlowStore_VersionsKeepMenuTimeoutAndFallbacks` cover the data path from the dialog to the stored revision, and the rig showed v2 equal to v1 |
+| R6 proof (P1 ownership, P2 reports, P3 Google) | accepted. P3 is mocked at B; live Google is OWNER STEP, pending (gap G1, design D10) |
+| R7 call flows (S3, S4, S5, S5b, S6, S6b) | accepted |
+| R7 outbound protection (S7, S8, S8b, S8c) | accepted |
+| R7 browser phone (S9, S10, S10b, S10c) | accepted; S10c on C evidence only (expiry not walked live) |
+| R7 Low reports (S11, S11b, S11c) | accepted |
+| R7 Low Google (S12, S13, S14) | accepted (mocked B) |
+
+Findings (non-blocking): **F-A** refused publish/create shows only the
+generic "Some details are not valid…", so a taken DID is not named.
+**F-B** no call indicator away from /phone; a full reload during a browser
+call left the far end in call for more than 10 s. Both outside R5–R7.
+
+**Overall: ACCEPT WITH FINDINGS.** Per-scenario verdicts are in
+`acceptance.md`.

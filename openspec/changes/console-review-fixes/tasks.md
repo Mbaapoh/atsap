@@ -190,7 +190,7 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
     5070/5071**.
   - `docs/uat/ivr-menu.md`: add the "republish keeps the menu" step and
     run it.
-- [ ] 6.2 Acceptance (product-owner): walk Call flows, Outbound
+- [x] 6.2 Acceptance (product-owner): walk Call flows, Outbound
   protection, Reports and the browser phone sign-out as the PRD
   administrator persona, and give a verdict per AC in `acceptance.md`.
   Verify: no `REJECT`.
