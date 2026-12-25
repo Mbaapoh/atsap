@@ -314,7 +314,7 @@ design; *accepted* = no fix planned.
 | The browser phone has no in-call DTMF keypad and no ringtone | review 2026-11-07 R7 (out of scope in `console-review-fixes`) | Medium — needs its own change (media path) |
 | "Republish keeps the menu" is not yet heard on a handset (`docs/uat/ivr-menu.md` step 9); the data path is proven at C, B, R and Go I | console-review-fixes 6.1 | Low — owner step |
 | The console's `parseMenu` could drift from the server's menu validation | console-review-fixes G5 | Low — the server stays authoritative (R spec) |
-| 13 `ORPHANED` projected extension endpoints on the rig, left by the browser-phone test teardown | console-review-fixes slice 4; recounted 2026-12-25 | Low — rig hygiene: fix the teardown, then reconcile with `--fix` |
+| ~~13 `ORPHANED` projected extension endpoints on the rig~~ closed 2026-12-25: teardown now re-signs in and asserts the delete; `reconcile --fix` repaired 13, now 0; a spec run added none | console-review-fixes slice 4 | Closed |
 | The console UAT project (`e2e/uat/`) is not axe-scanned; its screens are scanned through B and R | console-a11y-scan (coverage Gaps) | Accepted (design Non-Goals) |
 | Automated axe rules cover only part of WCAG 2.2 AA; keyboard flow and screen-reader wording rely on the manual walk, which is not yet done for `console-a11y-scan` | console-a11y-scan (coverage Gaps, 1.4) | Low — product-owner spot-check pending |
 | Static fixtures 1000/1001 cannot dial (no tenant) | inbound G5 | Accepted |

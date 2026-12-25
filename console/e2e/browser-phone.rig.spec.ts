@@ -23,10 +23,13 @@ test.beforeEach(() => {
 let user: RigUser | undefined;
 let teardown: (() => Promise<void>) | undefined;
 test.afterEach(async () => {
-  await teardown?.();
-  teardown = undefined;
-  user?.cleanup();
-  user = undefined;
+  try {
+    await teardown?.();
+  } finally {
+    teardown = undefined;
+    user?.cleanup();
+    user = undefined;
+  }
 });
 
 async function apiToken(request: APIRequestContext, email: string): Promise<string> {
@@ -42,6 +45,17 @@ async function apiTokenIn(request: APIRequestContext, email: string, tenantId: s
   const res = await request.post("/atsapbx.v1.AuthService/RefreshSession", { data: { tenantId } });
   expect(res.status()).toBe(200);
   return ((await res.json()) as { access: { token: string } }).access.token;
+}
+
+// deleteExtensions signs in afresh (the test's own token may belong to a
+// session the test signed out) and fails loudly on any non-2xx, so a
+// delete that never lands cannot leave projected endpoints behind.
+async function deleteExtensions(request: APIRequestContext, email: string, tenantId: string, ids: string[]): Promise<void> {
+  const token = await apiTokenIn(request, email, tenantId);
+  for (const id of ids) {
+    const res = await request.post("/atsapbx.v1.PbxService/DeleteExtension", { data: { tenantId, extensionId: id }, headers: { Authorization: `Bearer ${token}` } });
+    expect(res.ok(), `DeleteExtension ${id}: ${res.status()} ${await res.text()}`).toBe(true);
+  }
 }
 
 interface WebRTC {
@@ -91,9 +105,7 @@ test("browser phone: two WEBRTC extensions register, call, answer and hang up", 
   const a = await createWebRTC(request, token, tenantId, `81${stamp}`, "Browser A");
   const b = await createWebRTC(request, token, tenantId, `82${stamp}`, "Browser B");
   teardown = async () => {
-    for (const id of [a.id, b.id]) {
-      await request.post("/atsapbx.v1.PbxService/DeleteExtension", { data: { tenantId, extensionId: id }, headers: { Authorization: `Bearer ${token}` } });
-    }
+    await deleteExtensions(request, user!.email, tenantId, [a.id, b.id]);
   };
 
   const contextB = await browser.newContext({ permissions: ["microphone"] });
@@ -144,7 +156,7 @@ test("browser phone: signing out unregisters, and the engine holds no contact", 
   const token = await apiToken(request, user.email);
   const a = await createWebRTC(request, token, tenantId, `83${String(Date.now()).slice(-4)}`, "Browser A");
   teardown = async () => {
-    await request.post("/atsapbx.v1.PbxService/DeleteExtension", { data: { tenantId, extensionId: a.id }, headers: { Authorization: `Bearer ${token}` } });
+    await deleteExtensions(request, user!.email, tenantId, [a.id]);
   };
 
   await connect(page, user.email, a);
@@ -164,7 +176,7 @@ test("browser phone: switching tenant disconnects, and the engine holds no conta
   const token = await apiTokenIn(request, user.email, acme!.id);
   const a = await createWebRTC(request, token, acme!.id, `84${String(Date.now()).slice(-4)}`, "Acme phone");
   teardown = async () => {
-    await request.post("/atsapbx.v1.PbxService/DeleteExtension", { data: { tenantId: acme!.id, extensionId: a.id }, headers: { Authorization: `Bearer ${token}` } });
+    await deleteExtensions(request, user!.email, acme!.id, [a.id]);
   };
 
   // Two memberships: sign-in lands on the Tenant choice, not the overview.

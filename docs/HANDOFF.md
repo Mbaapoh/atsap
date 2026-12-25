@@ -70,9 +70,11 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
   underlying command.
 - **Go toolchain is 1.26.12** (`.mise.toml`), but the race recipe's cached
   `golang:1.26-bookworm` image is 1.26.9 (§6). Pull a fresh image.
-- **13 `ORPHANED` projected extension endpoints** on the rig, from the
-  browser-phone test teardown (console-review-fixes slice 4). Fix the
-  teardown, then reconcile with `--fix`.
+- ~~13 `ORPHANED` projected extension endpoints~~ **Closed 2026-12-25.**
+  The browser-phone teardown ignored the delete's status and reused a
+  token from a session the test had signed out. It now signs in afresh
+  and fails on non-2xx. Reconcile `--fix` repaired 13; now 0 ORPHANED,
+  and a spec run added none.
 
 **Flows:** [hld/20-call-flow-catalogue.md](hld/20-call-flow-catalogue.md)
 lists every PBX, contact-centre, outbound and predictive flow with its
