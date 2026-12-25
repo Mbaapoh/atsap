@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"atsap-api/internal/pbx/domain"
@@ -42,7 +43,7 @@ func (s *Service) CreateFlow(ctx context.Context, cmd ports.CreateFlowCommand) (
 				return err
 			}
 		}
-		if err := s.validateFlowDestinations(ctx, tx, cmd.TenantID, cmd.Config); err != nil {
+		if err := s.validateFlowConfig(ctx, tx, cmd.TenantID, flow.ID, cmd.Config); err != nil {
 			return err
 		}
 		if err := s.flows.Create(ctx, tx, cmd.TenantID, flow, version); err != nil {
@@ -126,7 +127,7 @@ func (s *Service) PublishFlow(ctx context.Context, tenantID shareddomain.TenantI
 		if err != nil {
 			return err
 		}
-		if err := s.validateFlowDestinations(ctx, tx, tenantID, cfg); err != nil {
+		if err := s.validateFlowConfig(ctx, tx, tenantID, id, cfg); err != nil {
 			return err
 		}
 		version, err := s.flows.Publish(ctx, tx, tenantID, id, cfg, actor.PrincipalID, s.now())
@@ -154,11 +155,23 @@ func (s *Service) RollbackFlow(ctx context.Context, tenantID shareddomain.Tenant
 	}
 	var f domain.Flow
 	var v domain.FlowVersion
+	if s.flows == nil {
+		return ports.FlowView{}, ports.ErrNotFound
+	}
 	err = s.pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// Activation re-runs publish validation on the revision being
+		// activated: a target deleted since it was published refuses the
+		// rollback, and the active revision stays (design D6, D7).
+		target, err := s.flows.Revision(ctx, tx, tenantID, id, version)
+		if err != nil {
+			return err
+		}
+		if err := s.flowGraphs.Validate(ctx, s.graphRefs(tx, tenantID), id, target.Graph); err != nil {
+			return err
+		}
 		if err := s.flows.Rollback(ctx, tx, tenantID, id, version); err != nil {
 			return err
 		}
-		var err error
 		f, v, err = s.flows.Get(ctx, tx, tenantID, id)
 		if err != nil {
 			return err
@@ -264,29 +277,59 @@ func (s *Service) DeleteHoliday(ctx context.Context, tenantID shareddomain.Tenan
 	})
 }
 
-func (s *Service) validateFlowDestinations(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, cfg domain.FlowConfig) error {
-	ids := []shareddomain.ExtensionID{}
-	for _, ext := range cfg.Menu {
-		ids = append(ids, ext)
+// validateFlowConfig validates a v1 request as the graph it is stored as
+// (design D5), so v1 and graph publishes are refused by the same rules.
+func (s *Service) validateFlowConfig(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID, cfg domain.FlowConfig) error {
+	g, err := domain.ConvertV1(cfg)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ports.ErrInvalidInput, err)
 	}
-	if cfg.OpenExtensionID != nil {
-		ids = append(ids, *cfg.OpenExtensionID)
+	return s.flowGraphs.Validate(ctx, s.graphRefs(tx, tenantID), id, g)
+}
+
+// graphRefs answers the validator's lookups inside tx, the publishing
+// tenant's RLS scope, through each aggregate's own store.
+func (s *Service) graphRefs(tx pgx.Tx, tenantID shareddomain.TenantID) GraphRefs {
+	return txGraphRefs{s: s, tx: tx, tenant: tenantID}
+}
+
+type txGraphRefs struct {
+	s      *Service
+	tx     pgx.Tx
+	tenant shareddomain.TenantID
+}
+
+func (r txGraphRefs) Extension(ctx context.Context, id shareddomain.ExtensionID) error {
+	_, err := r.s.store.Get(ctx, r.tx, r.tenant, id)
+	return err
+}
+
+func (r txGraphRefs) Schedule(ctx context.Context, id uuid.UUID) error {
+	if r.s.schedules == nil {
+		return ports.ErrNotFound
 	}
-	if cfg.ClosedExtensionID != nil {
-		ids = append(ids, *cfg.ClosedExtensionID)
+	_, err := r.s.schedules.Get(ctx, r.tx, r.tenant, id)
+	return err
+}
+
+func (r txGraphRefs) ActiveFlow(ctx context.Context, id shareddomain.FlowID) (domain.FlowGraph, error) {
+	_, v, err := r.s.flows.Get(ctx, r.tx, r.tenant, id)
+	return v.Graph, err
+}
+
+// ExternalAllowed applies the number rule of the fraud guard placement
+// uses (domain.OutboundPolicy.Blocks). Suspension and spend caps are
+// states, not rules about the number: they are re-checked when the call is
+// placed (design D9).
+func (r txGraphRefs) ExternalAllowed(ctx context.Context, number string) (bool, error) {
+	if r.s.policies == nil {
+		return true, nil
 	}
-	if cfg.NoInputExtensionID != nil {
-		ids = append(ids, *cfg.NoInputExtensionID)
+	policy, err := r.s.policies.Get(ctx, r.tx, r.tenant)
+	if err != nil {
+		return false, err
 	}
-	if cfg.InvalidExtensionID != nil {
-		ids = append(ids, *cfg.InvalidExtensionID)
-	}
-	for _, id := range ids {
-		if _, err := s.store.Get(ctx, tx, tenantID, id); err != nil {
-			return fmt.Errorf("%w: flow destination extension does not exist", ports.ErrInvalidInput)
-		}
-	}
-	return nil
+	return !policy.Blocks(number), nil
 }
 
 func flowView(f domain.Flow, v domain.FlowVersion) ports.FlowView {

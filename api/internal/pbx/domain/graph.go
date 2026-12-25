@@ -21,8 +21,17 @@ const (
 	NodeHangup   NodeKind = "hangup"
 )
 
-// MaxMenuDepth bounds menu nesting along any path (design D6).
+// MaxMenuDepth bounds menu nesting along any path, counting flow hops
+// (design D6).
 const MaxMenuDepth = 5
+
+// Menu bounds (design D1): a menu waits 1-60 s for a key and re-prompts
+// 0-5 times.
+const (
+	MinMenuTimeoutSeconds = 1
+	MaxMenuTimeoutSeconds = 60
+	MaxMenuRetries        = 5
+)
 
 // ScheduleNode branches on a schedule. Holiday is optional: it falls back
 // to Closed.
@@ -89,6 +98,23 @@ var (
 	ErrGraphNodeUnreachable   = errors.New("node is unreachable from the entry")
 	ErrGraphInputFreeCycle    = errors.New("cycle can be taken without caller input")
 	ErrGraphTooDeep           = errors.New("menus are nested too deep")
+	ErrGraphMenuTimeout       = errors.New("menu timeout must be 1-60 seconds")
+	ErrGraphMenuRetries       = errors.New("menu retries must be 0-5")
+)
+
+// Cross-aggregate refusals (design D6), raised by the application's
+// publish validator. A reference the publishing tenant cannot see, its own
+// missing object or another tenant's, is "not found" with the same message
+// either way (INV-10). The refusal names the node, and a converted v1
+// graph's node ids embed the extension id (ext-<uuid>), so a v1 refusal
+// can echo that reference; it is the caller's own input, identical for a
+// missing and a foreign object, so it reveals nothing about existence.
+var (
+	ErrGraphExtensionNotFound = errors.New("extension not found")
+	ErrGraphFlowNotFound      = errors.New("flow not found")
+	ErrGraphScheduleNotFound  = errors.New("schedule not found")
+	ErrGraphExternalRefused   = errors.New("external number is refused by the outbound policy")
+	ErrGraphFlowCycle         = errors.New("flow destinations form a cycle")
 )
 
 // GraphError is a structural refusal naming the node at fault.
@@ -102,6 +128,10 @@ func (e *GraphError) Error() string { return fmt.Sprintf("node %q: %v", e.Node, 
 func (e *GraphError) Unwrap() error { return e.Err }
 
 func refuse(id NodeID, err error) error { return &GraphError{Node: id, Err: err} }
+
+// RefuseNode names the node at fault for a refusal found outside the
+// structural rules (the application's cross-aggregate checks).
+func RefuseNode(id NodeID, err error) error { return refuse(id, err) }
 
 // edge is a step from one node to another. input is true when taking it
 // needs the caller to press a digit.
@@ -284,18 +314,54 @@ func (g FlowGraph) checkInputFreeCycles(ids []NodeID) error {
 // edges (a digit option back to an ancestor is not deeper nesting), and
 // refuses the first menu past MaxMenuDepth.
 func (g FlowGraph) checkDepth(w walkOrder) error {
-	depth := map[NodeID]int{}
+	depth := g.depths(w)
 	for _, id := range w.topo {
-		if g.Nodes[id].Kind == NodeMenu {
-			depth[id]++
-			if depth[id] > MaxMenuDepth {
-				return refuse(id, ErrGraphTooDeep)
-			}
+		if g.Nodes[id].Kind == NodeMenu && depth[id] > MaxMenuDepth {
+			return refuse(id, ErrGraphTooDeep)
 		}
+	}
+	return nil
+}
+
+// MenuDepths counts, for every node reached from the entry, the menus on
+// the deepest path to it, the node included. A digit option back to an
+// ancestor does not deepen it. The application adds a referenced flow's
+// depth at its goto node (design D6). Call it on a graph that passed
+// ValidateStructure.
+func (g FlowGraph) MenuDepths() map[NodeID]int {
+	return g.depths(g.walk())
+}
+
+func (g FlowGraph) depths(w walkOrder) map[NodeID]int {
+	depth := make(map[NodeID]int, len(w.topo))
+	for _, id := range w.topo {
+		d := depth[id] // every reached node gets an entry, menu or not
+		if g.Nodes[id].Kind == NodeMenu {
+			d++
+		}
+		depth[id] = d
 		for _, e := range g.edges(id) {
 			if !w.back[[2]NodeID{id, e.to}] && depth[id] > depth[e.to] {
 				depth[e.to] = depth[id]
 			}
+		}
+	}
+	return depth
+}
+
+// ValidateMenuLimits refuses a menu whose timeout or retries fall outside
+// design D1's bounds, naming the menu. Nodes are visited in sorted order.
+func (g FlowGraph) ValidateMenuLimits() error {
+	for _, id := range g.sortedIDs() {
+		m := g.Nodes[id].Menu
+		if g.Nodes[id].Kind != NodeMenu || m == nil {
+			continue
+		}
+		if m.TimeoutSeconds < MinMenuTimeoutSeconds || m.TimeoutSeconds > MaxMenuTimeoutSeconds {
+			return refuse(id, ErrGraphMenuTimeout)
+		}
+		if m.Retries < 0 || m.Retries > MaxMenuRetries {
+			return refuse(id, ErrGraphMenuRetries)
 		}
 	}
 	return nil

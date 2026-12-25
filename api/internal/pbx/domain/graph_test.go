@@ -149,3 +149,53 @@ func TestGraph_MenuDepthFiveAcceptedSixRefused(t *testing.T) {
 	require.True(t, errors.As(err, &ge))
 	assert.Equal(t, domain.NodeID("m6"), ge.Node)
 }
+
+// Design D1 bounds, applied at publish (task 3.1): a menu waits 1-60 s for
+// a key and re-prompts 0-5 times. The refusal names the menu.
+func TestGraph_MenuLimitsNameTheMenu(t *testing.T) {
+	withLimits := func(timeout, retries int) domain.FlowGraph {
+		m := menu(map[string]domain.NodeID{"1": "ext"})
+		m.Menu.TimeoutSeconds, m.Menu.Retries = timeout, retries
+		return graph("main", nodes{"main": m, "ext": gotoExt("e1")})
+	}
+	cases := []struct {
+		name             string
+		timeout, retries int
+		err              error
+	}{
+		{name: "timeout 1 and retries 0", timeout: 1, retries: 0},
+		{name: "timeout 60 and retries 5", timeout: 60, retries: 5},
+		{name: "timeout 0", timeout: 0, retries: 2, err: domain.ErrGraphMenuTimeout},
+		{name: "timeout 61", timeout: 61, retries: 2, err: domain.ErrGraphMenuTimeout},
+		{name: "retries -1", timeout: 5, retries: -1, err: domain.ErrGraphMenuRetries},
+		{name: "retries 6", timeout: 5, retries: 6, err: domain.ErrGraphMenuRetries},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := withLimits(tc.timeout, tc.retries).ValidateMenuLimits()
+			if tc.err == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, tc.err)
+			var ge *domain.GraphError
+			require.True(t, errors.As(err, &ge))
+			assert.Equal(t, domain.NodeID("main"), ge.Node)
+		})
+	}
+}
+
+// MenuDepths counts the menus on the deepest path from the entry to each
+// node, the node included; a digit option back to an ancestor does not
+// deepen it. Task 3.1 adds a referenced flow's depth at its goto node.
+func TestGraph_MenuDepthsCountMenusOnTheDeepestPath(t *testing.T) {
+	g := graph("m1", nodes{
+		"m1":   menu(map[string]domain.NodeID{"1": "m2", "2": "hop", "9": "m1"}),
+		"m2":   menu(map[string]domain.NodeID{"1": "hop", "0": "m1"}),
+		"hop":  gotoExt("e1"),
+		"lone": gotoExt("e2"),
+	})
+	g.Nodes["m1"].Menu.Options["3"] = "lone"
+	require.NoError(t, g.ValidateStructure())
+	assert.Equal(t, map[domain.NodeID]int{"m1": 1, "m2": 2, "hop": 2, "lone": 1}, g.MenuDepths())
+}

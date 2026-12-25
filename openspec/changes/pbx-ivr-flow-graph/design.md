@@ -136,6 +136,24 @@ other tenant's object (INV-10). Each refusal names the node. The
 structural rules are pure domain checks (task 1.1); the cross-aggregate
 rules run in the application (task 3.1).
 
+As built (task 3.1): one application `GraphValidator` runs at create,
+publish and rollback (activation re-validates the target revision). It
+applies the structural rules, menu limits (timeout 1–60 s, retries 0–5),
+the destination registry and reference checks through each aggregate's
+own store under RLS; a missing and a foreign reference read identically.
+Flow-hop depth is memoized per flow within one validation and capped at a
+fixed number of active-flow lookups (refused as too deep), so a tenant's
+fan-out of flows cannot multiply the work. External numbers are screened
+at publish against the fraud guard's blocked prefixes only.
+
+**Open question (recorded, not decided):** the outbound class is a
+per-extension setting (`Extension.Outbound`), and a flow has no caller
+extension, so a tenant-wide "national only" rule for a flow's external
+destination (acceptance S15) cannot be expressed today. Publish screens
+blocked prefixes; dial time (D9) screens suspension and spend caps. A
+tenant-level or per-flow outbound class needs an owner decision before it
+is built.
+
 ## D7. Deletion guards: extensions, flows and schedules
 
 `DeleteExtension` queries the **active** revisions of the tenant's flows

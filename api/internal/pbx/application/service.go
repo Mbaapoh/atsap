@@ -87,6 +87,7 @@ type Service struct {
 	flows       ports.FlowStore
 	schedules   ports.ScheduleStore
 	zones       ports.TenantZones
+	flowGraphs  GraphValidator
 	rand        io.Reader
 	now         func() time.Time
 }
@@ -119,8 +120,11 @@ func NewService(
 		authz:     authz,
 		audit:     audit,
 		realm:     realm,
-		rand:      rand.Reader,
-		now:       func() time.Time { return time.Now().UTC() },
+		// The kinds this release ships (design D2); a change that ships a
+		// reserved kind enables it here.
+		flowGraphs: NewGraphValidator(domain.NewDestinationRegistry()),
+		rand:       rand.Reader,
+		now:        func() time.Time { return time.Now().UTC() },
 	}
 }
 
