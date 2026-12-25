@@ -18,7 +18,7 @@ B is browser (Playwright `e2e`, mocked transport), R is browser on the rig
 
 ## 0. Test plan
 
-- [ ] 0.1 `coverage.md`: every delta-spec scenario mapped to tiers (U/I/W/E/C/B/R/A) and named tests; gaps with reasons (qa-engineer)
+- [x] 0.1 `coverage.md`: every delta-spec scenario mapped to tiers (U/I/W/E/C/B/R/A) and named tests; gaps with reasons (qa-engineer)
 
 ## 1. Slice: the graph runs today's flows unchanged (no behaviour change)
 

@@ -1,0 +1,256 @@
+# Coverage — pbx-ivr-flow-graph (D-91)
+
+Propose-time test plan (D-93, `docs/TESTING.md` §8). Every `#### Scenario`
+in this change's delta spec (`specs/pbx-core/call-flows/spec.md`) is
+mapped below to the tier(s) that prove it and the test each tier will
+contain. Tests are written red before the task that makes them pass
+(`test-driven-development`); the test name is the contract, the file is
+where it lives. A file marked *(new)* does not exist today.
+
+**Tiers:**
+- **U**: Go unit (`make test`), or console vitest on a pure function.
+- **I**: Go integration, `//go:build integration`, only on `atsapbx_test`
+  (`DATABASE_URL` and `ENGINE_DATABASE_URL` both pointing at it, `-p 1`).
+- **W**: wire, the Connect handler over `httptest` (`api/internal/pbx/rpc/handler_test.go`).
+- **E**: Go e2e, `//go:build e2e`, on the rig after `mise exec -- make rig-restore`.
+- **C**: console component (vitest + Testing Library + MSW).
+- **B**: Playwright `e2e` project, mocked transport (`console/e2e/*.spec.ts`).
+- **R**: Playwright `integration` project on the real API (`console/e2e/*.rig.spec.ts`).
+- **A**: UAT, `docs/uat/ivr-menu.md` extended (task 6.1), a real handset;
+  needs owner consent for phones 1001/1002.
+
+Commands (HANDOFF §4): U `mise exec -- make test`; I `cd api && DATABASE_URL=…/atsapbx_test ENGINE_DATABASE_URL=…/atsapbx_test go test -tags integration -p 1 ./...`;
+E `mise exec -- make rig-restore` then the e2e target; C `make console-test`;
+B `make console-e2e`; R `make console-integration`; all console `mise exec -- make console-check`.
+
+Scenario count: **36** (MODIFIED: DID time-based flow 6, prompt and
+digit 5, validation 9, console edit from the whole revision 4, malformed
+entries refused 3; ADDED: typed destinations 3, schedules and override 2,
+pre-graph revisions 1, delete guards 3). Every one has at least one
+automated tier. Every UI-visible scenario (validation refusals, console
+edit and malformed entries, external publish refusal, schedules and
+override, delete guards, the time zone and direct-dial fields) has a C row
+and a B or R row.
+
+Test-name conventions for new Go tests: `api/internal/pbx/domain/schedule_test.go`
+`TestSchedule_*`; `graph_test.go` `TestGraph_*` (structure, D6);
+`interpreter_test.go` `TestStep_*` (D3); `convert_test.go` `TestConvertV1_*`
+(D5); `destination_test.go` `TestDestination_*` (D2). Telephony session:
+the existing `api/internal/telephony/application/service_test.go`
+`TestCallArrived_IVR*` family, over the fake ARI.
+
+## Requirement: A DID can route through a time-based flow
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| Open hours ring the open destination | U | `api/internal/pbx/domain/schedule_test.go` *(new)* : `TestSchedule_OpenInsideARangeOnItsLocalWeekday` (table: a single range, two ranges on one weekday, the edges start inclusive and end exclusive) | 2.1 |
+| | U | `api/internal/pbx/domain/interpreter_test.go` *(new)* : `TestStep_ScheduleNodeTakesOpenBranch` | 1.2 |
+| | U | `api/internal/telephony/application/service_test.go` : `TestCallArrived_IVRScheduleOpenStepsToOpenNode` (the session steps the interpreter over the fake ARI; replaces the D-90 path) | 1.5 |
+| | E | `api/internal/pbx/e2e/ivr_test.go` *(new)* : `TestIVR_CarrierCallInsideHoursRingsOpenExtension` (a schedule covering every day, so it is open whenever the suite runs; carrier INVITE to the flow DID rings the open extension) | 1.5 |
+| | A | `docs/uat/ivr-menu.md` step 2 (unchanged, rerun on v2) | 6.1 |
+| Weekends are closed unless a range covers them | U | `schedule_test.go` : `TestSchedule_MondayToFridayIsClosedOnLocalSaturdayAndSunday` | 2.1 |
+| | I | `api/internal/pbx/postgres/schedule_store_integration_test.go` *(new)* : `TestScheduleStore_WeekdayRangesRoundTrip` (ranges JSONB, per weekday, read back equal) | 2.2 |
+| | E | `api/internal/pbx/e2e/ivr_test.go` *(new)* : `TestIVR_CallOnAnUncoveredWeekdayTakesClosedBranch` (the schedule's ranges cover every local weekday except today's, so the test is clock-independent; slice gate 2.4) | 2.4 |
+| The time zone decides the local time | U | `schedule_test.go` : `TestSchedule_TimeZoneDecidesLocalTime` (`Africa/Douala` 08:00–17:00, 07:30 UTC is open; plus DST rows on `Europe/Paris` for the spring gap and autumn overlap, and a range in a zone across the UTC date line) | 2.1 |
+| | I | `api/internal/pbx/application/schedules_integration_test.go` *(new)* : `TestSchedules_DefaultZoneIsTheTenantZone` (`tenants.time_zone` default `UTC`; a schedule without a zone inherits it) | 2.2 |
+| | W | `api/internal/pbx/rpc/handler_test.go` : `TestSchedules_Wire` (zone round-trips; an invalid IANA name is `InvalidArgument`) | 2.3 |
+| | C | `console/src/features/schedules/schedules.test.tsx` *(new)* : it `"sets the tenant time zone and shows schedule times in it"` | 2.4 |
+| | R | `console/e2e/schedules.rig.spec.ts` *(new)* : `"schedules: an administrator sets the tenant zone and adds a weekday schedule"` | 2.4 |
+| Closed hours and holidays use the closed destination | U | `schedule_test.go` : `TestSchedule_HolidayMatchesTheLocalDate` (a holiday on the local date at 23:30 UTC the previous UTC day is a holiday) and `TestSchedule_CrossMidnightRangeOpensIntoNextWeekday` | 2.1 |
+| | U | `interpreter_test.go` : `TestStep_ScheduleNodeTakesHolidayBranchWhenSetElseClosed` | 1.2 |
+| | I | `api/internal/pbx/postgres/flow_store_integration_test.go` : `TestFlowStore_CreatePublishRollbackHolidays` (existing; stays green on v2) | 1.4 |
+| | A | `docs/uat/ivr-menu.md` step 6 | 6.1 |
+| A closed flow with no destination refuses | U | `api/internal/pbx/domain/graph_test.go` *(new)* : `TestGraph_StructuralRefusalsNameTheNode` row "schedule without closed is a dead end" | 1.1 |
+| | I | `api/internal/pbx/application/flows_integration_test.go` *(new)* : `TestPublishFlow_ScheduleWithoutClosedRefusedAsDeadEndAndPreviousStaysActive` | 3.1 |
+| | U | `api/internal/pbx/domain/convert_test.go` *(new)* : `TestConvertV1_ClosedWithoutDestinationHangsUpNotSilent` (a stored v1 row with no closed destination converts to a `hangup` closed branch, so it is not a dead end and still refuses the call) | 1.3 |
+| | U | `api/internal/telephony/application/service_test.go` : `TestCallArrived_IVRClosedWithoutDestinationRefuses` (v1 row converted; the call is hung up with a reason, not left silent) | 1.5 |
+| | C | `console/src/features/flows/flows.test.tsx` : describe `"tree editor"` / it `"shows a dead-end refusal on the schedule node without a closed branch"` | 3.4 |
+| A branch that cannot be routed at call time ends the call with a reason | U | `interpreter_test.go` : `TestStep_UnroutableTargetHangsUpWithReason` (a `goto` whose extension or flow lookup fails yields `Hangup(ivr_unroutable)`) | 1.2 |
+| | U | `service_test.go` : `TestCallArrived_IVRTargetGoneAfterPublishEndsWithReason` (the extension is deleted from the fake directory after publish; the fake ARI sees a hangup with the stated reason, no silent channel) and `TestCallArrived_IVRPromptFailureTerminates` (existing; stays green) | 1.5 |
+| | I | `api/internal/pbx/application/flows_integration_test.go` *(new)* : `TestResolveFlowDestination_InactiveFlowIsUnroutable` (a `flow` target with no active revision resolves to a refusal, not an empty route) | 3.2 |
+
+## Requirement: A flow can play a prompt and route on a digit
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| A digit routes the caller | U | `interpreter_test.go` : `TestStep_MenuDigitStopsPlaybackAndTimerAndFollowsOption` (keys `0–9`, `*`, `#`; commands are `StopPlayback` then the next node's commands) | 1.2, 4.2 |
+| | U | `service_test.go` : `TestCallArrived_IVRDigitRoutesToDestination` (existing; rewired to the interpreter) and `TestCallArrived_IVRStarAndHashRouteToTheirOptions` | 1.5, 4.2 |
+| | U | `api/internal/telephony/acl/eventloop_test.go` : `TestEventLoop_ChannelDtmfReceivedRoutesToSink` (existing; stays green) and `TestEventLoop_DTMFStarAndHashReachTheSession` (ARI digit `*`/`#` is not dropped) | 1.5, 4.2 |
+| | E | `api/internal/pbx/e2e/ivr_test.go` *(new)* : `TestIVR_CarrierCallThroughTwoLevelFlow` (DTMF sent on the caller leg; gap G1) | 3.4 |
+| | A | `docs/uat/ivr-menu.md` steps 2–3 | 6.1 |
+| The menu re-prompts before falling back | U | `interpreter_test.go` : `TestStep_MenuTimeoutReplaysPromptWhileAttemptsRemain` (retries 0, 1, default 2, 5; replay count exact; then the no-input node, or `Hangup(ivr_no_input)`) | 4.1 |
+| | U | `service_test.go` : `TestCallArrived_IVRNoInputRepromptsThenFallsBack` (the fake ARI sees the prompt played retries+1 times) | 4.1 |
+| | I | `api/internal/pbx/postgres/flow_store_integration_test.go` : `TestFlowStore_GraphRoundTripsRetriesAndDirectDial` | 4.1 |
+| | A | `docs/uat/ivr-menu.md` new step "Press nothing; the prompt plays again before the no-input destination rings" | 6.1 |
+| No input or invalid input uses its fallback | U | `interpreter_test.go` : `TestStep_MenuFallbacksAfterRetries` (table: no-input set/unset, invalid set/unset; reasons `ivr_no_input`, `ivr_invalid_input`) | 4.1 |
+| | U | `service_test.go` : `TestCallArrived_IVRInvalidDigitUsesFallback`, `TestCallArrived_IVRNoInputTimeoutUsesFallback`, `TestCallArrived_IVRInvalidWithoutFallbackHangsUp` (existing; updated for retries, meaning unchanged) | 1.5, 4.1 |
+| | A | `docs/uat/ivr-menu.md` steps 4–5 | 6.1 |
+| Direct dial reaches an extension | U | `interpreter_test.go` : `TestStep_DirectDialCollectsExtensionNumber` (full number routes; a single key with no extension prefix routes at once; otherwise waits the 2 s inter-digit timeout; an unknown number is invalid input) | 4.2 |
+| | U | `service_test.go` : `TestCallArrived_IVRDirectDialRingsExtension` | 4.2 |
+| | C | `flows.test.tsx` : describe `"menu node"` / it `"turns direct dial on and sends direct_dial in the publish"` | 4.2 |
+| | B | `console/e2e/flows.spec.ts` : `"call flows: direct dial and star and hash options are sent in the publish"` (asserts the intercepted `PublishFlow` graph) | 4.2 |
+| | A | `docs/uat/ivr-menu.md` new step "Key the second extension's number; it rings" | 6.1 |
+| Closed/holiday never enters the menu | U | `interpreter_test.go` : `TestStep_ClosedBranchPlaysNoMenuPrompt` (no `Play` of the open menu's prompt on closed or holiday) | 1.2 |
+| | U | `service_test.go` : `TestCallArrived_IVRClosedPlaysNoPrompt` | 1.5 |
+| | A | `docs/uat/ivr-menu.md` step 6 | 6.1 |
+
+## Requirement: Menu revisions are validated before publish
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| A bad destination is refused | U | `graph_test.go` : `TestGraph_StructuralRefusalsNameTheNode` row "option to a missing node" | 1.1 |
+| | I | `flows_integration_test.go` : `TestPublishFlow_MissingExtensionRefusedNamingNodeAndPreviousStaysActive` (also a missing schedule and a missing or inactive `flow` ref) | 3.1 |
+| | I | same file : `TestActivateFlow_RollbackRerunsValidation` (rolling back to a revision whose extension has been deleted is refused) | 3.1 |
+| | W | `handler_test.go` : `TestFlows_Wire` gains a case: a refusal maps to `InvalidArgument` and its message names the node id | 3.3 |
+| | C | `flows.test.tsx` : describe `"tree editor"` / it `"shows a server refusal on the node it names and keeps the tree"` | 3.4 |
+| | B | `console/e2e/flows.spec.ts` : `"call flows: a refused publish marks the named node"` | 3.4 |
+| A reserved destination kind is refused | U | `api/internal/pbx/domain/destination_test.go` *(new)* : `TestDestination_ReservedAndUnknownKindsAreRefused` (`queue`, `ring_group`, `voicemail`, `voicemail_main`, `conference`, `park_lot`, `ai_agent` as not yet available; an unknown string as unknown) and `TestDestination_RegistryEnablesAKind` | 1.1 |
+| | I | `flows_integration_test.go` : `TestPublishFlow_QueueDestinationRefused` | 3.1 |
+| | W | `handler_test.go` : `TestFlows_GraphWire` case "queue destination is `InvalidArgument`" | 3.3 |
+| | C | `flows.test.tsx` : it `"offers only the enabled destination kinds"` (the picker lists extension, flow, external, hang-up) | 3.4 |
+| Too deep a menu is refused | U | `graph_test.go` : `TestGraph_MenuDepthFiveAcceptedSixRefused` | 1.1 |
+| | I | `flows_integration_test.go` : `TestPublishFlow_DepthCountsFlowHops` (three menus here plus three in a referenced flow is refused; a flow-hop cycle is refused) | 3.1 |
+| | C | `flows.test.tsx` : it `"shows a depth refusal on the sixth menu"` | 3.4 |
+| A menu without a prompt is refused | U | `graph_test.go` : `TestGraph_StructuralRefusalsNameTheNode` row "menu without prompt" | 1.1 |
+| | I | `flows_integration_test.go` : `TestPublishFlow_MenuWithoutPromptRefusedNamingNodeAndPreviousStaysActive` | 3.1 |
+| | C | `flows.test.tsx` : describe `"flow refusals stay in the dialog"` / it `"shows a refused publish inside the open dialog and keeps the input"` (existing; moved to the tree editor, now also names the node) | 3.4 |
+| | R | `console/e2e/flows.rig.spec.ts` : `"call flows: the server's refusal of a menu without a prompt shows in the dialog"` (existing; moved to the graph) | 3.4 |
+| An unreachable node is refused | U | `graph_test.go` : `TestGraph_StructuralRefusalsNameTheNode` row "unreachable node" | 1.1 |
+| | I | `flows_integration_test.go` : `TestPublishFlow_StructuralRefusalsKeepPreviousActive` row "unreachable" | 3.1 |
+| | W | `handler_test.go` : `TestFlows_GraphWire` case "unreachable node is `InvalidArgument` naming the node" | 3.3 |
+| A dead end is refused | U | `graph_test.go` : `TestGraph_StructuralRefusalsNameTheNode` rows "play without next", "option with no node"; and "holiday, no_input and invalid are optional" (accepted) | 1.1 |
+| | I | `flows_integration_test.go` : `TestPublishFlow_StructuralRefusalsKeepPreviousActive` row "dead end" | 3.1 |
+| | C | `flows.test.tsx` : it `"shows a dead-end refusal on a play node without next"` | 3.4 |
+| A cycle without caller input is refused | U | `graph_test.go` : `TestGraph_StructuralRefusalsNameTheNode` rows "play/goto cycle refused", "digit option back to an ancestor allowed" | 1.1 |
+| | I | `flows_integration_test.go` : `TestPublishFlow_StructuralRefusalsKeepPreviousActive` row "input-free cycle" | 3.1 |
+| A reference to another tenant's object is refused as not found | I | `flows_integration_test.go` : `TestPublishFlow_OtherTenantsFlowScheduleOrExtensionIsNotFound` (table over the three kinds, under RLS; the message names the publishing tenant's node and carries no id, name or number of the other tenant's object; byte-equal to the refusal for a nonexistent id) | 3.1 |
+| | W | `handler_test.go` : `TestNotFound_IsIdenticalForForeignAndNonexistent` (existing) gains a `PublishFlow` case | 3.3 |
+| A call in progress keeps the revision it started on | U | `service_test.go` : `TestCallArrived_IVRCallKeepsItsRevisionAcrossPublish` (publish v2 between two digits on the fake; the call finishes on v1, the next call starts on v2) and `TestCallArrived_IVRFlowHopPinsEnteredFlowRevision` | 1.5, 3.2 |
+| | I | `flow_store_integration_test.go` : `TestFlowStore_RevisionByIDSurvivesActivationChange` (the session's pinned revision id still loads after a publish and a rollback) | 1.5 |
+
+## Requirement: Editing a flow in the console starts from its whole active revision
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| Republishing without edits keeps the menu | C | `flows.test.tsx` : describe `"flow edit keeps the whole revision"` / it `"republishes a flow with a menu unchanged"` and it `"round-trips a wire config with every field set through read and publish"` (existing; rewritten for the graph, now with retries and direct dial) | 3.4 |
+| | B | `console/e2e/flows.spec.ts` : `"call flows: create a flow, then publish it unchanged and keep its menu"` (existing; asserts the intercepted graph) | 3.4 |
+| | R | `console/e2e/flows.rig.spec.ts` : `"call flows: a flow with a menu republished unchanged has the same menu in v2"` (existing; compares graphs, and a v1-written revision republished equals its converted graph) | 3.4 |
+| | I | `flow_store_integration_test.go` : `TestFlowStore_VersionsKeepMenuTimeoutAndFallbacks` (existing) and `TestFlowStore_GraphRoundTripsRetriesAndDirectDial` | 1.4, 4.1 |
+| Republishing a multi-level flow keeps every level | C | `flows.test.tsx` : describe `"flow edit keeps the whole revision"` / it `"republishes a two-level flow with star and hash options unchanged"` | 3.4 |
+| | B | `console/e2e/flows.spec.ts` : `"call flows: a two-level flow republished unchanged sends the same graph"` | 3.4 |
+| | R | `console/e2e/flows.rig.spec.ts` : `"call flows: a two-level flow published in the tree editor reads back the same graph"` | 3.4 |
+| | W | `handler_test.go` : `TestFlows_GraphWire` (a two-level graph with `*`, `#` and a `flow` destination round-trips Publish and Get) | 3.3 |
+| A refused publish is visible in the dialog | C | `flows.test.tsx` : describe `"flow refusals stay in the dialog"` / it `"shows a refused publish inside the open dialog and keeps the input"` (existing; now names the node in the tree) | 3.4 |
+| | B | `console/e2e/flows.spec.ts` : `"call flows: a refused publish is announced inside the dialog"` (existing) and `"call flows: a refused publish marks the named node"` | 3.4 |
+| | R | `console/e2e/flows.rig.spec.ts` : `"call flows: the server's refusal of a menu without a prompt shows in the dialog"` (existing) | 3.4 |
+| A refused create is visible in the dialog | C | `flows.test.tsx` : describe `"flow refusals stay in the dialog"` / it `"shows a refused create inside the open dialog and keeps the input"` (existing; stays green on the tree editor) | 3.4 |
+| | B | `console/e2e/flows.spec.ts` : `"call flows: a refused create is announced inside the Add dialog"` | 3.4 |
+
+## Requirement: Malformed menu entries are refused, never dropped
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| An unknown extension is named | C | `flows.test.tsx` : describe `"menu input safety"` / it `"names 2=9999 and sends no publish request"` and it `"names a menu entry whose extension has since been deleted"` (existing; rewritten to name the menu node and key 2 in the tree) | 3.4 |
+| | B | `console/e2e/flows.spec.ts` : `"call flows: a malformed menu entry is named and nothing is sent"` (existing; tree editor) | 3.4 |
+| A duplicate digit is refused | C | `flows.test.tsx` : describe `"menu input safety"` / it `"names digit 1 for 1=1001, 1=1002 and sends no publish request"` (existing; rewritten: two options on key 1 in one menu node) | 3.4 |
+| | U | `console/src/features/flows/graph.test.ts` *(new; replaces `menu.test.ts` `"parseMenu"`)* : describe `"validateGraph"` / it `"names the menu and key for a duplicate, an out-of-range key and a missing destination"` | 3.4 |
+| | B | `console/e2e/flows.spec.ts` : `"call flows: a malformed menu entry is named and nothing is sent"` (existing; duplicate-key case added) | 3.4 |
+| Star and hash are accepted keys | U | `graph.test.ts` : it `"accepts star and hash keys"` | 3.4 |
+| | C | `flows.test.tsx` : describe `"menu node"` / it `"accepts options on star and hash and sends them in the publish"` | 3.4, 4.2 |
+| | B | `console/e2e/flows.spec.ts` : `"call flows: direct dial and star and hash options are sent in the publish"` | 4.2 |
+| | U | `service_test.go` : `TestCallArrived_IVRStarAndHashRouteToTheirOptions` (the published keys route) | 4.2 |
+
+## Requirement: Flow nodes route to typed destinations
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| A menu option enters a second-level flow | U | `interpreter_test.go` : `TestStep_GotoFlowEmitsRouteFlow` | 1.2 |
+| | U | `service_test.go` : `TestCallArrived_IVRFlowDestinationEntersActiveRevisionAtEntry` (the second flow's **active** revision is loaded, the depth counter carried) | 3.2 |
+| | I | `flows_integration_test.go` : `TestResolveFlowDestination_UsesActiveRevision` | 3.2 |
+| | W | `handler_test.go` : `TestFlows_GraphWire` (a v2 graph with a `flow` destination round-trips Publish and Get) | 3.3 |
+| | C | `flows.test.tsx` : describe `"tree editor"` / it `"builds a two-level menu with a flow destination and publishes the graph"` | 3.4 |
+| | B | `console/e2e/flows.spec.ts` : `"call flows: build a two-level menu in the tree editor"` (asserts the intercepted `PublishFlow` graph) | 3.4 |
+| | E | `api/internal/pbx/e2e/ivr_test.go` *(new)* : `TestIVR_CarrierCallThroughTwoLevelFlow` (slice gate 3.4; gap G1) | 3.4 |
+| | A | `docs/uat/ivr-menu.md` new step "Press `3` for the second-level menu, then `1`" | 6.1 |
+| An external destination obeys the outbound policy | U | `destination_test.go` : `TestDestination_ExternalRequiresE164` | 1.1 |
+| | I | `flows_integration_test.go` : `TestPublishFlow_ExternalInternationalRefusedForNationalTenant` (uses the shipped `OutboundClass`/fraud guard) | 3.1 |
+| | C | `flows.test.tsx` : it `"shows the outbound-policy refusal on the external node"` | 3.4 |
+| | B | `console/e2e/flows.spec.ts` : `"call flows: an external number the policy refuses is marked on its node"` | 3.4 |
+| An external destination refused at dial time ends the call with a stated reason | U | `service_test.go` : `TestCallArrived_IVRExternalDestinationPlacesThroughPolicy` (the leg goes through the placement port, not a raw originate) and `TestCallArrived_IVRExternalRefusedAtDialTimeEndsWithReason` (the placement fake refuses; nothing is originated; hangup reason `ivr_external_refused`) | 3.2 |
+| | I | `api/internal/pbx/application/placement_integration_test.go` : `TestPlaceCall_FlowExternalRescreenedAfterPolicyChange` (publish with a national number allowed, then lower the class, suspend the tenant or exhaust the spend cap; placement refuses with its reason) | 3.2 |
+
+## Requirement: Schedules can be overridden by hand
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| Schedules are isolated per tenant | I | `schedules_integration_test.go` : `TestSchedules_IsolatedPerTenant` (list, get, update, delete and override of another tenant's id are not found; RLS on `ivr_schedules` proven by a direct query under the other tenant's scope) | 2.2 |
+| | W | `handler_test.go` : `TestSchedules_Wire` case "foreign id is `NotFound`, identical to a nonexistent id" | 2.3 |
+| | R | `console/e2e/schedules.rig.spec.ts` *(new)* : `"schedules: a second tenant's administrator sees none of the first tenant's schedules"` | 2.4 |
+| Closed until the next transition | U | `schedule_test.go` : `TestSchedule_OverrideStates` (table: `none`, `open`, `closed`, `open_until_next`, `closed_until_next`; "until next" clears at the next opening, including across a weekend and a DST change) | 2.1 |
+| | I | `schedules_integration_test.go` : `TestSetScheduleOverride_IsAudited` (an audit row per set and clear, with actor and state) | 2.2 |
+| | W | `handler_test.go` : `TestSchedules_Wire` (override set and clear; a non-admin is `PermissionDenied`) | 2.3 |
+| | C | `console/src/features/schedules/schedules.test.tsx` *(new)* : it `"sets closed until next and shows when it ends"` | 2.4 |
+| | R | `console/e2e/schedules.rig.spec.ts` *(new)* : `"schedules: an administrator forces closed until next and clears it"` | 2.4 |
+| | A | `docs/uat/ivr-menu.md` new step "Set closed until next during open hours; the closed destination rings" | 6.1 |
+
+## Requirement: Revisions written before the graph keep routing identically
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| Rolling back to an old revision | U | `convert_test.go` : `TestConvertV1_RoutesIdenticallyToV1` (one row per v1 shape: open only; open+closed; overnight window; menu with fallbacks; menu without fallbacks; holiday; every row run through both the D-90 `RouteFlow` and `Step` over a week of instants, results equal) | 1.3 |
+| | U | `api/internal/pbx/domain/ivr_test.go` : `TestRouteFlowOvernightAndMissingOpen` (existing; kept until the D-90 path is removed in 1.5, then its rows move to `TestConvertV1_*`) | 1.3, 1.5 |
+| | I | `flow_store_integration_test.go` : `TestFlowStore_V1RowsLoadAsV2AndAreNotRewritten` (a row inserted with the 0025 columns loads as a v2 graph; `schema_version` stays 1 and `graph` stays NULL after load and after rollback) | 1.4 |
+| | I | same file : `TestFlowStore_CreatePublishRollbackHolidays` and `TestFlowStore_VersionsKeepMenuTimeoutAndFallbacks` (existing; stay green) | 1.4 |
+| | W | `handler_test.go` : `TestFlows_Wire` (existing v1 request) still passes, translated; `TestFlows_V1RequestTranslatedToGraph` | 3.3 |
+| | E | `api/internal/pbx/e2e/ivr_test.go` *(new)* : `TestIVR_CarrierCallThroughConvertedV1Flow` (slice gate 1.5) | 1.5 |
+| | C | `flows.test.tsx` : it `"opens a v1 revision as its equivalent tree"` | 3.4 |
+| | A | `docs/uat/ivr-menu.md` step 7, run against a revision published before the migration | 6.1 |
+
+## Requirement: An object used by a flow cannot be deleted silently
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| Deleting an extension a flow uses | I | `api/internal/pbx/application/service_integration_test.go` : `TestDeleteExtension_RefusedWhileAnActiveRevisionTargetsIt` (names the flow; an inactive revision does not block; a menu fallback and a v1 row count) | 5.1 |
+| | I | `api/internal/pbx/application/inbound_emergency_integration_test.go` : `TestDeleteExtension_CascadesInboundNumbers` (existing; stays green for an unused extension) | 5.1 |
+| | W | `handler_test.go` : `TestDeleteExtension_InUseIsFailedPreconditionNamingFlows` | 5.1 |
+| | C | `console/src/features/extensions/extensions.test.tsx` : describe `"editing, rotating and deleting"` / it `"shows the refusal naming the flow and keeps the extension"` | 5.1 |
+| | R | `console/e2e/extensions.rig.spec.ts` : `"extensions: deleting an extension a flow uses is refused naming the flow"` | 5.1 |
+| Deleting a flow another flow enters | I | `flows_integration_test.go` : `TestDeleteFlow_RefusedWhileAnotherActiveRevisionEntersIt` (names the referring flow, the flow remains; its own active revision and inactive revisions do not block) | 5.2 |
+| | W | `handler_test.go` : `TestDeleteFlow_InUseIsFailedPreconditionNamingFlows` | 5.2 |
+| | C | `flows.test.tsx` : describe `"flow edges"` / it `"shows a delete refusal naming the referring flow and keeps the flow"` | 5.2 |
+| | R | `console/e2e/flows.rig.spec.ts` : `"call flows: deleting a flow another flow enters is refused naming it"` | 5.2 |
+| Deleting a schedule a flow uses | I | `schedules_integration_test.go` : `TestDeleteSchedule_RefusedWhileAnActiveRevisionUsesIt` (names the referring flow, the schedule remains; an inactive revision does not block) | 5.2 |
+| | W | `handler_test.go` : `TestDeleteSchedule_InUseIsFailedPreconditionNamingFlows` | 5.2 |
+| | C | `schedules.test.tsx` : it `"shows a delete refusal naming the referring flow and keeps the schedule"` | 5.2 |
+| | R | `console/e2e/schedules.rig.spec.ts` : `"schedules: deleting a schedule a flow uses is refused naming the flow"` | 5.2 |
+
+## Existing tests the change must keep or replace
+
+Task 1.5 keeps the D-90 guards green, unchanged in meaning:
+`service_test.go` `TestCallArrived_IVRDigitRoutesToDestination`,
+`TestCallArrived_IVRInvalidDigitUsesFallback`,
+`TestCallArrived_IVRNoInputTimeoutUsesFallback`,
+`TestCallArrived_IVRInvalidWithoutFallbackHangsUp`,
+`TestCallArrived_IVRPromptFailureTerminates`,
+`TestIVRDigit_UnknownChannelIsIgnored`; `eventloop_test.go`
+`TestEventLoop_ChannelDtmfReceivedRoutesToSink`; and
+`flow_store_integration_test.go`
+`TestFlowStore_VersionsKeepMenuTimeoutAndFallbacks`.
+
+Task 3.4 keeps or replaces, in the same commit and never deletes to get
+green: `flows.test.tsx` describes `"flow edit keeps the whole revision"`,
+`"flow refusals stay in the dialog"`, `"menu input safety"`, `"rollback is
+confirmed"`, `"call flows are an administrator screen"`; `menu.test.ts`
+`"parseMenu"` (replaced by `graph.test.ts` `"validateGraph"`); and the
+`flows.spec.ts` and `flows.rig.spec.ts` specs named above.
+
+## Gaps
+
+| Id | Gap | Reason | Mitigation |
+|---|---|---|---|
+| G1 | E for a DTMF digit, re-prompt, direct dial and the second-level flow | No Go e2e drives DTMF today. It needs ARI `sendDTMF` on the test's carrier leg; whether the rig's Asterisk delivers it as `ChannelDtmfReceived` is unproven | Task 3.4 tries `sendDTMF`; if it fails, the slice gate records the gap and U (fake ARI) plus A (handset) carry the proof |
+| G2 | E for "the time zone decides" and "closed until next" | The e2e suite cannot set the server clock | U with an injected `now` (DST tables); E proves the weekday branch clock-independently |
+| G3 | B/R for routing-only scenarios (open hours, closed and holiday, re-prompt, fallbacks, closed never enters the menu, call-time unroutable, call keeps its revision, dial-time external refusal) | Not UI-visible; the console has nothing to show | U, I, E, A |
+| G4 | E for an `external` destination placed or refused at dial time | A real outbound leg costs carrier money and needs a dialable test number | U through the placement port fake, I on placement re-screening; A optional with owner consent |
+| G5 | E for "a call in progress keeps its revision" | Publishing between two DTMF digits of a live call depends on G1 and on timing | U on the fake session, I on loading a pinned revision after activation changes |
+| G6 | A | Needs phones 1001/1002 (UDP 5070/5071) | `NEEDS OWNER CONSENT: phones 1001/1002` at task 6.1 |
