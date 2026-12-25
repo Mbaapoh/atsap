@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -83,7 +84,7 @@ func hoursGraph(holiday domain.NodeID) domain.FlowGraph {
 func TestStep_ScheduleNodeTakesOpenBranch(t *testing.T) {
 	t.Run("open into a menu answers, plays the prompt and starts the timer", func(t *testing.T) {
 		cal := &fakeCalendar{answer: domain.ScheduleOpen}
-		next, cmds := domain.Step(hoursGraph(""), "hours", entered(), stepNow, cal)
+		next, _, cmds := domain.Step(hoursGraph(""), "hours", 0, entered(), stepNow, cal)
 		assert.Equal(t, domain.NodeID("main"), next)
 		assert.Equal(t, []domain.Command{answerCmd, playCmd("press"), timerCmd(5)}, cmds)
 		assert.Equal(t, "s1", cal.askedID)
@@ -95,7 +96,7 @@ func TestStep_ScheduleNodeTakesOpenBranch(t *testing.T) {
 			"open":   gotoExt("e-open"),
 			"closed": gotoExt("e-closed"),
 		})
-		next, cmds := domain.Step(g, "hours", entered(), stepNow, &fakeCalendar{answer: domain.ScheduleOpen})
+		next, _, cmds := domain.Step(g, "hours", 0, entered(), stepNow, &fakeCalendar{answer: domain.ScheduleOpen})
 		assert.Equal(t, domain.NodeID("open"), next)
 		assert.Equal(t, []domain.Command{routeExt("e-open")}, cmds)
 	})
@@ -104,7 +105,7 @@ func TestStep_ScheduleNodeTakesOpenBranch(t *testing.T) {
 		m := *g.Nodes["main"].Menu
 		m.TimeoutSeconds = 0
 		g.Nodes["main"] = domain.Node{Kind: domain.NodeMenu, Menu: &m}
-		_, cmds := domain.Step(g, "hours", entered(), stepNow, &fakeCalendar{answer: domain.ScheduleOpen})
+		_, _, cmds := domain.Step(g, "hours", 0, entered(), stepNow, &fakeCalendar{answer: domain.ScheduleOpen})
 		assert.Equal(t, []domain.Command{answerCmd, playCmd("press"), timerCmd(5)}, cmds)
 	})
 }
@@ -124,7 +125,7 @@ func TestStep_ScheduleNodeTakesHolidayBranchWhenSetElseClosed(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			next, cmds := domain.Step(hoursGraph(tc.holiday), "hours", entered(), stepNow,
+			next, _, cmds := domain.Step(hoursGraph(tc.holiday), "hours", 0, entered(), stepNow,
 				&fakeCalendar{answer: tc.answer})
 			assert.Equal(t, tc.want, next)
 			assert.Equal(t, []domain.Command{answerCmd, playCmd(tc.prompt)}, cmds)
@@ -135,7 +136,7 @@ func TestStep_ScheduleNodeTakesHolidayBranchWhenSetElseClosed(t *testing.T) {
 // Spec scenario "Closed/holiday never enters the menu".
 func TestStep_ClosedBranchPlaysNoMenuPrompt(t *testing.T) {
 	for _, answer := range []domain.ScheduleAnswer{domain.ScheduleClosed, domain.ScheduleHoliday} {
-		_, cmds := domain.Step(hoursGraph("holidaymsg"), "hours", entered(), stepNow,
+		_, _, cmds := domain.Step(hoursGraph("holidaymsg"), "hours", 0, entered(), stepNow,
 			&fakeCalendar{answer: answer})
 		assert.NotContains(t, cmds, playCmd("press"), "answer %v", answer)
 		for _, c := range cmds {
@@ -157,7 +158,7 @@ func TestStep_MenuDigitStopsPlaybackAndTimerAndFollowsOption(t *testing.T) {
 	n["main"] = menu(opts)
 	g := graph("main", n)
 	for _, k := range keys {
-		next, cmds := domain.Step(g, "main", digit(k), stepNow, &fakeCalendar{})
+		next, _, cmds := domain.Step(g, "main", 0, digit(k), stepNow, &fakeCalendar{})
 		assert.Equal(t, domain.NodeID("to"+k), next, "key %s", k)
 		assert.Equal(t, []domain.Command{stopCmd, routeExt("e" + k)}, cmds, "key %s", k)
 	}
@@ -170,18 +171,19 @@ func TestStep_MenuDigitStopsPlaybackAndTimerAndFollowsOption(t *testing.T) {
 			"sub":  sub,
 			"ext":  gotoExt("e1"),
 		})
-		next, cmds := domain.Step(g, "main", digit("2"), stepNow, &fakeCalendar{})
+		next, _, cmds := domain.Step(g, "main", 0, digit("2"), stepNow, &fakeCalendar{})
 		assert.Equal(t, domain.NodeID("sub"), next)
 		assert.Equal(t, []domain.Command{stopCmd, playCmd("sub"), timerCmd(7)}, cmds)
 	})
 }
 
-// Today's D-90 fallbacks: the first timeout or invalid key stops the prompt
-// and takes the fallback, or ends the call with the stated reason. Re-prompt
-// on retries is task 4.1.
+// Today's D-90 fallbacks, kept by a menu with Retries 0 (every converted
+// v1 menu): the first timeout or invalid key stops the prompt and takes the
+// fallback, or ends the call with the stated reason.
 func TestStep_MenuNoInputAndInvalidFollowTodaysFallbacks(t *testing.T) {
 	withFallbacks := func(noInput, invalid domain.NodeID) domain.FlowGraph {
 		m := menu(map[string]domain.NodeID{"1": "sales"})
+		m.Menu.Retries = 0
 		m.Menu.NoInput, m.Menu.Invalid = noInput, invalid
 		return graph("main", nodes{
 			"main": m, "sales": gotoExt("e-sales"),
@@ -203,14 +205,14 @@ func TestStep_MenuNoInputAndInvalidFollowTodaysFallbacks(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			next, cmds := domain.Step(tc.g, "main", tc.ev, stepNow, &fakeCalendar{})
+			next, _, cmds := domain.Step(tc.g, "main", 0, tc.ev, stepNow, &fakeCalendar{})
 			assert.Equal(t, tc.next, next)
 			assert.Equal(t, []domain.Command{stopCmd, tc.final}, cmds)
 		})
 	}
 
 	t.Run("the prompt finishing does not end the menu", func(t *testing.T) {
-		next, cmds := domain.Step(withFallbacks("op", "bad"), "main",
+		next, _, cmds := domain.Step(withFallbacks("op", "bad"), "main", 0,
 			domain.Event{Kind: domain.EventPlaybackFinished}, stepNow, &fakeCalendar{})
 		assert.Equal(t, domain.NodeID("main"), next)
 		assert.Empty(t, cmds)
@@ -220,15 +222,15 @@ func TestStep_MenuNoInputAndInvalidFollowTodaysFallbacks(t *testing.T) {
 func TestStep_PlayNodeMovesOnWhenPlaybackFinishes(t *testing.T) {
 	g := graph("hello", nodes{"hello": playPrompt("hi", "ext"), "ext": gotoExt("e1")})
 
-	next, cmds := domain.Step(g, "hello", entered(), stepNow, &fakeCalendar{})
+	next, _, cmds := domain.Step(g, "hello", 0, entered(), stepNow, &fakeCalendar{})
 	assert.Equal(t, domain.NodeID("hello"), next)
 	assert.Equal(t, []domain.Command{answerCmd, playCmd("hi")}, cmds)
 
-	next, cmds = domain.Step(g, "hello", digit("1"), stepNow, &fakeCalendar{})
+	next, _, cmds = domain.Step(g, "hello", 0, digit("1"), stepNow, &fakeCalendar{})
 	assert.Equal(t, domain.NodeID("hello"), next, "a play node takes no input")
 	assert.Empty(t, cmds)
 
-	next, cmds = domain.Step(g, "hello", domain.Event{Kind: domain.EventPlaybackFinished}, stepNow, &fakeCalendar{})
+	next, _, cmds = domain.Step(g, "hello", 0, domain.Event{Kind: domain.EventPlaybackFinished}, stepNow, &fakeCalendar{})
 	assert.Equal(t, domain.NodeID("ext"), next)
 	assert.Equal(t, []domain.Command{routeExt("e1")}, cmds)
 }
@@ -236,7 +238,7 @@ func TestStep_PlayNodeMovesOnWhenPlaybackFinishes(t *testing.T) {
 // Today's D-90 behaviour: a prompt that cannot play ends the call.
 func TestStep_PlaybackFailureHangsUpWithReason(t *testing.T) {
 	g := graph("main", nodes{"main": menu(map[string]domain.NodeID{"1": "ext"}), "ext": gotoExt("e1")})
-	next, cmds := domain.Step(g, "main", domain.Event{Kind: domain.EventPlaybackFailed}, stepNow, &fakeCalendar{})
+	next, _, cmds := domain.Step(g, "main", 0, domain.Event{Kind: domain.EventPlaybackFailed}, stepNow, &fakeCalendar{})
 	assert.Equal(t, domain.NodeID("main"), next)
 	assert.Equal(t, []domain.Command{hangupCmd(domain.ReasonIVRPromptFailed)}, cmds)
 }
@@ -246,9 +248,9 @@ func TestStep_HangupEndsTheCallWithItsReason(t *testing.T) {
 		"bye":  {Kind: domain.NodeHangup, Hangup: &domain.HangupNode{Reason: "closed_for_good"}},
 		"bye2": {Kind: domain.NodeGoto, Goto: &domain.GotoNode{Destination: domain.FlowDestination{Kind: domain.FlowDestHangup}}},
 	})
-	_, cmds := domain.Step(g, "bye", entered(), stepNow, &fakeCalendar{})
+	_, _, cmds := domain.Step(g, "bye", 0, entered(), stepNow, &fakeCalendar{})
 	assert.Equal(t, []domain.Command{hangupCmd("closed_for_good")}, cmds)
-	_, cmds = domain.Step(g, "bye2", entered(), stepNow, &fakeCalendar{})
+	_, _, cmds = domain.Step(g, "bye2", 0, entered(), stepNow, &fakeCalendar{})
 	assert.Equal(t, []domain.Command{hangupCmd(domain.ReasonIVRHangup)}, cmds)
 }
 
@@ -261,13 +263,13 @@ func TestStep_HangupReasonIsBoundedToAStableCode(t *testing.T) {
 			"bye2": {Kind: domain.NodeGoto, Goto: &domain.GotoNode{Destination: domain.FlowDestination{Kind: domain.FlowDestHangup, Ref: bad}}},
 		})
 		for _, n := range []domain.NodeID{"bye", "bye2"} {
-			_, cmds := domain.Step(g, n, entered(), stepNow, &fakeCalendar{})
+			_, _, cmds := domain.Step(g, n, 0, entered(), stepNow, &fakeCalendar{})
 			assert.Equal(t, []domain.Command{hangupCmd(domain.ReasonIVRHangup)}, cmds, "%s via %s", bad, n)
 		}
 	}
 	g := graph("bye2", nodes{"bye2": {Kind: domain.NodeGoto, Goto: &domain.GotoNode{
 		Destination: domain.FlowDestination{Kind: domain.FlowDestHangup, Ref: "closed_for_good"}}}})
-	_, cmds := domain.Step(g, "bye2", entered(), stepNow, &fakeCalendar{})
+	_, _, cmds := domain.Step(g, "bye2", 0, entered(), stepNow, &fakeCalendar{})
 	assert.Equal(t, []domain.Command{hangupCmd("closed_for_good")}, cmds)
 }
 
@@ -279,32 +281,32 @@ func TestStep_UnroutableTargetHangsUpWithReason(t *testing.T) {
 
 	t.Run("an extension lookup fails", func(t *testing.T) {
 		g := graph("ext", nodes{"ext": gotoExt("gone")})
-		_, cmds := domain.Step(g, "ext", routeFailed, stepNow, &fakeCalendar{})
+		_, _, cmds := domain.Step(g, "ext", 0, routeFailed, stepNow, &fakeCalendar{})
 		assert.Equal(t, unroutable, cmds)
 	})
 	t.Run("a flow lookup fails", func(t *testing.T) {
 		g := graph("f", nodes{"f": gotoFlow("inactive")})
-		_, cmds := domain.Step(g, "f", routeFailed, stepNow, &fakeCalendar{})
+		_, _, cmds := domain.Step(g, "f", 0, routeFailed, stepNow, &fakeCalendar{})
 		assert.Equal(t, unroutable, cmds)
 	})
 	t.Run("an option points to a missing node", func(t *testing.T) {
 		g := graph("main", nodes{"main": menu(map[string]domain.NodeID{"1": "ghost"})})
-		_, cmds := domain.Step(g, "main", digit("1"), stepNow, &fakeCalendar{})
+		_, _, cmds := domain.Step(g, "main", 0, digit("1"), stepNow, &fakeCalendar{})
 		assert.Equal(t, []domain.Command{stopCmd, hangupCmd(domain.ReasonIVRUnroutable)}, cmds)
 	})
 	t.Run("a schedule branch is empty, as a v1 row may be", func(t *testing.T) {
 		g := graph("hours", nodes{"hours": schedule("open", "", ""), "open": gotoExt("e1")})
-		_, cmds := domain.Step(g, "hours", entered(), stepNow, &fakeCalendar{answer: domain.ScheduleClosed})
+		_, _, cmds := domain.Step(g, "hours", 0, entered(), stepNow, &fakeCalendar{answer: domain.ScheduleClosed})
 		assert.Equal(t, unroutable, cmds)
 	})
 	t.Run("a goto has no reference", func(t *testing.T) {
 		g := graph("ext", nodes{"ext": gotoExt("")})
-		_, cmds := domain.Step(g, "ext", entered(), stepNow, &fakeCalendar{})
+		_, _, cmds := domain.Step(g, "ext", 0, entered(), stepNow, &fakeCalendar{})
 		assert.Equal(t, unroutable, cmds)
 	})
 	t.Run("an input-free cycle cannot spin", func(t *testing.T) {
 		g := graph("a", nodes{"a": schedule("b", "b", ""), "b": schedule("a", "a", "")})
-		_, cmds := domain.Step(g, "a", entered(), stepNow, &fakeCalendar{answer: domain.ScheduleOpen})
+		_, _, cmds := domain.Step(g, "a", 0, entered(), stepNow, &fakeCalendar{answer: domain.ScheduleOpen})
 		require.Len(t, cmds, 1)
 		assert.Equal(t, unroutable, cmds)
 	})
@@ -316,8 +318,198 @@ func TestStep_GotoFlowEmitsRouteFlow(t *testing.T) {
 		"main":   menu(map[string]domain.NodeID{"2": "second"}),
 		"second": gotoFlow("flow-2"),
 	})
-	next, cmds := domain.Step(g, "main", digit("2"), stepNow, &fakeCalendar{})
+	next, _, cmds := domain.Step(g, "main", 0, digit("2"), stepNow, &fakeCalendar{})
 	assert.Equal(t, domain.NodeID("second"), next)
 	assert.Equal(t, []domain.Command{stopCmd, {Kind: domain.CommandRoute,
 		Destination: domain.FlowDestination{Kind: domain.FlowDestFlow, Ref: "flow-2"}}}, cmds)
+}
+
+// --- Task 4.1: re-prompt with retries, then fallback (design D3, D8) ------
+//
+// D8: "Invalid input or a timeout replays the prompt while attempts <
+// retries, then takes the fallback". There is one attempts counter per menu
+// visit, shared by no-input and invalid input; the event that exhausts it
+// picks the branch. The session holds attempts (D3) and passes it back in;
+// Step returns the new count, zero whenever the call enters a node.
+
+var timeoutEv = domain.Event{Kind: domain.EventTimeout}
+
+// retryMenu is a menu with one option, the given retries and fallbacks.
+func retryMenu(retries int, noInput, invalid domain.NodeID) domain.FlowGraph {
+	m := menu(map[string]domain.NodeID{"1": "sales"})
+	m.Menu.Prompt, m.Menu.TimeoutSeconds, m.Menu.Retries = "press", 4, retries
+	m.Menu.NoInput, m.Menu.Invalid = noInput, invalid
+	return graph("main", nodes{
+		"main": m, "sales": gotoExt("e-sales"),
+		"op": gotoExt("e-op"), "bad": gotoExt("e-bad"),
+	})
+}
+
+// replay is what a re-prompt does: stop the prompt, play it again from the
+// start and restart the menu's timer.
+var replay = []domain.Command{stopCmd, playCmd("press"), timerCmd(4)}
+
+// Spec scenario "The menu re-prompts before falling back".
+func TestStep_MenuTimeoutReplaysPromptWhileAttemptsRemain(t *testing.T) {
+	for _, retries := range []int{0, 1, 2, domain.MaxMenuRetries} {
+		for _, noInput := range []domain.NodeID{"op", ""} {
+			t.Run(fmt.Sprintf("retries %d no-input %q", retries, noInput), func(t *testing.T) {
+				g := retryMenu(retries, noInput, "bad")
+				attempts := 0
+				for i := range retries {
+					var next domain.NodeID
+					var cmds []domain.Command
+					next, attempts, cmds = domain.Step(g, "main", attempts, timeoutEv, stepNow, &fakeCalendar{})
+					require.Equal(t, domain.NodeID("main"), next, "timeout %d stays on the menu", i+1)
+					require.Equal(t, i+1, attempts, "timeout %d counts one attempt", i+1)
+					require.Equal(t, replay, cmds, "timeout %d replays the prompt and restarts the timer", i+1)
+				}
+				next, after, cmds := domain.Step(g, "main", attempts, timeoutEv, stepNow, &fakeCalendar{})
+				assert.Equal(t, 0, after, "leaving the menu clears the count")
+				if noInput == "" {
+					assert.Equal(t, domain.NodeID("main"), next)
+					assert.Equal(t, []domain.Command{stopCmd, hangupCmd(domain.ReasonIVRNoInput)}, cmds)
+					return
+				}
+				assert.Equal(t, domain.NodeID("op"), next)
+				assert.Equal(t, []domain.Command{stopCmd, routeExt("e-op")}, cmds)
+			})
+		}
+	}
+
+	t.Run("a menu without a timeout replays with the default", func(t *testing.T) {
+		g := retryMenu(1, "op", "")
+		m := g.Nodes["main"]
+		m.Menu.TimeoutSeconds = 0
+		_, attempts, cmds := domain.Step(g, "main", 0, timeoutEv, stepNow, &fakeCalendar{})
+		assert.Equal(t, 1, attempts)
+		assert.Equal(t, []domain.Command{stopCmd, playCmd("press"), timerCmd(domain.DefaultMenuTimeoutSeconds)}, cmds)
+	})
+
+	t.Run("a count already past retries falls back, never replays", func(t *testing.T) {
+		next, attempts, cmds := domain.Step(retryMenu(2, "op", ""), "main", 7, timeoutEv, stepNow, &fakeCalendar{})
+		assert.Equal(t, domain.NodeID("op"), next)
+		assert.Equal(t, 0, attempts)
+		assert.Equal(t, []domain.Command{stopCmd, routeExt("e-op")}, cmds)
+	})
+
+	t.Run("the prompt finishing neither counts nor clears an attempt", func(t *testing.T) {
+		next, attempts, cmds := domain.Step(retryMenu(2, "op", ""), "main", 1,
+			domain.Event{Kind: domain.EventPlaybackFinished}, stepNow, &fakeCalendar{})
+		assert.Equal(t, domain.NodeID("main"), next)
+		assert.Equal(t, 1, attempts)
+		assert.Empty(t, cmds)
+	})
+}
+
+// Spec scenario "No input or invalid input uses its fallback": once the
+// retries are used up, the event that exhausts them takes its own branch,
+// or ends the call with its own reason.
+func TestStep_MenuFallbacksAfterRetries(t *testing.T) {
+	cases := []struct {
+		name             string
+		noInput, invalid domain.NodeID
+		ev               domain.Event
+		next             domain.NodeID
+		final            domain.Command
+	}{
+		{"no input with no-input set", "op", "bad", timeoutEv, "op", routeExt("e-op")},
+		{"no input with no-input unset", "", "bad", timeoutEv, "main", hangupCmd(domain.ReasonIVRNoInput)},
+		{"invalid with invalid set", "op", "bad", digit("9"), "bad", routeExt("e-bad")},
+		{"invalid with invalid unset", "op", "", digit("9"), "main", hangupCmd(domain.ReasonIVRInvalidInput)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := retryMenu(2, tc.noInput, tc.invalid)
+			attempts := 0
+			for i := range 2 {
+				var next domain.NodeID
+				var cmds []domain.Command
+				next, attempts, cmds = domain.Step(g, "main", attempts, tc.ev, stepNow, &fakeCalendar{})
+				require.Equal(t, domain.NodeID("main"), next, "event %d re-prompts", i+1)
+				require.Equal(t, replay, cmds, "event %d re-prompts", i+1)
+			}
+			next, after, cmds := domain.Step(g, "main", attempts, tc.ev, stepNow, &fakeCalendar{})
+			assert.Equal(t, tc.next, next)
+			assert.Equal(t, 0, after)
+			assert.Equal(t, []domain.Command{stopCmd, tc.final}, cmds)
+		})
+	}
+
+	t.Run("a valid key after a re-prompt follows its option", func(t *testing.T) {
+		g := retryMenu(2, "op", "bad")
+		_, attempts, _ := domain.Step(g, "main", 0, digit("9"), stepNow, &fakeCalendar{})
+		require.Equal(t, 1, attempts)
+		next, attempts, cmds := domain.Step(g, "main", attempts, digit("1"), stepNow, &fakeCalendar{})
+		assert.Equal(t, domain.NodeID("sales"), next)
+		assert.Equal(t, 0, attempts)
+		assert.Equal(t, []domain.Command{stopCmd, routeExt("e-sales")}, cmds)
+	})
+}
+
+// D8 has one attempts counter: no-input and invalid input draw on the same
+// retries, and the event that exhausts them picks the branch.
+func TestStep_MenuNoInputAndInvalidShareOneAttemptCount(t *testing.T) {
+	g := retryMenu(2, "op", "bad")
+	_, attempts, cmds := domain.Step(g, "main", 0, timeoutEv, stepNow, &fakeCalendar{})
+	require.Equal(t, 1, attempts)
+	require.Equal(t, replay, cmds)
+	_, attempts, cmds = domain.Step(g, "main", attempts, digit("9"), stepNow, &fakeCalendar{})
+	require.Equal(t, 2, attempts, "an invalid key uses the same count as a timeout")
+	require.Equal(t, replay, cmds)
+
+	t.Run("a timeout exhausts it", func(t *testing.T) {
+		next, after, cmds := domain.Step(g, "main", attempts, timeoutEv, stepNow, &fakeCalendar{})
+		assert.Equal(t, domain.NodeID("op"), next)
+		assert.Equal(t, 0, after)
+		assert.Equal(t, []domain.Command{stopCmd, routeExt("e-op")}, cmds)
+	})
+	t.Run("an invalid key exhausts it", func(t *testing.T) {
+		next, after, cmds := domain.Step(g, "main", attempts, digit("9"), stepNow, &fakeCalendar{})
+		assert.Equal(t, domain.NodeID("bad"), next)
+		assert.Equal(t, 0, after)
+		assert.Equal(t, []domain.Command{stopCmd, routeExt("e-bad")}, cmds)
+	})
+}
+
+// The count belongs to one menu visit: entering another menu (an option, a
+// fallback, or a flow's entry) starts it again at zero.
+func TestStep_MenuAttemptsResetOnEnteringAnotherMenu(t *testing.T) {
+	main := menu(map[string]domain.NodeID{"2": "sub"})
+	main.Menu.Retries, main.Menu.NoInput, main.Menu.Invalid = 2, "", "sub"
+	sub := menu(map[string]domain.NodeID{"1": "ext"})
+	sub.Menu.Prompt, sub.Menu.TimeoutSeconds, sub.Menu.Retries = "sub", 7, 1
+	g := graph("main", nodes{"main": main, "sub": sub, "ext": gotoExt("e1")})
+
+	t.Run("an option into another menu", func(t *testing.T) {
+		_, attempts, _ := domain.Step(g, "main", 0, timeoutEv, stepNow, &fakeCalendar{})
+		require.Equal(t, 1, attempts)
+		next, attempts, cmds := domain.Step(g, "main", attempts, digit("2"), stepNow, &fakeCalendar{})
+		require.Equal(t, domain.NodeID("sub"), next)
+		assert.Equal(t, 0, attempts)
+		assert.Equal(t, []domain.Command{stopCmd, playCmd("sub"), timerCmd(7)}, cmds)
+
+		next, attempts, cmds = domain.Step(g, "sub", attempts, timeoutEv, stepNow, &fakeCalendar{})
+		assert.Equal(t, domain.NodeID("sub"), next, "the second menu has its own retry")
+		assert.Equal(t, 1, attempts)
+		assert.Equal(t, []domain.Command{stopCmd, playCmd("sub"), timerCmd(7)}, cmds)
+	})
+
+	t.Run("a fallback into another menu", func(t *testing.T) {
+		attempts := 0
+		for range 2 {
+			_, attempts, _ = domain.Step(g, "main", attempts, digit("9"), stepNow, &fakeCalendar{})
+		}
+		require.Equal(t, 2, attempts)
+		next, attempts, _ := domain.Step(g, "main", attempts, digit("9"), stepNow, &fakeCalendar{})
+		assert.Equal(t, domain.NodeID("sub"), next)
+		assert.Equal(t, 0, attempts)
+	})
+
+	t.Run("entering a flow", func(t *testing.T) {
+		next, attempts, cmds := domain.Step(g, "main", 2, entered(), stepNow, &fakeCalendar{})
+		assert.Equal(t, domain.NodeID("main"), next)
+		assert.Equal(t, 0, attempts, "a flow hop never carries the last menu's count")
+		assert.Equal(t, []domain.Command{answerCmd, playCmd("press"), timerCmd(5)}, cmds)
+	})
 }

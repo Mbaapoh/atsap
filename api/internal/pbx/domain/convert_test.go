@@ -152,14 +152,14 @@ func TestConvertV1_RoutesIdenticallyToV1(t *testing.T) {
 			for m := 0; m < 7*24*60; m++ {
 				at := start.Add(time.Duration(m) * time.Minute)
 				isHoliday := at.Format("2006-01-02") == holiday
-				node, got := domain.Step(g, g.Entry, entered(), at, cal)
+				node, _, got := domain.Step(g, g.Entry, 0, entered(), at, cal)
 				want := v1Today(cfg, at, isHoliday, nil)
 				require.Equal(t, want, got, "entry at %s", at)
 				if g.Nodes[node].Kind != domain.NodeMenu {
 					continue
 				}
 				for _, ev := range events {
-					_, got := domain.Step(g, node, ev, at, cal)
+					_, _, got := domain.Step(g, node, 0, ev, at, cal)
 					require.Equal(t, v1Today(cfg, at, isHoliday, &ev), got, "event %+v at %s", ev, at)
 				}
 			}
@@ -182,7 +182,7 @@ func TestConvertV1_ClosedWithoutDestinationHangsUpNotSilent(t *testing.T) {
 	assert.Equal(t, domain.ReasonIVRUnroutable, closedNode.Hangup.Reason)
 
 	night := time.Date(2026, 12, 22, 20, 0, 0, 0, time.UTC)
-	_, cmds := domain.Step(g, g.Entry, entered(), night, v1Calendar{})
+	_, _, cmds := domain.Step(g, g.Entry, 0, entered(), night, v1Calendar{})
 	assert.Equal(t, []domain.Command{hangupCmd(domain.ReasonIVRUnroutable)}, cmds)
 }
 

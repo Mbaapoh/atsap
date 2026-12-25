@@ -526,7 +526,7 @@ func TestInboundFlow_RoutesOpenClosedAndHoliday(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NotNil(t, decision.Flow, "a flow is a pinned revision the session steps")
-	menu, cmds := decision.Flow.Step(decision.Flow.Entry(), telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, time.Now().UTC())
+	menu, _, cmds := decision.Flow.Step(decision.Flow.Entry(), 0, telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, time.Now().UTC())
 	assert.Contains(t, cmds, telephonyports.IVRCommand{Kind: telephonyports.IVRCommandPlay, Prompt: "sound:welcome"})
 	assert.Empty(t, decision.DestinationURI, "no destination is rung until a digit arrives")
 	for digit, want := range map[string]shareddomain.ExtensionID{"1": open.Extension.ID, "2": closed.Extension.ID} {
@@ -570,7 +570,7 @@ func routedExtension(t *testing.T, h *inboundHarness, decision telephonyports.In
 // session does at call time.
 func stepRoutesTo(t *testing.T, h *inboundHarness, flow telephonyports.IVRFlow, node string, ev telephonyports.IVREvent) shareddomain.ExtensionID {
 	t.Helper()
-	_, cmds := flow.Step(node, ev, time.Now().UTC())
+	_, _, cmds := flow.Step(node, 0, ev, time.Now().UTC())
 	for _, c := range cmds {
 		if c.Kind != telephonyports.IVRCommandRoute {
 			continue

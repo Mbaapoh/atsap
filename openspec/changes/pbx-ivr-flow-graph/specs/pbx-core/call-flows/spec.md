@@ -36,7 +36,7 @@ local date. A DID SHALL NOT be both a flow and a direct inbound number.
 ### Requirement: A flow can play a prompt and route on a digit
 
 The system SHALL let a `menu` node define a prompt, options for the keys
-0–9, `*` and `#`, a timeout, a retry count (default 2), optional direct
+0–9, `*` and `#`, a timeout, a retry count (default 2 for a new menu; a menu converted from a v1 revision keeps 0, its D-90 behaviour), optional direct
 dial, and no-input/invalid branches. It SHALL answer the caller, play the
 prompt, and follow the option for the key pressed, stopping the prompt
 and timer. Invalid input or a timeout SHALL replay the prompt until the

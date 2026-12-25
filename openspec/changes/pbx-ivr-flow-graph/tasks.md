@@ -47,8 +47,8 @@ B is browser (Playwright `e2e`, mocked transport), R is browser on the rig
 
 ## 4. Slice: menu behaviour
 
-- [ ] 4.1 Re-prompt with retries, then fallback; `ivr_no_input`/`ivr_invalid_input` — U, I
-- [ ] 4.2 Direct dial and `*`/`#` keys (D8), console fields — U, C, B, **slice gate: E where DTMF can be driven, else recorded gap; full I**
+- [x] 4.1 Re-prompt with retries, then fallback; `ivr_no_input`/`ivr_invalid_input` — U, I
+- [ ] 4.2 Direct dial and `*`/`#` keys (D8), console fields — U, C, B, **slice gate: E where DTMF can be driven, else recorded gap; full I** From the 4.1 review: a session test where a PlaybackFinished arrives between re-prompts and the attempts count is unchanged.
 
 ## 5. Slice: integrity
 

@@ -161,9 +161,12 @@ type InboundDecision struct {
 type IVRFlow interface {
 	// Entry is the node the call enters the revision at.
 	Entry() string
-	// Step returns the node the call is now at and the commands the
-	// session must execute, in order.
-	Step(node string, ev IVREvent, now time.Time) (string, []IVRCommand)
+	// Step returns the node the call is now at, the attempts made at it
+	// and the commands the session must execute, in order. The session
+	// holds attempts and passes back what the last step returned; it is
+	// zero whenever the call enters or leaves a node (a menu's re-prompts,
+	// design D8).
+	Step(node string, attempts int, ev IVREvent, now time.Time) (string, int, []IVRCommand)
 	// Resolve turns a route target into a destination to ring or a flow
 	// to enter (that flow's active revision, pinned from then on).
 	Resolve(ctx context.Context, target IVRTarget) (IVRResolution, error)

@@ -85,12 +85,16 @@ the existing `api/internal/telephony/application/service_test.go`
 | | U | `api/internal/telephony/acl/eventloop_test.go` : `TestEventLoop_ChannelDtmfReceivedRoutesToSink` (existing; stays green) and `TestEventLoop_DTMFStarAndHashReachTheSession` (ARI digit `*`/`#` is not dropped) | 1.5, 4.2 |
 | | E | `api/internal/pbx/e2e/ivr_test.go` *(new)* : `TestIVR_CarrierCallThroughTwoLevelFlow` (DTMF sent on the caller leg; gap G1) | 3.4 |
 | | A | `docs/uat/ivr-menu.md` steps 2–3 | 6.1 |
-| The menu re-prompts before falling back | U | `interpreter_test.go` : `TestStep_MenuTimeoutReplaysPromptWhileAttemptsRemain` (retries 0, 1, default 2, 5; replay count exact; then the no-input node, or `Hangup(ivr_no_input)`) | 4.1 |
-| | U | `service_test.go` : `TestCallArrived_IVRNoInputRepromptsThenFallsBack` (the fake ARI sees the prompt played retries+1 times) | 4.1 |
-| | I | `api/internal/pbx/postgres/flow_store_integration_test.go` : `TestFlowStore_GraphRoundTripsRetriesAndDirectDial` | 4.1 | *(deferred to 4.1: no publish can set retries or direct dial until the request carries a graph; storage of both fields is covered by `flow_graph_json_test.go` : `TestFlowGraphJSON_RoundTripsEveryNodeKind` at 1.4)*
+| The menu re-prompts before falling back | U | `interpreter_test.go` : `TestStep_MenuTimeoutReplaysPromptWhileAttemptsRemain` (retries 0, 1, 2, 5 x no-input set/unset; each replay is stop, play, restart timer and counts one attempt; then the no-input node, or `Hangup(ivr_no_input)`, count back to 0; default timeout; count past retries falls back; prompt finish keeps the count) | 4.1 |
+| | U | `interpreter_test.go` : `TestStep_MenuNoInputAndInvalidShareOneAttemptCount` (D8: one counter; the event that exhausts it picks the branch) and `TestStep_MenuAttemptsResetOnEnteringAnotherMenu` (option, fallback, flow entry reset to 0) | 4.1 |
+| | U | `api/internal/pbx/application/ivr_flow_test.go` : `TestIVRFlow_StepThreadsTheAttemptsCount` (the adapter passes and returns attempts) | 4.1 |
+| | U | `service_test.go` : `TestCallArrived_IVRNoInputRepromptsThenFallsBack` (the fake media gateway sees the prompt played retries+1 times; the session passes back the count each step returned) | 4.1 |
+| | I | `api/internal/pbx/postgres/flow_store_integration_test.go` : `TestFlowStore_GraphRoundTripsRetriesAndDirectDial` (retries 0, 1, 2, 5 and direct dial on/off through Publish, FindByNumber, Revision and Rollback; a store-level guard, green on arrival since the graph is stored whole) | 4.1 |
 | | A | `docs/uat/ivr-menu.md` new step "Press nothing; the prompt plays again before the no-input destination rings" | 6.1 |
 | No input or invalid input uses its fallback | U | `interpreter_test.go` : `TestStep_MenuFallbacksAfterRetries` (table: no-input set/unset, invalid set/unset; reasons `ivr_no_input`, `ivr_invalid_input`) | 4.1 |
 | | U | `service_test.go` : `TestCallArrived_IVRInvalidDigitUsesFallback`, `TestCallArrived_IVRNoInputTimeoutUsesFallback`, `TestCallArrived_IVRInvalidWithoutFallbackHangsUp` (existing; updated for retries, meaning unchanged) | 1.5, 4.1 |
+| | U | `service_test.go` : `TestCallArrived_IVRInvalidRepromptsThenFallsBack` and `TestCallArrived_IVRRetriesWithoutFallbackEndWithReason` (no input ends `ivr_no_input`, invalid ends `ivr_invalid_input`, after retries+1 prompts) | 4.1 |
+| | U | `interpreter_test.go` : `TestStep_MenuNoInputAndInvalidFollowTodaysFallbacks` (existing; now pinned to Retries 0, today's behaviour) | 1.2, 4.1 |
 | | A | `docs/uat/ivr-menu.md` steps 4–5 | 6.1 |
 | Direct dial reaches an extension | U | `interpreter_test.go` : `TestStep_DirectDialCollectsExtensionNumber` (full number routes; a single key with no extension prefix routes at once; otherwise waits the 2 s inter-digit timeout; an unknown number is invalid input) | 4.2 |
 | | U | `service_test.go` : `TestCallArrived_IVRDirectDialRingsExtension` | 4.2 |
@@ -140,7 +144,7 @@ the existing `api/internal/telephony/application/service_test.go`
 
 | Scenario | Tier | Test (file : name) | Task |
 |---|---|---|---|
-| Republishing without edits keeps the menu | C | `flows.test.tsx` : describe `"flow edit keeps the whole revision"` / it `"republishes a flow with a menu unchanged"` and it `"round-trips a wire config with every field set through read and publish"` (existing; rewritten for the graph, now with retries and direct dial) | 3.4 |
+| Republishing without edits keeps the menu | C | `flows.test.tsx` : describe `"flow edit keeps the whole revision"` / it `"republishes a flow with a menu unchanged"` and it `"round-trips a wire graph with every field set through read and publish"` (existing; rewritten for the graph, now with retries and direct dial; asserts no `config` is sent). **Written red at 3.4** | 3.4 |
 | | B | `console/e2e/flows.spec.ts` : `"call flows: create a flow, then publish it unchanged and keep its menu"` (existing; asserts the intercepted graph) | 3.4 |
 | | R | `console/e2e/flows.rig.spec.ts` : `"call flows: a flow with a menu republished unchanged has the same menu in v2"` (existing; compares graphs, and a v1-written revision republished equals its converted graph) | 3.4 |
 | | I | `flow_store_integration_test.go` : `TestFlowStore_VersionsKeepMenuTimeoutAndFallbacks` (existing) and `TestFlowStore_GraphRoundTripsRetriesAndDirectDial` | 1.4, 4.1 |
@@ -148,19 +152,21 @@ the existing `api/internal/telephony/application/service_test.go`
 | | B | `console/e2e/flows.spec.ts` : `"call flows: a two-level flow republished unchanged sends the same graph"` | 3.4 |
 | | R | `console/e2e/flows.rig.spec.ts` : `"call flows: a two-level flow published in the tree editor reads back the same graph"` | 3.4 |
 | | W | `handler_test.go` : `TestFlows_GraphWire` (a two-level graph with `*`, `#` and a `flow` destination round-trips Publish and Get) | 3.3 |
-| A refused publish is visible in the dialog | C | `flows.test.tsx` : describe `"flow refusals stay in the dialog"` / it `"shows a refused publish inside the open dialog and keeps the input"` (existing; now names the node in the tree) | 3.4 |
+| A refused publish is visible in the dialog | W | `handler_test.go` : `TestFlows_GraphOrConfigExactlyOne` (3.3 review carry-over: Create and Publish with both `graph` and `config` refused "set graph or config, not both", with neither "graph is required"; InvalidArgument, service not reached). **Written at 3.4; green on arrival, the handler built it at 3.3** | 3.4 |
+| | C | `flows.test.tsx` : describe `"flow refusals stay in the dialog"` / it `"shows a refused publish inside the open dialog and keeps the input"` (existing; now names the node in the tree) | 3.4 |
 | | B | `console/e2e/flows.spec.ts` : `"call flows: a refused publish is announced inside the dialog"` (existing) and `"call flows: a refused publish marks the named node"` | 3.4 |
 | | R | `console/e2e/flows.rig.spec.ts` : `"call flows: the server's refusal of a menu without a prompt shows in the dialog"` (existing) | 3.4 |
-| A refused create is visible in the dialog | C | `flows.test.tsx` : describe `"flow refusals stay in the dialog"` / it `"shows a refused create inside the open dialog and keeps the input"` (existing; stays green on the tree editor) | 3.4 |
+| A refused create is visible in the dialog | I | `api/internal/pbx/application/flows_rpc_integration_test.go` *(new)* : `TestCreateFlowRPC_EmptyGraphIsAGraphRefusalNotAnExtension` (3.3 review carry-over; handler over the real service: an empty graph, with or without an entry, is refused "flow entry is missing", not "invalid extension", and nothing is created). **Written red at 3.4** | 3.4 |
+| | C | `flows.test.tsx` : describe `"flow refusals stay in the dialog"` / it `"shows a refused create inside the open dialog and keeps the input"` (existing; stays green on the tree editor) | 3.4 |
 | | B | `console/e2e/flows.spec.ts` : `"call flows: a refused create is announced inside the Add dialog"` | 3.4 |
 
 ## Requirement: Malformed menu entries are refused, never dropped
 
 | Scenario | Tier | Test (file : name) | Task |
 |---|---|---|---|
-| An unknown extension is named | C | `flows.test.tsx` : describe `"menu input safety"` / it `"names 2=9999 and sends no publish request"` and it `"names a menu entry whose extension has since been deleted"` (existing; rewritten to name the menu node and key 2 in the tree) | 3.4 |
+| An unknown extension is named | C | `flows.test.tsx` : describe `"menu input safety"` / it `"names key 2 with extension 9999 and sends no publish request"`, it `"refuses extension 9999 on create and sends no create request"` and it `"names an option whose extension has since been deleted"` (existing; rewritten to name the menu step and key 2 in the tree). **Written red at 3.4** | 3.4 |
 | | B | `console/e2e/flows.spec.ts` : `"call flows: a malformed menu entry is named and nothing is sent"` (existing; tree editor) | 3.4 |
-| A duplicate digit is refused | C | `flows.test.tsx` : describe `"menu input safety"` / it `"names digit 1 for 1=1001, 1=1002 and sends no publish request"` (existing; rewritten: two options on key 1 in one menu node) | 3.4 |
+| A duplicate digit is refused | C | `flows.test.tsx` : describe `"menu input safety"` / it `"names key 1 for two options on key 1 and sends no publish request"`, it `"clears the field error once the option is edited"` and it `"replaces an earlier server refusal with the local refusal"` (existing; rewritten: two options on key 1 in one menu node). **Written red at 3.4** | 3.4 |
 | | U | `console/src/features/flows/graph.test.ts` *(new; replaces `menu.test.ts` `"parseMenu"`)* : describe `"validateGraph"` / it `"names the menu and key for a duplicate, an out-of-range key and a missing destination"` | 3.4 |
 | | B | `console/e2e/flows.spec.ts` : `"call flows: a malformed menu entry is named and nothing is sent"` (existing; duplicate-key case added) | 3.4 |
 | Star and hash are accepted keys | U | `graph.test.ts` : it `"accepts star and hash keys"` | 3.4 |
@@ -261,6 +267,15 @@ green: `flows.test.tsx` describes `"flow edit keeps the whole revision"`,
 confirmed"`, `"call flows are an administrator screen"`; `menu.test.ts`
 `"parseMenu"` (replaced by `graph.test.ts` `"validateGraph"`); and the
 `flows.spec.ts` and `flows.rig.spec.ts` specs named above.
+
+As written red for 3.4: every describe above is rewritten in place for
+the tree editor (none dropped); the UI contract the tests drive (steps
+are groups named "Step <node id>" in nested lists named "Flow steps",
+branches are groups with a "Then" picker, menu options are groups
+"Option <n>" with a "Key", destination fields "Extension", "Call flow",
+"External number") is stated at the top of `flows.test.tsx`.
+`menu.test.ts` stays until the implementer removes `menu.ts` with it;
+`graph.test.ts` is red until `graph.ts` exists.
 
 ## Gaps
 

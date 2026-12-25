@@ -83,61 +83,82 @@ const (
 const DefaultMenuTimeoutSeconds = 5
 
 // Step is the pure flow interpreter (design D3): given the pinned revision,
-// the call's current node and an event, it returns the node the call is now
-// at and the commands to execute. It does no I/O and reads no clock.
+// the call's current node, the attempts made at it and an event, it returns
+// the node the call is now at, the new attempts count and the commands to
+// execute. It does no I/O and reads no clock.
 //
-// The semantics are today's (D-90): a menu plays its prompt and starts its
-// timer together; the first key or timeout stops the prompt and decides;
-// an unmatched key or a timeout takes the invalid or no-input branch, or
-// ends the call with a stated reason. A branch that cannot be followed
-// ends the call with ivr_unroutable rather than leaving it silent.
-func Step(rev FlowGraph, node NodeID, ev Event, now time.Time, cal Calendar) (NodeID, []Command) {
+// A menu plays its prompt and starts its timer together; the first key or
+// timeout stops the prompt and decides. An unmatched key or a timeout
+// replays the prompt and restarts the timer while attempts < Retries (one
+// count shared by both, D8); the event that exhausts the retries takes its
+// own branch (invalid or no-input), or ends the call with its stated
+// reason. Retries 0 is today's behaviour (D-90). The count is zero whenever
+// the call enters or leaves a node. A branch that cannot be followed ends
+// the call with ivr_unroutable rather than leaving it silent.
+func Step(rev FlowGraph, node NodeID, attempts int, ev Event, now time.Time, cal Calendar) (NodeID, int, []Command) {
 	if ev.Kind == EventPlaybackFailed {
-		return node, []Command{hangup(ReasonIVRPromptFailed)}
+		return node, attempts, []Command{hangup(ReasonIVRPromptFailed)}
 	}
 	if ev.Kind == EventEntered {
 		next, cmds := advance(rev, node, now, cal)
-		return next, answerBeforeMedia(cmds)
+		return next, 0, answerBeforeMedia(cmds)
 	}
 	n, ok := rev.Nodes[node]
 	if !ok {
-		return node, []Command{hangup(ReasonIVRUnroutable)}
+		return node, attempts, []Command{hangup(ReasonIVRUnroutable)}
 	}
 	switch {
 	case n.Kind == NodeMenu && n.Menu != nil:
-		return stepMenu(rev, node, *n.Menu, ev, now, cal)
+		return stepMenu(rev, node, *n.Menu, attempts, ev, now, cal)
 	case n.Kind == NodePlay && n.Play != nil:
 		if ev.Kind == EventPlaybackFinished {
-			return advance(rev, n.Play.Next, now, cal)
+			next, cmds := advance(rev, n.Play.Next, now, cal)
+			return next, 0, cmds
 		}
 	case n.Kind == NodeGoto && n.Goto != nil:
 		if ev.Kind == EventRouteFailed {
-			return node, []Command{hangup(ReasonIVRUnroutable)}
+			return node, attempts, []Command{hangup(ReasonIVRUnroutable)}
 		}
 	}
-	return node, nil
+	return node, attempts, nil
 }
 
-func stepMenu(rev FlowGraph, node NodeID, m MenuNode, ev Event, now time.Time, cal Calendar) (NodeID, []Command) {
+func stepMenu(rev FlowGraph, node NodeID, m MenuNode, attempts int, ev Event, now time.Time, cal Calendar) (NodeID, int, []Command) {
 	var target NodeID
 	var reason string
+	matched := false
 	switch ev.Kind {
 	case EventDigit:
 		target, reason = m.Invalid, ReasonIVRInvalidInput
 		if to, ok := m.Options[ev.Digit]; ok {
-			target = to
+			target, matched = to, true
 		}
 	case EventTimeout:
 		target, reason = m.NoInput, ReasonIVRNoInput
 	default:
-		return node, nil
+		return node, attempts, nil
 	}
 	cmds := []Command{{Kind: CommandStopPlayback}}
+	if !matched && attempts < m.Retries {
+		return node, attempts + 1, append(cmds, menuPrompt(m)...)
+	}
 	if target == "" {
-		return node, append(cmds, hangup(reason))
+		return node, 0, append(cmds, hangup(reason))
 	}
 	next, more := advance(rev, target, now, cal)
-	return next, append(cmds, more...)
+	return next, 0, append(cmds, more...)
+}
+
+// menuPrompt plays a menu's prompt and starts its timer together.
+func menuPrompt(m MenuNode) []Command {
+	timeout := m.TimeoutSeconds
+	if timeout <= 0 {
+		timeout = DefaultMenuTimeoutSeconds
+	}
+	return []Command{
+		{Kind: CommandPlay, Prompt: m.Prompt},
+		{Kind: CommandStartTimer, Seconds: timeout},
+	}
 }
 
 // advance enters a node and follows schedules until the call waits on a
@@ -156,14 +177,7 @@ func advance(rev FlowGraph, id NodeID, now time.Time, cal Calendar) (NodeID, []C
 			}
 			id = next
 		case n.Kind == NodeMenu && n.Menu != nil:
-			timeout := n.Menu.TimeoutSeconds
-			if timeout <= 0 {
-				timeout = DefaultMenuTimeoutSeconds
-			}
-			return id, []Command{
-				{Kind: CommandPlay, Prompt: n.Menu.Prompt},
-				{Kind: CommandStartTimer, Seconds: timeout},
-			}
+			return id, menuPrompt(*n.Menu)
 		case n.Kind == NodePlay && n.Play != nil:
 			return id, []Command{{Kind: CommandPlay, Prompt: n.Play.Prompt}}
 		case n.Kind == NodeGoto && n.Goto != nil:

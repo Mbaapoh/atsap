@@ -43,7 +43,7 @@ func v1MenuFlow(t *testing.T, resolve application.IVRResolver) (telephonyports.I
 func TestIVRFlow_StepsTheInterpreterInTheSessionsTerms(t *testing.T) {
 	flow, open, noInput := v1MenuFlow(t, nil)
 
-	node, cmds := flow.Step(flow.Entry(), telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, ivrNow)
+	node, _, cmds := flow.Step(flow.Entry(), 0, telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, ivrNow)
 	assert.Equal(t, []telephonyports.IVRCommand{
 		{Kind: telephonyports.IVRCommandAnswer},
 		{Kind: telephonyports.IVRCommandPlay, Prompt: "sound:welcome"},
@@ -51,25 +51,25 @@ func TestIVRFlow_StepsTheInterpreterInTheSessionsTerms(t *testing.T) {
 	}, cmds, "a menu answers, plays and starts its timer")
 	menu := node
 
-	_, cmds = flow.Step(menu, telephonyports.IVREvent{Kind: telephonyports.IVREventDigit, Digit: "1"}, ivrNow)
+	_, _, cmds = flow.Step(menu, 0, telephonyports.IVREvent{Kind: telephonyports.IVREventDigit, Digit: "1"}, ivrNow)
 	assert.Equal(t, []telephonyports.IVRCommand{
 		{Kind: telephonyports.IVRCommandStopPlayback},
 		{Kind: telephonyports.IVRCommandRoute, Target: telephonyports.IVRTarget{Kind: string(domain.FlowDestExtension), Ref: open.String()}},
 	}, cmds)
 
-	_, cmds = flow.Step(menu, telephonyports.IVREvent{Kind: telephonyports.IVREventTimeout}, ivrNow)
+	_, _, cmds = flow.Step(menu, 0, telephonyports.IVREvent{Kind: telephonyports.IVREventTimeout}, ivrNow)
 	assert.Equal(t, []telephonyports.IVRCommand{
 		{Kind: telephonyports.IVRCommandStopPlayback},
 		{Kind: telephonyports.IVRCommandRoute, Target: telephonyports.IVRTarget{Kind: string(domain.FlowDestExtension), Ref: noInput.String()}},
 	}, cmds, "no input takes the no-input fallback")
 
-	_, cmds = flow.Step(menu, telephonyports.IVREvent{Kind: telephonyports.IVREventDigit, Digit: "9"}, ivrNow)
+	_, _, cmds = flow.Step(menu, 0, telephonyports.IVREvent{Kind: telephonyports.IVREventDigit, Digit: "9"}, ivrNow)
 	assert.Equal(t, []telephonyports.IVRCommand{
 		{Kind: telephonyports.IVRCommandStopPlayback},
 		{Kind: telephonyports.IVRCommandHangup, Reason: domain.ReasonIVRInvalidInput},
 	}, cmds, "an invalid key without a fallback ends the call with its reason")
 
-	_, cmds = flow.Step(menu, telephonyports.IVREvent{Kind: telephonyports.IVREventPlaybackFailed}, ivrNow)
+	_, _, cmds = flow.Step(menu, 0, telephonyports.IVREvent{Kind: telephonyports.IVREventPlaybackFailed}, ivrNow)
 	assert.Equal(t, []telephonyports.IVRCommand{{Kind: telephonyports.IVRCommandHangup, Reason: domain.ReasonIVRPromptFailed}}, cmds)
 }
 
@@ -78,11 +78,11 @@ func TestIVRFlow_StepsTheInterpreterInTheSessionsTerms(t *testing.T) {
 // adapter answers ivr_unroutable.
 func TestIVRFlow_RouteFailedHangsUpUnroutable(t *testing.T) {
 	flow, open, _ := v1MenuFlow(t, nil)
-	node, _ := flow.Step(flow.Entry(), telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, ivrNow)
-	gotoNode, _ := flow.Step(node, telephonyports.IVREvent{Kind: telephonyports.IVREventDigit, Digit: "1"}, ivrNow)
+	node, _, _ := flow.Step(flow.Entry(), 0, telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, ivrNow)
+	gotoNode, _, _ := flow.Step(node, 0, telephonyports.IVREvent{Kind: telephonyports.IVREventDigit, Digit: "1"}, ivrNow)
 	require.NotEqual(t, node, gotoNode, "the call is at the goto node for %s", open)
 
-	_, cmds := flow.Step(gotoNode, telephonyports.IVREvent{Kind: telephonyports.IVREventRouteFailed}, ivrNow)
+	_, _, cmds := flow.Step(gotoNode, 0, telephonyports.IVREvent{Kind: telephonyports.IVREventRouteFailed}, ivrNow)
 	assert.Equal(t, []telephonyports.IVRCommand{{Kind: telephonyports.IVRCommandHangup, Reason: domain.ReasonIVRUnroutable}}, cmds)
 }
 
@@ -96,7 +96,7 @@ func TestIVRFlow_ClosedWithoutDestinationHangsUpUnroutable(t *testing.T) {
 	flow := application.NewIVRFlow(g, domain.FlowCalendar{}, nil)
 	closedHours := time.Date(2026, 12, 24, 20, 0, 0, 0, time.UTC)
 
-	_, cmds := flow.Step(flow.Entry(), telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, closedHours)
+	_, _, cmds := flow.Step(flow.Entry(), 0, telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, closedHours)
 	assert.Equal(t, []telephonyports.IVRCommand{{Kind: telephonyports.IVRCommandHangup, Reason: domain.ReasonIVRUnroutable}}, cmds)
 }
 
@@ -124,4 +124,35 @@ func TestIVRFlow_ResolveTranslatesTheTargetAtCallTime(t *testing.T) {
 		{Kind: domain.FlowDestExtension, Ref: ext.String()},
 		{Kind: domain.FlowDestExtension, Ref: "missing"},
 	}, asked)
+}
+
+// Task 4.1, scenario "The menu re-prompts before falling back": the adapter
+// hands the session's attempts count to domain.Step and returns the new one,
+// so the session can hold it (design D3) without knowing the menu.
+func TestIVRFlow_StepThreadsTheAttemptsCount(t *testing.T) {
+	g := domain.FlowGraph{SchemaVersion: 2, Entry: "main", Nodes: map[domain.NodeID]domain.Node{
+		"main": {Kind: domain.NodeMenu, Menu: &domain.MenuNode{
+			Prompt: "sound:welcome", TimeoutSeconds: 4, Retries: 1, NoInput: "op"}},
+		"op": {Kind: domain.NodeGoto, Goto: &domain.GotoNode{
+			Destination: domain.FlowDestination{Kind: domain.FlowDestExtension, Ref: "e-op"}}},
+	}}
+	flow := application.NewIVRFlow(g, domain.FlowCalendar{IsHoliday: func(time.Time) bool { return false }}, nil)
+	timeout := telephonyports.IVREvent{Kind: telephonyports.IVREventTimeout}
+
+	node, attempts, cmds := flow.Step("main", 0, timeout, ivrNow)
+	assert.Equal(t, "main", node)
+	assert.Equal(t, 1, attempts)
+	assert.Equal(t, []telephonyports.IVRCommand{
+		{Kind: telephonyports.IVRCommandStopPlayback},
+		{Kind: telephonyports.IVRCommandPlay, Prompt: "sound:welcome"},
+		{Kind: telephonyports.IVRCommandStartTimer, Timeout: 4 * time.Second},
+	}, cmds, "a timeout with a retry left replays the prompt and restarts the timer")
+
+	node, attempts, cmds = flow.Step(node, attempts, timeout, ivrNow)
+	assert.Equal(t, "op", node)
+	assert.Equal(t, 0, attempts)
+	assert.Equal(t, []telephonyports.IVRCommand{
+		{Kind: telephonyports.IVRCommandStopPlayback},
+		{Kind: telephonyports.IVRCommandRoute, Target: telephonyports.IVRTarget{Kind: string(domain.FlowDestExtension), Ref: "e-op"}},
+	}, cmds, "the last retry used, no input takes its fallback")
 }

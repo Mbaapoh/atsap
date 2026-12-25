@@ -473,3 +473,68 @@ func TestFlowStore_GraphOnlyRevisionStoresNoV1Columns(t *testing.T) {
 	require.Error(t, err, "a v1 row keeps its hours")
 	assert.Contains(t, err.Error(), "ivr_flow_versions_v1_hours_check")
 }
+
+// Task 4.1, scenario "The menu re-prompts before falling back" (and D8's
+// direct dial): a published graph keeps each menu's retries and direct-dial
+// flag exactly, on every read the call path uses (by number, the pinned
+// revision) and across a rollback, so the session re-prompts as authored.
+// Zero retries and direct dial off are kept as values, not lost as defaults.
+func TestFlowStore_GraphRoundTripsRetriesAndDirectDial(t *testing.T) {
+	h := newStore(t)
+	ctx := context.Background()
+	store := pbxpostgres.NewFlowStore()
+	principal := shareddomain.NewPrincipalID()
+	now := time.Now().UTC()
+	menuWith := func(prompt string, retries int, direct bool, opts map[string]pbxdomain.NodeID) pbxdomain.Node {
+		return pbxdomain.Node{Kind: pbxdomain.NodeMenu, Menu: &pbxdomain.MenuNode{Prompt: prompt, TimeoutSeconds: 6,
+			Retries: retries, DirectDial: direct, Options: opts, NoInput: "op", Invalid: "bye"}}
+	}
+	ext := func(ref string) pbxdomain.Node {
+		return pbxdomain.Node{Kind: pbxdomain.NodeGoto, Goto: &pbxdomain.GotoNode{
+			Destination: pbxdomain.FlowDestination{Kind: pbxdomain.FlowDestExtension, Ref: ref}}}
+	}
+	graphWith := func(mainRetries, subRetries int) pbxdomain.FlowGraph {
+		return pbxdomain.FlowGraph{SchemaVersion: 2, Entry: "main", Nodes: map[pbxdomain.NodeID]pbxdomain.Node{
+			"main": menuWith("sound:main", mainRetries, true, map[string]pbxdomain.NodeID{"1": "sub", "*": "op"}),
+			"sub":  menuWith("sound:sub", subRetries, false, map[string]pbxdomain.NodeID{"1": "op"}),
+			"op":   ext(shareddomain.NewExtensionID().String()),
+			"bye":  {Kind: pbxdomain.NodeHangup, Hangup: &pbxdomain.HangupNode{Reason: "ivr_invalid_input"}},
+		}}
+	}
+	first := graphWith(pbxdomain.MaxMenuRetries, 0)
+	second := graphWith(2, 1)
+	flow := pbxdomain.Flow{ID: shareddomain.NewFlowID(), TenantID: h.tenantA, Number: "4434", Name: "Retries", ActiveVersion: 1, CreatedAt: now, UpdatedAt: now}
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		return store.Create(ctx, tx, h.tenantA, flow, pbxdomain.FlowVersion{FlowID: flow.ID, Version: 1, Graph: first, PublishedAt: now, PublishedBy: principal})
+	}))
+	var published int
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		published, err = store.Publish(ctx, tx, h.tenantA, flow.ID, second, nil, principal, now)
+		return err
+	}))
+	require.Equal(t, 2, published)
+
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		_, active, err := store.FindByNumber(ctx, tx, h.tenantA, "4434")
+		require.NoError(t, err)
+		assert.Equal(t, second, active.Graph, "the call path reads the published retries and direct dial")
+		assert.Equal(t, 2, active.Graph.Nodes["main"].Menu.Retries)
+		assert.True(t, active.Graph.Nodes["main"].Menu.DirectDial)
+		assert.Equal(t, 1, active.Graph.Nodes["sub"].Menu.Retries)
+		assert.False(t, active.Graph.Nodes["sub"].Menu.DirectDial)
+
+		pinned, err := store.Revision(ctx, tx, h.tenantA, flow.ID, 1)
+		require.NoError(t, err)
+		assert.Equal(t, first, pinned.Graph, "a pinned revision keeps its own retries")
+		assert.Equal(t, pbxdomain.MaxMenuRetries, pinned.Graph.Nodes["main"].Menu.Retries)
+		assert.Equal(t, 0, pinned.Graph.Nodes["sub"].Menu.Retries, "zero retries is kept as authored")
+		return store.Rollback(ctx, tx, h.tenantA, flow.ID, 1)
+	}))
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		_, active, err := store.Get(ctx, tx, h.tenantA, flow.ID)
+		require.NoError(t, err)
+		assert.Equal(t, first, active.Graph, "after rollback the first revision's retries are active again")
+		return nil
+	}))
+}

@@ -39,13 +39,13 @@ func NewIVRFlow(graph domain.FlowGraph, cal domain.Calendar, resolve IVRResolver
 func (f *ivrFlow) Entry() string { return string(f.graph.Entry) }
 
 // Step runs domain.Step in the session's terms.
-func (f *ivrFlow) Step(node string, ev telephonyports.IVREvent, now time.Time) (string, []telephonyports.IVRCommand) {
-	next, cmds := domain.Step(f.graph, domain.NodeID(node), domainEvent(ev), now, f.cal)
+func (f *ivrFlow) Step(node string, attempts int, ev telephonyports.IVREvent, now time.Time) (string, int, []telephonyports.IVRCommand) {
+	next, after, cmds := domain.Step(f.graph, domain.NodeID(node), attempts, domainEvent(ev), now, f.cal)
 	out := make([]telephonyports.IVRCommand, 0, len(cmds))
 	for _, c := range cmds {
 		out = append(out, sessionCommand(c))
 	}
-	return string(next), out
+	return string(next), after, out
 }
 
 // Resolve translates the target back to a flow destination and resolves

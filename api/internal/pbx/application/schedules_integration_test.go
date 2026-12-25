@@ -230,7 +230,7 @@ func TestResolveInbound_StoredScheduleAnsweredAtCallTime(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.NotNil(t, decision.Flow)
-		_, cmds := decision.Flow.Step(decision.Flow.Entry(), telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, time.Now().UTC())
+		_, _, cmds := decision.Flow.Step(decision.Flow.Entry(), 0, telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, time.Now().UTC())
 		for _, c := range cmds {
 			if c.Kind == telephonyports.IVRCommandHangup {
 				return c.Reason

@@ -25,7 +25,8 @@ const maxIVRHopsWithoutInput = 8
 var errIVRTooManyHops = errors.New("too many flow hops without caller input")
 
 // ivrSession is one caller inside a call flow (pbx-ivr-flow-graph D3). It
-// holds the revision pinned for the call and the node the caller is at.
+// holds the revision pinned for the call, the node the caller is at and
+// the attempts made there.
 // A session is owned by whoever claimed it from Service.ivr; it is
 // registered there only while it waits for the caller or a timer.
 type ivrSession struct {
@@ -35,9 +36,12 @@ type ivrSession struct {
 	callerRef         ports.ChannelRef
 	flow              ports.IVRFlow
 	node              string
-	hops              int
-	playbackID        string
-	timer             *time.Timer
+	// attempts is the re-prompts made at the current menu (design D8),
+	// handed to every step and replaced by what the step returns.
+	attempts   int
+	hops       int
+	playbackID string
+	timer      *time.Timer
 	// gen tells a timer that fired for an earlier wait from the current
 	// one, so a stale timeout never steps the session.
 	gen uint64
@@ -83,18 +87,18 @@ func (s *Service) IVRDigit(ctx context.Context, channelID, digit string) error {
 // prompt finished, so a play node moves on. Another playback's finish, or
 // one on a channel with no waiting session, steps nothing.
 func (s *Service) IVRPlaybackFinished(ctx context.Context, channelID, playbackID string) error {
-	session, node, cmds := s.claimIVRPlayback(channelID, playbackID)
+	session, step := s.claimIVRPlayback(channelID, playbackID)
 	if session == nil {
 		return nil
 	}
-	return s.runIVR(ctx, session, node, cmds)
+	return s.runIVR(ctx, session, step)
 }
 
 // claimIVRPlayback steps the session waiting on channelID with
 // PlaybackFinished when playbackID is the prompt it started. A node that
 // does not act on it (a menu still waiting for a key) is left waiting
 // with its timer running: claiming would cancel the no-input timer.
-func (s *Service) claimIVRPlayback(channelID, playbackID string) (*ivrSession, string, []ports.IVRCommand) {
+func (s *Service) claimIVRPlayback(channelID, playbackID string) (*ivrSession, ivrStep) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	session, ok := s.ivr[channelID]
@@ -102,22 +106,22 @@ func (s *Service) claimIVRPlayback(channelID, playbackID string) (*ivrSession, s
 		if p, playing := s.ivrPlaying[channelID]; playing && playbackID != "" {
 			p.finished = append(p.finished, playbackID) // replayed by awaitIVR
 		}
-		return nil, "", nil
+		return nil, ivrStep{}
 	}
 	if playbackID == "" || session.playbackID != playbackID {
-		return nil, "", nil
+		return nil, ivrStep{}
 	}
 	session.playbackID = ""
-	node, cmds := session.flow.Step(session.node, ports.IVREvent{Kind: ports.IVREventPlaybackFinished}, time.Now().UTC())
-	if len(cmds) == 0 && node == session.node {
-		return nil, "", nil
+	step := session.step(ports.IVREvent{Kind: ports.IVREventPlaybackFinished})
+	if !step.acts(session) {
+		return nil, ivrStep{}
 	}
 	delete(s.ivr, channelID)
 	if session.timer != nil {
 		session.timer.Stop()
 		session.timer = nil
 	}
-	return session, node, cmds
+	return session, step
 }
 
 func (s *Service) ivrTimeout(ctx context.Context, channelID string, gen uint64) {
@@ -153,15 +157,36 @@ func (s *Service) claimIVR(channelID string, gen uint64, fromTimer bool) *ivrSes
 // order. A route or hangup ends the session; otherwise it waits for the
 // next key, timer or playback event.
 func (s *Service) stepIVR(ctx context.Context, session *ivrSession, ev ports.IVREvent) error {
-	node, cmds := session.flow.Step(session.node, ev, time.Now().UTC())
-	return s.runIVR(ctx, session, node, cmds)
+	return s.runIVR(ctx, session, session.step(ev))
 }
 
-// runIVR moves the session to node and executes a step's commands.
-func (s *Service) runIVR(ctx context.Context, session *ivrSession, node string, cmds []ports.IVRCommand) error {
-	session.node = node
+// ivrStep is one step's outcome: the node the caller is now at, the
+// attempts made there and the commands to execute.
+type ivrStep struct {
+	node     string
+	attempts int
+	cmds     []ports.IVRCommand
+}
+
+// step asks the pinned revision what ev does at the session's node,
+// handing it the attempts made there. It changes nothing on the session.
+func (session *ivrSession) step(ev ports.IVREvent) ivrStep {
+	node, attempts, cmds := session.flow.Step(session.node, session.attempts, ev, time.Now().UTC())
+	return ivrStep{node: node, attempts: attempts, cmds: cmds}
+}
+
+// acts reports whether a step does anything: a node that ignores the
+// event (a menu whose prompt finished) returns no commands and stays put.
+func (st ivrStep) acts(session *ivrSession) bool {
+	return len(st.cmds) > 0 || st.node != session.node
+}
+
+// runIVR moves the session to the step's node and attempts and executes
+// its commands.
+func (s *Service) runIVR(ctx context.Context, session *ivrSession, step ivrStep) error {
+	session.node, session.attempts = step.node, step.attempts
 	var timeout time.Duration
-	for _, cmd := range cmds {
+	for _, cmd := range step.cmds {
 		switch cmd.Kind {
 		case ports.IVRCommandAnswer:
 			if err := s.answerIVRCaller(ctx, session); err != nil {
@@ -199,8 +224,8 @@ func (s *Service) runIVR(ctx context.Context, session *ivrSession, node string, 
 			return s.hangupIVR(ctx, session, cmd.Reason)
 		}
 	}
-	if next, nextCmds, finished := s.awaitIVR(ctx, session, timeout); finished {
-		return s.runIVR(ctx, session, next, nextCmds)
+	if next, finished := s.awaitIVR(ctx, session, timeout); finished {
+		return s.runIVR(ctx, session, next)
 	}
 	return nil
 }
@@ -268,20 +293,19 @@ func (s *Service) answerIVRCaller(ctx context.Context, session *ivrSession) erro
 // registered and the caller steps it with the returned node and commands;
 // when it does not (a menu keeps waiting for a key) the prompt is simply
 // over and the session waits as usual, its timer included.
-func (s *Service) awaitIVR(ctx context.Context, session *ivrSession, timeout time.Duration) (string, []ports.IVRCommand, bool) {
+func (s *Service) awaitIVR(ctx context.Context, session *ivrSession, timeout time.Duration) (ivrStep, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	channelID := string(session.callerRef)
 	playing := s.ivrPlaying[channelID]
 	delete(s.ivrPlaying, channelID)
 	if _, live := s.calls[session.callID.String()]; !live {
-		return "", nil, false
+		return ivrStep{}, false
 	}
 	if playing != nil && session.playbackID != "" && slices.Contains(playing.finished, session.playbackID) {
 		session.playbackID = ""
-		node, cmds := session.flow.Step(session.node, ports.IVREvent{Kind: ports.IVREventPlaybackFinished}, time.Now().UTC())
-		if len(cmds) > 0 || node != session.node {
-			return node, cmds, true
+		if step := session.step(ports.IVREvent{Kind: ports.IVREventPlaybackFinished}); step.acts(session) {
+			return step, true
 		}
 	}
 	session.gen++
@@ -292,7 +316,7 @@ func (s *Service) awaitIVR(ctx context.Context, session *ivrSession, timeout tim
 			s.ivrTimeout(context.WithoutCancel(ctx), channelID, gen)
 		})
 	}
-	return "", nil, false
+	return ivrStep{}, false
 }
 
 // routeIVRTarget resolves a route target at call time: a destination is
@@ -304,7 +328,7 @@ func (s *Service) routeIVRTarget(ctx context.Context, session *ivrSession, targe
 	switch {
 	case err == nil && res.Flow != nil && session.hops < maxIVRHopsWithoutInput:
 		session.hops++
-		session.flow, session.node = res.Flow, res.Flow.Entry()
+		session.flow, session.node, session.attempts = res.Flow, res.Flow.Entry(), 0
 		return s.stepIVR(ctx, session, ports.IVREvent{Kind: ports.IVREventEntered})
 	case err == nil && res.Flow != nil:
 		err = errIVRTooManyHops

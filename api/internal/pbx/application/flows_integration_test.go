@@ -524,7 +524,7 @@ func (h *flowHarness) arriveAt(t *testing.T, number string, callID shareddomain.
 	})
 	require.NoError(t, err)
 	require.NotNil(t, decision.Flow, "the number enters a flow")
-	_, cmds := decision.Flow.Step(decision.Flow.Entry(), telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, time.Now().UTC())
+	_, _, cmds := decision.Flow.Step(decision.Flow.Entry(), 0, telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, time.Now().UTC())
 	for _, c := range cmds {
 		if c.Kind == telephonyports.IVRCommandRoute {
 			return decision.Flow, c.Target
@@ -538,7 +538,7 @@ func (h *flowHarness) arriveAt(t *testing.T, number string, callID shareddomain.
 // reason its entry node states.
 func enteredHangupReason(t *testing.T, f telephonyports.IVRFlow) string {
 	t.Helper()
-	_, cmds := f.Step(f.Entry(), telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, time.Now().UTC())
+	_, _, cmds := f.Step(f.Entry(), 0, telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, time.Now().UTC())
 	for _, c := range cmds {
 		if c.Kind == telephonyports.IVRCommandHangup {
 			return c.Reason

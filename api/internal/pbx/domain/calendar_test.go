@@ -71,7 +71,7 @@ func TestFlowCalendar_ConvertedV1WithoutClosedHangsUpUnroutable(t *testing.T) {
 			if name == "holiday" {
 				now = time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
 			}
-			_, cmds := domain.Step(g, g.Entry, domain.Event{Kind: domain.EventEntered}, now, cal)
+			_, _, cmds := domain.Step(g, g.Entry, 0, domain.Event{Kind: domain.EventEntered}, now, cal)
 			assert.Equal(t, []domain.Command{{Kind: domain.CommandHangup, Reason: domain.ReasonIVRUnroutable}}, cmds)
 		})
 	}

@@ -1663,9 +1663,13 @@ type scriptedFlow struct {
 	route   *ports.IVRTarget // route-only flow
 	play    *ports.IVRTarget // play the prompt, then route here when it finishes
 	hangup  string           // hang-up-only flow
+	// retries is the menu's re-prompts (task 4.1, design D8): a timeout or
+	// an invalid key replays the prompt while attempts < retries.
+	retries int
 
-	mu     sync.Mutex
-	events []ports.IVREvent
+	mu       sync.Mutex
+	events   []ports.IVREvent
+	attempts []int // the attempts the session passed with each event
 }
 
 func menuFlow(dir *fakeDirectory, prompt string, timeout time.Duration, options map[string]ports.IVRTarget) *scriptedFlow {
@@ -1680,10 +1684,16 @@ func hangupFlow(reason string) *scriptedFlow { return &scriptedFlow{hangup: reas
 
 func (f *scriptedFlow) Entry() string { return "entry" }
 
-func (f *scriptedFlow) Step(node string, ev ports.IVREvent, _ time.Time) (string, []ports.IVRCommand) {
+func (f *scriptedFlow) Step(node string, attempts int, ev ports.IVREvent, _ time.Time) (string, int, []ports.IVRCommand) {
 	f.mu.Lock()
 	f.events = append(f.events, ev)
+	f.attempts = append(f.attempts, attempts)
 	f.mu.Unlock()
+	next, after, cmds := f.step(node, attempts, ev)
+	return next, after, cmds
+}
+
+func (f *scriptedFlow) step(node string, attempts int, ev ports.IVREvent) (string, int, []ports.IVRCommand) {
 	hangup := func(reason string) ports.IVRCommand {
 		return ports.IVRCommand{Kind: ports.IVRCommandHangup, Reason: reason}
 	}
@@ -1694,42 +1704,47 @@ func (f *scriptedFlow) Step(node string, ev ports.IVREvent, _ time.Time) (string
 	case ports.IVREventEntered:
 		switch {
 		case f.hangup != "":
-			return "bye", []ports.IVRCommand{hangup(f.hangup)}
+			return "bye", 0, []ports.IVRCommand{hangup(f.hangup)}
 		case f.route != nil:
-			return "goto", []ports.IVRCommand{route(*f.route)}
+			return "goto", 0, []ports.IVRCommand{route(*f.route)}
 		case f.play != nil:
-			return "play", []ports.IVRCommand{{Kind: ports.IVRCommandAnswer}, {Kind: ports.IVRCommandPlay, Prompt: f.prompt}}
+			return "play", 0, []ports.IVRCommand{{Kind: ports.IVRCommandAnswer}, {Kind: ports.IVRCommandPlay, Prompt: f.prompt}}
 		}
-		return "menu", []ports.IVRCommand{
+		return "menu", 0, []ports.IVRCommand{
 			{Kind: ports.IVRCommandAnswer},
 			{Kind: ports.IVRCommandPlay, Prompt: f.prompt},
 			{Kind: ports.IVRCommandStartTimer, Timeout: f.timeout},
 		}
 	case ports.IVREventPlaybackFailed:
-		return node, []ports.IVRCommand{hangup("ivr_prompt_failed")}
+		return node, attempts, []ports.IVRCommand{hangup("ivr_prompt_failed")}
 	case ports.IVREventRouteFailed:
-		return node, []ports.IVRCommand{hangup("ivr_unroutable")}
+		return node, attempts, []ports.IVRCommand{hangup("ivr_unroutable")}
 	case ports.IVREventDigit, ports.IVREventTimeout:
 		if node != "menu" {
-			return node, nil
+			return node, attempts, nil
 		}
-		target, reason := f.invalid, "ivr_invalid_input"
+		target, reason, miss := f.invalid, "ivr_invalid_input", true
 		if ev.Kind == ports.IVREventTimeout {
 			target, reason = f.noInput, "ivr_no_input"
 		} else if t, ok := f.options[ev.Digit]; ok {
-			target = &t
+			target, miss = &t, false
 		}
 		cmds := []ports.IVRCommand{{Kind: ports.IVRCommandStopPlayback}}
-		if target == nil {
-			return node, append(cmds, hangup(reason))
+		if miss && attempts < f.retries {
+			return node, attempts + 1, append(cmds,
+				ports.IVRCommand{Kind: ports.IVRCommandPlay, Prompt: f.prompt},
+				ports.IVRCommand{Kind: ports.IVRCommandStartTimer, Timeout: f.timeout})
 		}
-		return "goto", append(cmds, route(*target))
+		if target == nil {
+			return node, 0, append(cmds, hangup(reason))
+		}
+		return "goto", 0, append(cmds, route(*target))
 	case ports.IVREventPlaybackFinished:
 		if node == "play" && f.play != nil {
-			return "goto", []ports.IVRCommand{route(*f.play)}
+			return "goto", 0, []ports.IVRCommand{route(*f.play)}
 		}
 	}
-	return node, nil
+	return node, attempts, nil
 }
 
 func (f *scriptedFlow) Resolve(_ context.Context, t ports.IVRTarget) (ports.IVRResolution, error) {
@@ -1740,6 +1755,12 @@ func (f *scriptedFlow) seen() []ports.IVREvent {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]ports.IVREvent(nil), f.events...)
+}
+
+func (f *scriptedFlow) attemptsSeen() []int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]int(nil), f.attempts...)
 }
 
 func flowDecision(f ports.IVRFlow) ports.InboundDecision {
@@ -1832,6 +1853,98 @@ func TestCallArrived_IVRInvalidWithoutFallbackHangsUp(t *testing.T) {
 	arriveTestCall(t, h, shareddomain.NewTenantID().String())
 	require.NoError(t, h.svc.IVRDigit(context.Background(), "chan-arriving", "9"))
 	assert.Equal(t, []ports.ChannelRef{"chan-arriving"}, h.mediaGW.destroyedChans)
+}
+
+// --- Task 4.1: re-prompt with retries, then fallback (design D3, D8) ------
+// The session holds the attempts count (D3): it passes it to every step and
+// keeps what the step returns, so a re-prompt is counted and the menu's
+// timer is started again for each replay.
+
+func welcomes(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = "sound:welcome"
+	}
+	return out
+}
+
+// Spec scenario "The menu re-prompts before falling back".
+func TestCallArrived_IVRNoInputRepromptsThenFallsBack(t *testing.T) {
+	dir := newFakeDirectory()
+	fallback := dir.addExtension("PJSIP/1003")
+	flow := menuFlow(dir, "sound:welcome", 10*time.Millisecond, nil)
+	flow.noInput, flow.retries = &fallback, 2
+	h := arrivedHarness(&fakeInboundRouter{decision: flowDecision(flow)})
+	arriveTestCall(t, h, shareddomain.NewTenantID().String())
+
+	require.Eventually(t, func() bool { return len(h.mediaGW.originated()) == 1 }, 2*time.Second, 10*time.Millisecond,
+		"the no-input fallback is rung once the retries are used up")
+	assert.Equal(t, "PJSIP/1003", h.mediaGW.originated()[0].EndpointURI)
+	assert.Equal(t, welcomes(3), h.mediaGW.prompts(), "the prompt plays retries+1 times")
+	assert.Equal(t, []ports.ChannelRef{"chan-arriving"}, h.mediaGW.answered(), "a re-prompt never answers again")
+	assert.Equal(t, []int{0, 0, 1, 2}, flow.attemptsSeen(),
+		"entered, then each timeout carries the count the previous step returned")
+}
+
+// Spec scenario "No input or invalid input uses its fallback": an invalid
+// key re-prompts first, and the one that uses up the retries takes the
+// invalid branch.
+func TestCallArrived_IVRInvalidRepromptsThenFallsBack(t *testing.T) {
+	dir := newFakeDirectory()
+	fallback := dir.addExtension("PJSIP/1002")
+	flow := menuFlow(dir, "sound:welcome", time.Minute, nil)
+	flow.invalid, flow.retries = &fallback, 1
+	h := arrivedHarness(&fakeInboundRouter{decision: flowDecision(flow)})
+	arriveTestCall(t, h, shareddomain.NewTenantID().String())
+
+	require.NoError(t, h.svc.IVRDigit(context.Background(), "chan-arriving", "9"))
+	assert.Empty(t, h.mediaGW.originated(), "the first invalid key re-prompts, it does not fall back")
+	assert.Equal(t, welcomes(2), h.mediaGW.prompts())
+	assert.False(t, h.mediaGW.released("chan-arriving"))
+
+	require.NoError(t, h.svc.IVRDigit(context.Background(), "chan-arriving", "9"))
+	require.Len(t, h.mediaGW.originated(), 1)
+	assert.Equal(t, "PJSIP/1002", h.mediaGW.originated()[0].EndpointURI)
+	assert.Equal(t, welcomes(2), h.mediaGW.prompts(), "falling back plays no further prompt")
+}
+
+// Without a fallback, the retries end the call with its stated reason.
+func TestCallArrived_IVRRetriesWithoutFallbackEndWithReason(t *testing.T) {
+	t.Run("no input", func(t *testing.T) {
+		dir := newFakeDirectory()
+		flow := menuFlow(dir, "sound:welcome", 10*time.Millisecond, nil)
+		flow.retries = 1
+		h := arrivedHarness(&fakeInboundRouter{decision: flowDecision(flow)})
+		arriveTestCall(t, h, shareddomain.NewTenantID().String())
+
+		require.Eventually(t, func() bool { return h.mediaGW.released("chan-arriving") }, 2*time.Second, 10*time.Millisecond)
+		assert.Equal(t, welcomes(2), h.mediaGW.prompts())
+		assert.Empty(t, h.mediaGW.originated())
+		require.Eventually(t, func() bool {
+			h.callStore.mu.Lock()
+			defer h.callStore.mu.Unlock()
+			for _, c := range h.callStore.calls {
+				return c.State == domain.CallTerminated && c.TerminationReason == "ivr_no_input"
+			}
+			return false
+		}, time.Second, 10*time.Millisecond, "the call ends ivr_no_input")
+	})
+	t.Run("invalid input", func(t *testing.T) {
+		dir := newFakeDirectory()
+		flow := menuFlow(dir, "sound:welcome", time.Minute, nil)
+		flow.retries = 1
+		h := arrivedHarness(&fakeInboundRouter{decision: flowDecision(flow)})
+		arriveTestCall(t, h, shareddomain.NewTenantID().String())
+
+		require.NoError(t, h.svc.IVRDigit(context.Background(), "chan-arriving", "9"))
+		assert.False(t, h.mediaGW.released("chan-arriving"), "the first invalid key re-prompts")
+		require.NoError(t, h.svc.IVRDigit(context.Background(), "chan-arriving", "9"))
+		assert.True(t, h.mediaGW.released("chan-arriving"))
+		assert.Equal(t, welcomes(2), h.mediaGW.prompts())
+		call := lastSavedCall(t, h)
+		assert.Equal(t, domain.CallTerminated, call.State)
+		assert.Equal(t, "ivr_invalid_input", call.TerminationReason)
+	})
 }
 
 func TestCallArrived_IVRPromptFailureTerminates(t *testing.T) {

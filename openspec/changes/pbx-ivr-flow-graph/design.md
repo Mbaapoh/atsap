@@ -63,14 +63,26 @@ valid v2 revision.
 As built (task 1.2): two more events, PlaybackFinished (moves a play node
 on) and RouteFailed (a failed goto lookup ends the call `ivr_unroutable`).
 There is no stop-timer command: the session cancels its timer on every
-step. Answer is emitted on entry before the first prompt only. Retries is
-ignored until task 4.1, which adds attempts to the signature. A hangup
+step. Answer is emitted on entry before the first prompt only. A hangup
 reason is kept only if it is a short snake_case code
 (`^[a-z][a-z0-9_]{0,31}$`), otherwise `ivr_hangup`, so call records carry
 stable codes, never author free text. An empty closed branch now hangs up
 `ivr_unroutable` rather than being refused at routing (publish refuses it,
 D6); entering a flow through a goto emits Answer again, which the session
 (1.5) must skip on an answered channel.
+
+As built (task 4.1): Step carries the attempts count, `Step(rev, node,
+attempts, event, now, calendar) -> (node, attempts, commands)`, and so
+does the telephony port (`IVRFlow.Step(node, attempts, event, now)`). The
+session holds attempts, passes it to every step and stores what comes
+back; a PlaybackFinished the menu ignores leaves it as it was. No-input
+and invalid input share one count per menu visit: while attempts <
+Retries the miss re-prompts with [StopPlayback, Play, StartTimer] and
+returns attempts+1; the miss that exhausts the retries takes its own
+branch (no-input or invalid), or ends the call `ivr_no_input` /
+`ivr_invalid_input`. A matched key never counts. The count is 0 whenever
+the call enters or leaves a node, including a flow hop. Retries 0 (every
+converted v1 menu) is today's behaviour.
 
 ## D4. Schedules in a time zone
 
