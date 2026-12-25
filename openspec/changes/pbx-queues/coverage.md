@@ -1,0 +1,311 @@
+# Coverage: pbx-queues
+
+This is the test plan written at propose time (D-93, `docs/TESTING.md`
+§8). Every `#### Scenario` in this change's delta specs is mapped below:
+`specs/pbx-core/queues/spec.md` (new) and
+`specs/pbx-core/call-flows/spec.md` (modified). Each row names the tiers
+that prove the scenario and the test each tier will contain. Tests are
+written red before the task that makes them pass. The test name is the
+contract, and the file is where it lives. *(new)* marks a file that does
+not exist today.
+
+**Tiers**
+
+| Tier | What runs, and how |
+|---|---|
+| U | Go unit (`mise exec -- make test`), or console vitest on a pure function |
+| I | Go integration, `//go:build integration`, **only on `atsapbx_test`**: `cd api && DATABASE_URL=…/atsapbx_test ENGINE_DATABASE_URL=…/atsapbx_test go test -tags integration -p 1 ./...` |
+| W | wire: the Connect handler over `httptest` (`api/internal/pbx/rpc/handler_test.go`, new `queues_handler_test.go`) |
+| E | Go e2e, `//go:build e2e`, on the rig after `mise exec -- make rig-restore`; `api/internal/pbx/e2e/queues_test.go` *(new)* |
+| C | console component (vitest + Testing Library + MSW) |
+| B | Playwright `e2e` project, mocked transport (`console/e2e/*.spec.ts`); imports `test` from `./support/test` (axe, D-103) |
+| R | Playwright `integration` project on the real API (`console/e2e/*.rig.spec.ts`); same import rule |
+| A | UAT in `docs/uat/queues.md` *(new, task 6.1)* with handsets. Phones 1001/1002 need the owner's consent and are restarted afterwards |
+
+**Test-name conventions for new Go tests**
+
+| File (`api/internal/pbx/domain/`) | Test names |
+|---|---|
+| `agent_state_test.go` | `TestAgentState_*` (D1) |
+| `queue_strategy_test.go` | `TestSelectCandidates_*`, `TestEligible_*` |
+| `queue_dispatch_test.go` | `TestPlanDispatch_*` |
+| `queue_entry_test.go` | `TestNextEntryState_*` |
+| `queue_wait_test.go` | `TestEstimateWait_*`, `TestDueAnnouncements_*`, `TestJoinAllowed_*` |
+| `queue_config_test.go` | `TestQueueConfig_*` |
+| `queue_snapshot_test.go` | `TestBuildQueueSnapshot_*` |
+
+On the telephony side, queue media is tested in
+`api/internal/telephony/application/queue_media_test.go` *(new)* as
+`TestQueueMedia_*`, over the fake ARI.
+
+**Scenario count: 58.**
+
+| Spec | Requirements | Scenarios |
+|---|---|---|
+| queues | 12 | 54 |
+| call-flows: new or changed | 3 | 4 |
+| call-flows: unchanged inside the modified requirements | 3 | 12 |
+
+The 12 unchanged scenarios are already proven by the archived
+`pbx-ivr-flow-graph` tests. They are listed at the end as regression
+rows that must stay green. Every scenario has at least one automated
+tier. Every UI-visible scenario has a C row and a B or R row.
+
+## Requirement: An agent logs in at an owned extension and sets their state
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| Logging in makes the agent ready | U | `agent_state_test.go` : `TestAgentState_LoginGoesReadyAndResetsCounters` (row: tenant `login_state = not_ready` → `NotReady(login)`) | 1.1 |
+| | I | `api/internal/pbx/application/agents_integration_test.go` *(new)* : `TestLoginAgent_OwnedRegisteredExtensionIsReady` (state row, `extension_id`, `logged_in_at`; from 3.2 an `AGENT_LOGIN` row in `queue_events`) | 1.3, 3.2 |
+| | W | `queues_handler_test.go` : `TestLoginAgent_Wire` (returns `Agent` with `extension_number`, no endpoint field) | 1.5 |
+| | E | `queues_test.go` : `TestAgents_LoginReadyNotReadyLogoutOverAPI` (1001 registered) | 1.7 |
+| A person in no queue cannot log in | U | `TestAgentState_LoginRefusedWithoutMembership` | 1.1 |
+| | W | `TestLoginAgent_NotInAnyQueueIsFailedPrecondition` | 1.5 |
+| An extension with no phone connected is refused | I | `TestLoginAgent_UnregisteredExtensionRefusedNamingIt` | 1.3 |
+| | C | `console/src/features/agent/agent.test.tsx` *(new)* : it `"shows 'Extension 1001 has no phone connected' and stays logged out"` | 1.6 |
+| One extension serves one logged-in agent | I | `api/internal/pbx/postgres/agent_store_integration_test.go` *(new)* : `TestAgentStore_ExtensionUniqueAmongLoggedInAgents` | 1.2 |
+| | W | `TestLoginAgent_ExtensionInUseIsAlreadyExistsWithName` | 1.5 |
+| Not ready needs a reason from the list | U | `TestAgentState_NotReadyRequiresSelectableReason` (unknown, disabled, system) | 1.1 |
+| | W | `TestSetAgentState_UnknownReasonIsInvalidArgument` | 1.5 |
+| | C | `agent.test.tsx` : it `"offers only enabled tenant reasons"` | 1.6 |
+| Ready is refused during a call | U | `TestAgentState_RefusedPairs` (table includes `Busy`+`SetReady`, `Reserved`+`SetReady`, `LoggedOut`+anything but `Login`) | 1.1 |
+| | W | `TestSetAgentState_ReadyWhileBusyIsFailedPrecondition` | 1.5 |
+| Logout during a call is pending | U | `TestAgentState_LogoutWhileBusyIsPendingThenAppliedAfterWork` (wrap-up 0 → `LoggedOut`; wrap-up 15 → after `WrapUpExpired`) | 1.1 |
+| | C | `agent.test.tsx` : it `"shows the pending badge 'Logged out after this call'"` | 1.6 |
+| | E | `queues_test.go` : `TestQueues_LogoutDuringQueueCallIsPendingAndCallContinues` | 3.7 |
+| Wrap-up follows a queue call and can be finished early | U | `TestAgentState_WorkEndedEntersWrapUpThenReady`, `TestAgentState_FinishWrapUpEarly` | 1.1 |
+| | I | `api/internal/pbx/application/agent_sweeper_integration_test.go` *(new)* : `TestSweep_WrapUpExpiresToReady` | 1.4 |
+| | C | `agent.test.tsx` : it `"counts wrap-up down and Finish makes the agent ready"` | 1.6 |
+| | B | `console/e2e/agent.spec.ts` *(new)* : `"agent: log in, not ready Lunch, ready, finish wrap-up"` | 1.6 |
+| | R | `console/e2e/agent.rig.spec.ts` *(new)* : `"agent: logs in at an owned extension and changes state on the real API"` | 1.6 |
+| A device that stays offline makes the agent not ready | U | `TestAgentState_DeviceUnregisteredAfterGraceIsNotReadyOffline`, `TestAgentState_DeviceRegisteredDoesNotRestoreReady` | 1.1 |
+| | I | `TestSweep_OfflineGraceSetsNotReadyOffline` (registration read faked at the port) | 1.4 |
+| | E | `queues_test.go` : `TestAgents_UnregisteredSixtySecondsIsNotReadyOffline` (owner consent: 1001 stopped) | 1.7 |
+
+## Requirement: Missed offers pause an agent
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| Two missed offers pause the agent | U | `TestAgentState_AutopauseAfterTwoMisses` (0 = off; answered offer resets) | 1.1 |
+| | I | `api/internal/pbx/application/queue_outcome_integration_test.go` *(new)* : `TestMissed_SecondMissSetsNotReadyMissed` | 3.4 |
+| | E | `TestQueues_TwoMissesPauseAgentAndCallGoesToOther` | 3.7 |
+| | C | `agent.test.tsx` : it `"shows 'You missed 2 calls and were set to Not ready'"` | 1.6 |
+| A cancelled offer is not a miss | U | `TestAgentState_OfferCancelledReturnsReadyWithoutCounting` | 1.1 |
+| | E | `TestQueues_RingAllSiblingStopsWithoutMiss` (shared with ring-all) | 3.7 |
+
+## Requirement: An agent is reserved by at most one offer at a time
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| Two offers race for one agent | I | `agent_store_integration_test.go` : `TestAgentStore_ConcurrentReserveExactlyOneWins` (two goroutines, `-race`) | 1.2 |
+| | I | `api/internal/pbx/application/dispatcher_integration_test.go` *(new)* : `TestDispatcher_ZeroRowsTriesNextCandidate` | 3.5 |
+| An orphaned reservation is released | I | `agent_sweeper_integration_test.go` : `TestSweep_ExpiredReservationReturnsReady`; `TestSweep_ExpiredQueueReservationReturnsEntryToWaiting` (from 3.6, with `RESERVATION_EXPIRED` row) | 1.4, 3.6 |
+
+## Requirement: Agent state is permissioned and tenant-isolated
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| An agent cannot change another agent | W | `TestSetAgentState_OtherPrincipalByAgentIsPermissionDenied` | 1.5 |
+| | I | `agents_integration_test.go` : `TestApply_AgentRoleCannotTargetAnotherPrincipal` | 1.3 |
+| An administrator forces an agent not ready | I | `TestApply_AdminForceNotReadyWhileBusyIsPendingAndAudited` | 1.3 |
+| | W | `TestSetAgentState_ReadyBySupervisorOrAdminIsPermissionDenied` | 1.5 |
+| Another tenant's agent is not found | I | `agent_store_integration_test.go` : `TestAgentStore_RLSHidesAndProtectsOtherTenant` (read, reserve, update) | 1.2 |
+| | W | `TestLogoutAgent_OtherTenantPrincipalIsNotFound` | 1.5 |
+
+## Requirement: A tenant administrator configures queues through the public API
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| A queue without an overflow destination is refused | U | `queue_config_test.go` : `TestQueueConfig_OverflowRequired` | 2.1 |
+| | W | `TestCreateQueue_NoOverflowIsInvalidArgumentWithText` | 2.5 |
+| A value outside its range is refused | U | `TestQueueConfig_RangesTable` (every bounded column from design D3, both edges) | 2.1 |
+| | W | `TestCreateQueue_AnnounceEvery20sNamesFieldAndRange` | 2.5 |
+| | C | `console/src/features/queues/queues.test.tsx` *(new)* : it `"shows the range error on the announcement field"` | 2.6 |
+| A queue cannot overflow to itself | U | `TestQueueConfig_OverflowCycleRefused` (self; A→B→A; chain of 6) | 2.1 |
+| | I | `api/internal/pbx/application/queues_integration_test.go` *(new)* : `TestUpdateQueue_OverflowCycleAcrossQueuesRefusedNothingSaved` | 2.3 |
+| | W | `TestUpdateQueue_SelfOverflowIsFailedPrecondition` | 2.5 |
+| Concurrent edits are detected | I | `api/internal/pbx/postgres/queue_store_integration_test.go` *(new)* : `TestQueueStore_StaleEtagAborted` | 2.2 |
+| | W | `TestUpdateQueue_StaleEtagIsAborted` | 2.5 |
+| A queue with waiting callers cannot be deleted | I | `queues_integration_test.go` : `TestDeleteQueue_LiveEntriesRefusedWithCount` (entry rows inserted from 3.2; until then the test is skipped with the reason, and turns green in 3.2) | 2.4, 3.2 |
+| | W | `TestDeleteQueue_WaitingCallersIsFailedPrecondition` | 2.5 |
+| Adding a member creates their agent profile | I | `TestAddQueueMember_CreatesLoggedOutAgentAndSeedsReasons` | 2.3 |
+| | W | `TestAddQueueMember_Wire` | 2.5 |
+| A member without an extension is refused | I | `TestAddQueueMember_NoOwnedExtensionRefusedNamingPerson` | 2.3 |
+| | C | `queues.test.tsx` : it `"shows 'Ana has no extension' in the member dialog"` | 2.6 |
+| Queues are isolated per tenant | I | `queue_store_integration_test.go` : `TestQueueStore_RLSIsolatesTenants` (list, get, update, delete, members) | 2.2 |
+| | W | `TestGetQueue_OtherTenantIsNotFound` | 2.5 |
+
+## Requirement: A waiting caller hears music and is offered to agents by the queue's strategy
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| Longest idle rings the agent idle longest | U | `queue_strategy_test.go` : `TestSelectCandidates_LongestIdle` (never-since-login first, then `state_since`) | 3.1 |
+| | E | `TestQueues_LongestIdleDistributesToLongerIdleAgentFirst` (two agents, three calls) | 3.7 |
+| | A | `docs/uat/queues.md` step 5 (OWNER STEP) | 6.1 |
+| Ring all rings every eligible agent and the first answer wins | U | `TestSelectCandidates_RingAllEveryEligibleUpTo32` | 3.1 |
+| | U | `queue_media_test.go` : `TestQueueMedia_ConnectMovesCallerToMainBridgeAndStopsSiblings` | 3.3 |
+| | I | `queue_outcome_integration_test.go` : `TestAnswered_FirstWinsSecondRejectedSiblingsReady` | 3.4 |
+| | E | `TestQueues_RingAllSiblingStopsWithoutMiss` | 3.7 |
+| | A | `docs/uat/queues.md` step 6 (OWNER STEP) | 6.1 |
+| Round robin continues after the last agent offered | U | `TestSelectCandidates_RoundRobinContinuesAndWraps` | 3.1 |
+| | I | `dispatcher_integration_test.go` : `TestDispatcher_RoundRobinPersistsLastPosition` | 3.5 |
+| Linear always tries the first position first | U | `TestSelectCandidates_LinearLowestPositionFirst` | 3.1 |
+| Fewest calls prefers the agent with fewest calls since login | U | `TestSelectCandidates_FewestCallsTieGoesToLongestIdle` | 3.1 |
+| Random order is reproducible from its seed | U | `TestSelectCandidates_RandomDeterministicForSeed`; `TestPlanDispatch_RecordsSeedOnOffer` | 3.1 |
+| A higher penalty tier is used only when the lower one has nobody eligible | U | `TestSelectCandidates_PenaltyTiersEveryStrategy` (3 members in 2 tiers, all six strategies) | 3.1 |
+| A higher-priority caller is offered first | U | `queue_dispatch_test.go` : `TestPlanDispatch_PriorityThenAge` | 3.1 |
+| An agent already on a call is not offered | U | `TestEligible_ExcludesInUseCampaignPendingHigherWeightUnregistered` | 3.1 |
+| | I | `TestDispatcher_SkipsAgentWhoseExtensionIsInALiveCall` (`LiveCalls` fake) | 3.5 |
+| A caller who hangs up while an agent rings is recorded as abandoned | U | `queue_entry_test.go` : `TestNextEntryState_AllRows` (row `offered` + caller hangs up) | 3.1 |
+| | U | `TestQueueMedia_CallerGoneCancelsOfferLegsAndReportsCallerLeft` | 3.3 |
+| | I | `TestCallerLeft_AbandonsEntryCancelsOfferAgentReadyNotMissed` | 3.4 |
+| | E | `TestQueues_CallerHangsUpWhileRingingIsAbandoned` | 3.7 |
+| An agent who answers after the caller left is released | U | `TestQueueMedia_AnsweredRejectOrDeadlineHangsAgentLeg` | 3.3 |
+| | I | `TestAnswered_NoOfferedEntryReturnsRejectAgentReady` | 3.4 |
+
+The "hears music" part of this requirement is also covered by
+`TestQueueMedia_HoldAnswersPlaysJoinPromptThenBridgeMOH` (U, task 3.3)
+and by `TestQueues_CallerHearsMOHInHoldingBridge` (E, task 3.7, which
+checks the bridge and its MOH state over ARI).
+
+## Requirement: A waiting caller hears their position and, when it can be estimated, the expected wait
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| The first announcement comes after the configured delay | U | `queue_wait_test.go` : `TestDueAnnouncements_FirstAt15ThenEvery60WithSpacing` | 4.1 |
+| | U | `TestQueueMedia_AnnounceStopsMOHPlaysRestartsMOH`; `TestQueueMedia_AnnounceFailureRestartsMOHReturnsNil` | 4.2 |
+| | E | `TestQueues_PositionAnnouncementPlaysOnCallerChannel` (ARI playback observed) | 4.4 |
+| | A | `docs/uat/queues.md` step 7: a caller hears "caller number 1" (OWNER STEP) | 6.1 |
+| An unknown expected wait is not spoken | U | `TestEstimateWait_UnknownBelowFiveSamplesOrNoStaff`; `TestDueAnnouncements_EwtOnlyModeUnknownSaysContinueToHold` | 4.1 |
+| The expected wait follows the recent handling time | U | `TestEstimateWait_P3Aht120Staffed2IsThreeMinutes`; `TestDueAnnouncements_RoundingTexts` | 4.1 |
+| | I | `api/internal/pbx/application/announcements_integration_test.go` *(new)* : `TestAhtSamples_LastTwentyInSixtyMinutesFromEntries` | 4.3 |
+
+## Requirement: No caller waits in a queue without a defined end
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| The maximum wait sends the caller to the overflow destination | U | `TestNextEntryState_OrderTable` (max wait beats leave-empty; an `offered` entry is not overflowed mid-ring) | 4.1 |
+| | U | `TestQueueMedia_LeaveContinuesAsResolution` (destination, flow, refused) | 4.2 |
+| | I | `api/internal/pbx/application/overflow_integration_test.go` *(new)* : `TestTick_MaxWaitOverflowsWithEvent` | 4.3 |
+| | E | `TestQueues_MaxWaitThirtySecondsReachesOverflowExtension` | 4.4 |
+| | A | `docs/uat/queues.md` step 8 (OWNER STEP) | 6.1 |
+| A queue with nobody logged in refuses to hold the caller | U | `TestJoinAllowed_JoinWhenTable` (`always`, `staffed`, `ready`) | 4.1 |
+| | I | `TestJoin_EmptyGoesToNoAgentsElseOverflowWithJoinEmpty` | 4.3 |
+| Every agent logging out moves waiting callers after the grace period | I | `TestTick_LeaveEmptyAfterGrace` | 4.3 |
+| | E | `TestQueues_AllAgentsLogOutCallerReachesNoAgentsAfterGrace` | 4.4 |
+| A full queue with no full destination gives busy | U | `TestJoinAllowed_FullBeatsJoinEmpty`; `TestQueueMedia_RefuseBeforeAnswer486AfterAnswerBusyThenHangup` | 4.1, 4.2 |
+| | I | `TestJoin_FullWithoutDestinationRefusedWithFullEvent` | 4.3 |
+| | E | `TestQueues_MaxWaitingOneSecondCallGets486AtCarrier` | 4.4 |
+| A loop of queue destinations is cut | I | `TestJoin_FiveHopsRefusedQueueLoop` | 4.3 |
+
+## Requirement: Queue dispatch survives instance loss without double offers
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| Only one dispatcher holds a queue | I | `dispatcher_integration_test.go` : `TestDispatcher_OneLockHolderAndTakeoverAfterConnectionKilled` (`pg_terminate_backend`; takeover under 30 s); `TestDispatcher_NotifyDeliveredOnlyAfterCommit` | 3.5 |
+| Entries of calls that ended during a restart are closed | I | `api/internal/pbx/application/recovery_integration_test.go` *(new)* : `TestRecovery_EntriesWithoutLiveCallCloseLostAgentsReleased` | 3.6 |
+| | E | `TestQueues_AppRestartClosesEntriesLostNoAcdoChannelLeft` | 3.7 |
+| A database outage does not drop waiting callers | I | `TestDispatcher_LostConnectionStopsWritingUntilReacquired` | 3.5 |
+| | E | `TestQueues_PostgresStoppedTwentySecondsKeepsMOHThenOffers` | 3.7 |
+
+## Requirement: Queue and agent activity is recorded append-only
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| A connected call leaves its trail | I | `api/internal/pbx/postgres/queue_events_integration_test.go` *(new)* : `TestQueueEvents_ConnectedCallTrailWithWaitAndTalk` | 3.4 |
+| | E | asserted inside `TestQueues_LongestIdleDistributesToLongerIdleAgentFirst` | 3.7 |
+| Recorded events cannot be changed | I | `TestQueueEvents_UpdateAndDeleteRefusedForAppRole`; `TestQueueEvents_PartitionsTwoMonthsAheadAndDefault` | 3.2 |
+
+## Requirement: Queue status is readable by permitted roles
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| A supervisor reads a queue's status | U | `queue_snapshot_test.go` : `TestBuildQueueSnapshot_CountsPositionsWaits` | 5.1 |
+| | I | `api/internal/pbx/application/queue_live_integration_test.go` *(new)* : `TestGetQueueLive_SnapshotUnderRLS` | 5.1 |
+| | W | `TestGetQueueLive_NoEngineIdentifiers` | 5.1 |
+| | C | `queues.test.tsx` : it `"shows waiting, positions, agent states and 'updated N s ago'"` | 5.2 |
+| | R | `console/e2e/queues.rig.spec.ts` *(new)* : `"queues: status panel shows a waiting caller on the rig"` | 5.2 |
+| An agent cannot read queue status | W | `TestGetQueueLive_AgentRoleIsPermissionDenied` | 5.1 |
+
+## Requirement: Queues and agent state are managed in the console by role
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| An administrator builds a queue in the console | C | `queues.test.tsx` : it `"creates a queue with two members and an overflow"`; `console/src/features/flows/flows.test.tsx` : it `"offers Queue in the destination picker with priority"` | 2.6 |
+| | B | `console/e2e/queues.spec.ts` *(new)* : `"queues: create a queue, add members, route a menu option to it"` | 2.6 |
+| | R | `queues.rig.spec.ts` : `"queues: an administrator creates a queue and publishes a flow option to it"` | 2.6 |
+| A refused queue save stays in the dialog | C | `queues.test.tsx` : it `"keeps the dialog and input on a self-overflow refusal"` | 2.6 |
+| | B | `queues.spec.ts` : `"queues: a refused save stays in the dialog"` | 2.6 |
+| An agent changes state from the Agent page | C | `agent.test.tsx` (rows above) | 1.6 |
+| | B | `agent.spec.ts` : `"agent: log in, not ready Lunch, ready, finish wrap-up"` | 1.6 |
+| | R | `agent.rig.spec.ts` (row above) | 1.6 |
+| Queue configuration is not offered to agents | C | `console/src/app/routes.test.tsx` : it `"hides /queues for an agent and shows /agent"` | 2.6 |
+| | B | `queues.spec.ts` : `"queues: an agent sees the Agent page and no Queues entry"` | 2.6 |
+
+## Requirement (modified): Flow nodes route to typed destinations
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| A menu option enters a queue | U | `api/internal/pbx/domain/destination_test.go` : `TestDestination_QueueRefParsesIdAndPriority` (bad UUID, priority 10 refused) | 2.1 |
+| | U | `api/internal/pbx/application/ivr_flow_test.go` : `TestIVRFlow_ResolveQueueJoinsAndReturnsQueueBranch` | 3.4 |
+| | U | `api/internal/telephony/application/service_test.go` : `TestCallArrived_IVRQueueResolutionHoldsCaller` | 3.3 |
+| | E | `TestQueues_CarrierCallThroughFlowOptionJoinsQueueWithPriority` | 3.7 |
+| | A | `docs/uat/queues.md` step 4 (OWNER STEP) | 6.1 |
+
+## Requirement (modified): Menu revisions are validated before publish
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| A reserved destination kind is refused (now `ring_group`) | U | `destination_test.go` : `TestDestination_ReservedAndUnknownKindsAreRefused` (updated: `queue` leaves the reserved table; `ring_group` is the example) | 2.4 |
+| | I | `flows_integration_test.go` : the existing reserved-kind publish test switched to `ring_group` | 2.4 |
+| A missing or disabled queue is refused | I | `flows_integration_test.go` : `TestPublishFlow_QueueMissingDisabledOrForeignRefusedNamingNode` | 2.4 |
+| | W | `handler_test.go` : `TestPublishFlow_DisabledQueueIsInvalidArgumentNamingNode` | 2.5 |
+| | C | `flows.test.tsx` : it `"shows the queue refusal on the node"` | 2.6 |
+
+## Requirement (modified): An object used by a flow cannot be deleted silently
+
+| Scenario | Tier | Test (file : name) | Task |
+|---|---|---|---|
+| Deleting a queue a flow uses | I | `queues_integration_test.go` : `TestDeleteQueue_UsedByActiveRevisionRefusedNamingFlow` | 2.4 |
+| | W | `TestDeleteQueue_InUseIsFailedPreconditionWithFlowNames` | 2.5 |
+| | C | `queues.test.tsx` : it `"shows 'Used by: Main menu' when deleting a queue in use"` | 2.6 |
+| | R | `queues.rig.spec.ts` : `"queues: deleting a queue a flow uses is refused"` | 2.7 |
+
+## Regression rows: unchanged scenarios inside the modified requirements
+
+These stay green unchanged, run at every slice gate. Their tests are in
+the archived change's `coverage.md`:
+
+- "A menu option enters a second-level flow"
+- "An external destination obeys the outbound policy"
+- "An external destination refused at dial time ends the call with a stated reason"
+- "A bad destination is refused"
+- "Too deep a menu is refused"
+- "A menu without a prompt is refused"
+- "An unreachable node is refused"
+- "A dead end is refused"
+- "A cycle without caller input is refused"
+- "A reference to another tenant's object is refused as not found"
+- "A call in progress keeps the revision it started on"
+- "Deleting an extension a flow uses", "Deleting a flow another flow enters" and "Deleting a schedule a flow uses"
+
+The last row holds three scenarios, so the list covers all 12.
+
+## Gaps (with reasons)
+
+- **Phone feature codes (`*45`/`*46`):** not in scope (OQ-1, design D1).
+  The LLD's E and A rows for them move to the change that ships §3.13.
+- **Re-adopting calls after a restart** (LLD-03 §3.3.1 E row 2): FL-04
+  ends calls today, so only the "closed `lost`" path is tested.
+- **Announcement audio quality and the MOH gap** are measured once by
+  SPIKE-Q2 (task 0.2). E checks that the playback happened on the
+  channel. The audible gap is judged at UAT step 7.
+- **Database outage while an offer rings, with the agent answering**
+  (LLD-03 E row): covered at I by
+  `TestAnswered_StatementTimeoutRollsBackAndRejects`, task 3.4. It is not
+  repeated at E, because timing a Postgres stop inside a 15 s ring is
+  flaky on the rig. Recorded here and in the slice-3 gate.
+- **Multi-instance `LiveCalls`:** single instance on the rig (design
+  Risks). No test, recorded as a limitation.
+- **Race and coverage floors:** run at each gate. `make coverage-ratchet`
+  runs at 6.1.

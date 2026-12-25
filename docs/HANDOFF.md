@@ -12,6 +12,15 @@ DECISIONS or `openspec/specs/` disagree, **they** win; fix this file.
 > tasks were run, the rig traps met) are kept in
 > [`continuation.md`](../openspec/changes/archive/2026-12-25-pbx-ivr-flow-graph/continuation.md).
 > Next: §1 below.
+>
+> **Owner decisions needed for `pbx-queues`** (proposed 2026-12-25, not
+> started): four blocking questions OQ-1..OQ-4 in
+> [`openspec/changes/pbx-queues/proposal.md`](../openspec/changes/pbx-queues/proposal.md)
+> ("Open owner questions"): scope and order (agents+queues together vs
+> split vs presence/hot-desk/voicemail first), the telephony call-control
+> prerequisite, composite foreign keys to identity's `principals` (A24),
+> and the AC for US-03.9 (A17). Each has a recommended option; nothing is
+> built until they are answered.
 
 ---
 
