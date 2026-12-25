@@ -47,7 +47,7 @@ removes before the R1.0 gate. The full list is in
 *Architecture review 2026-11-07* below; the per-change history is in the
 *Done* table.
 
-**Next work:** `pbx-ivr-flow-graph` (in progress, D-91, 13/24; slice 3 next), then `pbx-queues`
+**Next work:** `pbx-ivr-flow-graph` (in progress, D-91, 13/23; slice 3 next), then `pbx-queues`
 (ACD, agents, hot-desk), then voicemail and recording, then
 `reporting-cdr-ledger` (D-92) and the remaining LLD-09 quality and
 retention work. MFA and company-domain SSO remain before GA. Hold,
@@ -237,7 +237,7 @@ that link.
 
 | Change | State | Tasks |
 |---|---|---|
-| `pbx-ivr-flow-graph` | In progress (D-91). Plan reconciled 2026-12-25 (S1–S5, PRD X1–X8). Slice 1 done 2026-12-25: graph, interpreter, v1→v2 on read, migration 0026, the session steps the interpreter, G7 fixed (migration 0027: carrier calls now reach flows), first IVR e2e. Slice 2 done 2026-12-25: schedules in an IANA zone with override (migration 0028), schedule and tenant-zone RPCs, console Schedules screen, weekday e2e. Next: slice 3 (3.1 publish validation) | 13/24 |
+| `pbx-ivr-flow-graph` | In progress (D-91). Plan reconciled 2026-12-25 (S1–S5, PRD X1–X8). Slice 1 done 2026-12-25: graph, interpreter, v1→v2 on read, migration 0026, the session steps the interpreter, G7 fixed (migration 0027: carrier calls now reach flows), first IVR e2e. Slice 2 done 2026-12-25: schedules in an IANA zone with override (migration 0028), schedule and tenant-zone RPCs, console Schedules screen, weekday e2e. Next: slice 3 (3.1 publish validation) | 13/23 |
 
 ## Open gaps
 
