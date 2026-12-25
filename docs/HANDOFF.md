@@ -21,6 +21,11 @@ DECISIONS or `openspec/specs/` disagree, **they** win; fix this file.
 > prerequisite, composite foreign keys to identity's `principals` (A24),
 > and the AC for US-03.9 (A17). Each has a recommended option; nothing is
 > built until they are answered.
+>
+> **To confirm (taken unattended 2026-12-26):** `softphone-call-presence`
+> uses `rtp_timeout` 30 s / `rtp_timeout_hold` 300 s on WEBRTC endpoints,
+> and ends a browser call on any `pagehide` (incl. bfcache). See its
+> proposal, "Decisions taken while the owner was away".
 
 ---
 
