@@ -56,6 +56,15 @@ type LicenseManager interface {
 	Entitlement(ctx context.Context) (domain.Entitlement, error)
 }
 
+// EntitlementConfirmer confirms that the licence in force is still
+// entitled to run on this instance. VerifyDailyEntitlement touches the
+// last-confirmation time only when Confirm succeeds (LLD-08 §3, D1 of
+// licensing-daily-confirmation). A confirmer never writes to the Store:
+// moving the clock is the service's job.
+type EntitlementConfirmer interface {
+	Confirm(ctx context.Context, instanceID, fingerprint string) error
+}
+
 // Store is the persistence licensing needs.
 //
 // It returns the SIGNED PAYLOAD, never a parsed entitlement (D-53). The
