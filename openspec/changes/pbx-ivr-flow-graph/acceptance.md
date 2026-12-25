@@ -123,4 +123,32 @@ handset), **Partner developer** (the same capability over the API, INV-07).
 
 ## 5. Overall
 
-Pending. Set at task 6.1/6.2 after qa-engineer's tiers are green.
+See "Acceptance 2026-12-25" below (the per-row Verdict columns above are left as written at propose time).
+
+## Acceptance 2026-12-25
+
+Product owner, at change end. Evidence: console walked on the rig (app at HEAD, schema 29) by re-running the real-API Playwright specs `flows.rig`, `schedules.rig`, `extensions.rig` (13 passed, 48 s, axe clean), a read of the editor source (`FlowEditor.tsx`), and the automated evidence in coverage.md ("Slice-3/4 gate", "Change end (6.1)"). Every call-path criterion rests on automated tiers (E carrier calls with RFC 4733 digits, U, I); handset steps are OWNER STEP and non-blocking because those tiers cover the data path. Baresip phones untouched. X6 (TestFlow) and X7 (department routing, AC-03.14) deferred, out of scope.
+
+| Item | Verdict |
+|---|---|
+| S1, S2, S4, S10 open/closed/holiday routing | accepted (E `TestIVR_CarrierCallInsideHoursRingsOpenExtension`, `...UncoveredWeekday...`; U/I). Handset: OWNER STEP, pending |
+| S3 zone | accepted (R "sets the tenant zone and adds a weekday schedule" re-run green; U DST cases) |
+| S5 closed flow, no destination | accepted (restated per X2: publish-time dead-end refusal, runtime defence in depth) |
+| S6, S9 digit and direct dial | accepted (E two-level and direct-dial carrier tests green); handset OWNER STEP, pending |
+| S7, S8 re-prompt and fallbacks | accepted with finding: U and I only, no E for the re-prompt (recorded gap); handset OWNER STEP, pending |
+| S11, S13, S15, S12 refusals naming the node | accepted (B "refused publish marks the named node", "external number the policy refuses is marked on its node"; R refusal in dialog). Reserved kinds are simply not offered in the editor; API refusal by W/U |
+| S14, AC-03.6 two-level IVR, unaided under 30 min | blocked (OWNER STEP): the tree editor builds and republishes a two-level graph (R re-run green) but the timed non-engineer walk and 3CX/VitalPBX click comparison were not performed by anyone |
+| S16 override, audit | accepted (R "forces closed until next and clears it" green; I `TestSetScheduleOverride_IsAudited`); call behaviour OWNER STEP |
+| S17 rollback, AC-03.8 live call keeps revision | accepted for data path (B rollback specs, I/U); handset re-run of step 7 OWNER STEP, pending |
+| S18 delete refusals (extension, flow, schedule) | accepted (R re-run: each refusal names the flow, the object remains) |
+| AC-03.7 unreachable, dead end, cycle | accepted (I/W per X1 scenarios; B dead-end marked on node) |
+| AC-10.5/10.7 INV-07 API parity | accepted (W tier; console uses the same RPCs) |
+| AC-10.6 nothing reveals Asterisk | rejected for prompts, as a finding not a blocker: Prompt is a free-text field taking engine sound names (F3) |
+| AC-10.8 permissions | accepted (B: agent not offered Call flows or Schedules; agent at /flows told admin rights are needed) |
+| AC-10.9 no false success | accepted (refused publish keeps dialog and input) |
+| INV-10 isolation | accepted (R "second tenant sees none of the first tenant's schedules", RLS I) |
+| INV-01, calls in progress, AI out of path | no risk seen; inbound IVR is off the emergency path; D-91 keeps revision per call |
+
+Findings (not blockers): F1 no "not a valid option" announcement; F2 no named repeat/back choice; F3 Prompt is free text of engine names, needs a friendly picker before prompt upload; F4 direct dial reaches every extension; no E for re-prompt; the timed AC-03.6 walk is still owed.
+
+**Overall: ACCEPT WITH FINDINGS.** Owner steps 9-16 and 17-19 on handset/console and the AC-03.6 timed walk stay pending.
