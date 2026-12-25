@@ -53,7 +53,7 @@ acceptance map is `acceptance.md`. Tiers: U is unit, C is component
     the finding list into `coverage.md`.
   - Verify: B and R green, with the temporary entries; console vitest
     and lint green.
-- [ ] 1.3 Fix every first-run finding in `console/src/`, one commit per
+- [x] 1.3 *(No first-run findings: B 58 and R 39 passed with zero violations at 1.2, so there was nothing to fix and no sub-tasks were needed.)* Fix every first-run finding in `console/src/`, one commit per
   screen or shared primitive, as 1.3a, 1.3b and so on, numbered from
   the 1.2 finding list. Each one deletes its exclusion entries, adds or
   updates the component test for the fixed primitive (an accessible name,
