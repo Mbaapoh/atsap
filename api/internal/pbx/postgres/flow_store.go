@@ -31,15 +31,7 @@ func (s *FlowStore) Create(ctx context.Context, tx pgx.Tx, tenantID shareddomain
 		}
 		return fmt.Errorf("create flow: %w", err)
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO ivr_flow_versions
-		(tenant_id, flow_id, version, open_extension_id, closed_extension_id, business_start_minute, business_end_minute, prompt, menu, menu_timeout_seconds, no_input_extension_id, invalid_extension_id, published_at, published_by)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-		tenantID.String(), f.ID.String(), v.Version, nullableExtension(v.Config.OpenExtensionID),
-		nullableExtension(v.Config.ClosedExtensionID), v.Config.BusinessStartMinute, v.Config.BusinessEndMinute,
-		v.Config.Prompt, menuJSON(v.Config.Menu), v.Config.MenuTimeoutSeconds,
-		nullableExtension(v.Config.NoInputExtensionID), nullableExtension(v.Config.InvalidExtensionID),
-		v.PublishedAt, v.PublishedBy.String())
-	if err != nil {
+	if err := insertVersion(ctx, tx, tenantID, f.ID, v.Version, v.Config, v.PublishedBy, v.PublishedAt); err != nil {
 		return fmt.Errorf("create flow version: %w", err)
 	}
 	return nil
@@ -123,14 +115,7 @@ func (s *FlowStore) Publish(ctx context.Context, tx pgx.Tx, tenantID shareddomai
 		tenantID.String(), id.String()).Scan(&next); err != nil {
 		return 0, err
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions
-		(tenant_id, flow_id, version, open_extension_id, closed_extension_id, business_start_minute, business_end_minute, prompt, menu, menu_timeout_seconds, no_input_extension_id, invalid_extension_id, published_at, published_by)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-		tenantID.String(), id.String(), next, nullableExtension(config.OpenExtensionID), nullableExtension(config.ClosedExtensionID),
-		config.BusinessStartMinute, config.BusinessEndMinute, config.Prompt, menuJSON(config.Menu),
-		config.MenuTimeoutSeconds, nullableExtension(config.NoInputExtensionID), nullableExtension(config.InvalidExtensionID),
-		at, by.String())
-	if err != nil {
+	if err := insertVersion(ctx, tx, tenantID, id, next, config, by, at); err != nil {
 		return 0, fmt.Errorf("publish flow: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE ivr_flows SET active_version=$2, updated_at=$3 WHERE tenant_id=$1 AND id=$4`,
@@ -138,6 +123,30 @@ func (s *FlowStore) Publish(ctx context.Context, tx pgx.Tx, tenantID shareddomai
 		return 0, err
 	}
 	return next, nil
+}
+
+// insertVersion writes a revision in the v2 form (design D5): the request
+// converted to its graph, stored whole with schema_version 2. The v1
+// columns are written too, so readers that still route on the v1 config
+// (and the 0025 schema after a down migration) read the same revision.
+func insertVersion(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, flowID shareddomain.FlowID, version int,
+	config domain.FlowConfig, by shareddomain.PrincipalID, at time.Time) error {
+	graph, err := domain.ConvertV1(config)
+	if err != nil {
+		return err
+	}
+	doc, err := encodeFlowGraph(graph)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO ivr_flow_versions
+		(tenant_id, flow_id, version, open_extension_id, closed_extension_id, business_start_minute, business_end_minute, prompt, menu, menu_timeout_seconds, no_input_extension_id, invalid_extension_id, published_at, published_by, schema_version, graph)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+		tenantID.String(), flowID.String(), version, nullableExtension(config.OpenExtensionID), nullableExtension(config.ClosedExtensionID),
+		config.BusinessStartMinute, config.BusinessEndMinute, config.Prompt, menuJSON(config.Menu),
+		config.MenuTimeoutSeconds, nullableExtension(config.NoInputExtensionID), nullableExtension(config.InvalidExtensionID),
+		at, by.String(), revisionSchemaV2, doc)
+	return err
 }
 
 func (s *FlowStore) Rollback(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID, version int) error {
@@ -227,23 +236,24 @@ func (s *FlowStore) version(ctx context.Context, tx pgx.Tx, tenantID shareddomai
 		}
 		return domain.FlowVersion{}, err
 	}
-	return domain.FlowVersion{FlowID: id, Version: vv.Version, Config: vv.Config, PublishedAt: vv.PublishedAt, PublishedBy: vv.PublishedBy}, nil
+	return domain.FlowVersion{FlowID: id, Version: vv.Version, Config: vv.Config, Graph: vv.Graph, PublishedAt: vv.PublishedAt, PublishedBy: vv.PublishedBy}, nil
 }
 
 // flowVersionColumns is the column list scanVersion reads, in scan order.
 // Every query that feeds scanVersion selects exactly these columns.
 const flowVersionColumns = `version, open_extension_id, closed_extension_id, business_start_minute, business_end_minute, prompt,
-	menu, menu_timeout_seconds, no_input_extension_id, invalid_extension_id, published_at, published_by`
+	menu, menu_timeout_seconds, no_input_extension_id, invalid_extension_id, published_at, published_by, schema_version, graph`
 
 func scanVersion(row pgx.Row) (ports.FlowVersionView, error) {
 	var (
 		v                              ports.FlowVersionView
 		open, closed, noInput, invalid *string
-		menuRaw                        []byte
+		menuRaw, graphRaw              []byte
+		schemaVersion                  int
 	)
 	if err := row.Scan(&v.Version, &open, &closed, &v.Config.BusinessStartMinute, &v.Config.BusinessEndMinute,
 		&v.Config.Prompt, &menuRaw, &v.Config.MenuTimeoutSeconds, &noInput, &invalid,
-		&v.PublishedAt, &v.PublishedBy); err != nil {
+		&v.PublishedAt, &v.PublishedBy, &schemaVersion, &graphRaw); err != nil {
 		return v, err
 	}
 	if open != nil {
@@ -288,6 +298,11 @@ func scanVersion(row pgx.Row) (ports.FlowVersionView, error) {
 		}
 		v.Config.Menu[digit] = ext
 	}
+	graph, err := revisionGraph(schemaVersion, graphRaw, v.Config)
+	if err != nil {
+		return v, fmt.Errorf("flow revision %d: %w", v.Version, err)
+	}
+	v.Graph = graph
 	return v, nil
 }
 

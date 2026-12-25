@@ -35,11 +35,15 @@ type Flow struct {
 	UpdatedAt     time.Time
 }
 
-// FlowVersion is one published revision.
+// FlowVersion is one published revision. Graph is the revision as a v2
+// graph: stored whole for a v2 row, converted on read for a v1 row (design
+// D5). Config is the v1 request the revision was published from; it is kept
+// for the readers that still route on it until they move to Graph.
 type FlowVersion struct {
 	FlowID      shareddomain.FlowID
 	Version     int
 	Config      FlowConfig
+	Graph       FlowGraph
 	PublishedAt time.Time
 	PublishedBy shareddomain.PrincipalID
 }

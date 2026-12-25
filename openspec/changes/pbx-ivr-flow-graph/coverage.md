@@ -80,7 +80,7 @@ the existing `api/internal/telephony/application/service_test.go`
 | | A | `docs/uat/ivr-menu.md` steps 2–3 | 6.1 |
 | The menu re-prompts before falling back | U | `interpreter_test.go` : `TestStep_MenuTimeoutReplaysPromptWhileAttemptsRemain` (retries 0, 1, default 2, 5; replay count exact; then the no-input node, or `Hangup(ivr_no_input)`) | 4.1 |
 | | U | `service_test.go` : `TestCallArrived_IVRNoInputRepromptsThenFallsBack` (the fake ARI sees the prompt played retries+1 times) | 4.1 |
-| | I | `api/internal/pbx/postgres/flow_store_integration_test.go` : `TestFlowStore_GraphRoundTripsRetriesAndDirectDial` | 4.1 |
+| | I | `api/internal/pbx/postgres/flow_store_integration_test.go` : `TestFlowStore_GraphRoundTripsRetriesAndDirectDial` | 4.1 | *(deferred to 4.1: no publish can set retries or direct dial until the request carries a graph; storage of both fields is covered by `flow_graph_json_test.go` : `TestFlowGraphJSON_RoundTripsEveryNodeKind` at 1.4)*
 | | A | `docs/uat/ivr-menu.md` new step "Press nothing; the prompt plays again before the no-input destination rings" | 6.1 |
 | No input or invalid input uses its fallback | U | `interpreter_test.go` : `TestStep_MenuFallbacksAfterRetries` (table: no-input set/unset, invalid set/unset; reasons `ivr_no_input`, `ivr_invalid_input`) | 4.1 |
 | | U | `service_test.go` : `TestCallArrived_IVRInvalidDigitUsesFallback`, `TestCallArrived_IVRNoInputTimeoutUsesFallback`, `TestCallArrived_IVRInvalidWithoutFallbackHangsUp` (existing; updated for retries, meaning unchanged) | 1.5, 4.1 |

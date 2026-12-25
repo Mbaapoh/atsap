@@ -329,10 +329,11 @@ type FlowView struct {
 	Config        domain.FlowConfig
 }
 
-// FlowVersionView is one published revision.
+// FlowVersionView is one published revision, with its v2 graph (design D5).
 type FlowVersionView struct {
 	Version     int
 	Config      domain.FlowConfig
+	Graph       domain.FlowGraph
 	PublishedAt time.Time
 	PublishedBy shareddomain.PrincipalID
 }

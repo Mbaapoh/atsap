@@ -129,3 +129,200 @@ func TestFlowStore_VersionsKeepMenuTimeoutAndFallbacks(t *testing.T) {
 		assert.Equal(t, principal, v.PublishedBy, "version %d published by", v.Version)
 	}
 }
+
+// insertV1Row writes a revision exactly as the 0025 code did: the v1
+// columns only, so schema_version takes its default and graph stays NULL.
+func insertV1Row(t *testing.T, h *harness, flowID shareddomain.FlowID, number string, c pbxdomain.FlowConfig, by shareddomain.PrincipalID, at time.Time) {
+	t.Helper()
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO ivr_flows (id, tenant_id, number, name, active_version, created_at, updated_at)
+			VALUES ($1,$2,$3,'Legacy',1,$4,$4)`, flowID.String(), h.tenantA.String(), number, at); err != nil {
+			return err
+		}
+		menu := map[string]string{}
+		for digit, ext := range c.Menu {
+			menu[digit] = ext.String()
+		}
+		ext := func(id *shareddomain.ExtensionID) *string {
+			if id == nil {
+				return nil
+			}
+			s := id.String()
+			return &s
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions
+			(tenant_id, flow_id, version, open_extension_id, closed_extension_id, business_start_minute, business_end_minute,
+			 prompt, menu, menu_timeout_seconds, no_input_extension_id, invalid_extension_id, published_at, published_by)
+			VALUES ($1,$2,1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+			h.tenantA.String(), flowID.String(), ext(c.OpenExtensionID), ext(c.ClosedExtensionID),
+			c.BusinessStartMinute, c.BusinessEndMinute, c.Prompt, menu, c.MenuTimeoutSeconds,
+			ext(c.NoInputExtensionID), ext(c.InvalidExtensionID), at, by.String())
+		return err
+	}))
+}
+
+// storedForm reads a revision's schema_version and whether graph is NULL,
+// straight from the row.
+func storedForm(t *testing.T, h *harness, flowID shareddomain.FlowID, version int) (schemaVersion int, graphNull bool) {
+	t.Helper()
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT schema_version, graph IS NULL FROM ivr_flow_versions
+			WHERE tenant_id=$1 AND flow_id=$2 AND version=$3`, h.tenantA.String(), flowID.String(), version).
+			Scan(&schemaVersion, &graphNull)
+	}))
+	return schemaVersion, graphNull
+}
+
+// Scenario (pbx-core/call-flows): "Rolling back to an old revision" (design
+// D5). A row written before migration 0026 loads as its converted v2 graph,
+// and is never rewritten: not by loading it, not by publishing after it and
+// not by rolling back to it.
+func TestFlowStore_V1RowsLoadAsV2AndAreNotRewritten(t *testing.T) {
+	h := newStore(t)
+	ctx := context.Background()
+	store := pbxpostgres.NewFlowStore()
+	open, closed := shareddomain.NewExtensionID(), shareddomain.NewExtensionID()
+	noInput := shareddomain.NewExtensionID()
+	principal := shareddomain.NewPrincipalID()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	legacy := pbxdomain.FlowConfig{
+		OpenExtensionID: &open, ClosedExtensionID: &closed,
+		BusinessStartMinute: 1320, BusinessEndMinute: 360,
+		Prompt: "sound:welcome", Menu: map[string]shareddomain.ExtensionID{"1": open, "2": closed},
+		MenuTimeoutSeconds: 0, NoInputExtensionID: &noInput,
+	}
+	want, err := pbxdomain.ConvertV1(legacy)
+	require.NoError(t, err)
+	flowID := shareddomain.NewFlowID()
+	insertV1Row(t, h, flowID, "4430", legacy, principal, now)
+
+	loaded := func() pbxdomain.FlowVersion {
+		var v pbxdomain.FlowVersion
+		require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+			var err error
+			_, v, err = store.Get(ctx, tx, h.tenantA, flowID)
+			return err
+		}))
+		return v
+	}
+
+	v := loaded()
+	assert.Equal(t, want, v.Graph, "a v1 row loads as its converted graph")
+	assert.Equal(t, legacy, v.Config, "the v1 columns still read back")
+	sv, null := storedForm(t, h, flowID, 1)
+	assert.Equal(t, 1, sv, "loading does not rewrite schema_version")
+	assert.True(t, null, "loading does not write a graph")
+
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := store.Publish(ctx, tx, h.tenantA, flowID, pbxdomain.FlowConfig{OpenExtensionID: &closed}, principal, now)
+		return err
+	}))
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		return store.Rollback(ctx, tx, h.tenantA, flowID, 1)
+	}))
+
+	v = loaded()
+	assert.Equal(t, 1, v.Version)
+	assert.Equal(t, want, v.Graph, "after rollback the v1 row still loads as the same graph")
+	sv, null = storedForm(t, h, flowID, 1)
+	assert.Equal(t, 1, sv, "publish and rollback do not rewrite the v1 row")
+	assert.True(t, null, "publish and rollback do not write a graph on the v1 row")
+
+	var versions []ports.FlowVersionView
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		versions, err = store.Versions(ctx, tx, h.tenantA, flowID)
+		return err
+	}))
+	require.Len(t, versions, 2)
+	assert.Equal(t, want, versions[1].Graph, "Versions converts the v1 row too")
+	assert.Equal(t, 2, versions[0].Graph.SchemaVersion)
+}
+
+// New publishes write v2 (design D5): schema_version 2 and the whole graph,
+// stored with explicit field names and read back unchanged.
+func TestFlowStore_PublishStoresSchemaVersion2Graph(t *testing.T) {
+	h := newStore(t)
+	ctx := context.Background()
+	store := pbxpostgres.NewFlowStore()
+	open, closed := shareddomain.NewExtensionID(), shareddomain.NewExtensionID()
+	invalid := shareddomain.NewExtensionID()
+	principal := shareddomain.NewPrincipalID()
+	now := time.Now().UTC()
+	config := pbxdomain.FlowConfig{
+		OpenExtensionID: &open, ClosedExtensionID: &closed,
+		BusinessStartMinute: 480, BusinessEndMinute: 1080,
+		Prompt: "sound:welcome", Menu: map[string]shareddomain.ExtensionID{"1": open},
+		MenuTimeoutSeconds: 7, InvalidExtensionID: &invalid,
+	}
+	want, err := pbxdomain.ConvertV1(config)
+	require.NoError(t, err)
+	flow := pbxdomain.Flow{ID: shareddomain.NewFlowID(), TenantID: h.tenantA, Number: "4431", Name: "Graph", ActiveVersion: 1, CreatedAt: now, UpdatedAt: now}
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		return store.Create(ctx, tx, h.tenantA, flow, pbxdomain.FlowVersion{FlowID: flow.ID, Version: 1, Config: config, PublishedAt: now, PublishedBy: principal})
+	}))
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := store.Publish(ctx, tx, h.tenantA, flow.ID, config, principal, now)
+		return err
+	}))
+
+	for _, version := range []int{1, 2} {
+		sv, null := storedForm(t, h, flow.ID, version)
+		assert.Equal(t, 2, sv, "version %d schema_version", version)
+		assert.False(t, null, "version %d stores its graph", version)
+	}
+	var docVersion, entry, timeout, invalidNode, invalidKind string
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT graph->>'schema_version', graph->>'entry',
+				graph #>> '{nodes,menu,menu,timeout_s}', graph #>> '{nodes,menu,menu,invalid}',
+				graph #>> ARRAY['nodes', graph #>> '{nodes,menu,menu,invalid}', 'goto', 'destination', 'kind']
+			FROM ivr_flow_versions WHERE tenant_id=$1 AND flow_id=$2 AND version=2`, h.tenantA.String(), flow.ID.String()).
+			Scan(&docVersion, &entry, &timeout, &invalidNode, &invalidKind)
+	}))
+	assert.Equal(t, "2", docVersion, "the document carries its schema version")
+	assert.Equal(t, "hours", entry)
+	assert.Equal(t, "7", timeout, "menu timeout is stored as timeout_s")
+	assert.Equal(t, "ext-"+invalid.String(), invalidNode)
+	assert.Equal(t, "extension", invalidKind)
+
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		_, v, err := store.Get(ctx, tx, h.tenantA, flow.ID)
+		assert.Equal(t, want, v.Graph, "the stored graph reads back unchanged")
+		assert.Equal(t, config, v.Config)
+		return err
+	}))
+}
+
+// A revision whose schema_version this build does not know is refused on
+// read with an error naming the version, never routed as a guess.
+func TestFlowStore_UnknownSchemaVersionIsRefusedOnRead(t *testing.T) {
+	h := newStore(t)
+	ctx := context.Background()
+	store := pbxpostgres.NewFlowStore()
+	flowID := shareddomain.NewFlowID()
+	now := time.Now().UTC()
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO ivr_flows (id, tenant_id, number, name, active_version, created_at, updated_at)
+			VALUES ($1,$2,'4432','Future',1,$3,$3)`, flowID.String(), h.tenantA.String(), now); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions
+			(tenant_id, flow_id, version, business_start_minute, business_end_minute, schema_version, graph, published_by)
+			VALUES ($1,$2,1,0,0,3,'{"schema_version":3,"entry":"a","nodes":{}}',$3)`,
+			h.tenantA.String(), flowID.String(), shareddomain.NewPrincipalID().String())
+		return err
+	}))
+
+	err := h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		_, _, err := store.Get(ctx, tx, h.tenantA, flowID)
+		return err
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "schema version 3")
+	err = h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := store.Versions(ctx, tx, h.tenantA, flowID)
+		return err
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "schema version 3")
+}

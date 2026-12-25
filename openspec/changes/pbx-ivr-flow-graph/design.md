@@ -97,7 +97,13 @@ Migration 0026 adds `schema_version INT NOT NULL DEFAULT 1` and
 - then `goto` nodes for every extension the row names.
 
 A published revision is immutable, so rollback to a v1 revision behaves
-exactly as before. New publishes write v2 only. The v1 request fields on
+exactly as before. New publishes write v2 (`schema_version = 2` with the
+graph). As built (task 1.4), they also write the v1 columns from the
+converted request until tasks 1.5 and 3.3 land: telephony still routes on
+the v1 config until 1.5, and the 0026 down migration relies on those
+columns. When 3.3 admits graph-only publishes, the NOT NULL v1 columns
+(`business_start_minute`, `business_end_minute`) need placeholders or a
+migration relaxing them. The v1 request fields on
 `PublishFlow` are accepted for one release and translated the same way;
 OpenAPI marks them deprecated.
 
