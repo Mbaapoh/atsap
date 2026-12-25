@@ -50,7 +50,7 @@ B is browser (Playwright `e2e`, mocked transport), R is browser on the rig
 
 - [x] 4.1 Re-prompt with retries, then fallback; `ivr_no_input`/`ivr_invalid_input` — U, I
 - [x] 4.2 Direct dial and `*`/`#` keys (D8), console fields — U, C, B, **slice gate: E where DTMF can be driven, else recorded gap; full I** From the 4.1 review: a session test where a PlaybackFinished arrives between re-prompts and the attempts count is unchanged.
-- [ ] 4.3 Slice-4 gate: E a carrier call reaches an extension by direct dial through a menu, plus the 4.1/4.2 behaviour on the rig; run together with 3.5 on one build. From the 4.2 review: an application-level test that pinning a flow skips `ListNumbers` when no menu allows direct dial — E
+- [x] 4.3 Slice-4 gate: E a carrier call reaches an extension by direct dial through a menu, plus the 4.1/4.2 behaviour on the rig; run together with 3.5 on one build. From the 4.2 review: an application-level test that pinning a flow skips `ListNumbers` when no menu allows direct dial — E
 
 ## 5. Slice: integrity
 

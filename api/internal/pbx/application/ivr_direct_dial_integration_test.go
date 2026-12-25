@@ -4,7 +4,11 @@ package application_test
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -12,8 +16,11 @@ import (
 	identityapp "atsap-api/internal/identity/application"
 	identitydomain "atsap-api/internal/identity/domain"
 	identityports "atsap-api/internal/identity/ports"
+	"atsap-api/internal/pbx/acl/asterisk"
+	"atsap-api/internal/pbx/application"
 	"atsap-api/internal/pbx/domain"
 	"atsap-api/internal/pbx/ports"
+	pbxpg "atsap-api/internal/pbx/postgres"
 	shareddomain "atsap-api/internal/shared/domain"
 	telephonyports "atsap-api/internal/telephony/ports"
 )
@@ -68,4 +75,60 @@ func TestResolveDirectDial_DialledNumberResolvesUnderTenantScope(t *testing.T) {
 		assert.ErrorIs(t, absentErr, ports.ErrNotFound)
 		assert.ErrorIs(t, foreignErr, ports.ErrNotFound)
 	})
+}
+
+// countingNumbers is the real extension store counting how often a call
+// pins the tenant's numbers.
+type countingNumbers struct {
+	ports.ExtensionStore
+	lists atomic.Int64
+}
+
+func (c *countingNumbers) ListNumbers(ctx context.Context, tx pgx.Tx) ([]string, error) {
+	c.lists.Add(1)
+	return c.ExtensionStore.ListNumbers(ctx, tx)
+}
+
+// Task 4.3 (4.2 review), design D8: pinning a flow at call arrival loads
+// the tenant's extension numbers only when a menu of the flow direct-dials.
+// A flow without direct dial never asks the store for them.
+func TestPinFlow_ListNumbersOnlyWhenAMenuDirectDials(t *testing.T) {
+	h := newFlowHarness(t)
+	ext := h.createExtension(t, "1401")
+	plain, direct := h.createFlow(t, "4540"), h.createFlow(t, "4541")
+	require.NoError(t, h.publishCandidate(t, plain.ID, graphDoc("main", map[string]string{
+		"main": `{"kind":"menu","menu":{"prompt":"sound:press","timeout_s":5,"retries":0,"direct_dial":false,"options":{"1":"op"}}}`,
+		"op":   gotoNode("extension", ext.Extension.ID.String()),
+	})))
+	require.NoError(t, h.publishCandidate(t, direct.ID, graphDoc("main", map[string]string{
+		"main": `{"kind":"menu","menu":{"prompt":"sound:press","timeout_s":5,"retries":0,"direct_dial":true,"options":{"1":"op"}}}`,
+		"op":   gotoNode("extension", ext.Extension.ID.String()),
+	})))
+
+	// The same service the harness built, over a store that counts.
+	counting := &countingNumbers{ExtensionStore: pbxpg.NewStore()}
+	svc := application.NewService(h.pool, counting, pbxpg.NewTrunkStore(), pbxpg.NewRouteStore(),
+		ports.ExtensionCapFunc(func(context.Context) (int, error) { return 0, nil }), h.projector, h.authz, h.identity, testRealm).
+		WithAssignments(pbxpg.NewAssignmentStore(), h.identity).
+		WithEmergencyStores(pbxpg.NewInboundNumberStore(), pbxpg.NewEmergencyStore()).
+		WithFlows(pbxpg.NewFlowStore()).
+		WithInbound(application.Inbound{
+			Addresser: asterisk.Addresser{}, Numbers: pbxpg.NewInboundNumberStore(), Emergency: pbxpg.NewEmergencyStore(),
+			Legs: pbxpg.NewCallLegStore(), Status: &stubStatus{}, WatchInterval: 10 * time.Millisecond, WatchTimeout: 2 * time.Second,
+		})
+	arrive := func(number string) telephonyports.InboundDecision {
+		t.Helper()
+		d, err := svc.ResolveInbound(h.ctx, telephonyports.InboundRequest{
+			TenantID: h.tenant, CallID: shareddomain.NewCallID(),
+			SourceEndpoint: domain.TrunkEndpointIdentifier(shareddomain.NewTrunkID()), Dialled: number,
+		})
+		require.NoError(t, err)
+		require.NotNil(t, d.Flow, "%s enters its flow", number)
+		return d
+	}
+
+	arrive("4540")
+	assert.Zero(t, counting.lists.Load(), "a flow with no direct-dial menu never lists the tenant's numbers")
+	arrive("4541")
+	assert.EqualValues(t, 1, counting.lists.Load(), "a flow with a direct-dial menu lists them once, at pin time")
 }
