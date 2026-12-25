@@ -228,7 +228,9 @@ test("A4: assign an inbound number to an extension and remove it", async ({ page
   await page.getByRole("button", { name: "Assign number" }).click();
   await dialog.getByLabel("Number").fill(stored);
   await dialog.getByRole("button", { name: "Assign number" }).click();
-  await expect(dialog.getByText("This number is already assigned in this tenant. Remove it first to move it.")).toBeVisible();
+  // Named on the Number field (flow-number-refusal): the number is held by an inbound number.
+  await expect(dialog.getByLabel("Number")).toHaveAttribute("aria-invalid", "true");
+  await expect(dialog.getByText("That number is already used by an inbound number.")).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
 
   await page.getByRole("button", { name: `Actions for number ${stored}` }).click();

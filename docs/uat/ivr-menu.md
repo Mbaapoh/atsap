@@ -63,6 +63,11 @@ editor under **Call flows** and **Schedules**.
 19. Delete the schedule the flow uses. Expect a refusal naming the flow,
     and the schedule remains. Unpublish or replace the flow, then each
     delete succeeds.
+20. Add a flow on a number that an inbound number already uses. Expect the
+    Number field, not a banner, to say "That number is already used by an
+    inbound number.", focused, with your input kept. Repeat on a number
+    that is another flow ("a call flow").
+
 ## Executed record
 
 | Step | Date | Who | Result |
@@ -79,4 +84,5 @@ editor under **Call flows** and **Schedules**.
 | 17. Delete an extension in use is refused naming the flow | 2026-12-25 | QA, rig | **Automated pass, no handset needed.** I `TestDeleteExtension_RefusedWhileAnActiveRevisionTargetsIt`, W `TestDeleteExtension_InUseIsFailedPreconditionNamingFlows`, C `extensions.test.tsx`, R `extensions.rig.spec.ts` (green in the slice gates). The console walk by the owner is **OWNER STEP, pending** |
 | 18. Delete a flow another flow enters is refused | 2026-12-25 | QA, rig | **Automated pass.** I `TestDeleteFlow_RefusedWhileAnotherActiveRevisionEntersIt`, W `TestDeleteFlow_InUseIsFailedPreconditionNamingFlows`, C, R `flows.rig.spec.ts`. Owner console walk **OWNER STEP, pending** |
 | 19. Delete a schedule a flow uses is refused | 2026-12-25 | QA, rig | **Automated pass.** I `TestDeleteSchedule_RefusedWhileAnActiveRevisionUsesIt`, W `TestDeleteSchedule_InUseIsFailedPreconditionNamingFlows`, C, R `schedules.rig.spec.ts`. Owner console walk **OWNER STEP, pending** |
+| 20. A taken number is named on the Number field | 2026-12-26 | QA, rig | **Passed.** Playwright walk on the rig as a tenant administrator: Add flow on an inbound number's DID and on a flow's DID each show the message on the field, focused, `aria-invalid`, input kept; Assign inbound number on a flow's DID says "a call flow"; tenant B adds the same number. Automated: see `flow-number-refusal/coverage.md` |
 | Carrier call through a DID to a real phone, regression (step 2 on v2) | 2026-12-25 | QA, rig | `make uat-inbound` PASS at the slice-3/4 gate; `make uat-auto` and `make uat-placement` PASS at the change end (see coverage.md "Change end (6.1)") |
