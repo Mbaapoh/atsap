@@ -1,7 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { errorDetail } from "../../api/testing";
 import userEventLib from "@testing-library/user-event";
-import { create, toBinary } from "@bufbuild/protobuf";
-import { base64Encode } from "@bufbuild/protobuf/wire";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import { ExtensionInUseSchema } from "../../api/gen/atsapbx/v1/pbx_pb";
@@ -314,7 +313,7 @@ function inUse(flowNames: string[] | null) {
   const details =
     flowNames === null
       ? []
-      : [{ type: "atsapbx.v1.ExtensionInUse", value: base64Encode(toBinary(ExtensionInUseSchema, create(ExtensionInUseSchema, { flowNames })), "std_raw") }];
+      : [errorDetail(ExtensionInUseSchema, { flowNames })];
   return HttpResponse.json({ code: "failed_precondition", message: "extension is used by an active IVR flow", details }, { status: 400 });
 }
 

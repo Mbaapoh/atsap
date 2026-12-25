@@ -1,7 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import { errorDetail } from "../../api/testing";
 import userEvent from "@testing-library/user-event";
-import { create, toBinary } from "@bufbuild/protobuf";
-import { base64Encode } from "@bufbuild/protobuf/wire";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { ScheduleInUseSchema } from "../../api/gen/atsapbx/v1/pbx_pb";
@@ -185,7 +184,7 @@ function inUse(flowNames: string[] | null) {
   const details =
     flowNames === null
       ? []
-      : [{ type: "atsapbx.v1.ScheduleInUse", value: base64Encode(toBinary(ScheduleInUseSchema, create(ScheduleInUseSchema, { flowNames })), "std_raw") }];
+      : [errorDetail(ScheduleInUseSchema, { flowNames })];
   return HttpResponse.json({ code: "failed_precondition", message: "schedule is used by an active IVR flow", details }, { status: 400 });
 }
 
