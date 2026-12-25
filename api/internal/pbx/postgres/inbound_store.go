@@ -34,7 +34,7 @@ func (s *InboundNumberStore) Insert(ctx context.Context, tx pgx.Tx, number domai
 		VALUES ($1, $2, $3, $4)
 	`, number.ID, number.TenantID.String(), number.Number, number.ExtensionID.String())
 	if isUniqueViolation(err) {
-		return fmt.Errorf("inbound number %q: %w", number.Number, ports.ErrInboundNumberTaken)
+		return &ports.NumberTakenError{Number: number.Number, UsedBy: ports.NumberHeldByInboundNumber}
 	}
 	if isForeignKeyViolation(err) {
 		// The composite key refused another tenant's extension — which

@@ -1461,3 +1461,78 @@ func TestSchedules_Wire(t *testing.T) {
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 	})
 }
+
+// flow-number-refusal 1.1 (design D1): a flow on a number the tenant
+// already uses is ALREADY_EXISTS with a fixed message and a NumberTaken
+// detail naming the number and what holds it.
+func TestCreateFlow_NumberTakenDetail(t *testing.T) {
+	for _, holder := range []ports.NumberHolder{ports.NumberHeldByFlow, ports.NumberHeldByInboundNumber} {
+		t.Run(string(holder), func(t *testing.T) {
+			e := newEnv(t)
+			e.svc.err = &ports.NumberTakenError{Number: "4420", UsedBy: holder}
+
+			_, err := e.h.CreateFlow(e.ctx, connect.NewRequest(&atsapbxv1.CreateFlowRequest{
+				TenantId: e.tenant.String(), Number: "4420", Name: "Main",
+				Config: &atsapbxv1.FlowConfig{OpenExtensionId: shareddomain.NewExtensionID().String()},
+			}))
+			taken := requireNumberTakenDetail(t, err)
+			assert.Equal(t, "4420", taken.GetNumber())
+			assert.Equal(t, string(holder), taken.GetUsedByKind())
+		})
+	}
+}
+
+// flow-number-refusal 1.1: an inbound number on one of the tenant's flow
+// numbers is refused with the same detail, naming a flow as the holder.
+func TestCreateInboundNumber_NumberTakenDetail(t *testing.T) {
+	e := newEnv(t)
+	e.svc.err = &ports.NumberTakenError{Number: "442071234567", UsedBy: ports.NumberHeldByFlow}
+
+	_, err := e.h.CreateInboundNumber(e.ctx, connect.NewRequest(&atsapbxv1.CreateInboundNumberRequest{
+		TenantId: e.tenant.String(), Number: "+442071234567", ExtensionId: shareddomain.NewExtensionID().String(),
+	}))
+	taken := requireNumberTakenDetail(t, err)
+	assert.Equal(t, "442071234567", taken.GetNumber())
+	assert.Equal(t, "flow", taken.GetUsedByKind())
+}
+
+// flow-number-refusal 1.1 (design D2): the message is fixed text and the
+// detail carries only the number and the kind, whatever the wrapped
+// error says, so nothing about another tenant (an id, a name) can travel.
+func TestNumberTaken_NeverNamesAnotherTenant(t *testing.T) {
+	e := newEnv(t)
+	other := shareddomain.NewTenantID().String()
+	e.svc.err = fmt.Errorf("tenant %s flow %q: %w", other, "Globex main",
+		&ports.NumberTakenError{Number: "4420", UsedBy: ports.NumberHeldByFlow})
+
+	_, err := e.h.CreateFlow(e.ctx, connect.NewRequest(&atsapbxv1.CreateFlowRequest{
+		TenantId: e.tenant.String(), Number: "4420", Name: "Main",
+		Config: &atsapbxv1.FlowConfig{OpenExtensionId: shareddomain.NewExtensionID().String()},
+	}))
+	taken := requireNumberTakenDetail(t, err)
+	var ce *connect.Error
+	require.True(t, errors.As(err, &ce))
+	for _, secret := range []string{other, "Globex"} {
+		assert.NotContains(t, ce.Message(), secret)
+		assert.NotContains(t, taken.String(), secret)
+	}
+	assert.Equal(t, "4420", taken.GetNumber())
+	assert.Equal(t, "flow", taken.GetUsedByKind())
+}
+
+// requireNumberTakenDetail asserts ALREADY_EXISTS, the fixed message and
+// exactly one NumberTaken detail, which it returns.
+func requireNumberTakenDetail(t *testing.T, err error) *atsapbxv1.NumberTaken {
+	t.Helper()
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
+	var ce *connect.Error
+	require.True(t, errors.As(err, &ce))
+	assert.Equal(t, "number is already in use", ce.Message())
+	require.Len(t, ce.Details(), 1)
+	v, derr := ce.Details()[0].Value()
+	require.NoError(t, derr)
+	taken, ok := v.(*atsapbxv1.NumberTaken)
+	require.True(t, ok, "the detail is a NumberTaken, got %T", v)
+	return taken
+}

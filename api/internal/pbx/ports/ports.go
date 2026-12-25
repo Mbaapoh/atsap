@@ -69,7 +69,8 @@ var (
 	// ErrSpendCapReached is a tenant's daily or monthly spend cap.
 	ErrSpendCapReached = errors.New("outbound spend cap reached")
 
-	// ErrInboundNumberTaken is a DID already assigned in the tenant.
+	// ErrInboundNumberTaken is a number already used in the tenant by a
+	// flow or an inbound number, reported as a *NumberTakenError.
 	ErrInboundNumberTaken = errors.New("inbound number already assigned in this tenant")
 
 	// ErrEmergencyNumberProtected is deleting (or removing the
@@ -90,6 +91,34 @@ var (
 	// branches on (design D7), reported as a *ScheduleInUseError.
 	ErrScheduleInUse = errors.New("schedule is used by an active flow")
 )
+
+// NumberHolder is what already holds a refused number in the caller's
+// tenant (flow-number-refusal design D1). Its value travels on the wire as
+// NumberTaken.used_by_kind.
+type NumberHolder string
+
+const (
+	// NumberHeldByFlow is a call flow on the number.
+	NumberHeldByFlow NumberHolder = "flow"
+	// NumberHeldByInboundNumber is a direct inbound number (DID).
+	NumberHeldByInboundNumber NumberHolder = "inbound_number"
+)
+
+// NumberTakenError refuses a flow or inbound number on a number already
+// used in the caller's own tenant (read under RLS, so never another
+// tenant's), naming the normalised number and what holds it. It satisfies
+// errors.Is(err, ErrInboundNumberTaken).
+type NumberTakenError struct {
+	Number string
+	UsedBy NumberHolder
+}
+
+func (e *NumberTakenError) Error() string {
+	return fmt.Sprintf("%v: %q is used by a %s", ErrInboundNumberTaken, e.Number, e.UsedBy)
+}
+
+// Unwrap lets callers branch on ErrInboundNumberTaken.
+func (e *NumberTakenError) Unwrap() error { return ErrInboundNumberTaken }
 
 // ExtensionInUseError refuses an extension delete, naming the flows (of
 // the caller's own tenant, read under RLS) whose active revision routes to
@@ -421,6 +450,12 @@ type FlowStore interface {
 	GetForUpdate(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID) (domain.Flow, domain.FlowVersion, error)
 	GetForKeyShare(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID) (domain.Flow, domain.FlowVersion, error)
 	FindByNumber(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, number string) (domain.Flow, domain.FlowVersion, error)
+	// LockNumber holds a transaction-scoped advisory lock on the tenant's
+	// number until tx ends. Flow and inbound-number creation take it before
+	// their taken-check: no constraint spans ivr_flows.number and
+	// inbound_numbers.number, so without it both creates could succeed.
+	// number must already be normalized.
+	LockNumber(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, number string) error
 	// Revision loads a published revision by version, active or not: the
 	// revision a call in progress is pinned to (design D3).
 	Revision(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, flowID shareddomain.FlowID, version int) (domain.FlowVersion, error)

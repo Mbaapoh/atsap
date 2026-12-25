@@ -45,8 +45,12 @@ func (s *Service) CreateInboundNumber(ctx context.Context, cmd ports.CreateInbou
 			return err
 		}
 		if s.flows != nil {
+			// Serialize with a flow create on the same number (FlowStore.LockNumber).
+			if err := s.flows.LockNumber(ctx, tx, cmd.TenantID, normalized); err != nil {
+				return err
+			}
 			if _, _, err := s.flows.FindByNumber(ctx, tx, cmd.TenantID, normalized); err == nil {
-				return ports.ErrInboundNumberTaken
+				return &ports.NumberTakenError{Number: normalized, UsedBy: ports.NumberHeldByFlow}
 			} else if !errors.Is(err, ports.ErrNotFound) {
 				return err
 			}

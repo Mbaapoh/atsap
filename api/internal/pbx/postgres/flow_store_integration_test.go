@@ -4,6 +4,7 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -537,4 +538,32 @@ func TestFlowStore_GraphRoundTripsRetriesAndDirectDial(t *testing.T) {
 		assert.Equal(t, first, active.Graph, "after rollback the first revision's retries are active again")
 		return nil
 	}))
+}
+
+// flow-number-refusal 1.1 (design D4): a duplicate flow number that gets
+// past the application check (a race) still ends in the unique violation,
+// which the store reports as a NumberTakenError naming a flow; another
+// tenant's same number is not a conflict.
+func TestFlowStore_DuplicateNumberIsNumberTaken(t *testing.T) {
+	h := newStore(t)
+	ctx := context.Background()
+	store := pbxpostgres.NewFlowStore()
+	open := shareddomain.NewExtensionID()
+	now := time.Now().UTC()
+	create := func(tenant shareddomain.TenantID) error {
+		flow := pbxdomain.Flow{ID: shareddomain.NewFlowID(), TenantID: tenant, Number: "4421", Name: "Main", ActiveVersion: 1, CreatedAt: now, UpdatedAt: now}
+		v1 := pbxdomain.FlowVersion{FlowID: flow.ID, Version: 1, Graph: mustGraph(t, pbxdomain.FlowConfig{OpenExtensionID: &open}), PublishedAt: now, PublishedBy: shareddomain.NewPrincipalID()}
+		return h.pool.WithTenant(ctx, tenant, func(ctx context.Context, tx pgx.Tx) error {
+			return store.Create(ctx, tx, tenant, flow, v1)
+		})
+	}
+	require.NoError(t, create(h.tenantA))
+
+	err := create(h.tenantA)
+	require.ErrorIs(t, err, ports.ErrInboundNumberTaken)
+	var taken *ports.NumberTakenError
+	require.True(t, errors.As(err, &taken), "a typed NumberTakenError, got %v", err)
+	assert.Equal(t, ports.NumberTakenError{Number: "4421", UsedBy: ports.NumberHeldByFlow}, *taken)
+
+	require.NoError(t, create(h.tenantB), "flow numbers are tenant-local")
 }

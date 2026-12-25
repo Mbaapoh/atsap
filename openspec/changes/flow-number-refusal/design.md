@@ -51,5 +51,9 @@ to today's generic text. The wording is a console string, not server text.
 
 ## D4. Risks
 
-A refusal that races two creates still ends in the unique violation, which
-maps through the same path, so the detail is the same.
+Two creates racing on one number serialize on a per-tenant, per-number
+advisory lock (`pg_advisory_xact_lock`, keyed `pbx.number:<tenant>:<number>`)
+that both CreateFlow and CreateInboundNumber take before their taken-check;
+the second then sees the first's row and gets the same named refusal. A
+unique violation alone only covers one table (`ivr_flows` or
+`inbound_numbers`); the lock covers both.

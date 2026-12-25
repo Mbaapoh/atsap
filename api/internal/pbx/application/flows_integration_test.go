@@ -651,3 +651,136 @@ func TestPublishFlow_V1ConfigRoundTripsThroughGetAndVersions(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, domain.FlowConfig{}, got.Config)
 }
+
+// createFlowOn makes a flow on number whose open branch rings ext, in the
+// tenant of ctx, and returns the create error.
+func createFlowOn(ctx context.Context, svc *application.Service, tenant shareddomain.TenantID, number string, ext shareddomain.ExtensionID) error {
+	_, err := svc.CreateFlow(ctx, ports.CreateFlowCommand{TenantID: tenant, Number: number, Name: "Flow " + number,
+		Config: domain.FlowConfig{OpenExtensionID: &ext}})
+	return err
+}
+
+// requireNumberTaken asserts err is a *ports.NumberTakenError naming the
+// normalised number and its holder.
+func requireNumberTaken(t *testing.T, err error, number string, holder ports.NumberHolder) {
+	t.Helper()
+	require.ErrorIs(t, err, ports.ErrInboundNumberTaken)
+	var taken *ports.NumberTakenError
+	require.True(t, errors.As(err, &taken), "a typed NumberTakenError, got %v", err)
+	assert.Equal(t, number, taken.Number)
+	assert.Equal(t, holder, taken.UsedBy)
+}
+
+// flow-number-refusal 1.1, scenario "A number already used is refused and
+// named": a flow on a number already a flow or an inbound number of the
+// same tenant is refused naming the holder, with or without "+".
+func TestCreateFlow_NumberTakenNamesKind(t *testing.T) {
+	h := newFlowHarness(t)
+	ext := h.createExtension(t, "1001")
+	require.NoError(t, createFlowOn(h.ctx, h.svc, h.tenant, "442071230001", ext.Extension.ID))
+	_, err := h.svc.CreateInboundNumber(h.ctx, ports.CreateInboundNumberCommand{
+		TenantID: h.tenant, Number: "442071230002", ExtensionID: ext.Extension.ID,
+	})
+	require.NoError(t, err)
+
+	t.Run("flow", func(t *testing.T) {
+		requireNumberTaken(t, createFlowOn(h.ctx, h.svc, h.tenant, "+442071230001", ext.Extension.ID), "442071230001", ports.NumberHeldByFlow)
+	})
+	t.Run("inbound number", func(t *testing.T) {
+		requireNumberTaken(t, createFlowOn(h.ctx, h.svc, h.tenant, "+442071230002", ext.Extension.ID), "442071230002", ports.NumberHeldByInboundNumber)
+	})
+}
+
+// flow-number-refusal 1.1, scenario "Adding an inbound number on a flow's
+// number is named".
+func TestCreateInboundNumber_FlowNumberNamesFlow(t *testing.T) {
+	h := newFlowHarness(t)
+	ext := h.createExtension(t, "1001")
+	require.NoError(t, createFlowOn(h.ctx, h.svc, h.tenant, "442071230003", ext.Extension.ID))
+
+	_, err := h.svc.CreateInboundNumber(h.ctx, ports.CreateInboundNumberCommand{
+		TenantID: h.tenant, Number: "+442071230003", ExtensionID: ext.Extension.ID,
+	})
+	requireNumberTaken(t, err, "442071230003", ports.NumberHeldByFlow)
+}
+
+// flow-number-refusal 1.1 (design D2), scenario "A number used by another
+// tenant is not disclosed": uniqueness is per tenant under RLS, so a
+// number another tenant holds as a flow or an inbound number is not a
+// conflict, and the add succeeds with nothing about that tenant.
+func TestCreateFlow_NumberInOtherTenantIsAllowed(t *testing.T) {
+	h := newFlowHarness(t)
+	otherID, otherCtx := h.otherTenant(t)
+	theirExt, err := h.svc.CreateExtension(otherCtx, ports.CreateExtensionCommand{TenantID: otherID, Number: "1777", DisplayName: "Globex desk", DeviceType: domain.DeviceSIP})
+	require.NoError(t, err)
+	require.NoError(t, createFlowOn(otherCtx, h.svc, otherID, "442071230004", theirExt.Extension.ID))
+	_, err = h.svc.CreateInboundNumber(otherCtx, ports.CreateInboundNumberCommand{
+		TenantID: otherID, Number: "442071230005", ExtensionID: theirExt.Extension.ID,
+	})
+	require.NoError(t, err)
+
+	ours := h.createExtension(t, "1001")
+	require.NoError(t, createFlowOn(h.ctx, h.svc, h.tenant, "442071230004", ours.Extension.ID),
+		"another tenant's flow number is not a conflict here")
+	require.NoError(t, createFlowOn(h.ctx, h.svc, h.tenant, "442071230005", ours.Extension.ID),
+		"another tenant's inbound number is not a conflict here")
+
+	ours2 := h.createExtension(t, "1002")
+	theirFlowAsInbound := "442071230006"
+	require.NoError(t, createFlowOn(otherCtx, h.svc, otherID, theirFlowAsInbound, theirExt.Extension.ID))
+	_, err = h.svc.CreateInboundNumber(h.ctx, ports.CreateInboundNumberCommand{
+		TenantID: h.tenant, Number: theirFlowAsInbound, ExtensionID: ours2.Extension.ID,
+	})
+	require.NoError(t, err, "another tenant's flow number is not a conflict for an inbound number either")
+}
+
+// flow-number-refusal 1.1 review: no constraint spans ivr_flows.number and
+// inbound_numbers.number, so a flow and an inbound number on the same
+// number, created concurrently, must serialize on the per-number advisory
+// lock. The holder takes the lock and inserts its row; the other create
+// waits on the lock, then sees the committed row and is refused by name.
+func TestCreateFlowAndInboundNumber_SameNumberSerializeOnTheNumberLock(t *testing.T) {
+	h := newFlowHarness(t)
+	ext := h.createExtension(t, "1001")
+	flows := pbxpg.NewFlowStore()
+
+	t.Run("an inbound number waits for a flow holding the number, then is refused", func(t *testing.T) {
+		const number = "442071230010"
+		graph, err := domain.TranslateV1Request(domain.FlowConfig{OpenExtensionID: &ext.Extension.ID})
+		require.NoError(t, err)
+		flow := domain.Flow{ID: shareddomain.NewFlowID(), TenantID: h.tenant, Number: number, Name: "Held", ActiveVersion: 1, CreatedAt: time.Now(), UpdatedAt: time.Now()}
+		done := make(chan error, 1)
+		require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			if err := flows.LockNumber(ctx, tx, h.tenant, number); err != nil {
+				return err
+			}
+			if err := flows.Create(ctx, tx, h.tenant, flow, domain.FlowVersion{FlowID: flow.ID, Version: 1, Graph: graph, PublishedAt: time.Now(), PublishedBy: shareddomain.PrincipalID(uuid.New())}); err != nil {
+				return err
+			}
+			go func() {
+				_, err := h.svc.CreateInboundNumber(h.ctx, ports.CreateInboundNumberCommand{TenantID: h.tenant, Number: number, ExtensionID: ext.Extension.ID})
+				done <- err
+			}()
+			h.waitForLockWaiter(t, done)
+			return nil
+		}))
+		requireNumberTaken(t, receive(t, done), number, ports.NumberHeldByFlow)
+	})
+
+	t.Run("a flow waits for an inbound number holding the number, then is refused", func(t *testing.T) {
+		const number = "442071230011"
+		done := make(chan error, 1)
+		require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			if err := flows.LockNumber(ctx, tx, h.tenant, number); err != nil {
+				return err
+			}
+			if err := pbxpg.NewInboundNumberStore().Insert(ctx, tx, domain.InboundNumber{ID: uuid.New(), TenantID: h.tenant, Number: number, ExtensionID: ext.Extension.ID}); err != nil {
+				return err
+			}
+			go func() { done <- createFlowOn(h.ctx, h.svc, h.tenant, number, ext.Extension.ID) }()
+			h.waitForLockWaiter(t, done)
+			return nil
+		}))
+		requireNumberTaken(t, receive(t, done), number, ports.NumberHeldByInboundNumber)
+	})
+}

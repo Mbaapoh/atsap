@@ -147,15 +147,13 @@ func toProtoInboundNumber(n ports.InboundNumberView) *atsapbxv1.InboundNumber {
 
 // mapInboundErr maps the inbound-and-emergency errors. Deleting a
 // built-in emergency number is a failed precondition, not a fault; a
-// duplicate DID is already-exists, like a duplicate extension number.
+// number already used (by a DID or a flow) is already-exists with a
+// NumberTaken detail, mapped in mapErr for CreateFlow too.
 // Anything else falls through to the shared mappers, whose internal
 // case never passes underlying text on (DoD 13).
 func mapInboundErr(err error) error {
-	switch {
-	case errors.Is(err, ports.ErrEmergencyNumberProtected):
+	if errors.Is(err, ports.ErrEmergencyNumberProtected) {
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New("emergency number is built-in and cannot be removed"))
-	case errors.Is(err, ports.ErrInboundNumberTaken):
-		return connect.NewError(connect.CodeAlreadyExists, errors.New("inbound number already assigned in this tenant"))
 	}
 	return mapConfigErr(err)
 }

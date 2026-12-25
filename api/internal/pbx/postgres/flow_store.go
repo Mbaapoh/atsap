@@ -28,7 +28,7 @@ func (s *FlowStore) Create(ctx context.Context, tx pgx.Tx, tenantID shareddomain
 		VALUES ($1,$2,$3,$4,1,$5,$5)`, f.ID.String(), tenantID.String(), f.Number, f.Name, f.CreatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
-			return ports.ErrInboundNumberTaken
+			return &ports.NumberTakenError{Number: f.Number, UsedBy: ports.NumberHeldByFlow}
 		}
 		return fmt.Errorf("create flow: %w", err)
 	}
@@ -58,6 +58,18 @@ func (s *FlowStore) GetForUpdate(ctx context.Context, tx pgx.Tx, tenantID shared
 // each other cannot deadlock.
 func (s *FlowStore) GetForKeyShare(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID) (domain.Flow, domain.FlowVersion, error) {
 	return s.get(ctx, tx, tenantID, id, " FOR KEY SHARE")
+}
+
+// LockNumber takes a transaction-scoped advisory lock keyed by tenant
+// and number, the same pattern as Store.CountForCreate. A unique
+// violation covers one table only; this lock serializes a flow create
+// against an inbound-number create on the same number.
+func (s *FlowStore) LockNumber(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, number string) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('pbx.number:' || $1 || ':' || $2, 0))`,
+		tenantID.String(), number); err != nil {
+		return fmt.Errorf("lock number: %w", err)
+	}
+	return nil
 }
 
 func (s *FlowStore) get(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID, lock string) (domain.Flow, domain.FlowVersion, error) {

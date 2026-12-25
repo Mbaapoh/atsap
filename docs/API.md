@@ -298,7 +298,7 @@ Connect codes, mapped consistently:
 | Authenticated but not permitted | `permission_denied` |
 | Absent, or belonging to another tenant | `not_found` |
 | Malformed input, or a body tenant that is not the caller's | `invalid_argument` |
-| Uniqueness violated (username, extension number) | `already_exists` |
+| Uniqueness violated (username, extension number, flow or inbound number) | `already_exists` |
 | Refused because of current state (suspended tenant, revoked key) | `failed_precondition` |
 | Capacity or licence exhausted | `resource_exhausted` |
 
@@ -315,6 +315,17 @@ that use it (`flow_names`, sorted):
 
 Only active revisions count; an older revision that names the target does
 not block the delete, and re-activating it later is refused.
+
+A create refused because the number is already used in the caller's own
+tenant answers `already_exists`, message `number is already in use`, with a
+detail naming the number and what holds it:
+
+| RPC | Detail | Fields |
+|---|---|---|
+| `CreateFlow`, `CreateInboundNumber` | `atsapbx.v1.NumberTaken` | `number` (normalised, no leading `+`); `used_by_kind`: `flow` or `inbound_number` |
+
+Uniqueness is per tenant: a number another tenant uses is not a conflict,
+and the detail only ever describes the caller's own data.
 
 Messages are safe to show a user and disclose nothing about other
 tenants. Every authentication failure returns the same code *and the same

@@ -5231,6 +5231,25 @@ components:
           title: trunks
       title: ListTrunksResponse
       additionalProperties: false
+    atsapbx.v1.NumberTaken:
+      type: object
+      properties:
+        number:
+          type: string
+          title: number
+          description: The normalised number as the server compared it (no leading "+").
+        usedByKind:
+          type: string
+          title: used_by_kind
+          description: 'What holds the number: "flow" or "inbound_number".'
+      title: NumberTaken
+      additionalProperties: false
+      description: |-
+        NumberTaken is the error detail on CreateFlow's and CreateInboundNumber's
+         ALREADY_EXISTS when the number is already used in the caller's own tenant
+         (flow-number-refusal design D1). A number held by another tenant is never
+         a conflict, so the detail only ever describes the caller's own data. The
+         error message itself names nothing.
     atsapbx.v1.OutboundPolicy:
       type: object
       properties:

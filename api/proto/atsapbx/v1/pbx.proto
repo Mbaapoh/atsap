@@ -317,6 +317,18 @@ message ScheduleInUse {
   repeated string flow_names = 1;
 }
 
+// NumberTaken is the error detail on CreateFlow's and CreateInboundNumber's
+// ALREADY_EXISTS when the number is already used in the caller's own tenant
+// (flow-number-refusal design D1). A number held by another tenant is never
+// a conflict, so the detail only ever describes the caller's own data. The
+// error message itself names nothing.
+message NumberTaken {
+  // The normalised number as the server compared it (no leading "+").
+  string number = 1;
+  // What holds the number: "flow" or "inbound_number".
+  string used_by_kind = 2;
+}
+
 // FlowConfig is the v1 (single-level) flow request. Deprecated: a flow is
 // a graph (FlowGraph, pbx-ivr-flow-graph design D1). A v1 config is still
 // accepted for one release and translated into the graph a stored v1

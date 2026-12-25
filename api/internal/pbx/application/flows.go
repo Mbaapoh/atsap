@@ -50,12 +50,11 @@ func (s *Service) CreateFlow(ctx context.Context, cmd ports.CreateFlowCommand) (
 		version.Config = cmd.Config
 	}
 	err = s.pool.WithTenant(ctx, cmd.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		if s.inbound.Numbers != nil {
-			if _, err := s.inbound.Numbers.FindByNumber(ctx, tx, number); err == nil {
-				return ports.ErrInboundNumberTaken
-			} else if !errors.Is(err, ports.ErrNotFound) {
-				return err
-			}
+		if err := s.flows.LockNumber(ctx, tx, cmd.TenantID, number); err != nil {
+			return err
+		}
+		if err := s.numberFreeForFlow(ctx, tx, cmd.TenantID, number); err != nil {
+			return err
 		}
 		if err := s.flowGraphs.Validate(ctx, s.graphRefs(tx, cmd.TenantID), flow.ID, graph); err != nil {
 			return err
@@ -70,6 +69,30 @@ func (s *Service) CreateFlow(ctx context.Context, cmd ports.CreateFlowCommand) (
 		return ports.FlowView{}, err
 	}
 	return flowView(flow, version), nil
+}
+
+// numberFreeForFlow refuses a flow number the tenant already uses, as a
+// flow or as an inbound number, naming the holder (flow-number-refusal
+// design D2). Both lookups run in the caller's tenant transaction, so
+// another tenant's number is never seen. The caller holds the number's
+// advisory lock (FlowStore.LockNumber), so a concurrent flow or
+// inbound-number create waits and then sees this row: a unique violation
+// only covers one table, the lock covers both.
+func (s *Service) numberFreeForFlow(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, number string) error {
+	if _, _, err := s.flows.FindByNumber(ctx, tx, tenantID, number); err == nil {
+		return &ports.NumberTakenError{Number: number, UsedBy: ports.NumberHeldByFlow}
+	} else if !errors.Is(err, ports.ErrNotFound) {
+		return err
+	}
+	if s.inbound.Numbers == nil {
+		return nil
+	}
+	if _, err := s.inbound.Numbers.FindByNumber(ctx, tx, number); err == nil {
+		return &ports.NumberTakenError{Number: number, UsedBy: ports.NumberHeldByInboundNumber}
+	} else if !errors.Is(err, ports.ErrNotFound) {
+		return err
+	}
+	return nil
 }
 
 // GetFlow reads the active revision.

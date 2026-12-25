@@ -635,6 +635,8 @@ func mapErr(err error) error {
 			return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%w: %w", ports.ErrInvalidInput, ge))
 		}
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("invalid extension"))
+	case errors.Is(err, ports.ErrInboundNumberTaken):
+		return numberTaken(err)
 	case errors.Is(err, ports.ErrExtensionInUse):
 		return extensionInUse(err)
 	case errors.Is(err, ports.ErrFlowInUse):
@@ -676,6 +678,22 @@ func scheduleInUse(err error) error {
 		return inUseRefusal("schedule is used by an active IVR flow", nil)
 	}
 	return inUseRefusal("schedule is used by an active IVR flow", &atsapbxv1.ScheduleInUse{FlowNames: inUse.Flows})
+}
+
+// numberTaken refuses a flow or inbound number on a number the caller's
+// tenant already uses (flow-number-refusal design D1): ALREADY_EXISTS with
+// a fixed message naming nothing, and a NumberTaken detail carrying only
+// the normalised number and the holder's kind, never the wrapped text.
+func numberTaken(err error) error {
+	cerr := connect.NewError(connect.CodeAlreadyExists, errors.New("number is already in use"))
+	var taken *ports.NumberTakenError
+	if !errors.As(err, &taken) {
+		return cerr
+	}
+	if d, derr := connect.NewErrorDetail(&atsapbxv1.NumberTaken{Number: taken.Number, UsedByKind: string(taken.UsedBy)}); derr == nil {
+		cerr.AddDetail(d)
+	}
+	return cerr
 }
 
 // inUseRefusal is FAILED_PRECONDITION with the fixed message and, when

@@ -4,6 +4,7 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
@@ -81,7 +82,11 @@ func TestInboundNumberStore(t *testing.T) {
 
 	t.Run("duplicate refused, cross-tenant same number allowed", func(t *testing.T) {
 		dup := pbxdomain.InboundNumber{ID: uuid.New(), TenantID: h.tenantA, Number: "442071234568", ExtensionID: extA.ID}
-		assert.ErrorIs(t, insert(h.tenantA, dup), ports.ErrInboundNumberTaken)
+		err := insert(h.tenantA, dup)
+		assert.ErrorIs(t, err, ports.ErrInboundNumberTaken)
+		var taken *ports.NumberTakenError
+		require.True(t, errors.As(err, &taken), "a typed NumberTakenError naming the holder")
+		assert.Equal(t, ports.NumberTakenError{Number: "442071234568", UsedBy: ports.NumberHeldByInboundNumber}, *taken)
 
 		other := pbxdomain.InboundNumber{ID: uuid.New(), TenantID: h.tenantB, Number: "442071234568", ExtensionID: extB.ID}
 		require.NoError(t, insert(h.tenantB, other), "DIDs are tenant-local, like extension numbers")

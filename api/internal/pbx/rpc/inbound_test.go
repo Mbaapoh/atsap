@@ -123,7 +123,7 @@ func TestInboundErrorMapping(t *testing.T) {
 				}))
 				return err
 			},
-			connect.CodeAlreadyExists, "already assigned",
+			connect.CodeAlreadyExists, "already in use",
 		},
 		{
 			"foreign extension is not found",
