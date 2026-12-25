@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { mockSession } from "./support/session";
 
 // A long form in a dialog must stay usable on a small screen: the dialog

@@ -81,13 +81,32 @@ forgotten and is not checked.
 ### 4. Exclusions: one file, named, expiring
 
 `console/e2e/support/a11y-exclusions.ts` holds an array of
-`{ rule, selector?, reason, owner, expires }`. A rule with a selector is
-excluded only for that selector (`AxeBuilder.exclude`). A rule without one
-is disabled (`disableRules`). The fixture fails the run if any entry's
-`expires` is past, which mirrors `ignoreUntil` in the OSV config. It
-starts empty. An entry is allowed only when the fix needs a change out of
-this change's scope (for example a design token decision), and the
-commit that adds it says why.
+`{ rule, selector?, spec?, reason, owner, expires }`. The fixture fails
+the run if any entry's `expires` is past (or not an ISO date), which
+mirrors `ignoreUntil` in the OSV config. It starts empty. An entry is
+allowed only when the fix needs a change out of this change's scope (for
+example a design token decision), and the commit that adds it says why.
+
+As built (corrected during apply), the exclusions are applied after the
+scan, by filtering axe's violations (`applyExclusions`), not through
+`AxeBuilder.exclude` or `disableRules`. A rule without a selector drops
+the whole finding; a rule with one drops only the nodes whose reported
+target is that selector. Filtering afterwards keeps the exclusion logic in
+our code, beside the expiry check, so an expired entry is detected and
+reported by rule, scope and owner rather than silently honoured by
+axe. Also, `exclude` would hide the element from every other rule, and
+`disableRules` cannot be narrowed to one element.
+
+There is an extra, optional `spec` scope (the spec file's base name): the
+entry applies only to tests in that file. Without it, an exclusion needed
+for one page (for example a third-party widget on one screen) would hide
+the same rule on every page the suite visits.
+
+The guard (§3) also names a spec that takes `test` through an alias, a
+default or namespace import of `@playwright/test`, or from any module
+other than `support/test` (such as a helper re-exporting Playwright's
+`test`). Types, `expect` and `devices` may still come from
+`@playwright/test`.
 
 ### 5. WCAG 2.2 A/AA, as the PRD requires
 

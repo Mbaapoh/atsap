@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { adminResetPassword, FIXTURE_PASSWORD, rigAvailable, seedUser, type RigUser } from "./support/rig";
 
 // console-foundation task 2.2 against the real API on the dev rig: an

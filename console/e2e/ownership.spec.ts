@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { mockSession } from "./support/session";
 
 // console-review-fixes task 5.2 in a real browser, API mocked

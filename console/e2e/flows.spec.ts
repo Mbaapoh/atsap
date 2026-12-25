@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { mockSession } from "./support/session";
 
 // console-review-fixes slice 1 (R5), the browser tier on mocked transport:

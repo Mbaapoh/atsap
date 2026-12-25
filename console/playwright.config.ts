@@ -23,7 +23,8 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [
-    { name: "e2e", testIgnore: [/\.rig\.spec\.ts$/, /\.uat\.spec\.ts$/], use: chrome },
+    // testMatch keeps the Vitest files in e2e/support (*.test.ts) out.
+    { name: "e2e", testMatch: /\.spec\.ts$/, testIgnore: [/\.rig\.spec\.ts$/, /\.uat\.spec\.ts$/], use: chrome },
     { name: "integration", testMatch: /\.rig\.spec\.ts$/, use: chrome },
     { name: "uat", testMatch: /\.uat\.spec\.ts$/, use: chrome },
   ],

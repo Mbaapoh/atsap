@@ -33,7 +33,9 @@ export default defineConfig({
     environment: "jsdom",
     environmentOptions: { jsdom: { url: "http://localhost:3000/" } },
     setupFiles: ["src/test/setup.ts"],
-    include: ["src/**/*.test.{ts,tsx}"],
+    // e2e/support holds the browser fixture's pure parts and the guard that
+    // every browser spec uses it (console-a11y-scan).
+    include: ["src/**/*.test.{ts,tsx}", "e2e/support/**/*.test.ts"],
     restoreMocks: true,
     // Typing whole forms with user-event under coverage is slow on a busy
     // machine; 5 s made the gate flaky. 20 s still catches a real hang.

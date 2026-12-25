@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { PUBLIC_PROCEDURES } from "../src/api/publicApi";
 import { mockSession } from "./support/session";
 

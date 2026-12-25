@@ -1,4 +1,5 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { FIXTURE_PASSWORD, forgetContact, rigAvailable, seedCalls, seedContact, seedUser, signIn, type RigUser } from "./support/rig";
 
 // console-admin-screens: HLD-18 A5 (call history) against the real API on

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { mockSession } from "./support/session";
 
 // pbx-trunk-health-probing task 3.1, in a real browser with the API

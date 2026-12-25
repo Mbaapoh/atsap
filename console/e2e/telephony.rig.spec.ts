@@ -1,4 +1,5 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { engineAuthFingerprint, FIXTURE_PASSWORD, rigAvailable, seedUser, signIn, trunkEndpointId, type RigUser } from "./support/rig";
 
 // console-admin-screens: HLD-18 A4 (trunks, routes, inbound, emergency)

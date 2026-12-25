@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { mockLicence, mockSession } from "./support/session";
 
 // console-foundation task 2.3 in a real browser, API mocked: the Setup

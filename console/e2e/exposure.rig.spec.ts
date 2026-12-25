@@ -1,4 +1,5 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { engineFindings, recordTraffic, renderFindings, renderedSurface, secretFindings, trafficFindings, type Finding } from "./support/exposure";
 import { FIXTURE_PASSWORD, rigAvailable, seedCalls, seedUser, type RigUser } from "./support/rig";
 

@@ -32,7 +32,7 @@ acceptance map is `acceptance.md`. Tiers: U is unit, C is component
   - Verify: `make sca` passes; `npm run build` then `grep -rl axe
     console/dist` finds nothing; `npm audit --omit=dev --audit-level=high`
     is clean.
-- [ ] 1.2 The shared fixture, wired into both projects, with its proofs.
+- [x] 1.2 The shared fixture, wired into both projects, with its proofs.
   - `console/e2e/support/test.ts`: auto fixture, settle, `AxeBuilder`
     with `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`, a readable failure,
     `expectAccessible(page, label)`; `a11y-exclusions.ts` with the

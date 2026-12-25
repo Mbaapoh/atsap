@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { mockSession } from "./support/session";
 
 // Scaffold smoke test: the built shell loads in a real browser, a direct

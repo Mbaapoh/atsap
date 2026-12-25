@@ -1,4 +1,5 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { FIXTURE_PASSWORD, rigAvailable, seedUser, type RigUser } from "./support/rig";
 
 // console-foundation task 3.1 against the real API on the dev rig: the

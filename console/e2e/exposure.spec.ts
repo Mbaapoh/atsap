@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { engineFindings, renderFindings, renderedSurface, secretFindings, type Finding } from "./support/exposure";
 import { mockSession } from "./support/session";
 

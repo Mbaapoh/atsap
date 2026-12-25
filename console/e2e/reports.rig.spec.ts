@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { readFileSync } from "node:fs";
 import { FIXTURE_PASSWORD, rigAvailable, seedCalls, seedUser, signIn, type RigUser } from "./support/rig";
 

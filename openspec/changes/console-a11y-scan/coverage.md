@@ -42,4 +42,16 @@ Scenario count: **4**.
 | # | Screen | Rule | Selector | Fix task |
 |---|---|---|---|---|
 
+B (`e2e`, mocked, 2026-12-25): **no findings**; all 58 tests green with an
+empty exclusion list.
+
+R (`integration`, rig, 2026-12-25, rig app build c91dc3e): after the
+`rig-restore` recipe (run directly), in `console/` with Node 24.21.0:
+`ATSAPBX_RIG_REQUIRED=1 npx playwright test --project=integration --workers=1`
+→ `39 passed (2.7m)`. **No findings**; the exclusion list stays empty.
+Every `*.rig.spec.ts` imports `test` from `support/test`, so all 39 tests
+were scanned, including the three browser-phone specs (the owner's
+baresip phones were not running; nothing was stopped). No functional
+failures either.
+
 ## Change-end results (filled at task 1.4)

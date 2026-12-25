@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { mockEmptyTenant } from "./support/session";
 
 // console-foundation task 3.2: HLD-18 Flow A1 from the console onward, in
