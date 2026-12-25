@@ -52,7 +52,7 @@ the existing `api/internal/telephony/application/service_test.go`
 | | A | `docs/uat/ivr-menu.md` step 2 (unchanged, rerun on v2) | 6.1 |
 | Weekends are closed unless a range covers them | U | `schedule_test.go` : `TestSchedule_MondayToFridayIsClosedOnLocalSaturdayAndSunday` | 2.1 |
 | | I | `api/internal/pbx/postgres/schedule_store_integration_test.go` *(new)* : `TestScheduleStore_WeekdayRangesRoundTrip` (ranges JSONB, per weekday, read back equal) | 2.2 |
-| | E | `api/internal/pbx/e2e/ivr_test.go` *(new)* : `TestIVR_CallOnAnUncoveredWeekdayTakesClosedBranch` (the schedule's ranges cover every local weekday except today's, so the test is clock-independent; slice gate 2.4) | 2.5 |
+| | E | `api/internal/pbx/e2e/ivr_test.go` *(new)* : `TestIVR_CallOnAnUncoveredWeekdayTakesClosedBranch` (the schedule's ranges cover every local weekday except today's, so the test is clock-independent; a stored schedule made through `CreateSchedule` in a zone more than ten minutes from local midnight, its v2 revision written to the store until graph publishes land in 3.3). **Green at the slice-2 gate** | 2.5 |
 | The time zone decides the local time | U | `schedule_test.go` : `TestSchedule_TimeZoneDecidesLocalTime` (`Africa/Douala` 08:00–17:00, 07:30 UTC is open; plus DST rows on `Europe/Paris` for the spring gap and autumn overlap, and a range in a zone across the UTC date line) | 2.1 |
 | | I | `api/internal/pbx/application/schedules_integration_test.go` *(new)* : `TestSchedules_DefaultZoneIsTheTenantZone` (`tenants.time_zone` default `UTC`; a schedule without a zone inherits it) | 2.2 |
 | | W | `api/internal/pbx/rpc/handler_test.go` : `TestSchedules_Wire` (zone round-trips; an invalid IANA name is `InvalidArgument`) | 2.3 |
@@ -290,3 +290,24 @@ Rig app: HEAD bd0fdd2 host-built with the Dockerfile ldflags (dev licence key), 
 | `golangci-lint run --build-tags e2e ./...` | `0 issues.` |
 
 **Verdict:** slice 1 gate green (lint, unit, race and full integration from the previous run; E and A here). G7 closed. `ivr_test.go` is still uncommitted.
+
+## Slice-2 gate (task 2.5)
+
+Rig app: HEAD c91dc3e host-built with the Dockerfile ldflags (dev licence key), packaged on `distroless/static-debian12:nonroot` as `atsap-api:dev`, `up -d --no-build --no-deps app`. `schema_migrations` in `atsapbx`: `28|f`. Log: `licensing: entitlement in force","state":"Valid","channels":16`. Owner phones not running (`pgrep -x baresip` empty); no test here binds UDP 5070/5071.
+
+| Command | Result |
+|---|---|
+| `golangci-lint run --build-tags integration,e2e ./...` | `0 issues.` |
+| `go test -count=1 ./...` (unit) | exit 0; 33 `ok` |
+| `go test -tags integration -count=1 -p 1 ./...` on `atsapbx_test` | exit 0; 41 `ok` (`pbx/application 264.316s`, `pbx/postgres 73.278s`) |
+| race, §6 container recipe | exit 0; 33 `ok`, no `DATA RACE` |
+| `make rig-restore`; `go test -tags e2e -count=1 -p 1 -run 'TestIVR_' -v ./internal/pbx/e2e/` | `--- PASS: TestIVR_CarrierCallThroughConvertedV1Flow (4.44s)` / `--- PASS: TestIVR_CarrierCallInsideHoursRingsOpenExtension (4.28s)` / `--- PASS: TestIVR_CallOnAnUncoveredWeekdayTakesClosedBranch (4.34s)` / `ok  	atsap-api/internal/pbx/e2e	13.061s` (and the same again after the control below) |
+| Negative control (schedule temporarily covers today too, reverted) | `--- FAIL: TestIVR_CallOnAnUncoveredWeekdayTakesClosedBranch` `the closed extension rings on an uncovered weekday (UAS saw: "sip:e_b2a3…@172.18.0.8:5062")`: the open extension rang, so the test tells the two branches apart |
+| `pbx reconcile` | 13 `ORPHANED` endpoints, unchanged by running the `TestIVR_` tests (13 before and after); earlier residue, not fixed here |
+| console `npm run lint` | exit 0 |
+| console `npm run typecheck` | exit 0 |
+| C: `npx vitest run --maxWorkers=2` | `Test Files  40 passed (40)`, `Tests  626 passed (626)` |
+| B: `npx playwright test --project=e2e --workers=1` | `55 passed (1.4m)` |
+| R: `ATSAPBX_RIG_REQUIRED=1 npx playwright test --project=integration --workers=1` | `39 passed (2.0m)`, including the three `schedules.rig.spec.ts` specs |
+
+**Verdict:** slice 2 gate green. G2 stands as recorded (the zone and "closed until next" are proven at U and I only; E proves the weekday branch).

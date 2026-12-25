@@ -285,3 +285,110 @@ func TestIVR_CarrierCallInsideHoursRingsOpenExtension(t *testing.T) {
 
 	p.ringsOpenNotClosed(t)
 }
+
+// scheduleZoneAwayFromMidnight returns a zone whose local time is more
+// than ten minutes from midnight, and today's weekday there, so the
+// weekday cannot roll over between building the schedule and the call.
+func scheduleZoneAwayFromMidnight(t *testing.T) (string, time.Weekday) {
+	t.Helper()
+	for _, name := range []string{"Africa/Douala", "Asia/Tokyo", "America/New_York"} {
+		loc, err := time.LoadLocation(name)
+		require.NoError(t, err)
+		local := time.Now().In(loc)
+		minute := local.Hour()*60 + local.Minute()
+		if minute > 10 && minute < 1430 {
+			return name, local.Weekday()
+		}
+	}
+	t.Fatal("no candidate zone is away from midnight") // unreachable: the zones are hours apart
+	return "", 0
+}
+
+// activateScheduleGraph stores a v2 revision 2 whose schedule node names
+// scheduleID, open to p.open and closed to p.closed, and makes it active.
+// Graph publishes through the API arrive with task 3.3; until then the
+// test writes the row the store would, as schedules_integration_test.go's
+// publishGraph does.
+func (p *flowRig) activateScheduleGraph(t *testing.T, flowID, scheduleID string) {
+	t.Helper()
+	graph := fmt.Sprintf(`{"schema_version":2,"entry":"hours","nodes":{
+		"hours":{"kind":"schedule","schedule":{"schedule_id":%q,"open":"open","closed":"closed"}},
+		"open":{"kind":"goto","goto":{"destination":{"kind":"extension","ref":%q}}},
+		"closed":{"kind":"goto","goto":{"destination":{"kind":"extension","ref":%q}}}}}`,
+		scheduleID, p.open.ExtensionID, p.closed.ExtensionID)
+	require.NoError(t, p.pool.WithTenant(context.Background(), p.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		var principal string
+		if err := tx.QueryRow(ctx, `SELECT id FROM principals WHERE tenant_id = $1 LIMIT 1`, p.tenant.String()).Scan(&principal); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions
+			(tenant_id, flow_id, version, business_start_minute, business_end_minute, schema_version, graph, published_at, published_by)
+			VALUES ($1, $2, 2, 0, 0, 2, $3::jsonb, now(), $4)`, p.tenant.String(), flowID, graph, principal); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE ivr_flows SET active_version = 2 WHERE id = $1`, flowID)
+		return err
+	}))
+}
+
+// Scenario (pbx-core/call-flows): "Weekends are closed unless a range
+// covers them", proven clock-independently: a stored schedule (created
+// through CreateSchedule) opens all day on every local weekday except
+// today's in its zone, so the call always lands on an uncovered weekday.
+// A carrier call to the flow's DID rings the closed extension, not the
+// open one.
+func TestIVR_CallOnAnUncoveredWeekdayTakesClosedBranch(t *testing.T) {
+	p := newFlowRig(t)
+	zone, today := scheduleZoneAwayFromMidnight(t)
+	var ranges []map[string]any
+	for wd := time.Sunday; wd <= time.Saturday; wd++ {
+		if wd != today {
+			ranges = append(ranges, map[string]any{"weekday": int(wd), "startMinute": 0, "endMinute": 1440})
+		}
+	}
+	var sched struct {
+		Schedule struct {
+			ScheduleID string `json:"scheduleId"`
+			TimeZone   string `json:"timeZone"`
+		} `json:"schedule"`
+	}
+	p.call(t, "PbxService/CreateSchedule", p.token, map[string]any{
+		"tenantId": p.tenant.String(), "name": "Every day but today", "timeZone": zone, "ranges": ranges,
+	}, &sched, http.StatusOK)
+	require.NotEmpty(t, sched.Schedule.ScheduleID)
+	require.Equal(t, zone, sched.Schedule.TimeZone)
+	t.Cleanup(func() {
+		// Runs before newFlowRig's cleanup (LIFO) would delete the flow, so
+		// drop the revision that names the schedule first.
+		if err := p.pool.WithTenant(context.Background(), p.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			for _, stmt := range []string{`DELETE FROM ivr_flows WHERE tenant_id = $1`, `DELETE FROM ivr_schedules WHERE tenant_id = $1`} {
+				if _, err := tx.Exec(ctx, stmt, p.tenant.String()); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Errorf("cleanup left schedule rows behind for tenant %s: %v", p.tenant, err)
+		}
+	})
+
+	var flow struct {
+		Flow struct {
+			FlowID string `json:"flowId"`
+		} `json:"flow"`
+	}
+	p.call(t, "PbxService/CreateFlow", p.token, map[string]any{
+		"tenantId": p.tenant.String(), "number": p.number, "name": "Stored schedule",
+		"config": map[string]any{
+			"openExtensionId": p.open.ExtensionID, "closedExtensionId": p.closed.ExtensionID,
+			"businessStartMinute": 0, "businessEndMinute": 0,
+		},
+	}, &flow, http.StatusOK)
+	p.activateScheduleGraph(t, flow.Flow.FlowID, sched.Schedule.ScheduleID)
+
+	assert.Equal(t, "SIP/2.0 200 OK", p.carrier.dial(t, p.number), "the carrier's call to the flow DID is answered")
+	require.Eventually(t, func() bool { return strings.Contains(p.invited(t), "sip:"+p.closed.AuthUsername+"@") },
+		10*time.Second, 200*time.Millisecond, "the closed extension rings on an uncovered weekday (UAS saw: %q)", p.invited(t))
+	assert.NotContains(t, p.invited(t), "sip:"+p.open.AuthUsername+"@", "the open extension does not ring")
+	assert.Equal(t, 1, p.callsTo(t, p.number), "one call is recorded to the flow DID")
+}
