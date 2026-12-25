@@ -12,7 +12,7 @@ acceptance map is `acceptance.md`. Tiers: U is unit, C is component
 
 ## 0. Test plan
 
-- [ ] 0.1 `coverage.md` and `acceptance.md` map every delta-spec
+- [x] 0.1 `coverage.md` and `acceptance.md` map every delta-spec
   scenario. Verify: every `#### Scenario` appears in `coverage.md`, and
   `openspec validate console-a11y-scan --strict` passes.
 
