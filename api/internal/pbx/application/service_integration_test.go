@@ -11,7 +11,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -311,6 +313,171 @@ func TestDeleteExtension_UnknownIdLeavesProjectionIntact(t *testing.T) {
 
 	assert.Equal(t, 1, h.countRow(t, `SELECT count(*) FROM ps_endpoints WHERE id = $1`, id),
 		"a delete that removed no domain row must never reach the unguarded projection")
+}
+
+// pbx-ivr-flow-graph 5.1 (design D7), scenario "Deleting an extension a
+// flow uses": an extension any active revision routes to is refused,
+// naming the flows; an inactive revision does not block. A menu option, a
+// menu fallback and a v1 row (converted on read) all count.
+func TestDeleteExtension_RefusedWhileAnActiveRevisionTargetsIt(t *testing.T) {
+	h := newFlowHarness(t)
+	option := h.createExtension(t, "1701")
+	fallback := h.createExtension(t, "1702")
+	v1Closed := h.createExtension(t, "1703")
+
+	// Flow 4601: revision 1 (v1) rings a fresh extension; revision 2, now
+	// active, rings option on key 1. The fresh one is only in revision 1.
+	f1 := h.createFlow(t, "4601")
+	inactiveOnly := *f1.Config.OpenExtensionID
+	require.NoError(t, h.publishCandidate(t, f1.ID, graphDoc("menu", map[string]string{
+		"menu":  menuNode(`"1":"sales"`),
+		"sales": gotoNode("extension", option.Extension.ID.String()),
+	})))
+
+	// Flow 4602: key 1 rings option too; no input falls back to fallback.
+	f2 := h.createFlow(t, "4602")
+	require.NoError(t, h.publishCandidate(t, f2.ID, graphDoc("menu", map[string]string{
+		"menu":  strings.Replace(menuNode(`"1":"sales"`), `"options"`, `"no_input":"late","options"`, 1),
+		"sales": gotoNode("extension", option.Extension.ID.String()),
+		"late":  gotoNode("extension", fallback.Extension.ID.String()),
+	})))
+
+	// Flow 4603: an active v1 row whose closed branch rings v1Closed.
+	f3 := h.createFlow(t, "4603")
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions (tenant_id, flow_id, version, open_extension_id, closed_extension_id,
+			business_start_minute, business_end_minute, schema_version, graph, published_by)
+			VALUES ($1, $2, 2, $3, $4, 540, 1020, 1, NULL, $5)`,
+			h.tenant.String(), f3.ID.String(), f3.Config.OpenExtensionID.String(), v1Closed.Extension.ID.String(), uuid.New())
+		return err
+	}))
+	_, err := h.svc.RollbackFlow(h.ctx, h.tenant, f3.ID, 2)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name  string
+		id    shareddomain.ExtensionID
+		flows []string
+	}{
+		{name: "menu option in two flows", id: option.Extension.ID, flows: []string{"Flow 4601", "Flow 4602"}},
+		{name: "menu fallback", id: fallback.Extension.ID, flows: []string{"Flow 4602"}},
+		{name: "v1 row", id: v1Closed.Extension.ID, flows: []string{"Flow 4603"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := h.svc.DeleteExtension(h.ctx, h.tenant, tc.id)
+			require.ErrorIs(t, err, ports.ErrExtensionInUse)
+			var inUse *ports.ExtensionInUseError
+			require.True(t, errors.As(err, &inUse))
+			assert.Equal(t, tc.flows, inUse.Flows, "the refusal names the flows, sorted")
+			_, gerr := h.svc.GetExtension(h.ctx, h.tenant, tc.id)
+			assert.NoError(t, gerr, "the extension remains")
+		})
+	}
+
+	t.Run("an inactive revision does not block", func(t *testing.T) {
+		require.NoError(t, h.svc.DeleteExtension(h.ctx, h.tenant, inactiveOnly))
+		_, gerr := h.svc.GetExtension(h.ctx, h.tenant, inactiveOnly)
+		assert.ErrorIs(t, gerr, ports.ErrNotFound)
+	})
+}
+
+// pbx-ivr-flow-graph 5.1 (design D7): a delete and a publish naming the
+// same extension serialize on its row. The delete locks it FOR UPDATE
+// before the in-use check; publish validation reads it FOR SHARE. Each
+// subtest holds one side's lock in its own transaction, proves the other
+// side waits on it, then commits: the waiter re-reads and refuses, so no
+// published flow is left ringing a deleted extension.
+func TestExtensionDeleteAndPublish_SerializeOnTheExtensionRow(t *testing.T) {
+	h := newFlowHarness(t)
+	store := pbxpg.NewStore()
+
+	t.Run("a delete waits for a publish holding the share lock, then refuses", func(t *testing.T) {
+		ext := h.createExtension(t, "1881")
+		f := h.createFlow(t, "4891")
+		done := make(chan error, 1)
+		require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			if _, err := store.GetForShare(ctx, tx, h.tenant, ext.Extension.ID); err != nil {
+				return err
+			}
+			// What the publish then writes: an active revision ringing ext.
+			if _, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions (tenant_id, flow_id, version, business_start_minute, business_end_minute, schema_version, graph, published_by)
+				VALUES ($1, $2, 2, 0, 0, 2, $3::jsonb, $4)`, h.tenant.String(), f.ID.String(),
+				graphDoc("ring", map[string]string{"ring": gotoNode("extension", ext.Extension.ID.String())}), uuid.New()); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE ivr_flows SET active_version = 2 WHERE id = $1`, f.ID.String()); err != nil {
+				return err
+			}
+			go func() { done <- h.svc.DeleteExtension(h.ctx, h.tenant, ext.Extension.ID) }()
+			h.waitForLockWaiter(t, done)
+			return nil
+		}))
+		err := receive(t, done)
+		require.ErrorIs(t, err, ports.ErrExtensionInUse, "the delete re-checks after the publish commits")
+		_, gerr := h.svc.GetExtension(h.ctx, h.tenant, ext.Extension.ID)
+		assert.NoError(t, gerr, "the extension remains")
+	})
+
+	t.Run("a publish naming the extension waits for a delete holding it, then refuses", func(t *testing.T) {
+		ext := h.createExtension(t, "1882")
+		f := h.createFlow(t, "4892")
+		require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions (tenant_id, flow_id, version, business_start_minute, business_end_minute, schema_version, graph, published_by)
+				VALUES ($1, $2, 2, 0, 0, 2, $3::jsonb, $4)`, h.tenant.String(), f.ID.String(),
+				graphDoc("ring", map[string]string{"ring": gotoNode("extension", ext.Extension.ID.String())}), uuid.New())
+			return err
+		}))
+		done := make(chan error, 1)
+		require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			if _, err := store.GetForUpdate(ctx, tx, h.tenant, ext.Extension.ID); err != nil {
+				return err
+			}
+			go func() {
+				_, err := h.svc.RollbackFlow(h.ctx, h.tenant, f.ID, 2)
+				done <- err
+			}()
+			h.waitForLockWaiter(t, done)
+			return store.Delete(ctx, tx, h.tenant, ext.Extension.ID)
+		}))
+		err := receive(t, done)
+		require.ErrorIs(t, err, ports.ErrInvalidInput, "validation re-reads after the delete commits")
+		assert.ErrorIs(t, err, domain.ErrGraphExtensionNotFound)
+	})
+}
+
+// waitForLockWaiter returns once another session of this database waits
+// on a row lock, failing if the operation behind done finished instead.
+// It polls on its own connection: pg_stat_activity is a per-transaction
+// snapshot inside the lock holder's transaction.
+func (h *flowHarness) waitForLockWaiter(t *testing.T, done <-chan error) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case err := <-done:
+			t.Fatalf("the operation finished instead of waiting on the lock: %v", err)
+		default:
+		}
+		var waiting int
+		require.NoError(t, h.pool.Unwrap().QueryRow(context.Background(),
+			`SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting))
+		if waiting > 0 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("no session waited on the lock")
+}
+
+func receive(t *testing.T, done <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(10 * time.Second):
+		t.Fatal("the waiting operation never finished")
+		return nil
+	}
 }
 
 func TestRegenerateSecret_ReplacesTheCredential(t *testing.T) {

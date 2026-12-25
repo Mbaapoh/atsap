@@ -302,6 +302,11 @@ Connect codes, mapped consistently:
 | Refused because of current state (suspended tenant, revoked key) | `failed_precondition` |
 | Capacity or licence exhausted | `resource_exhausted` |
 
+Messages are fixed text; structured facts travel as Connect error details.
+The one so far: `DeleteExtension`'s `failed_precondition` carries an
+`atsapbx.v1.ExtensionInUse` detail listing the tenant's active flows that
+still route to the extension (`flow_names`).
+
 Messages are safe to show a user and disclose nothing about other
 tenants. Every authentication failure returns the same code *and the same
 message* whatever its cause — the distinction lives in logs (INV-10).

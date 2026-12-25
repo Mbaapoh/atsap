@@ -293,6 +293,14 @@ message DeleteExtensionRequest {
 
 message DeleteExtensionResponse {}
 
+// ExtensionInUse is the error detail on DeleteExtension's
+// FAILED_PRECONDITION when active IVR flow revisions still route to the
+// extension (pbx-ivr-flow-graph design D7). flow_names are the caller's own
+// tenant's flows, sorted; the error message itself names none.
+message ExtensionInUse {
+  repeated string flow_names = 1;
+}
+
 message FlowConfig {
   string open_extension_id = 1;
   string closed_extension_id = 2;

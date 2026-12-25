@@ -155,3 +155,41 @@ test("A3: edit, rotate (the engine's credential changes) and delete (the engine 
   await expect(row).toHaveCount(0);
   expect(engineCredential(endpoint)).toBe("");
 });
+
+// pbx-ivr-flow-graph 5.1 (design D7): an extension a flow's active
+// revision rings cannot be deleted; the console names the flow.
+test("extensions: deleting an extension a flow uses is refused naming the flow", async ({ page, request }) => {
+  user = seedUser(["Acme"]);
+  const tenantId = user.tenants[0]!.id;
+  const token = await apiToken(request, user.email);
+  const call = (rpc: string, data: Record<string, unknown>) =>
+    request.post(`/atsapbx.v1.PbxService/${rpc}`, { data: { tenantId, ...data }, headers: { Authorization: `Bearer ${token}` } });
+  const stamp = String(Date.now()).slice(-4);
+  const number = `73${stamp}`;
+  const res = await call("CreateExtension", { number, displayName: "Guard e2e", deviceType: "DEVICE_TYPE_SIP" });
+  expect(res.status()).toBe(200);
+  const extensionId = ((await res.json()) as { extension: { extensionId: string } }).extension.extensionId;
+  const name = `Guard line ${stamp}`;
+  const created = await call("CreateFlow", { number: `9${String(Date.now()).slice(-9)}`, name, config: { openExtensionId: extensionId, menu: { "1": extensionId }, prompt: "sound:demo-congrats", menuTimeoutSeconds: 5 } });
+  expect(created.status(), await created.text()).toBe(200);
+  const flowId = ((await created.json()) as { flow: { flowId: string } }).flow.flowId;
+  teardown = async () => {
+    await call("DeleteFlow", { flowId });
+    await call("DeleteExtension", { extensionId });
+  };
+
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill(user.email);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  await page.goto("/extensions");
+  await page.getByRole("button", { name: `Actions for extension ${number}` }).click();
+  await page.getByRole("menuitem", { name: "Delete extension…" }).click();
+  const confirm = page.getByRole("dialog", { name: `Delete extension ${number}?` });
+  await confirm.getByRole("button", { name: "Delete extension" }).click();
+  await expect(confirm).toContainText(`Extension ${number} is still used by the call flow ${name}. Change that flow first, then delete it.`);
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("table", { name: "Extensions of this tenant" }).getByRole("row", { name: new RegExp(number) })).toContainText("Guard e2e");
+});

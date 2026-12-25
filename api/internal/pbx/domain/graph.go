@@ -375,3 +375,16 @@ func sortedKeys(m map[string]NodeID) []string {
 	slices.Sort(keys)
 	return keys
 }
+
+// RoutesTo reports whether any goto node of the revision hands the call to
+// d. The deletion guards (design D7) ask it of each active revision: a menu
+// option, a fallback or a schedule branch reaches a destination only
+// through a goto node, so scanning those finds every use.
+func (g FlowGraph) RoutesTo(d FlowDestination) bool {
+	for _, n := range g.Nodes {
+		if n.Kind == NodeGoto && n.Goto != nil && n.Goto.Destination == d {
+			return true
+		}
+	}
+	return false
+}

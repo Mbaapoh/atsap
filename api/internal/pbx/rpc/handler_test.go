@@ -380,6 +380,31 @@ func TestErrorMapping(t *testing.T) {
 	}
 }
 
+// pbx-ivr-flow-graph 5.1 (design D7): an extension an active flow
+// revision still routes to is refused with FAILED_PRECONDITION. The flow
+// names travel in an ExtensionInUse error detail; the message is fixed
+// text that names nothing.
+func TestDeleteExtension_InUseIsFailedPreconditionNamingFlows(t *testing.T) {
+	e := newEnv(t)
+	e.svc.err = &ports.ExtensionInUseError{Flows: []string{"Main menu", `Sales, "after hours"`}}
+
+	_, err := e.h.DeleteExtension(e.ctx, connect.NewRequest(&atsapbxv1.DeleteExtensionRequest{
+		TenantId: e.tenant.String(), ExtensionId: shareddomain.NewExtensionID().String(),
+	}))
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	var ce *connect.Error
+	require.True(t, errors.As(err, &ce))
+	assert.Equal(t, "extension is used by an active IVR flow", ce.Message())
+	assert.NotContains(t, ce.Message(), "Main menu", "names travel only in the detail")
+	require.Len(t, ce.Details(), 1)
+	v, derr := ce.Details()[0].Value()
+	require.NoError(t, derr)
+	inUse, ok := v.(*atsapbxv1.ExtensionInUse)
+	require.True(t, ok, "the detail is an ExtensionInUse, got %T", v)
+	assert.Equal(t, []string{"Main menu", `Sales, "after hours"`}, inUse.GetFlowNames())
+}
+
 // An internal failure must not leak the underlying error text, which can
 // name a table, a constraint, or an engine object.
 func TestInternalError_DoesNotLeakTheUnderlyingMessage(t *testing.T) {

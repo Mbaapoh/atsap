@@ -10,7 +10,9 @@ package ports
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -74,7 +76,26 @@ var (
 	// emergency status of) 112 or a catalogue number for the tenant's
 	// country: the floor no tenant can configure away (design D6).
 	ErrEmergencyNumberProtected = errors.New("emergency number is built-in and cannot be removed")
+
+	// ErrExtensionInUse is deleting an extension an active flow revision
+	// still routes to (pbx-ivr-flow-graph design D7). It is reported as
+	// an *ExtensionInUseError naming the flows.
+	ErrExtensionInUse = errors.New("extension is used by an active flow")
 )
+
+// ExtensionInUseError refuses an extension delete, naming the flows (of
+// the caller's own tenant, read under RLS) whose active revision routes to
+// it, sorted by name.
+type ExtensionInUseError struct {
+	Flows []string
+}
+
+func (e *ExtensionInUseError) Error() string {
+	return fmt.Sprintf("%v: %s", ErrExtensionInUse, strings.Join(e.Flows, ", "))
+}
+
+// Unwrap lets callers branch on ErrExtensionInUse.
+func (e *ExtensionInUseError) Unwrap() error { return ErrExtensionInUse }
 
 // ExtensionCap supplies the installation's extension cap — the mirror of
 // identity's TenantCap (D-51, license-provisioning-enforcement design
@@ -811,6 +832,13 @@ type ExtensionStore interface {
 	Delete(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.ExtensionID) error
 
 	Get(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.ExtensionID) (domain.Extension, error)
+
+	// GetForUpdate and GetForShare read like Get and lock the row until
+	// tx ends: a delete takes the exclusive lock before its in-use check,
+	// publish validation the share lock on every extension a revision
+	// names, so the two serialize (pbx-ivr-flow-graph design D7).
+	GetForUpdate(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.ExtensionID) (domain.Extension, error)
+	GetForShare(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.ExtensionID) (domain.Extension, error)
 
 	// CountForCreate counts the tenant's extensions after serializing
 	// against every other creation in the same tenant until tx ends. A

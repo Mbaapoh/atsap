@@ -599,12 +599,32 @@ func mapErr(err error) error {
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New("no licence is applied: apply one before adding extensions"))
 	case errors.Is(err, ports.ErrInvalidInput):
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("invalid extension"))
+	case errors.Is(err, ports.ErrExtensionInUse):
+		return extensionInUse(err)
 	default:
 		// Deliberately does not wrap err: an internal failure's text can
 		// name a table, a constraint, or an engine object, and none of
 		// those belong in a caller's error (PRD principle 4).
 		return connect.NewError(connect.CodeInternal, errors.New("extension operation failed"))
 	}
+}
+
+// extensionInUse refuses an extension delete while active flows route to
+// it (pbx-ivr-flow-graph design D7). The message is fixed and names
+// nothing; the flow names travel in an ExtensionInUse error detail. They
+// are the caller's own tenant's flows (read under RLS) and author-chosen
+// names, never ids or engine detail.
+func extensionInUse(err error) error {
+	cerr := connect.NewError(connect.CodeFailedPrecondition, errors.New("extension is used by an active IVR flow"))
+	var inUse *ports.ExtensionInUseError
+	if !errors.As(err, &inUse) {
+		return cerr
+	}
+	detail, derr := connect.NewErrorDetail(&atsapbxv1.ExtensionInUse{FlowNames: inUse.Flows})
+	if derr == nil {
+		cerr.AddDetail(detail)
+	}
+	return cerr
 }
 
 func toProtoExtension(v ports.ExtensionView) *atsapbxv1.Extension {

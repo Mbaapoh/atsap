@@ -299,8 +299,10 @@ type txGraphRefs struct {
 	tenant shareddomain.TenantID
 }
 
+// Extension holds a share lock on the row until the publish commits, so a
+// concurrent delete waits and then sees the revision (design D7).
 func (r txGraphRefs) Extension(ctx context.Context, id shareddomain.ExtensionID) error {
-	_, err := r.s.store.Get(ctx, r.tx, r.tenant, id)
+	_, err := r.s.store.GetForShare(ctx, r.tx, r.tenant, id)
 	return err
 }
 
