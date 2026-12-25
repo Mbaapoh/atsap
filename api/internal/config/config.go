@@ -151,6 +151,12 @@ type Config struct {
 	// administration works, there is no call path — until one is applied
 	// here or through the console.
 	LicenseToken string
+
+	// LicensingConfirmer names the EntitlementConfirmer the scheduled
+	// daily confirmation consults: LICENSING_CONFIRMER, default "local"
+	// (licensing-daily-confirmation D3). Any other value fails Load, so a
+	// typo never silently runs without confirmation.
+	LicensingConfirmer string
 }
 
 // Load reads configuration from environment variables, applying sane
@@ -237,6 +243,11 @@ func Load() (Config, error) {
 		return cfg, fmt.Errorf("ATSAPBX_PLACEMENT_CALLER_TIMEOUT must be a positive duration")
 	}
 	cfg.PlacementCallerTimeout = callerTimeout
+
+	cfg.LicensingConfirmer = getEnv("LICENSING_CONFIRMER", "local")
+	if cfg.LicensingConfirmer != "local" {
+		return cfg, fmt.Errorf("LICENSING_CONFIRMER %q is not supported; accepted values: local", cfg.LicensingConfirmer)
+	}
 
 	if raw := getEnv("ATSAPBX_CARRIER_ALERT_EMAILS", ""); raw != "" {
 		for _, address := range strings.Split(raw, ",") {

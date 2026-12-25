@@ -15,7 +15,7 @@ test plan is `coverage.md`.
 - [x] 1.1 Port `EntitlementConfirmer` in `licensing/ports`; `local` adapter in `licensing/confirmer` re-verifying stored token signature, expiry and instance (fingerprint pending) — U
 - [x] 1.2 `VerifyDailyEntitlement` calls `Confirm` before `TouchConfirmed` (D1): success advances, failure does not and warns, no licence is a no-op, expired is not confirmed — U with fake clock and confirmer
 - [x] 1.3 `ConfirmationWorker`: runs at start, ticks, confirms only when older than 24 h, stops on cancel (D4) — U with fake clock
-- [ ] 1.4 Wiring in `api/cmd/atsap-api`: `LICENSING_CONFIRMER` (default `local`, unknown fails startup), worker started after licence intake; wiring test proves the app schedules a confirmation and `last_confirmed_at` advances — W, I on `atsapbx_test` only
+- [x] 1.4 Wiring in `api/cmd/atsap-api`: `LICENSING_CONFIRMER` (default `local`, unknown fails startup), worker started after licence intake; wiring test proves the app schedules a confirmation and `last_confirmed_at` advances — W, I on `atsapbx_test` only
 
 ## 2. Change end
 

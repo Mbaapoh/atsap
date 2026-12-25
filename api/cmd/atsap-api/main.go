@@ -26,6 +26,7 @@ import (
 	atsapbxv1connect "atsap-api/internal/genproto/atsapbx/v1/atsapbxv1connect"
 	identityapp "atsap-api/internal/identity/application"
 	identityrpc "atsap-api/internal/identity/rpc"
+	licensingdomain "atsap-api/internal/licensing/domain"
 	licensingrpc "atsap-api/internal/licensing/rpc"
 	"atsap-api/internal/logging"
 	atsapnats "atsap-api/internal/nats"
@@ -133,11 +134,14 @@ func run() int {
 	mediaGateway := acl.NewMediaGatewayAdapter(ariClient)
 	callStore := telephonypostgres.NewCallStore(appPool)
 
-	licenseManager, err := newLicenseManager(ctx, appPool, cfg.LicenseToken, logger)
+	licenseManager, err := newLicenseManager(ctx, appPool, licensingdomain.TrustedKeys(), cfg.LicenseToken, cfg.LicensingConfirmer, logger)
 	if err != nil {
 		logger.Error("licensing", "error", err)
 		return 1
 	}
+	// After intake, so the start-up confirmation sees the applied
+	// licence; it stops with the app's shutdown context (D4).
+	startLicenceConfirmation(ctx, licenseManager, time.Hour, logger)
 
 	callService := application.NewService(
 		mediaGateway,

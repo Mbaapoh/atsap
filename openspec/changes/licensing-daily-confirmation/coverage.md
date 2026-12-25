@@ -59,7 +59,10 @@ touch and would contradict D1):
 | Scenario | Tier | Test (file : name) | Task |
 |---|---|---|---|
 | The local confirmer is the default | U | `cmd/atsap-api/licensing_test.go` : `TestNewConfirmer_DefaultsToLocal` (empty `LICENSING_CONFIRMER` and `local` both give `*confirmer.Local`) | 1.4 |
+| | U | `internal/config/config_test.go` : `TestLoad_LicensingConfirmerDefaultsToLocal`, `TestLoad_Defaults` (`LicensingConfirmer: "local"`) | 1.4 |
 | An unknown confirmer fails startup | U | `cmd/atsap-api/licensing_test.go` : `TestNewConfirmer_UnknownNameFails` (error names `local`) | 1.4 |
+| | U | `internal/config/config_test.go` : `TestLoad_UnknownLicensingConfirmerFails` (error names `LICENSING_CONFIRMER` and `local`) | 1.4 |
+| | I | `cmd/atsap-api/licensing_integration_test.go` : `TestLicensingWiring_UnknownConfirmerFailsStartup` (`newLicenseManager` refuses `remote`) | 1.4 |
 
 ## Gaps
 

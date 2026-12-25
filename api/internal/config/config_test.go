@@ -67,6 +67,10 @@ func TestLoad_Defaults(t *testing.T) {
 		// Click-to-call rings the caller for 30 s by default
 		// (console-click-to-call D1).
 		PlacementCallerTimeout: 30 * time.Second,
+		// The scheduled entitlement confirmation re-verifies the stored
+		// licence locally unless another confirmer is named
+		// (licensing-daily-confirmation D3).
+		LicensingConfirmer: "local",
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("Load() = %+v, want %+v", cfg, want)
@@ -332,6 +336,46 @@ func TestLoad_SIPWebRTCURL(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "SIP_WEBRTC_URL") {
 				t.Errorf("Load() error = %v, want one naming SIP_WEBRTC_URL", err)
 			}
+		})
+	}
+}
+
+// Spec licensing/entitlement-grace, scenario "The local confirmer is the
+// default" (licensing-daily-confirmation D3).
+func TestLoad_LicensingConfirmerDefaultsToLocal(t *testing.T) {
+	setRequired(t)
+	t.Setenv("LICENSING_CONFIRMER", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() returned error: %v", err)
+	}
+	if cfg.LicensingConfirmer != "local" {
+		t.Errorf("LicensingConfirmer = %q, want %q", cfg.LicensingConfirmer, "local")
+	}
+
+	t.Setenv("LICENSING_CONFIRMER", "local")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load() with LICENSING_CONFIRMER=local returned error: %v", err)
+	}
+	if cfg.LicensingConfirmer != "local" {
+		t.Errorf("LicensingConfirmer = %q, want %q", cfg.LicensingConfirmer, "local")
+	}
+}
+
+// Spec licensing/entitlement-grace, scenario "An unknown confirmer fails
+// startup": a typo never silently runs without confirmation, and the
+// error names the accepted values (licensing-daily-confirmation D3).
+func TestLoad_UnknownLicensingConfirmerFails(t *testing.T) {
+	for _, value := range []string{"remote", "Local", "none"} {
+		t.Run(value, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv("LICENSING_CONFIRMER", value)
+
+			_, err := Load()
+			requireErrorContains(t, err, "LICENSING_CONFIRMER")
+			requireErrorContains(t, err, "local")
 		})
 	}
 }

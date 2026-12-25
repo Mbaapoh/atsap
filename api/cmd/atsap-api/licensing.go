@@ -4,10 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"atsap-api/cmd/atsap-api/internal/wiring"
 	licensingapp "atsap-api/internal/licensing/application"
+	"atsap-api/internal/licensing/confirmer"
 	licensingdomain "atsap-api/internal/licensing/domain"
+	licensingports "atsap-api/internal/licensing/ports"
 	licensingpg "atsap-api/internal/licensing/postgres"
 	corepostgres "atsap-api/internal/postgres"
 	shareddomain "atsap-api/internal/shared/domain"
@@ -91,12 +94,17 @@ func (a *licenseAdapter) MaxExtensions(ctx context.Context) (int, error) {
 // variable meant to activate this installation; carrying on in Setup
 // with no call path and a line in the log is the failure mode where
 // somebody discovers it from a customer.
-func newLicenseManager(ctx context.Context, pool *corepostgres.Pool, token string, logger *slog.Logger) (*licenseAdapter, error) {
-	svc := licensingapp.NewService(
-		licensingpg.NewStore(pool.Unwrap()),
-		licensingdomain.TrustedKeys(),
-		logger,
-	)
+//
+// keys are the trusted licence keys (run() passes TrustedKeys(); tests
+// inject their own), and confirmerName selects the EntitlementConfirmer
+// the daily confirmation consults (LICENSING_CONFIRMER, design D3).
+func newLicenseManager(ctx context.Context, pool *corepostgres.Pool, keys licensingdomain.KeySet, token, confirmerName string, logger *slog.Logger) (*licenseAdapter, error) {
+	store := licensingpg.NewStore(pool.Unwrap())
+	c, err := newConfirmer(confirmerName, store, keys, func() time.Time { return time.Now().UTC() })
+	if err != nil {
+		return nil, err
+	}
+	svc := licensingapp.NewService(store, keys, logger).WithConfirmer(c)
 
 	if token != "" {
 		if err := svc.ApplyLicenseKey(ctx, token); err != nil {
@@ -117,4 +125,32 @@ func newLicenseManager(ctx context.Context, pool *corepostgres.Pool, token strin
 		"max_extensions", e.MaxExtensions, "max_tenants", e.MaxTenants)
 
 	return &licenseAdapter{inner: svc}, nil
+}
+
+// newConfirmer selects the EntitlementConfirmer named by
+// LICENSING_CONFIRMER (licensing-daily-confirmation D3). Empty means the
+// default, "local"; anything else is refused so a typo never runs
+// without confirmation.
+func newConfirmer(name string, store licensingports.Store, keys licensingdomain.KeySet, now func() time.Time) (licensingports.EntitlementConfirmer, error) {
+	switch name {
+	case "", "local":
+		return confirmer.NewLocal(store, keys, now), nil
+	default:
+		return nil, fmt.Errorf("LICENSING_CONFIRMER %q is not supported; accepted values: local", name)
+	}
+}
+
+// startLicenceConfirmation runs the daily entitlement confirmation in
+// its own goroutine (design D4): once now, then every interval, until
+// ctx is cancelled. The returned channel closes when the worker stops.
+// No telephony code calls it and it holds no lock the capacity path
+// takes (AC-06.3).
+func startLicenceConfirmation(ctx context.Context, lm *licenseAdapter, interval time.Duration, logger *slog.Logger) <-chan struct{} {
+	done := make(chan struct{})
+	worker := licensingapp.NewConfirmationWorker(lm.inner, logger)
+	go func() {
+		defer close(done)
+		worker.Run(ctx, interval)
+	}()
+	return done
 }
