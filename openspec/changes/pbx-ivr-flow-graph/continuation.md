@@ -1,6 +1,6 @@
 # Continuation — pbx-ivr-flow-graph (read this first if you pick the change up)
 
-Last updated: 2026-12-25 (main session). `tasks.md` is the source of truth
+Last updated: 2026-12-25 (docs-steward). **Complete, archive pending:** all tasks done, 6.2 docs written; only the tick, commit and `/opsx:archive` remain. The sections below are history. `tasks.md` is the source of truth
 for what is ticked; this file says what is **in flight**, where it lives and
 how to finish it. Update it whenever the in-flight state changes; delete the
 "In flight" section once it is empty.

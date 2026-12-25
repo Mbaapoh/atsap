@@ -60,4 +60,4 @@ B is browser (Playwright `e2e`, mocked transport), R is browser on the rig
 ## 6. Change end
 
 - [x] 6.1 Full Go e2e, `make console-check`, phone UATs (owner consent), `docs/uat/ivr-menu.md` extended and run with a real handset, `make quality`, `make coverage-ratchet` (qa-engineer)
-- [ ] 6.2 Docs: LLD-03 §3.2.1 marked implemented, PROGRESS, HANDOFF, `make docs`, `openspec validate --specs --strict` (docs-steward); then `/opsx:archive`
+- [x] 6.2 Docs: LLD-03 §3.2.1 marked implemented, PROGRESS, HANDOFF, `make docs`, `openspec validate --specs --strict` (docs-steward); then `/opsx:archive`

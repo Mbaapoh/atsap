@@ -26,13 +26,13 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
 | ✓ | **`console-review-fixes`**: Call flows republish no longer wipes the IVR menu, dialog refusals show in the dialog, the missing browser/real-API specs and the Medium/Low findings (PROGRESS R5–R7) | **Done** 2026-12-25 (18/18): 6.1 gate green, 6.2 accepted with findings F-A, F-B; archived 2026-12-25 | — |
 | ✓ | **`licensing-daily-confirmation`**: `EntitlementConfirmer` port, `local` confirmer, hourly `ConfirmationWorker` (D-102) | **Done** 2026-12-25 (7/7); archived as `2026-12-25-licensing-daily-confirmation` | — |
 | 0 | **`console-a11y-scan`**: every console browser (B) and rig (R) test runs an axe WCAG 2.0/2.1/2.2 A/AA scan through one shared fixture; a Vitest guard catches specs that skip it (D-103) | **Code complete** 2026-12-25 (tasks 0.1–1.3 done; 1.4 gates recorded in its `coverage.md`, the exclusion list is empty). Open: the product-owner keyboard and screen-reader spot-check, the 1.4 tick, the commit and the archive | Finish 1.4: run the acceptance walk, record verdicts in `acceptance.md`, then archive |
-| 1 | **`pbx-ivr-flow-graph`**: typed destinations, multi-level menus as a node graph, weekly schedules in an IANA time zone with a manual override, re-prompt, direct dial, and an extension delete that checks flows | **In progress** (D-91), 13/23: slices 1 and 2 done and gated 2026-12-25 (incl. defect G7, migration 0027; schedules, migration 0028); 1.5 notes for 3.2 (flow/external targets, PlaybackFinished) are in tasks.md | `/opsx:apply pbx-ivr-flow-graph` from task 3.1, one task and one commit at a time |
-| 2 | **`pbx-queues`**: ACD queues, agents and state, hot-desk (LLD-03 §3.3) | Designed | Propose after #1; it adds the `queue` destination kind |
-| 3 | **`pbx-voicemail`**, then recording governance (LLD-03 §3.4, LLD-09) | Designed | After #2 |
-| 4 | **`reporting-cdr-ledger`**: an event-fed, INSERT-only CDR replaces the read over telephony tables | Flagged (D-92) | Before the R1.0 gate |
-| 5 | **Call control**: hold, transfer, park, conference (FBR-R1-01); `HoldParticipant` and `TransferParticipant` are stubs | Not ordered by the owner yet | Ask the owner where it goes |
-| 6 | **`ListCalls`/`GetCall` role scoping**, as Reports does | Open gap (Medium) | Small change, any time |
-| 7 | **MFA and company-domain SSO** (LLD-02 revision 4) | Designed | Before GA |
+| ✓ | **`pbx-ivr-flow-graph`**: typed destinations, multi-level node graphs, IANA-zone schedules with override, re-prompt, direct dial, delete guards | **Done** 2026-12-25 (25/25, D-91), accepted with findings; archive pending. Owner steps: `docs/uat/ivr-menu.md` 9-16 on a handset, the timed AC-03.6 walk | `/opsx:archive pbx-ivr-flow-graph` |
+| 1 | **`pbx-queues`**: ACD queues, agents and state, hot-desk (LLD-03 §3.3) | Designed | Propose first; it adds the `queue` destination kind |
+| 2 | **`pbx-voicemail`**, then recording governance (LLD-03 §3.4, LLD-09) | Designed | After #1 |
+| 3 | **`reporting-cdr-ledger`**: an event-fed, INSERT-only CDR replaces the read over telephony tables | Flagged (D-92) | Before the R1.0 gate |
+| 4 | **Call control**: hold, transfer, park, conference (FBR-R1-01); `HoldParticipant` and `TransferParticipant` are stubs | Not ordered by the owner yet | Ask the owner where it goes |
+| 5 | **`ListCalls`/`GetCall` role scoping**, as Reports does | Open gap (Medium) | Small change, any time |
+| 6 | **MFA and company-domain SSO** (LLD-02 revision 4) | Designed | Before GA |
 
 **Follow-ups found 2026-12-25** (none is proposed yet):
 - **F-A, flow refusals name no field** (`console-review-fixes`
@@ -45,6 +45,12 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
   leaves the far end in call for more than 10 s (no BYE). Candidate for
   the softphone DTMF keypad and ringtone change, which is also still
   open (R7, out of scope in `console-review-fixes`).
+- **IVR flow graph findings** (acceptance 2026-12-25, none proposed):
+  prompts are free-text sound names (AC-10.6, needs a prompt library),
+  no "not a valid option" announcement, no named repeat/back choice,
+  direct dial reaches every extension, no e2e for the re-prompt, and the
+  open question of a tenant-level outbound class for a flow's `external`
+  destination (design D6, needs an owner decision).
 - **Owner steps pending:** `docs/uat/ivr-menu.md` step 9 on a handset
   (republish without edits, digit 1 still routes), and live Google
   sign-in (`docs/uat/google-sign-in.md`). Neither blocks; the data path
@@ -100,6 +106,30 @@ media over ARI) should be scheduled before R1.0. Ask the owner when.
 ---
 
 ## 2. What was done this week
+
+### 2026-12-25 — IVR flow graph (D-91)
+
+`pbx-ivr-flow-graph` (25/25; archive pending). Typed destinations
+(`extension`, `flow`, `hangup`, `external`), multi-level menus as a node
+graph, weekly schedules in an IANA zone with a manual override, re-prompt
+and direct dial, and delete guards for extensions, flows and schedules.
+- Migrations 0026 (graph revisions), 0027 (carrier ingress matches a
+  flow's DID), 0028 (schedules, tenant zone), 0029 (graph-only revisions).
+  Pure code lives in `internal/pbx/ivrflow` and `pbx/postgres/flowdoc`.
+- v1 revisions are converted to graphs on read, never rewritten; the v1
+  `config` is accepted for one release.
+- Delete refusals carry `ExtensionInUse`, `FlowInUse`, `ScheduleInUse`
+  details; publish locks what it references `FOR KEY SHARE`.
+- **Defects found by gates:** G7 (carrier calls never reached flows since
+  D-77; migration 0027) and F5 (the Go unit coverage floor fell to 58%;
+  fixed by moving unit-tested code into `ivrflow`/`flowdoc`, 82.2%).
+- **Review catches:** a playback race, a deadlock between publishes that
+  enter each other's flows (SHARE to KEY SHARE), flow fan-out multiplying
+  validation work, and a wrong override end time.
+- **Proof:** full Go I on `atsapbx_test`, full e2e (two-level carrier call
+  with RFC 4733 digits, direct dial), race, console C/B/R, `uat-inbound`,
+  `uat-auto`, `uat-placement`. **Not done (owner):** handset steps 9-16,
+  the timed AC-03.6 walk. Accepted with findings; see PROGRESS gaps.
 
 ### 2026-12-25 — console accessibility scan (D-103)
 

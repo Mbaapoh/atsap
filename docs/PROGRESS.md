@@ -9,7 +9,10 @@ they win and this file is wrong.
 
 **Continuing next week? Read [HANDOFF.md](HANDOFF.md) first.**
 
-**Last updated:** 2026-12-25. `console-a11y-scan` is code complete
+**Last updated:** 2026-12-25. `pbx-ivr-flow-graph` is implemented (25/25,
+D-91, archive pending): typed destinations, multi-level node graphs,
+schedules in an IANA zone with override, re-prompt, direct dial and delete
+guards; accepted with findings. `console-a11y-scan` is code complete
 (D-103): every console browser and rig test now runs an axe WCAG 2.2
 A/AA scan, with zero findings on the first run; the product-owner
 spot-check and the archive remain. `licensing-daily-confirmation` is done
@@ -50,7 +53,7 @@ removes before the R1.0 gate. The full list is in
 *Architecture review 2026-11-07* below; the per-change history is in the
 *Done* table.
 
-**Next work:** `pbx-ivr-flow-graph` (in progress, D-91, 13/23; slice 3 next), then `pbx-queues`
+**Next work:** `pbx-queues` (`pbx-ivr-flow-graph` is implemented, D-91, 25/25, archive pending)
 (ACD, agents, hot-desk), then voicemail and recording, then
 `reporting-cdr-ledger` (D-92) and the remaining LLD-09 quality and
 retention work. MFA and company-domain SSO remain before GA. Hold,
@@ -168,7 +171,7 @@ that link.
 1. ~~`pbx-extension-ownership`~~ **done 2026-11-04** (D-87).
 2. ~~`pbx-ivr-routing`~~ **done 2026-11-04** (D-89);
    ~~`pbx-ivr-menu`~~ **done 2026-11-05** (D-90): prompt/DTMF, fallbacks.
-3. **`pbx-ivr-flow-graph`** (proposed 2026-11-07, D-91): typed
+3. ~~`pbx-ivr-flow-graph`~~ **implemented 2026-12-25, archive pending** (D-91): typed
    destinations, multi-level menus as a node graph, weekly schedules in a
    time zone, override, re-prompt, direct dial. It must come before queues,
    because a queue is a new destination kind.
@@ -187,7 +190,7 @@ that link.
 |---|---|---|
 | [LLD-01](lld/LLD-01-telephony-core-walking-skeleton.md) | telephony-core | Implemented: originate/bridge/hangup, arriving calls, either-party hang-up ends a two-party call |
 | [LLD-02](lld/LLD-02-identity.md) | identity | Revision 2 implemented, plus Google sign-in over generic OIDC (D-83). Designed (revision 4): `identity-mfa` (before GA), company-domain OIDC, `identity-scim` |
-| [LLD-03](lld/LLD-03-pbx-core.md) | pbx-core | Phase A implemented, plus trunk health, carrier ingress, outbound classes, fraud guard and TURN. Phase B: ownership, IVR routing and single-level menu implemented; IVR flow graph (§3.2.1, D-91), queues and voicemail designed |
+| [LLD-03](lld/LLD-03-pbx-core.md) | pbx-core | Phase A implemented, plus trunk health, carrier ingress, outbound classes, fraud guard and TURN. Phase B: ownership, IVR routing and single-level menu implemented; IVR flow graph (§3.2.1, D-91) implemented 2026-12-25 (archive pending); queues and voicemail designed |
 | [LLD-08](lld/LLD-08-licensing.md) | licensing | Implemented, including the licence RPCs and the daily confirmation (`local` confirmer, D-102). Pending: the `remote` confirmer, fingerprinting and the CLI |
 | [LLD-11](lld/LLD-11-entitlement.md) | entitlement (module gating) | Designed; after Phase A |
 | [LLD-09](lld/LLD-09-reporting.md) | reporting | First slice implemented (D-88: read model, attribution, audited export); CDR ledger (D-92), quality and retention designed |
@@ -236,12 +239,13 @@ that link.
 | 2026-12-25 | `console-review-fixes` | 18/18 | Console C (617/617), B (51), R on the rig (36), console UAT (3); full Go I on `atsapbx_test` (with the `ListFlowVersions` fix), full Go e2e, race (§6 container), `uat-auto`, `uat-placement`, `uat-inbound`, lint, SCA, secrets, coverage ratchet (the Go unit floor re-run alone after the F4 fix, 79.9%); product-owner acceptance with findings F-A, F-B. Closes review R5, R6 and R7 except DTMF/ringtone. Not run: `docs/uat/ivr-menu.md` step 9 on a handset, live Google (owner steps). Archive pending |
 | 2026-12-25 | `licensing-daily-confirmation` | 7/7 | U I E; confirmer port, `local` confirmer, hourly `ConfirmationWorker` (D-102); full integration on `atsapbx_test`, full Go e2e, race (§6 container), live worker proof on the rig |
 | 2026-12-25 | `console-a11y-scan` | 4/5 (1.4 open) | U C B R; axe WCAG 2.0/2.1/2.2 A/AA scan on every console B and R test through `e2e/support/test.ts`, an expiring exclusion list (empty), an import guard (D-103). B 58 and R 39 green with zero findings at 1.2; at 1.4 console lint, typecheck, U/C 638/638 with coverage (console floors ratcheted), npm audit, gitleaks, OSV and govulncheck. Not re-run at 1.4: B, R (next IVR gate). Not run: console UAT, product-owner keyboard and screen-reader spot-check. Archive pending |
+| 2026-12-25 | `pbx-ivr-flow-graph` | 25/25 | U I E A; typed destinations, node-graph revisions (v1 converted on read), IANA-zone schedules with override, re-prompt and direct dial, delete guards for extensions, flows and schedules (D-91; migrations 0026-0029; G7 and F5 found and fixed by gates). Slice 3/4 gate: full Go I on `atsapbx_test` (41), full Go e2e (36), race, console C 676, B 64, R 43, `uat-inbound`; change end: console UAT 3, `uat-auto`, `uat-placement`, `make sca`, secrets, ratchet (Go unit 82.2%); product-owner acceptance with findings. Not run: handset steps of `docs/uat/ivr-menu.md` 9-16 and the timed AC-03.6 walk (owner steps). Archive pending |
 
 ## Active changes
 
 | Change | State | Tasks |
 |---|---|---|
-| `pbx-ivr-flow-graph` | In progress (D-91). Plan reconciled 2026-12-25 (S1–S5, PRD X1–X8). Slice 1 done 2026-12-25: graph, interpreter, v1→v2 on read, migration 0026, the session steps the interpreter, G7 fixed (migration 0027: carrier calls now reach flows), first IVR e2e. Slice 2 done 2026-12-25: schedules in an IANA zone with override (migration 0028), schedule and tenant-zone RPCs, console Schedules screen, weekday e2e. Next: slice 3 (3.1 publish validation) | 13/23 |
+| `pbx-ivr-flow-graph` | **Implemented 2026-12-25 (D-91), archive pending**: all 25 tasks ticked; acceptance with findings (see Open gaps) | 25/25 |
 | `console-a11y-scan` | Code complete (D-103); 1.4 gates recorded in `coverage.md`. Open: product-owner acceptance, tick, archive | 4/5 |
 
 ## Open gaps
@@ -265,7 +269,15 @@ design; *accepted* = no fix planned.
 | ~~The Asterisk image is single-stage and cannot pass the Trivy gate~~ | quality-and-supply-chain-gates 5.3 | Closed: multi-stage runtime and fixable-only gate (D-86); unfixed Debian CVEs stay in `quality-reports/trivy-core.sarif` |
 | ~~Per-person call attribution waits for LLD-09 reporting~~ | pbx-extension-ownership / D-87 | Closed: `pbx-reporting` fills participant extension/owner and exposes agent-scoped records (D-88) |
 | Recording/quality/retention remain later LLD-09 work | pbx-reporting G1 | Planned with recording governance |
-| IVR destinations are extensions only; one menu level; one UTC window for every day (weekends read as open); no re-prompt, direct dial or manual override; deleting an extension does not check flows | review 2026-11-07 | **High — refactor flagged (D-91)**: `pbx-ivr-flow-graph`, before queues |
+| ~~IVR destinations are extensions only; one menu level; one UTC window for every day; no re-prompt, direct dial or manual override; deleting an extension does not check flows~~ | review 2026-11-07 | Closed: `pbx-ivr-flow-graph` (D-91), archive pending |
+| Prompts are free-text engine sound names (`sound:...`); no prompt library or friendly picker (AC-10.6, acceptance F3) | pbx-ivr-flow-graph acceptance 2026-12-25 | Medium: before prompt upload ships |
+| No "not a valid option" announcement before the re-prompt (F1) | pbx-ivr-flow-graph acceptance | Low |
+| No named "repeat menu" or "back" choice in the editor (F2; a `goto` can do it) | pbx-ivr-flow-graph acceptance | Low |
+| Direct dial reaches every extension of the tenant; no allow list (F4) | pbx-ivr-flow-graph acceptance | Low: acceptable for R1.0 |
+| No e2e for the IVR re-prompt after a timeout (unit and integration only) | pbx-ivr-flow-graph coverage G1 | Low |
+| S14 / AC-03.6: a non-engineer building a two-level IVR unaided in under 30 minutes has not been timed or compared with 3CX/VitalPBX | pbx-ivr-flow-graph acceptance | Medium: owner step |
+| Handset steps 9-16 of `docs/uat/ivr-menu.md` (open/closed, two levels, direct dial, re-prompt, override, rollback with a live call) not run | pbx-ivr-flow-graph 6.1 | Low: owner step; the data path is proven at U, I, E |
+| Open question: a tenant-level outbound class for a flow's external destination (S15). Publish screens blocked prefixes and dial time screens suspension and spend caps; a "national only" rule cannot be expressed because a flow has no caller extension | pbx-ivr-flow-graph design D6 | Needs an owner decision |
 | Hold and transfer return `ErrNotImplemented`; park, conference and presence are not built (FBR-R1-01) | review 2026-11-07 | **High — R1.0** (not yet ordered) |
 | Reports cap exports at 10,000 rows and do not include quality scores | pbx-reporting G2 | Accepted for the first reporting slice |
 | ~~Trunk health did not follow HLD T-6~~ | Found 2026-11-01 | Closed: `pbx-trunk-health-thresholds` implements T-6 as written (D-80) |
@@ -338,7 +350,7 @@ the usual co-author line.
 
 | # | What | Why | Change | Decision |
 |---|---|---|---|---|
-| R1 | IVR model: extension-only destinations, single level, a UTC window for every day | Below 3CX/VitalPBX/FreePBX; contradicts D-22 and FBR-R1-06; blocks queues | `pbx-ivr-flow-graph` (proposed) | D-91 |
+| ~~R1~~ | **Closed 2026-12-25.** IVR model: extension-only destinations, single level, a UTC window for every day | Below 3CX/VitalPBX/FreePBX; contradicts D-22 and FBR-R1-06; blocks queues | `pbx-ivr-flow-graph` (**implemented 2026-12-25**, archive pending) | D-91 |
 | R2 | Reporting reads telephony tables; the CDR is not append-only | HLD 04 boundary (D-20/D-31), BR-07 | `reporting-cdr-ledger` | D-92 |
 | R3 | `ListCalls`/`GetCall` have no role check | An agent can read every call in the tenant | small change, any time | — |
 | R4 | `pbx` keeps growing (IVR, fraud, TURN, health, ownership; `ports.go` 837 lines) | Fraud rules are pure checks that D-21 would place in `compliance` | Revisit when `compliance` (LLD-04) starts | — |
