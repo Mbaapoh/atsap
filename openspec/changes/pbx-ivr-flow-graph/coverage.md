@@ -83,7 +83,7 @@ the existing `api/internal/telephony/application/service_test.go`
 | A digit routes the caller | U | `interpreter_test.go` : `TestStep_MenuDigitStopsPlaybackAndTimerAndFollowsOption` (keys `0–9`, `*`, `#`; commands are `StopPlayback` then the next node's commands) | 1.2, 4.2 |
 | | U | `service_test.go` : `TestCallArrived_IVRDigitRoutesToDestination` (existing; rewired to the interpreter) and `TestCallArrived_IVRStarAndHashRouteToTheirOptions` | 1.5, 4.2 |
 | | U | `api/internal/telephony/acl/eventloop_test.go` : `TestEventLoop_ChannelDtmfReceivedRoutesToSink` (existing; stays green) and `TestEventLoop_DTMFStarAndHashReachTheSession` (ARI digit `*`/`#` is not dropped) | 1.5, 4.2 |
-| | E | `api/internal/pbx/e2e/ivr_test.go` *(new)* : `TestIVR_CarrierCallThroughTwoLevelFlow` (DTMF sent on the caller leg; gap G1) | 3.4 |
+| | E | `api/internal/pbx/e2e/ivr_test.go` *(new)* : `TestIVR_CarrierCallThroughTwoLevelFlow` (RFC 4733 digits 1 then 2 sent on the caller leg from the carrier container; written and green at the 3.5 gate; G1 closed for DTMF) | 3.4, 3.5 |
 | | A | `docs/uat/ivr-menu.md` steps 2–3 | 6.1 |
 | The menu re-prompts before falling back | U | `interpreter_test.go` : `TestStep_MenuTimeoutReplaysPromptWhileAttemptsRemain` (retries 0, 1, 2, 5 x no-input set/unset; each replay is stop, play, restart timer and counts one attempt; then the no-input node, or `Hangup(ivr_no_input)`, count back to 0; default timeout; count past retries falls back; prompt finish keeps the count) | 4.1 |
 | | U | `interpreter_test.go` : `TestStep_MenuNoInputAndInvalidShareOneAttemptCount` (D8: one counter; the event that exhausts it picks the branch) and `TestStep_MenuAttemptsResetOnEnteringAnotherMenu` (option, fallback, flow entry reset to 0) | 4.1 |
@@ -188,7 +188,7 @@ the existing `api/internal/telephony/application/service_test.go`
 | | W | `handler_test.go` : `TestFlows_GraphWire` (a v2 graph with a `flow` destination round-trips Publish and Get) | 3.3 |
 | | C | `flows.test.tsx` : describe `"tree editor"` / it `"builds a two-level menu with a flow destination and publishes the graph"` | 3.4 |
 | | B | `console/e2e/flows.spec.ts` : `"call flows: build a two-level menu in the tree editor"` (asserts the intercepted `PublishFlow` graph) | 3.4 |
-| | E | `api/internal/pbx/e2e/ivr_test.go` *(new)* : `TestIVR_CarrierCallThroughTwoLevelFlow` (slice gate 3.4; gap G1) | 3.4 |
+| | E | `api/internal/pbx/e2e/ivr_test.go` *(new)* : `TestIVR_CarrierCallThroughTwoLevelFlow` (slice gate 3.5; the extension behind main/1/sub/2 rings, the sub/1 one does not) | 3.4, 3.5 |
 | | A | `docs/uat/ivr-menu.md` new step "Press `3` for the second-level menu, then `1`" | 6.1 |
 | An external destination obeys the outbound policy | U | `destination_test.go` : `TestDestination_ExternalRequiresE164` | 1.1 |
 | | I | `flows_integration_test.go` : `TestPublishFlow_ExternalInternationalRefusedForNationalTenant` (uses the shipped `OutboundClass`/fraud guard) | 3.1 |
@@ -285,7 +285,7 @@ branches are groups with a "Then" picker, menu options are groups
 
 | Id | Gap | Reason | Mitigation |
 |---|---|---|---|
-| G1 | E for a DTMF digit, re-prompt, direct dial and the second-level flow | No Go e2e drives DTMF today. It needs ARI `sendDTMF` on the test's carrier leg; whether the rig's Asterisk delivers it as `ChannelDtmfReceived` is unproven | Task 3.4 tries `sendDTMF`; if it fails, the slice gate records the gap and U (fake ARI) plus A (handset) carry the proof |
+| G1 | **Closed at the 3.5/4.3 gate for DTMF, direct dial and the second level** (RFC 4733 on the carrier leg works: the endpoint's `dtmf_mode` is rfc4733 and the container script sends telephone-event RTP). Still open: E for a re-prompt after a timeout. Original: E for a DTMF digit, re-prompt, direct dial and the second-level flow | No Go e2e drives DTMF today. It needs ARI `sendDTMF` on the test's carrier leg; whether the rig's Asterisk delivers it as `ChannelDtmfReceived` is unproven | Task 3.4 tries `sendDTMF`; if it fails, the slice gate records the gap and U (fake ARI) plus A (handset) carry the proof |
 | G2 | E for "the time zone decides" and "closed until next" | The e2e suite cannot set the server clock | U with an injected `now` (DST tables); E proves the weekday branch clock-independently |
 | G3 | B/R for routing-only scenarios (open hours, closed and holiday, re-prompt, fallbacks, closed never enters the menu, call-time unroutable, call keeps its revision, dial-time external refusal) | Not UI-visible; the console has nothing to show | U, I, E, A |
 | G4 | E for an `external` destination placed or refused at dial time | A real outbound leg costs carrier money and needs a dialable test number | U through the placement port fake, I on placement re-screening; A optional with owner consent |
@@ -330,3 +330,23 @@ Rig app: HEAD c91dc3e host-built with the Dockerfile ldflags (dev licence key), 
 | R: `ATSAPBX_RIG_REQUIRED=1 npx playwright test --project=integration --workers=1` | `39 passed (2.0m)`, including the three `schedules.rig.spec.ts` specs |
 
 **Verdict:** slice 2 gate green. G2 stands as recorded (the zone and "closed until next" are proven at U and I only; E proves the weekday branch).
+
+## Slice-3/4 gate (tasks 3.5 and 4.3, one build)
+
+Rig app: HEAD a9f423b (plus the uncommitted gate tests) host-built with the Dockerfile ldflags (dev licence key), packaged on `distroless/static-debian12:nonroot` as `atsap-api:dev`, `up -d --no-build --no-deps app`. `schema_migrations` in `atsapbx`: `29|f`. Log: `licensing: entitlement in force","state":"Valid","channels":16`. First deploy copied `migrations` into an existing scratch dir (nested copy), so the app stayed at 28; recopied and redeployed (test-harness slip, not a product defect). `pgrep -x baresip` empty before `make uat-inbound`; no UDP 5070/5071 bound by any test.
+
+| Command | Result |
+|---|---|
+| `golangci-lint run --build-tags integration,e2e ./...` | `0 issues.` |
+| `go test -count=1 ./...` | exit 0; 33 `ok` |
+| `go test -tags integration -count=1 -p 1 ./...` on `atsapbx_test` | exit 0; 41 `ok` (`pbx/application 327.963s`, `pbx/postgres 82.814s`) |
+| race: HANDOFF §6 recipe `go test ./... -race -cover -count=1` (+ `-e GOTOOLCHAIN=local`) | exit 0; 33 `ok`, 0 `DATA RACE` |
+| `make rig-restore`; `go test -tags e2e -count=1 -p 1 -run 'TestIVR_CarrierCallThroughTwoLevelFlow\|TestIVR_CarrierCallDirectDials' -v ./internal/pbx/e2e/` | `--- PASS: TestIVR_CarrierCallThroughTwoLevelFlow (10.59s)` / `--- PASS: TestIVR_CarrierCallDirectDialsAnExtension (9.38s)` / `ok  	atsap-api/internal/pbx/e2e	19.970s` |
+| `make rig-restore`; `go test -tags e2e -count=1 -p 1 ./...` | exit 0; 36 `ok`; `ok  	atsap-api/internal/pbx/e2e	186.707s` |
+| console `npm run lint` / `npm run typecheck` | exit 0 / exit 0 |
+| C: `npm run coverage` (full) | `Test Files  44 passed (44)`, `Tests  676 passed (676)`, exit 0 |
+| B: `npx playwright test --project=e2e --workers=1` (axe in every spec) | `64 passed (2.5m)` |
+| R: `ATSAPBX_RIG_REQUIRED=1 npx playwright test --project=integration --workers=1` | `43 passed (2.7m)` |
+| `make rig-restore`; `make uat-inbound` | exit 0; `UAT-INBOUND: PASS: a carrier's call to a DID, a desk phone's call out and a call between two phones all connected real phones with media both ways ...` |
+
+**Verdict:** slice 3 and slice 4 gates green on one build. G1 closed for DTMF, two-level menus and direct dial (RFC 4733 from the carrier container; each test fails by timing out unless the digits act, since the menu waits 15 s). Open: E for a re-prompt (U only). No product defects found. New tests are uncommitted: `ivr_test.go`, `ivr_direct_dial_integration_test.go`, this file.

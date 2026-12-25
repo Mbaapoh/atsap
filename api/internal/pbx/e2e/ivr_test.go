@@ -14,6 +14,7 @@ package e2e_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"net/http"
@@ -382,4 +383,194 @@ func TestIVR_CallOnAnUncoveredWeekdayTakesClosedBranch(t *testing.T) {
 		10*time.Second, 200*time.Millisecond, "the closed extension rings on an uncovered weekday (UAS saw: %q)", p.invited(t))
 	assert.NotContains(t, p.invited(t), "sip:"+p.open.AuthUsername+"@", "the open extension does not ring")
 	assert.Equal(t, 1, p.callsTo(t, p.number), "one call is recorded to the flow DID")
+}
+
+// --- DTMF on the caller leg (task 3.5/4.3; gap G1) ---------------------
+
+// callerScript is a carrier's call that keeps talking: it sends an INVITE
+// offering PCMU and RFC 4733 telephone-event, ACKs the 200, streams
+// silence on the RTP port it offered and sends the digits it is given as
+// RFC 4733 events at the times it is given (seconds after the ACK), then
+// holds the call for a while and exits without a BYE (the test's cleanup
+// ends it in Asterisk). argv: number, JSON [[seconds, digit], ...], hold
+// seconds. It prints the final status line of the INVITE, then
+// "sent <digit>" per digit.
+const callerScript = `import json, random, re, select, socket, struct, subprocess, sys, time
+number, steps, hold = sys.argv[1], json.loads(sys.argv[2]), float(sys.argv[3])
+ip = subprocess.check_output(["hostname", "-i"]).decode().split()[0]
+rtp_port = 18100
+sip = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sip.bind(("0.0.0.0", 5060))
+rtp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+rtp.bind(("0.0.0.0", rtp_port))
+asterisk = (socket.gethostbyname("asterisk"), 5060)
+r = str(random.getrandbits(40))
+sdp = ("v=0\r\no=- 1 1 IN IP4 %s\r\ns=-\r\nc=IN IP4 %s\r\nt=0 0\r\nm=audio %d RTP/AVP 0 101\r\n"
+       "a=rtpmap:0 PCMU/8000\r\na=rtpmap:101 telephone-event/8000\r\na=fmtp:101 0-16\r\na=sendrecv\r\n") % (ip, ip, rtp_port)
+call_id = "%s@%s" % (r, ip)
+frm = "From: <sip:carrier@%s>;tag=%s" % (ip, r)
+invite = ("INVITE sip:%s@asterisk:5060 SIP/2.0\r\nVia: SIP/2.0/UDP %s:5060;branch=z9hG4bK%s;rport\r\nMax-Forwards: 70\r\n%s\r\n"
+          "To: <sip:%s@asterisk>\r\nCall-ID: %s\r\nCSeq: 1 INVITE\r\nContact: <sip:carrier@%s:5060>\r\n"
+          "Content-Type: application/sdp\r\nContent-Length: %d\r\n\r\n%s") % (number, ip, r, frm, number, call_id, ip, len(sdp), sdp)
+sip.sendto(invite.encode(), asterisk)
+final = None
+deadline = time.time() + 5
+while final is None and time.time() < deadline:
+    if not select.select([sip], [], [], 0.2)[0]:
+        continue
+    msg = sip.recvfrom(65535)[0].decode("latin1")
+    m = re.match(r"SIP/2.0 (\d+) ", msg)
+    if m and int(m.group(1)) >= 200:
+        final = msg
+if final is None:
+    print("no final response")
+    sys.exit(0)
+print(final.split("\r\n")[0], flush=True)
+if not final.startswith("SIP/2.0 2"):
+    sys.exit(0)
+to = [h for h in final.split("\r\n") if h.lower().startswith("to:")][0]
+ack = ("ACK sip:%s@%s:5060 SIP/2.0\r\nVia: SIP/2.0/UDP %s:5060;branch=z9hG4bK%sa\r\nMax-Forwards: 70\r\n%s\r\n%s\r\n"
+       "Call-ID: %s\r\nCSeq: 1 ACK\r\nContent-Length: 0\r\n\r\n") % (number, asterisk[0], ip, r, frm, to, call_id)
+sip.sendto(ack.encode(), asterisk)
+remote = None
+mm = re.search(r"c=IN IP4 (\S+)", final.split("\r\n\r\n", 1)[1])
+mp = re.search(r"m=audio (\d+) ", final.split("\r\n\r\n", 1)[1])
+remote = (mm.group(1), int(mp.group(1)))
+pt_event = 101
+pe = re.search(r"a=rtpmap:(\d+) telephone-event", final)
+if pe:
+    pt_event = int(pe.group(1))
+ssrc = random.getrandbits(32)
+seq, ts = random.getrandbits(16), random.getrandbits(32)
+def packet(pt, marker, payload):
+    global seq
+    seq = (seq + 1) & 0xFFFF
+    return struct.pack("!BBHII", 0x80, (0x80 if marker else 0) | pt, seq, ts, ssrc) + payload
+def drain():
+    while select.select([rtp], [], [], 0)[0]:
+        rtp.recvfrom(65535)
+codes = {"*": 10, "#": 11}
+start = time.time()
+pending = sorted(steps)
+last = 0.0
+while True:
+    now = time.time() - start
+    if pending and now >= pending[0][0]:
+        at, digit = pending.pop(0)
+        ev = codes.get(digit) if digit in codes else int(digit)
+        ev_ts = ts
+        for k in range(1, 8):
+            first = k == 1
+            end = k > 5
+            dur = 160 * min(k, 6)
+            ts_save, ts = ts, ev_ts
+            rtp.sendto(packet(pt_event, first, struct.pack("!BBH", ev, (0x80 if end else 0) | 10, dur)), remote)
+            ts = ts_save
+            time.sleep(0.02)
+        ts = ev_ts + 160 * 8
+        print("sent " + digit, flush=True)
+        last = time.time() - start
+        continue
+    if not pending and time.time() - start > last + hold:
+        break
+    rtp.sendto(packet(0, False, b"\xff" * 160), remote)
+    ts += 160
+    drain()
+    time.sleep(0.02)
+`
+
+// callWithDigits dials number from the carrier container as a caller who
+// sends each step's digit that many seconds after the call is answered,
+// and returns the INVITE's final status line and the digits it sent.
+func (p *flowRig) callWithDigits(t *testing.T, number string, steps [][2]any, hold time.Duration) (status string, sent []string) {
+	t.Helper()
+	enc, err := json.Marshal(steps)
+	require.NoError(t, err)
+	out, err := exec.Command("docker", "exec", p.carrier.name, "python3", "-c", callerScript, // #nosec G204 -- fixed test command
+		number, string(enc), fmt.Sprint(hold.Seconds())).CombinedOutput()
+	require.NoError(t, err, "the caller script: %s", out)
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if strings.HasPrefix(line, "sent ") {
+			sent = append(sent, strings.TrimPrefix(line, "sent "))
+		} else if status == "" {
+			status = line
+		}
+	}
+	return status, sent
+}
+
+// publishMenuGraph creates a flow on p's DID and publishes graph as its
+// active revision through PublishFlow.
+func (p *flowRig) publishMenuGraph(t *testing.T, name string, graph map[string]any) {
+	t.Helper()
+	var flow struct {
+		Flow struct {
+			FlowID string `json:"flowId"`
+		} `json:"flow"`
+	}
+	p.call(t, "PbxService/CreateFlow", p.token, map[string]any{
+		"tenantId": p.tenant.String(), "number": p.number, "name": name,
+		"config": map[string]any{
+			"openExtensionId": p.open.ExtensionID, "closedExtensionId": p.closed.ExtensionID,
+			"businessStartMinute": 0, "businessEndMinute": 0,
+		},
+	}, &flow, http.StatusOK)
+	p.call(t, "PbxService/PublishFlow", p.token, map[string]any{
+		"tenantId": p.tenant.String(), "flowId": flow.Flow.FlowID, "graph": graph,
+	}, nil, http.StatusOK)
+}
+
+func gotoExt(id string) map[string]any {
+	return map[string]any{"goto": map[string]any{"destination": map[string]any{"kind": "extension", "ref": id}}}
+}
+
+// Scenario (pbx-core/call-flows): "A caller reaches a destination through
+// two menus" (slice-3 gate, G1). A carrier call to the flow's DID hears the
+// main menu, sends 1 as an RFC 4733 event on the caller leg, hears the
+// sub-menu, sends 2, and the extension behind main/1/sub/2 rings; the
+// extension behind sub/1 does not.
+func TestIVR_CarrierCallThroughTwoLevelFlow(t *testing.T) {
+	p := newFlowRig(t)
+	p.publishMenuGraph(t, "Two levels", map[string]any{"entry": "main", "nodes": map[string]any{
+		"main": map[string]any{"menu": map[string]any{"prompt": "sound:hello-world", "timeoutSeconds": 15, "retries": 0,
+			"options": map[string]any{"1": "sub"}}},
+		"sub": map[string]any{"menu": map[string]any{"prompt": "sound:hello-world", "timeoutSeconds": 15, "retries": 0,
+			"options": map[string]any{"1": "wrong", "2": "right"}}},
+		"right": gotoExt(p.open.ExtensionID),
+		"wrong": gotoExt(p.closed.ExtensionID),
+	}})
+
+	status, sent := p.callWithDigits(t, p.number, [][2]any{{1.5, "1"}, {5.0, "2"}}, 4*time.Second)
+	assert.Equal(t, "SIP/2.0 200 OK", status, "the carrier's call to the flow DID is answered")
+	assert.Equal(t, []string{"1", "2"}, sent, "both digits went out on the caller leg")
+	require.Eventually(t, func() bool { return strings.Contains(p.invited(t), "sip:"+p.open.AuthUsername+"@") },
+		10*time.Second, 200*time.Millisecond, "the extension behind 1 then 2 rings (UAS saw: %q)", p.invited(t))
+	assert.NotContains(t, p.invited(t), "sip:"+p.closed.AuthUsername+"@", "the sub-menu's other option does not ring")
+	assert.Equal(t, 1, p.callsTo(t, p.number), "one call is recorded to the flow DID")
+}
+
+// Scenario (pbx-core/call-flows): "Direct dial reaches an extension"
+// (slice-4 gate). A menu that allows direct dial takes the extension
+// number the caller sends, ended by #, and rings that extension, while an
+// option on * is not collected into the number.
+func TestIVR_CarrierCallDirectDialsAnExtension(t *testing.T) {
+	p := newFlowRig(t)
+	p.publishMenuGraph(t, "Direct dial", map[string]any{"entry": "main", "nodes": map[string]any{
+		"main": map[string]any{"menu": map[string]any{"prompt": "sound:hello-world", "timeoutSeconds": 15, "retries": 0,
+			"directDial": true, "options": map[string]any{"*": "star"}}},
+		"star": gotoExt(p.closed.ExtensionID),
+	}})
+
+	steps := [][2]any{}
+	at := 1.5
+	for _, d := range p.open.Number + "#" {
+		steps = append(steps, [2]any{at, string(d)})
+		at += 0.4
+	}
+	status, sent := p.callWithDigits(t, p.number, steps, 4*time.Second)
+	assert.Equal(t, "SIP/2.0 200 OK", status, "the carrier's call to the flow DID is answered")
+	assert.Equal(t, len(p.open.Number)+1, len(sent), "the number and the hash went out on the caller leg")
+	require.Eventually(t, func() bool { return strings.Contains(p.invited(t), "sip:"+p.open.AuthUsername+"@") },
+		10*time.Second, 200*time.Millisecond, "the dialled extension %s rings (UAS saw: %q)", p.open.Number, p.invited(t))
+	assert.NotContains(t, p.invited(t), "sip:"+p.closed.AuthUsername+"@", "the star option does not ring")
 }
