@@ -37,7 +37,7 @@ func integrationDatabaseURL(t *testing.T) string {
 	if v := os.Getenv("DATABASE_URL"); v != "" {
 		return v
 	}
-	return "postgres://atsapbx_app:devpassword123@localhost:15432/atsapbx?sslmode=disable"
+	return "postgres://atsapbx_app:devpassword123@localhost:15432/atsapbx_test?sslmode=disable"
 }
 
 func integrationMigrationsDir(t *testing.T) string {

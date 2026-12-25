@@ -72,7 +72,7 @@ const (
 	// param, independent of the dialplan's stasis-in context (only
 	// inbound calls), so a distinct name here is fully isolated.
 	ariApp  = "voip-app-e2e"
-	pgURL   = "postgres://atsapbx_app:devpassword123@127.0.0.1:15432/atsapbx?sslmode=disable"
+	pgURL   = "postgres://atsapbx_app:devpassword123@127.0.0.1:15432/atsapbx_test?sslmode=disable"
 	natsURL = "nats://127.0.0.1:4222"
 	appAPI  = "http://127.0.0.1:8080" // running app's ConnectRPC (HTTP/JSON)
 )

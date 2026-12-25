@@ -58,10 +58,10 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
 - **`licensing-remote-confirmer`**: the `remote` adapter (vendor
   entitlement service, D-14) behind the D-102 port. Until it ships, grace
   ends only on expiry or tamper.
-- **Integration tests that default to the live database:** 13 older Go
-  integration test files default an unset `DATABASE_URL` to the rig's
-  `atsapbx`, where `MigrateDownAll` would wipe it. Default them to
-  `atsapbx_test`. Until then, always set both URLs (§4).
+- ~~**Integration tests that default to the live database**~~ — fixed
+  2026-12-25: every test default is `atsapbx_test`, and
+  `TestNoLiveDatabaseURLInTests` (`api/internal/testguard_test.go`) fails
+  if a live-DB URL reappears. Still set both URLs explicitly (§4).
 - **App image build hangs** at `go mod download` in `docker build`.
   Workaround: build the binary on the host and package it into
   `atsap-api:dev` on the same distroless base.

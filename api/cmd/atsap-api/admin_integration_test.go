@@ -30,7 +30,7 @@ import (
 func TestAdminResetPassword(t *testing.T) {
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
-		databaseURL = "postgres://atsapbx_app:devpassword123@localhost:15432/atsapbx?sslmode=disable"
+		databaseURL = "postgres://atsapbx_app:devpassword123@localhost:15432/atsapbx_test?sslmode=disable"
 	}
 	_, file, _, _ := runtime.Caller(0)
 	migrations := filepath.Join(filepath.Dir(file), "..", "..", "migrations")

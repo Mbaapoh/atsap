@@ -25,7 +25,7 @@ func engineDatabaseURL(t *testing.T) string {
 	if v := os.Getenv("ENGINE_DATABASE_URL"); v != "" {
 		return v
 	}
-	return "postgres://asterisk_engine:devpassword123@localhost:15432/atsapbx?sslmode=disable"
+	return "postgres://asterisk_engine:devpassword123@localhost:15432/atsapbx_test?sslmode=disable"
 }
 
 // TestPbxSchema_ExtensionsIsTenantScopedAndForced covers task 1.1: the
