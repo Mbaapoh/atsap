@@ -31,7 +31,7 @@ func (s *FlowStore) Create(ctx context.Context, tx pgx.Tx, tenantID shareddomain
 		}
 		return fmt.Errorf("create flow: %w", err)
 	}
-	if err := insertVersion(ctx, tx, tenantID, f.ID, v.Version, v.Config, v.PublishedBy, v.PublishedAt); err != nil {
+	if err := insertVersion(ctx, tx, tenantID, f.ID, v.Version, v.Graph, v1Form(v.Config), v.PublishedBy, v.PublishedAt); err != nil {
 		return fmt.Errorf("create flow version: %w", err)
 	}
 	return nil
@@ -116,13 +116,13 @@ func (s *FlowStore) List(ctx context.Context, tx pgx.Tx, tenantID shareddomain.T
 	return out, nil
 }
 
-func (s *FlowStore) Publish(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID, config domain.FlowConfig, by shareddomain.PrincipalID, at time.Time) (int, error) {
+func (s *FlowStore) Publish(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID, graph domain.FlowGraph, v1 *domain.FlowConfig, by shareddomain.PrincipalID, at time.Time) (int, error) {
 	var next int
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(version),0)+1 FROM ivr_flow_versions WHERE tenant_id=$1 AND flow_id=$2`,
 		tenantID.String(), id.String()).Scan(&next); err != nil {
 		return 0, err
 	}
-	if err := insertVersion(ctx, tx, tenantID, id, next, config, by, at); err != nil {
+	if err := insertVersion(ctx, tx, tenantID, id, next, graph, v1, by, at); err != nil {
 		return 0, fmt.Errorf("publish flow: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE ivr_flows SET active_version=$2, updated_at=$3 WHERE tenant_id=$1 AND id=$4`,
@@ -132,28 +132,42 @@ func (s *FlowStore) Publish(ctx context.Context, tx pgx.Tx, tenantID shareddomai
 	return next, nil
 }
 
-// insertVersion writes a revision in the v2 form (design D5): the request
-// converted to its graph, stored whole with schema_version 2. The v1
-// columns are written too, so readers that still route on the v1 config
-// (and the 0025 schema after a down migration) read the same revision.
+// insertVersion writes a revision in the v2 form (design D5): the graph
+// stored whole with schema_version 2. A revision published from a
+// deprecated v1 request (v1 set) keeps its v1 columns too, so its config
+// round-trips until the console publishes graphs (task 3.4). A graph
+// publish (v1 nil) is graph-only (migration 0029): the v1 columns keep
+// their defaults and the hours are NULL; it is never read from them.
 func insertVersion(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, flowID shareddomain.FlowID, version int,
-	config domain.FlowConfig, by shareddomain.PrincipalID, at time.Time) error {
-	graph, err := domain.ConvertV1(config)
+	graph domain.FlowGraph, v1 *domain.FlowConfig, by shareddomain.PrincipalID, at time.Time) error {
+	doc, err := encodeFlowGraph(graph)
 	if err != nil {
 		return err
 	}
-	doc, err := encodeFlowGraph(graph)
-	if err != nil {
+	if v1 == nil {
+		_, err = tx.Exec(ctx, `INSERT INTO ivr_flow_versions
+			(tenant_id, flow_id, version, published_at, published_by, schema_version, graph)
+			VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+			tenantID.String(), flowID.String(), version, at, by.String(), revisionSchemaV2, doc)
 		return err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO ivr_flow_versions
 		(tenant_id, flow_id, version, open_extension_id, closed_extension_id, business_start_minute, business_end_minute, prompt, menu, menu_timeout_seconds, no_input_extension_id, invalid_extension_id, published_at, published_by, schema_version, graph)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-		tenantID.String(), flowID.String(), version, nullableExtension(config.OpenExtensionID), nullableExtension(config.ClosedExtensionID),
-		config.BusinessStartMinute, config.BusinessEndMinute, config.Prompt, menuJSON(config.Menu),
-		config.MenuTimeoutSeconds, nullableExtension(config.NoInputExtensionID), nullableExtension(config.InvalidExtensionID),
+		tenantID.String(), flowID.String(), version, nullableExtension(v1.OpenExtensionID), nullableExtension(v1.ClosedExtensionID),
+		v1.BusinessStartMinute, v1.BusinessEndMinute, v1.Prompt, menuJSON(v1.Menu),
+		v1.MenuTimeoutSeconds, nullableExtension(v1.NoInputExtensionID), nullableExtension(v1.InvalidExtensionID),
 		at, by.String(), revisionSchemaV2, doc)
 	return err
+}
+
+// v1Form is a revision's v1 config to store beside its graph, or nil when
+// it has none (a graph publish).
+func v1Form(c domain.FlowConfig) *domain.FlowConfig {
+	if !c.IsSet() {
+		return nil
+	}
+	return &c
 }
 
 func (s *FlowStore) Rollback(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID, version int) error {
@@ -257,12 +271,24 @@ func scanVersion(row pgx.Row) (ports.FlowVersionView, error) {
 		open, closed, noInput, invalid *string
 		menuRaw, graphRaw              []byte
 		schemaVersion                  int
+		start, end                     *int
 	)
-	if err := row.Scan(&v.Version, &open, &closed, &v.Config.BusinessStartMinute, &v.Config.BusinessEndMinute,
+	if err := row.Scan(&v.Version, &open, &closed, &start, &end,
 		&v.Config.Prompt, &menuRaw, &v.Config.MenuTimeoutSeconds, &noInput, &invalid,
 		&v.PublishedAt, &v.PublishedBy, &schemaVersion, &graphRaw); err != nil {
 		return v, err
 	}
+	if start == nil || end == nil {
+		// A graph-only revision (migration 0029) has no v1 form.
+		v.Config = domain.FlowConfig{}
+		graph, err := revisionGraph(schemaVersion, graphRaw, v.Config)
+		if err != nil {
+			return v, fmt.Errorf("flow revision %d: %w", v.Version, err)
+		}
+		v.Graph = graph
+		return v, nil
+	}
+	v.Config.BusinessStartMinute, v.Config.BusinessEndMinute = *start, *end
 	if open != nil {
 		id, err := shareddomain.ParseExtensionID(*open)
 		if err != nil {
@@ -322,14 +348,14 @@ func menuJSON(menu map[string]shareddomain.ExtensionID) []byte {
 	return b
 }
 
-func flowView(f domain.Flow, v domain.FlowVersion) ports.FlowView {
-	return ports.FlowView{ID: f.ID, Number: f.Number, Name: f.Name, ActiveVersion: f.ActiveVersion, Config: v.Config}
-}
-
 func nullableExtension(id *shareddomain.ExtensionID) *string {
 	if id == nil {
 		return nil
 	}
 	v := id.String()
 	return &v
+}
+
+func flowView(f domain.Flow, v domain.FlowVersion) ports.FlowView {
+	return ports.FlowView{ID: f.ID, Number: f.Number, Name: f.Name, ActiveVersion: f.ActiveVersion, Config: v.Config, Graph: v.Graph}
 }

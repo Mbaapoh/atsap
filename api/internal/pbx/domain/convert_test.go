@@ -222,3 +222,29 @@ func TestConvertV1_MenuWithoutPromptIsRefused(t *testing.T) {
 		Menu: map[string]shareddomain.ExtensionID{"1": open}})
 	require.ErrorIs(t, err, domain.ErrGraphMenuPromptMissing)
 }
+
+// A deprecated v1 publish request (task 3.3) translates into exactly the
+// graph a stored v1 row converts to; a structural refusal is the
+// GraphError naming the node, and the v1 field rules still apply.
+func TestTranslateV1Request(t *testing.T) {
+	open, closed := shareddomain.NewExtensionID(), shareddomain.NewExtensionID()
+	c := domain.FlowConfig{OpenExtensionID: &open, ClosedExtensionID: &closed, BusinessStartMinute: 480, BusinessEndMinute: 1080,
+		Prompt: "sound:welcome", Menu: map[string]shareddomain.ExtensionID{"1": open}}
+	want, err := domain.ConvertV1(c)
+	require.NoError(t, err)
+	got, err := domain.TranslateV1Request(c)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+
+	_, err = domain.TranslateV1Request(domain.FlowConfig{OpenExtensionID: &open, Menu: map[string]shareddomain.ExtensionID{"1": open}})
+	var ge *domain.GraphError
+	require.ErrorAs(t, err, &ge)
+	assert.Equal(t, `node "menu": menu needs a prompt`, err.Error(), "the refusal is the node's, with no conversion prefix")
+
+	_, err = domain.TranslateV1Request(domain.FlowConfig{})
+	assert.ErrorIs(t, err, domain.ErrFlowDestinationMissing)
+	_, err = domain.TranslateV1Request(domain.FlowConfig{OpenExtensionID: &open, BusinessStartMinute: 1440})
+	assert.Error(t, err, "v1 hours outside the day are refused")
+	_, err = domain.TranslateV1Request(domain.FlowConfig{OpenExtensionID: &open, Prompt: "sound:p", Menu: map[string]shareddomain.ExtensionID{"*": open}})
+	assert.Error(t, err, "a v1 menu key is a digit")
+}

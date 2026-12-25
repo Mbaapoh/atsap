@@ -4181,9 +4181,16 @@ components:
           title: name
         config:
           title: config
+          deprecated: true
           $ref: '#/components/schemas/atsapbx.v1.FlowConfig'
+        graph:
+          title: graph
+          $ref: '#/components/schemas/atsapbx.v1.FlowGraph'
       title: CreateFlowRequest
       additionalProperties: false
+      description: |-
+        CreateFlowRequest publishes the first revision: graph, or the deprecated
+         v1 config, which is translated into its graph. Exactly one is set.
     atsapbx.v1.CreateInboundNumberRequest:
       type: object
       properties:
@@ -4519,7 +4526,15 @@ components:
           format: int32
         config:
           title: config
+          description: |-
+            Deprecated: read graph. Set only for a revision stored with its v1
+             form (a v1 row, or a revision published from a v1 config); unset for a graph revision.
+          deprecated: true
           $ref: '#/components/schemas/atsapbx.v1.FlowConfig'
+        graph:
+          title: graph
+          description: The active revision as a graph; a v1 revision is converted on read.
+          $ref: '#/components/schemas/atsapbx.v1.FlowGraph'
       title: Flow
       additionalProperties: false
     atsapbx.v1.FlowConfig:
@@ -4561,6 +4576,12 @@ components:
           title: invalid_extension_id
       title: FlowConfig
       additionalProperties: false
+      description: |-
+        FlowConfig is the v1 (single-level) flow request. Deprecated: a flow is
+         a graph (FlowGraph, pbx-ivr-flow-graph design D1). A v1 config is still
+         accepted for one release and translated into the graph a stored v1
+         revision converts to (design D5); responses answer it only for
+         revisions stored with their v1 form.
     atsapbx.v1.FlowConfig.MenuEntry:
       type: object
       properties:
@@ -4572,6 +4593,170 @@ components:
           title: value
       title: MenuEntry
       additionalProperties: false
+    atsapbx.v1.FlowDestination:
+      type: object
+      properties:
+        kind:
+          type: string
+          title: kind
+        ref:
+          type: string
+          title: ref
+      title: FlowDestination
+      additionalProperties: false
+      description: |-
+        FlowDestination is where a goto node hands the call off (design D2).
+         kind is one of: extension, flow, external, hangup. The reserved kinds
+         (queue, ring_group, voicemail, voicemail_main, conference, park_lot,
+         ai_agent) are refused as not yet available. ref is the extension or
+         flow id, or the E.164 number for external; empty for hangup.
+    atsapbx.v1.FlowGotoNode:
+      type: object
+      properties:
+        destination:
+          title: destination
+          $ref: '#/components/schemas/atsapbx.v1.FlowDestination'
+      title: FlowGotoNode
+      additionalProperties: false
+      description: FlowGotoNode ends the flow by handing the call to a destination.
+    atsapbx.v1.FlowGraph:
+      type: object
+      properties:
+        entry:
+          type: string
+          title: entry
+        nodes:
+          type: object
+          title: nodes
+          additionalProperties:
+            title: value
+            $ref: '#/components/schemas/atsapbx.v1.FlowNode'
+      title: FlowGraph
+      additionalProperties: false
+      description: |-
+        FlowGraph is a flow revision: the entry node and every node by id
+         (design D1). A publish is refused, naming the node, when the graph is
+         not valid (design D6).
+    atsapbx.v1.FlowGraph.NodesEntry:
+      type: object
+      properties:
+        key:
+          type: string
+          title: key
+        value:
+          title: value
+          $ref: '#/components/schemas/atsapbx.v1.FlowNode'
+      title: NodesEntry
+      additionalProperties: false
+    atsapbx.v1.FlowHangupNode:
+      type: object
+      properties:
+        reason:
+          type: string
+          title: reason
+      title: FlowHangupNode
+      additionalProperties: false
+      description: FlowHangupNode ends the call; reason is a short snake_case code.
+    atsapbx.v1.FlowMenuNode:
+      type: object
+      properties:
+        prompt:
+          type: string
+          title: prompt
+        timeoutSeconds:
+          type: integer
+          title: timeout_seconds
+          format: int32
+        retries:
+          type: integer
+          title: retries
+          format: int32
+        options:
+          type: object
+          title: options
+          additionalProperties:
+            type: string
+            title: value
+          description: Key -> node id.
+        directDial:
+          type: boolean
+          title: direct_dial
+        noInput:
+          type: string
+          title: no_input
+        invalid:
+          type: string
+          title: invalid
+      title: FlowMenuNode
+      additionalProperties: false
+      description: |-
+        FlowMenuNode plays a prompt and branches on a key (0-9, * or #).
+         timeout_seconds is 1-60 and retries 0-5. no_input and invalid are
+         optional: without them the call ends with a stated reason.
+    atsapbx.v1.FlowMenuNode.OptionsEntry:
+      type: object
+      properties:
+        key:
+          type: string
+          title: key
+        value:
+          type: string
+          title: value
+      title: OptionsEntry
+      additionalProperties: false
+    atsapbx.v1.FlowNode:
+      type: object
+      oneOf:
+        - properties:
+            goto:
+              title: goto
+              $ref: '#/components/schemas/atsapbx.v1.FlowGotoNode'
+          title: goto
+          required:
+            - goto
+        - properties:
+            hangup:
+              title: hangup
+              $ref: '#/components/schemas/atsapbx.v1.FlowHangupNode'
+          title: hangup
+          required:
+            - hangup
+        - properties:
+            menu:
+              title: menu
+              $ref: '#/components/schemas/atsapbx.v1.FlowMenuNode'
+          title: menu
+          required:
+            - menu
+        - properties:
+            play:
+              title: play
+              $ref: '#/components/schemas/atsapbx.v1.FlowPlayNode'
+          title: play
+          required:
+            - play
+        - properties:
+            schedule:
+              title: schedule
+              $ref: '#/components/schemas/atsapbx.v1.FlowScheduleNode'
+          title: schedule
+          required:
+            - schedule
+      title: FlowNode
+      additionalProperties: false
+      description: 'FlowNode is one step of a flow: exactly one of the five kinds.'
+    atsapbx.v1.FlowPlayNode:
+      type: object
+      properties:
+        prompt:
+          type: string
+          title: prompt
+        next:
+          type: string
+          title: next
+      title: FlowPlayNode
+      additionalProperties: false
+      description: FlowPlayNode plays a prompt, then moves to next.
     atsapbx.v1.FlowResponse:
       type: object
       properties:
@@ -4580,6 +4765,26 @@ components:
           $ref: '#/components/schemas/atsapbx.v1.Flow'
       title: FlowResponse
       additionalProperties: false
+    atsapbx.v1.FlowScheduleNode:
+      type: object
+      properties:
+        scheduleId:
+          type: string
+          title: schedule_id
+        open:
+          type: string
+          title: open
+        closed:
+          type: string
+          title: closed
+        holiday:
+          type: string
+          title: holiday
+      title: FlowScheduleNode
+      additionalProperties: false
+      description: |-
+        FlowScheduleNode branches on a stored schedule. holiday is optional and
+         falls back to closed.
     atsapbx.v1.FlowVersion:
       type: object
       properties:
@@ -4589,6 +4794,10 @@ components:
           format: int32
         config:
           title: config
+          description: |-
+            Deprecated: read graph. Set only for a revision stored with its v1
+             form (a v1 row, or a revision published from a v1 config); unset for a graph revision.
+          deprecated: true
           $ref: '#/components/schemas/atsapbx.v1.FlowConfig'
         publishedAt:
           title: published_at
@@ -4596,6 +4805,9 @@ components:
         publishedBy:
           type: string
           title: published_by
+        graph:
+          title: graph
+          $ref: '#/components/schemas/atsapbx.v1.FlowGraph'
       title: FlowVersion
       additionalProperties: false
     atsapbx.v1.GetEmergencyProfileRequest:
@@ -5072,9 +5284,17 @@ components:
           title: flow_id
         config:
           title: config
+          deprecated: true
           $ref: '#/components/schemas/atsapbx.v1.FlowConfig'
+        graph:
+          title: graph
+          $ref: '#/components/schemas/atsapbx.v1.FlowGraph'
       title: PublishFlowRequest
       additionalProperties: false
+      description: |-
+        PublishFlowRequest appends a revision and makes it active: graph, or
+         the deprecated v1 config, which is translated into its graph. Exactly
+         one is set.
     atsapbx.v1.RegenerateSecretRequest:
       type: object
       properties:

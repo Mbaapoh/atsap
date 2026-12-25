@@ -5,7 +5,6 @@ package application_test
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"testing"
 	"time"
 
@@ -260,24 +259,20 @@ func TestResolveInbound_StoredScheduleAnsweredAtCallTime(t *testing.T) {
 
 func ptrExt(id shareddomain.ExtensionID) *shareddomain.ExtensionID { return &id }
 
-// publishGraph stores a v2 revision whose schedule node names scheduleID
-// and makes it active. Graph publishes through the use case arrive with
-// task 3.3; the test writes the row the store would.
+// publishGraph publishes, through PublishFlow, a graph whose schedule node
+// names scheduleID, with each branch hanging up with its own reason.
 func publishGraph(t *testing.T, h *scheduleHarness, flowID shareddomain.FlowID, scheduleID string) {
 	t.Helper()
-	graph := fmt.Sprintf(`{"schema_version":2,"entry":"hours","nodes":{
-		"hours":{"kind":"schedule","schedule":{"schedule_id":%q,"open":"open","closed":"closed","holiday":"holiday"}},
-		"open":{"kind":"hangup","hangup":{"reason":"open_branch"}},
-		"closed":{"kind":"hangup","hangup":{"reason":"closed_branch"}},
-		"holiday":{"kind":"hangup","hangup":{"reason":"holiday_branch"}}}}`, scheduleID)
-	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions (tenant_id, flow_id, version, business_start_minute, business_end_minute, schema_version, graph, published_by)
-			VALUES ($1, $2, 2, 0, 0, 2, $3::jsonb, $4)`, h.tenant.String(), flowID.String(), graph, uuid.New()); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `UPDATE ivr_flows SET active_version=2 WHERE id=$1`, flowID.String())
-		return err
-	}))
+	hangup := func(reason string) domain.Node {
+		return domain.Node{Kind: domain.NodeHangup, Hangup: &domain.HangupNode{Reason: reason}}
+	}
+	_, err := h.svc.PublishFlow(h.ctx, h.tenant, flowID, domain.FlowGraph{SchemaVersion: 2, Entry: "hours", Nodes: map[domain.NodeID]domain.Node{
+		"hours":   {Kind: domain.NodeSchedule, Schedule: &domain.ScheduleNode{ScheduleID: scheduleID, Open: "open", Closed: "closed", Holiday: "holiday"}},
+		"open":    hangup("open_branch"),
+		"closed":  hangup("closed_branch"),
+		"holiday": hangup("holiday_branch"),
+	}}, nil)
+	require.NoError(t, err)
 }
 
 // auditRow is one ivr_schedule audit entry with its decoded states.

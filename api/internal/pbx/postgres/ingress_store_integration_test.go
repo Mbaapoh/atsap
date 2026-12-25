@@ -101,7 +101,7 @@ func TestIngressStore_AttributesAFlowNumber(t *testing.T) {
 		flow := pbxdomain.Flow{ID: shareddomain.NewFlowID(), TenantID: tenant, Number: pbxdomain.NormalizeFlowNumber(number),
 			Name: "Main", ActiveVersion: 1, CreatedAt: now, UpdatedAt: now}
 		v1 := pbxdomain.FlowVersion{FlowID: flow.ID, Version: 1, PublishedAt: now, PublishedBy: principal,
-			Config: pbxdomain.FlowConfig{OpenExtensionID: &open}}
+			Graph: mustGraph(t, pbxdomain.FlowConfig{OpenExtensionID: &open})}
 		require.NoError(t, h.run(tenant, func(ctx context.Context, tx pgx.Tx) error { return flows.Create(ctx, tx, tenant, flow, v1) }))
 	}
 	createFlow(h.tenantA, "+442071240001", extA.ID)

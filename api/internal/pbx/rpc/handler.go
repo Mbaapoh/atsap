@@ -20,6 +20,7 @@ package rpc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -189,11 +190,16 @@ func (h *PbxHandler) CreateFlow(ctx context.Context, req *connect.Request[atsapb
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := flowConfigFromProto(req.Msg.GetConfig())
-	if err != nil {
+	cmd := ports.CreateFlowCommand{TenantID: tenantID, Number: req.Msg.GetNumber(), Name: req.Msg.GetName()}
+	if req.Msg.GetConfig() != nil {
+		if cmd.Config, err = flowConfigFromProto(req.Msg.GetConfig()); err != nil {
+			return nil, err
+		}
+	}
+	if cmd.Graph, err = publishedGraph(req.Msg.GetGraph(), req.Msg.GetConfig()); err != nil {
 		return nil, err
 	}
-	view, err := h.svc.CreateFlow(ctx, ports.CreateFlowCommand{TenantID: tenantID, Number: req.Msg.GetNumber(), Name: req.Msg.GetName(), Config: cfg})
+	view, err := h.svc.CreateFlow(ctx, cmd)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -233,11 +239,21 @@ func (h *PbxHandler) PublishFlow(ctx context.Context, req *connect.Request[atsap
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := flowConfigFromProto(req.Msg.GetConfig())
+	graph, err := publishedGraph(req.Msg.GetGraph(), req.Msg.GetConfig())
 	if err != nil {
 		return nil, err
 	}
-	view, err := h.svc.PublishFlow(ctx, tenantID, id, cfg)
+	// A v1 request's config is stored beside its graph so it round-trips
+	// until the console publishes graphs (design D5, task 3.4).
+	var v1 *domain.FlowConfig
+	if req.Msg.GetConfig() != nil {
+		c, err := flowConfigFromProto(req.Msg.GetConfig())
+		if err != nil {
+			return nil, err
+		}
+		v1 = &c
+	}
+	view, err := h.svc.PublishFlow(ctx, tenantID, id, graph, v1)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -278,7 +294,8 @@ func (h *PbxHandler) ListFlowVersions(ctx context.Context, req *connect.Request[
 	}
 	out := make([]*atsapbxv1.FlowVersion, 0, len(versions))
 	for _, v := range versions {
-		out = append(out, &atsapbxv1.FlowVersion{Version: wire.Int32(int64(v.Version)), Config: flowConfigToProto(v.Config), PublishedAt: timestamppb.New(v.PublishedAt), PublishedBy: v.PublishedBy.String()})
+		out = append(out, &atsapbxv1.FlowVersion{Version: wire.Int32(int64(v.Version)), Config: flowConfigToProto(v.Config),
+			Graph: flowGraphToProto(v.Graph), PublishedAt: timestamppb.New(v.PublishedAt), PublishedBy: v.PublishedBy.String()})
 	}
 	return connect.NewResponse(&atsapbxv1.ListFlowVersionsResponse{Versions: out}), nil
 }
@@ -377,7 +394,12 @@ func flowConfigFromProto(c *atsapbxv1.FlowConfig) (domain.FlowConfig, error) {
 	return out, nil
 }
 
+// flowConfigToProto answers a revision's deprecated v1 form, or nil for a
+// graph revision, which has none.
 func flowConfigToProto(c domain.FlowConfig) *atsapbxv1.FlowConfig {
+	if !c.IsSet() {
+		return nil
+	}
 	out := &atsapbxv1.FlowConfig{BusinessStartMinute: wire.Int32(int64(c.BusinessStartMinute)), BusinessEndMinute: wire.Int32(int64(c.BusinessEndMinute)),
 		Prompt: c.Prompt, Menu: map[string]string{}, MenuTimeoutSeconds: wire.Int32(int64(c.MenuTimeoutSeconds))}
 	for digit, ext := range c.Menu {
@@ -399,7 +421,9 @@ func flowConfigToProto(c domain.FlowConfig) *atsapbxv1.FlowConfig {
 }
 
 func toProtoFlow(v ports.FlowView) *atsapbxv1.Flow {
-	return &atsapbxv1.Flow{FlowId: v.ID.String(), Number: v.Number, Name: v.Name, ActiveVersion: wire.Int32(int64(v.ActiveVersion)), Config: flowConfigToProto(v.Config)}
+	return &atsapbxv1.Flow{FlowId: v.ID.String(), Number: v.Number, Name: v.Name, ActiveVersion: wire.Int32(int64(v.ActiveVersion)),
+		Config: flowConfigToProto(v.Config),
+		Graph:  flowGraphToProto(v.Graph)}
 }
 
 func (h *PbxHandler) AssignExtension(ctx context.Context, req *connect.Request[atsapbxv1.AssignExtensionRequest]) (*connect.Response[atsapbxv1.AssignExtensionResponse], error) {
@@ -598,6 +622,13 @@ func mapErr(err error) error {
 	case errors.Is(err, ports.ErrNotLicensed):
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New("no licence is applied: apply one before adding extensions"))
 	case errors.Is(err, ports.ErrInvalidInput):
+		// A flow refusal names the publishing tenant's own node and its
+		// cause (design D6); it never names another tenant's object, so it
+		// is passed through in one canonical form.
+		var ge *domain.GraphError
+		if errors.As(err, &ge) {
+			return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%w: %w", ports.ErrInvalidInput, ge))
+		}
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("invalid extension"))
 	default:
 		// Deliberately does not wrap err: an internal failure's text can

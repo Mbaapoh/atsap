@@ -514,7 +514,7 @@ func TestInboundFlow_RoutesOpenClosedAndHoliday(t *testing.T) {
 
 	// A published menu turns the open branch into an IVR decision; no
 	// destination is rung until a digit arrives.
-	_, err = h.svc.PublishFlow(h.ctx, h.tenant, mustFlowID(t, h, "4420"), domain.FlowConfig{
+	_, err = publishV1(h.ctx, t, h.svc, h.tenant, mustFlowID(t, h, "4420"), domain.FlowConfig{
 		OpenExtensionID: &open.Extension.ID, ClosedExtensionID: &closed.Extension.ID,
 		BusinessStartMinute: 0, BusinessEndMinute: 0, Prompt: "sound:welcome",
 		Menu:               map[string]shareddomain.ExtensionID{"1": open.Extension.ID, "2": closed.Extension.ID},
@@ -546,7 +546,7 @@ func TestInboundFlow_RoutesOpenClosedAndHoliday(t *testing.T) {
 	now := time.Now().UTC()
 	start := (now.Hour()*60 + now.Minute() + 1) % (24 * 60)
 	end := (now.Hour()*60 + now.Minute() + 2) % (24 * 60)
-	_, err = h.svc.PublishFlow(h.ctx, h.tenant, mustFlowID(t, h, "4420"), domain.FlowConfig{
+	_, err = publishV1(h.ctx, t, h.svc, h.tenant, mustFlowID(t, h, "4420"), domain.FlowConfig{
 		OpenExtensionID: &open.Extension.ID, ClosedExtensionID: &closed.Extension.ID,
 		BusinessStartMinute: start, BusinessEndMinute: end,
 	})

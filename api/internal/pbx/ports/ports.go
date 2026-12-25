@@ -320,13 +320,17 @@ type Spend struct {
 	MonthMicros int64
 }
 
-// FlowView is one IVR flow with its active configuration.
+// FlowView is one IVR flow with its active revision. Graph is the
+// revision as a v2 graph (design D5); Config is its v1 form, set only for
+// a revision stored with v1 columns: a v1 row, or a revision published
+// from a deprecated v1 request (deprecated on the wire).
 type FlowView struct {
 	ID            shareddomain.FlowID
 	Number        string
 	Name          string
 	ActiveVersion int
 	Config        domain.FlowConfig
+	Graph         domain.FlowGraph
 }
 
 // FlowVersionView is one published revision, with its v2 graph (design D5).
@@ -338,12 +342,16 @@ type FlowVersionView struct {
 	PublishedBy shareddomain.PrincipalID
 }
 
-// CreateFlowCommand supplies the first published revision.
+// CreateFlowCommand supplies the first published revision: Graph, or
+// when Graph has no nodes, the v1 Config converted to its graph (design
+// D5). A set Config (the request was v1) is stored alongside the graph
+// so it round-trips.
 type CreateFlowCommand struct {
 	TenantID shareddomain.TenantID
 	Number   string
 	Name     string
 	Config   domain.FlowConfig
+	Graph    domain.FlowGraph
 }
 
 // FlowStore persists IVR flows, revisions and holidays.
@@ -355,7 +363,10 @@ type FlowStore interface {
 	// revision a call in progress is pinned to (design D3).
 	Revision(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, flowID shareddomain.FlowID, version int) (domain.FlowVersion, error)
 	List(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID) ([]FlowView, error)
-	Publish(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID, config domain.FlowConfig, by shareddomain.PrincipalID, at time.Time) (int, error)
+	// Publish appends a revision with graph. v1, when the request came as a
+	// deprecated v1 config, is stored alongside it so the config
+	// round-trips (design D5); nil stores a graph-only revision.
+	Publish(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID, graph domain.FlowGraph, v1 *domain.FlowConfig, by shareddomain.PrincipalID, at time.Time) (int, error)
 	Rollback(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID, version int) error
 	Versions(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID) ([]FlowVersionView, error)
 	Delete(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID) error
@@ -507,7 +518,9 @@ type ConfigService interface {
 	CreateFlow(ctx context.Context, cmd CreateFlowCommand) (FlowView, error)
 	GetFlow(ctx context.Context, tenantID shareddomain.TenantID, id shareddomain.FlowID) (FlowView, error)
 	ListFlows(ctx context.Context, tenantID shareddomain.TenantID) ([]FlowView, error)
-	PublishFlow(ctx context.Context, tenantID shareddomain.TenantID, id shareddomain.FlowID, config domain.FlowConfig) (FlowView, error)
+	// PublishFlow publishes graph; v1 is the deprecated v1 request it was
+	// translated from, or nil for a graph request (design D5).
+	PublishFlow(ctx context.Context, tenantID shareddomain.TenantID, id shareddomain.FlowID, graph domain.FlowGraph, v1 *domain.FlowConfig) (FlowView, error)
 	RollbackFlow(ctx context.Context, tenantID shareddomain.TenantID, id shareddomain.FlowID, version int) (FlowView, error)
 	DeleteFlow(ctx context.Context, tenantID shareddomain.TenantID, id shareddomain.FlowID) error
 	ListFlowVersions(ctx context.Context, tenantID shareddomain.TenantID, id shareddomain.FlowID) ([]FlowVersionView, error)
