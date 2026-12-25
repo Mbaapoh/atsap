@@ -31,10 +31,10 @@ import (
 )
 
 const (
-	appURL     = "http://localhost:8080"
-	mailpitURL = "http://localhost:8025"
-	dbURL      = "postgres://atsapbx_app:devpassword123@127.0.0.1:15432/atsapbx_test?sslmode=disable"
-	refreshCk  = "atsa_refresh"
+	appURL       = "http://localhost:8080"
+	mailpitURL   = "http://localhost:8025"
+	defaultDBURL = "postgres://atsapbx_app:devpassword123@127.0.0.1:15432/atsapbx_test?sslmode=disable"
+	refreshCk    = "atsa_refresh"
 )
 
 // world is the suite's fixture: two tenants, a platform operator, and the

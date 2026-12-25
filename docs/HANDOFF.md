@@ -118,6 +118,24 @@ media over ARI) should be scheduled before R1.0. Ask the owner when.
 
 ## 2. What was done this week
 
+### 2026-12-26 — a taken number is named (`flow-number-refusal`, F-A create half)
+
+- **Done** (3/3, archive pending): `CreateFlow` and `CreateInboundNumber`
+  refuse a number the tenant already uses with `ALREADY_EXISTS` and a
+  `NumberTaken` detail (`number`, `used_by_kind`); Add flow and Add inbound
+  number show it on the Number field. Never names another tenant's data.
+- **Proof:** lint 0, Go U, full I on `atsapbx_test`, full Go e2e, console C
+  (681), B (65), R (43), console UAT (3), `make quality`, `make secrets`,
+  a rig walk. Results in the change's `coverage.md`.
+- **Rig trap found:** commit 5b5f014 pointed the three Go e2e DB defaults
+  at `atsapbx_test`, but the e2e tests must use the database the rig app
+  serves, so the full e2e failed ("relation tenants does not exist"). Fixed
+  test-only: set `E2E_DATABASE_URL` (live rig URL) for the Go e2e run
+  (`dburl_test.go` in each e2e package; the default stays `atsapbx_test`).
+- `console/e2e/telephony.rig.spec.ts` (A4) expected the old inbound
+  duplicate text; it now expects the field message.
+- **Still open:** F-A publish half (a missing prompt is not named).
+
 ### 2026-12-25 — IVR flow graph (D-91)
 
 `pbx-ivr-flow-graph` (25/25; archived 2026-12-25). Typed destinations
@@ -451,7 +469,7 @@ Run from the repo root; `mise` pins the toolchain (`.mise.toml`, `console/mise.t
 | Lint | `mise exec -- make lint` | golangci-lint, must be **0 issues** (gocognit ≤ 30, goimports) |
 | Go unit | `mise exec -- make test` | Plain `make test` may pick up a Go without `covdata` |
 | Go integration | `cd api && DATABASE_URL=postgres://atsapbx_app:devpassword123@localhost:15432/atsapbx_test?sslmode=disable ENGINE_DATABASE_URL=postgres://asterisk_engine:devpassword123@localhost:15432/atsapbx_test?sslmode=disable mise exec -- go test -tags integration -count=1 -p 1 ./...` | **Always on `atsapbx_test`**. Without these variables it migrates the rig's live database down and wipes the owner's data |
-| Go e2e | `mise exec -- make rig-restore` then `cd api && mise exec -- go test -tags e2e -count=1 -p 1 ./...` | Against the running rig app. Some tests need UDP 5070/5071 (see §6) |
+| Go e2e | `mise exec -- make rig-restore` then `cd api && E2E_DATABASE_URL=postgres://atsapbx_app:devpassword123@localhost:15432/atsapbx?sslmode=disable mise exec -- go test -tags e2e -count=1 -p 1 ./...` | Against the running rig app, so it reads the rig's own database: `E2E_DATABASE_URL` is required (test files may not name the live DB; `TestNoLiveDatabaseURLInTests` enforces it, so without it the e2e tests default to `atsapbx_test` and fail with "relation tenants does not exist"). Some tests need UDP 5070/5071 (see §6) |
 | Phone UATs | `make uat-auto`, `make uat-placement`, `make uat-inbound` (each after `make rig-restore`) | Real baresip phones, media both ways |
 | Console, all | `mise exec -- make console-check` | Component (vitest), browser e2e (Playwright), rig integration, UAT, audit |
 | Quality gate | `mise exec -- make quality` | lint, unit coverage floors, console tests, SCA (OSV and govulncheck), gitleaks, npm audit |

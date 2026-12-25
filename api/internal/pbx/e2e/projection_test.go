@@ -60,7 +60,7 @@ const (
 	sipServer = "127.0.0.1:5060"
 	localIP   = "127.0.0.1"
 
-	dbURL = "postgres://atsapbx_app:devpassword123@localhost:15432/atsapbx_test?sslmode=disable"
+	defaultDBURL = "postgres://atsapbx_app:devpassword123@localhost:15432/atsapbx_test?sslmode=disable"
 
 	// fixturePassword and fixtureHash are a synthetic dev-rig operator
 	// (D-39: no real credential, no PII). The hash is this repository's
