@@ -3,7 +3,7 @@ import { errorDetail } from "../../api/testing";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
-import { FlowInUseSchema } from "../../api/gen/atsapbx/v1/pbx_pb";
+import { FlowInUseSchema, NumberTakenSchema } from "../../api/gen/atsapbx/v1/pbx_pb";
 import { routes } from "../../app/routes";
 import { server } from "../../test/msw";
 import { renderApp, signedIn, tenantA } from "../../test/session";
@@ -1095,5 +1095,52 @@ describe("flow dialog waits for the extension directory", () => {
     expect(await screen.findByText("Extensions could not be loaded")).toBeInTheDocument();
     expect(within(row).getByRole("button", { name: "Publish…" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Add flow" })).toBeDisabled();
+  });
+});
+
+describe("a taken number on create", () => {
+  const taken = (usedByKind: string) => () =>
+    HttpResponse.json(
+      { code: "already_exists", message: "number is already in use", details: [errorDetail(NumberTakenSchema, { number: "4420", usedByKind })] },
+      { status: 409 },
+    );
+
+  async function submitDuplicate(create: () => Response) {
+    listing({ create });
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const dialogEl = await openAdd(user);
+    const dialog = within(dialogEl);
+    await user.type(dialog.getByLabelText("DID number"), "4420");
+    await user.type(dialog.getByLabelText("Name"), "Second line");
+    await user.selectOptions(within(branch(dialogEl, "Start")).getByLabelText("Then"), "Hang up");
+    await user.click(dialog.getByRole("button", { name: "Create flow" }));
+    return dialog;
+  }
+
+  it.each([
+    ["flow", "That number is already used by a call flow."],
+    ["inbound_number", "That number is already used by an inbound number."],
+  ])("names what uses it (%s) on the Number field", async (kind, text) => {
+    const dialog = await submitDuplicate(taken(kind));
+    const field = dialog.getByLabelText("DID number");
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveAccessibleDescription(text);
+    expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("number is already in use");
+    expect(field).toHaveValue("4420");
+    expect(dialog.getByLabelText("Name")).toHaveValue("Second line");
+
+    // Editing the number clears the refusal.
+    await userEvent.setup().type(field, "1");
+    expect(field).not.toHaveAttribute("aria-invalid", "true");
+    expect(field).not.toHaveAccessibleDescription(text);
+  });
+
+  it("falls back to generic copy when the refusal carries no detail", async () => {
+    const dialog = await submitDuplicate(() => HttpResponse.json({ code: "already_exists", message: "number is already in use" }, { status: 409 }));
+    expect(await dialog.findByRole("alert")).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("number is already in use");
   });
 });

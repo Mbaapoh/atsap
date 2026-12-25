@@ -1,4 +1,5 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { toApiError } from "../../api/errors";
 import { Alert } from "../../components/Alert";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -6,7 +7,7 @@ import { Modal } from "../../components/Modal";
 import { TextField } from "../../components/TextField";
 import { useToast } from "../../components/Toast";
 import type { ExtensionEntry } from "../extensions/adapter";
-import { useInboundChanges, type InboundRow } from "./adapter";
+import { NumberTaken, useInboundChanges, type InboundRow } from "./adapter";
 
 // INBOUND_NUMBER is the server's rule (pbx/domain ValidateDestination):
 // digits, an optional leading + that is not stored, at most 32 digits.
@@ -48,7 +49,7 @@ function AssignNumberForm({ open, extensions, onClose }: AssignNumberDialogProps
   const [error, setError] = useState<string | undefined>();
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
+  const numberRef = useRef<HTMLInputElement>(null);
 
   async function onSubmit(ev: FormEvent) {
     ev.preventDefault();
@@ -65,7 +66,10 @@ function AssignNumberForm({ open, extensions, onClose }: AssignNumberDialogProps
       toast.show(`${n} now rings ${extensionLabel(extensions.find((e) => e.id === extensionId))}.`);
       onClose();
     } catch (err) {
-      if (toApiError(err).kind === "exists") setError("This number is already assigned in this tenant. Remove it first to move it.");
+      if (err instanceof NumberTaken) {
+        flushSync(() => setError(err.fieldText));
+        numberRef.current?.focus();
+      } else if (toApiError(err).kind === "exists") setError("This number is already assigned in this tenant. Remove it first to move it.");
       else setFailure(failureText(err));
     } finally {
       setBusy(false);
@@ -87,8 +91,9 @@ function AssignNumberForm({ open, extensions, onClose }: AssignNumberDialogProps
             spellCheck={false}
             hint="The public number your carrier sends calls to. A leading + is optional and not stored."
             value={number}
-            onChange={(e) => setNumber(e.target.value)}
+            onChange={(e) => { setNumber(e.target.value); setError(undefined); }}
             error={error}
+            inputRef={numberRef}
             required
           />
           <div className="field">

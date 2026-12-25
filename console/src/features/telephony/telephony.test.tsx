@@ -2,10 +2,11 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
+import { errorDetail } from "../../api/testing";
 import { routes } from "../../app/routes";
 import { EMERGENCY_URL, INBOUND_URL, OVERVIEW_URLS, server } from "../../test/msw";
 import { renderApp, signedIn, tenantA } from "../../test/session";
-import { TrunkHealth } from "../../api/gen/atsapbx/v1/pbx_pb";
+import { NumberTakenSchema, TrunkHealth } from "../../api/gen/atsapbx/v1/pbx_pb";
 import { healthRefreshMs } from "./adapter";
 import { checkedAt } from "./copy";
 
@@ -395,6 +396,35 @@ describe("inbound numbers", () => {
     await user.click(dialog.getByRole("button", { name: "Assign number" }));
     expect(await dialog.findByText("This number is already assigned in this tenant. Remove it first to move it.")).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("inbound number taken");
+  });
+
+  it.each([
+    ["flow", "That number is already used by a call flow."],
+    ["inbound_number", "That number is already used by an inbound number."],
+  ])("a number taken by %s is named on the Number field", async (kind, text) => {
+    server.use(...inbound(), http.post(api("CreateInboundNumber"), () => HttpResponse.json({
+      code: "already_exists", message: "number is already in use",
+      details: [errorDetail(NumberTakenSchema, { number: "237222000111", usedByKind: kind })],
+    }, { status: 409 })));
+    const user = userEvent.setup();
+    renderApp(routes, "/trunks");
+    await screen.findByRole("table", { name: "Inbound numbers of this tenant" });
+    await user.click(await screen.findByRole("button", { name: "Assign number" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByLabelText("Number"), "237222000111");
+    await user.click(dialog.getByRole("button", { name: "Assign number" }));
+    const field = dialog.getByLabelText("Number");
+    expect(await dialog.findByText(text)).toBeInTheDocument();
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveAccessibleDescription(new RegExp(text));
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("237222000111");
+    expect(document.body.textContent).not.toContain("number is already in use");
+
+    // Editing the number clears the refusal.
+    await user.type(field, "2");
+    expect(dialog.queryByText(text)).not.toBeInTheDocument();
+    expect(field).not.toHaveAttribute("aria-invalid", "true");
   });
 
   it("removal is confirmed and names the extension that stops ringing", async () => {

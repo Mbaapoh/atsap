@@ -12,7 +12,10 @@ import {
   RollbackFlowRequestSchema,
   type FlowGraph,
 } from "../../api/gen/atsapbx/v1/pbx_pb";
+import { numberTaken, NumberTaken } from "../../api/numberTaken";
 import { useSession } from "../auth/adapter";
+
+export { NumberTaken };
 
 // GraphInit is a flow graph as the editor sends it.
 export type GraphInit = MessageInitShape<typeof FlowGraphSchema>;
@@ -98,7 +101,7 @@ async function sendGraph(call: () => Promise<unknown>): Promise<void> {
   try {
     await call();
   } catch (err) {
-    throw flowRefusal(err) ?? toApiError(err);
+    throw flowRefusal(err) ?? numberTaken(err) ?? toApiError(err);
   }
 }
 
@@ -127,7 +130,7 @@ export function useFlowChanges() {
   const tenantId = useSession().access?.tenantId ?? "";
   const queryClient = useQueryClient();
   const refetch = () => queryClient.invalidateQueries({ queryKey: ["flows", tenantId] });
-  const create = useMutation<void, ApiError | FlowRefusal, FlowInput>({
+  const create = useMutation<void, ApiError | FlowRefusal | NumberTaken, FlowInput>({
     mutationFn: (input) =>
       sendGraph(() => pbx.createFlow(createMessage(CreateFlowRequestSchema, {
         tenantId, number: input.number, name: input.name, graph: createMessage(FlowGraphSchema, input.graph),

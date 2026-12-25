@@ -1,5 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/test";
+import { NumberTakenSchema } from "../src/api/gen/atsapbx/v1/pbx_pb";
+import { errorDetail } from "../src/api/testing";
 import { mockSession } from "./support/session";
 
 // The Call flows tree editor on mocked transport (pbx-ivr-flow-graph task
@@ -353,6 +355,28 @@ test("call flows: a refused create is announced inside the Add dialog", async ({
   await expect(alert).toBeFocused();
   await expect(add.getByLabel("DID number")).toHaveValue("4420");
   await expect(add.getByLabel("Name")).toHaveValue("Second line");
+});
+
+// flow-number-refusal 1.2 (B): a taken number is named on its field.
+test("call flows: a taken number is named on the field", async ({ page }) => {
+  const { created } = await mockFlows(page, [mainLine()], {
+    create: { code: "already_exists", message: "number is already in use", details: [errorDetail(NumberTakenSchema, { number: "4420", usedByKind: "inbound_number" })] },
+  });
+  await page.goto("/flows");
+  await expect(row(page, "4420")).toBeVisible();
+  await page.getByRole("button", { name: "Add flow" }).click();
+  const add = page.getByRole("dialog", { name: "Add a call flow" });
+  await add.getByLabel("DID number").fill("4420");
+  await add.getByLabel("Name").fill("Second line");
+  await branch(add, "Start").getByLabel("Then", { exact: true }).selectOption({ label: "Hang up" });
+  await add.getByRole("button", { name: "Create flow" }).click();
+  await expect.poll(() => created.length).toBe(1);
+  const field = add.getByLabel("DID number");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect(field).toHaveAccessibleDescription("That number is already used by an inbound number.");
+  await expect(add.getByRole("alert")).toHaveCount(0);
+  await expect(field).toHaveValue("4420");
 });
 
 // console-review-fixes slice 2 (R7): pbx-core/call-flows "Call flows are

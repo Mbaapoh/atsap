@@ -1,6 +1,9 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApiClients } from "../../api/ApiProvider";
-import { callApi, type ApiError } from "../../api/errors";
+import { callApi, toApiError, type ApiError } from "../../api/errors";
+import { numberTaken, NumberTaken } from "../../api/numberTaken";
+
+export { NumberTaken };
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { create as createMessage } from "@bufbuild/protobuf";
 import { TrunkHealth, UpdateOutboundPolicyRequestSchema, type TrunkHealthReason } from "../../api/gen/atsapbx/v1/pbx_pb";
@@ -230,11 +233,14 @@ export function useInboundChanges() {
   const tenantId = useTenantId();
   const queryClient = useQueryClient();
   const refetch = () => queryClient.invalidateQueries({ queryKey: telephonyKeys.inbound(tenantId) });
-  const create = useMutation<void, ApiError, { number: string; extensionId: string }>({
-    mutationFn: (n) =>
-      callApi(async () => {
+  const create = useMutation<void, ApiError | NumberTaken, { number: string; extensionId: string }>({
+    mutationFn: async (n) => {
+      try {
         await pbx.createInboundNumber({ tenantId, number: n.number, extensionId: n.extensionId });
-      }),
+      } catch (err) {
+        throw numberTaken(err) ?? toApiError(err);
+      }
+    },
     onSuccess: refetch,
   });
   const remove = useMutation<void, ApiError, string>({

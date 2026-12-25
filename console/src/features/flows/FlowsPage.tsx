@@ -10,7 +10,7 @@ import { useToast } from "../../components/Toast";
 import { usePermissions } from "../auth/permissions";
 import { useExtensionDirectory } from "../extensions/adapter";
 import { useSchedules } from "../schedules/adapter";
-import { FlowInUse, FlowRefusal, useFlowChanges, useFlows, useFlowVersions, useHolidayChanges, useHolidays, type Flow, type FlowInput, type GraphInit } from "./adapter";
+import { FlowInUse, FlowRefusal, NumberTaken, useFlowChanges, useFlows, useFlowVersions, useHolidayChanges, useHolidays, type Flow, type FlowInput, type GraphInit } from "./adapter";
 import { FlowEditor, type Named } from "./FlowEditor";
 import { draftFromWire, draftToWire, localProblem, serverProblem, type Draft, type Problem } from "./graph";
 
@@ -201,6 +201,9 @@ function FlowDialog({ open, flow, extensions, flows, schedules, busy, onClose, o
   // node) or, when the server names no node, the dialog's alert.
   const [problem, setProblem] = useState<Problem | null>(null);
   const [alert, setAlert] = useState<string | null>(null);
+  // The server's refusal of the DID number, shown on that field.
+  const [numberError, setNumberError] = useState<string | null>(null);
+  const numberRef = useRef<HTMLInputElement>(null);
 
   // focusField moves focus to the field a refusal names, once it is
   // rendered invalid (CONSOLE-DESIGN "Forms").
@@ -220,11 +223,17 @@ function FlowDialog({ open, flow, extensions, flows, schedules, busy, onClose, o
     if (local) return refuse(local);
     setProblem(null);
     setAlert(null);
+    setNumberError(null);
     const graph = draftToWire(draft, extensions);
     try {
       if (flow) await onPublish(flow, graph);
       else await onCreate({ number, name, graph });
     } catch (err) {
+      if (err instanceof NumberTaken) {
+        flushSync(() => setNumberError(err.fieldText));
+        numberRef.current?.focus();
+        return undefined;
+      }
       const placed = err instanceof FlowRefusal ? serverProblem(draft, err.node, err.reason) : null;
       if (placed) return refuse(placed);
       setAlert(err instanceof FlowRefusal ? new ApiError("invalid").message : toApiError(err).message);
@@ -246,7 +255,7 @@ function FlowDialog({ open, flow, extensions, flows, schedules, busy, onClose, o
         <div className="modal-body">
           {alert ? <Alert tone="danger" title={alert} focusOnMount /> : null}
           {problem?.server ? <div id={alertId}><Alert tone="danger" title={problem.message} /></div> : null}
-          {!flow ? <TextField label="DID number" value={number} onChange={(e) => setNumber(e.target.value)} required /> : <p>DID: <strong>{flow.number}</strong></p>}
+          {!flow ? <TextField label="DID number" value={number} onChange={(e) => { setNumber(e.target.value); setNumberError(null); }} error={numberError} inputRef={numberRef} required /> : <p>DID: <strong>{flow.number}</strong></p>}
           {!flow ? <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} required /> : null}
           <FlowEditor draft={draft} onChange={change} problem={problem} alertId={alertId} onFieldEdit={() => setProblem(null)} extensions={extensions} flows={flows} schedules={schedules} />
         </div>
