@@ -165,6 +165,20 @@ active revision does not block its deletion. Inactive revisions do not
 block; rolling back to one later is refused at activation, because
 activation re-runs validation.
 
+As built (tasks 5.1, 5.2): a delete locks its row `FOR UPDATE`, then
+refuses while any flow's active revision references it (extension, flow
+entered through a hop, schedule); a flow's own revision does not block its
+deletion, and old revisions never block. Publish validation takes
+`FOR KEY SHARE` on every extension, schedule and flow it references, so a
+concurrent delete waits. KEY SHARE, not SHARE: SHARE also conflicts with
+the plain `UPDATE ivr_flows` every publish makes to its own row, so two
+publishes entering each other's flows deadlocked (found in review; test
+`TestPublishFlow_MutualEntriesDoNotDeadlock`). A side effect is that
+publish never blocks a plain edit of a schedule or extension, only its
+deletion, which is what this rule protects. Refusals are
+`FailedPrecondition` with fixed text and a Connect error detail
+(`ExtensionInUse`, `FlowInUse`, `ScheduleInUse`) carrying the flow names.
+
 ## D8. Direct dial and re-prompt
 
 With `direct_dial`, the session collects up to the tenant's extension

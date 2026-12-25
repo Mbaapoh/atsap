@@ -38,6 +38,28 @@ func (s *FlowStore) Create(ctx context.Context, tx pgx.Tx, tenantID shareddomain
 }
 
 func (s *FlowStore) Get(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID) (domain.Flow, domain.FlowVersion, error) {
+	return s.get(ctx, tx, tenantID, id, "")
+}
+
+// GetForUpdate reads the flow and locks its row until tx ends, so a
+// delete's in-use check cannot race a publish entering it
+// (pbx-ivr-flow-graph design D7): a publish holding the key-share lock makes
+// it wait.
+func (s *FlowStore) GetForUpdate(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID) (domain.Flow, domain.FlowVersion, error) {
+	return s.get(ctx, tx, tenantID, id, " FOR UPDATE")
+}
+
+// GetForKeyShare reads the flow and holds a key-share lock on its row
+// until tx ends: publish validation takes it for every flow a revision
+// enters, so a concurrent delete (FOR UPDATE, then DELETE) waits for the
+// publish (design D7). KEY SHARE, not SHARE: the plain UPDATE a publish
+// makes of its own row does not wait on it, so two publishes entering
+// each other cannot deadlock.
+func (s *FlowStore) GetForKeyShare(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID) (domain.Flow, domain.FlowVersion, error) {
+	return s.get(ctx, tx, tenantID, id, " FOR KEY SHARE")
+}
+
+func (s *FlowStore) get(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID, lock string) (domain.Flow, domain.FlowVersion, error) {
 	var (
 		f                   domain.Flow
 		rawID, number, name string
@@ -45,7 +67,7 @@ func (s *FlowStore) Get(ctx context.Context, tx pgx.Tx, tenantID shareddomain.Te
 		created, updated    time.Time
 	)
 	err := tx.QueryRow(ctx, `SELECT id, number, name, active_version, created_at, updated_at
-		FROM ivr_flows WHERE tenant_id=$1 AND id=$2`, tenantID.String(), id.String()).
+		FROM ivr_flows WHERE tenant_id=$1 AND id=$2`+lock, tenantID.String(), id.String()).
 		Scan(&rawID, &number, &name, &active, &created, &updated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return f, domain.FlowVersion{}, ports.ErrNotFound

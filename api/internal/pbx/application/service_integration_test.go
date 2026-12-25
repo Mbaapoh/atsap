@@ -383,7 +383,7 @@ func TestDeleteExtension_RefusedWhileAnActiveRevisionTargetsIt(t *testing.T) {
 
 // pbx-ivr-flow-graph 5.1 (design D7): a delete and a publish naming the
 // same extension serialize on its row. The delete locks it FOR UPDATE
-// before the in-use check; publish validation reads it FOR SHARE. Each
+// before the in-use check; publish validation reads it FOR KEY SHARE. Each
 // subtest holds one side's lock in its own transaction, proves the other
 // side waits on it, then commits: the waiter re-reads and refuses, so no
 // published flow is left ringing a deleted extension.
@@ -391,12 +391,12 @@ func TestExtensionDeleteAndPublish_SerializeOnTheExtensionRow(t *testing.T) {
 	h := newFlowHarness(t)
 	store := pbxpg.NewStore()
 
-	t.Run("a delete waits for a publish holding the share lock, then refuses", func(t *testing.T) {
+	t.Run("a delete waits for a publish holding the key-share lock, then refuses", func(t *testing.T) {
 		ext := h.createExtension(t, "1881")
 		f := h.createFlow(t, "4891")
 		done := make(chan error, 1)
 		require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
-			if _, err := store.GetForShare(ctx, tx, h.tenant, ext.Extension.ID); err != nil {
+			if _, err := store.GetForKeyShare(ctx, tx, h.tenant, ext.Extension.ID); err != nil {
 				return err
 			}
 			// What the publish then writes: an active revision ringing ext.

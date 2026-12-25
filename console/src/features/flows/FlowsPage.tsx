@@ -9,7 +9,7 @@ import { TextField } from "../../components/TextField";
 import { useToast } from "../../components/Toast";
 import { usePermissions } from "../auth/permissions";
 import { useExtensionDirectory } from "../extensions/adapter";
-import { useFlowChanges, useFlows, useFlowVersions, useHolidayChanges, useHolidays, type Flow, type FlowConfig, type FlowInput } from "./adapter";
+import { FlowInUse, useFlowChanges, useFlows, useFlowVersions, useHolidayChanges, useHolidays, type Flow, type FlowConfig, type FlowInput } from "./adapter";
 import { parseMenu } from "./menu";
 
 function clock(minute: number): string {
@@ -20,6 +20,15 @@ function minutes(v: string): number {
   return (h || 0) * 60 + (m || 0);
 }
 const pageDescription = "A DID enters a flow; open/closed destinations follow UTC business hours and holidays.";
+
+// inUseText names the flows that still enter a flow being deleted, so the
+// administrator knows which to change first.
+function inUseText(name: string, flows: readonly string[]): string {
+  if (flows.length === 0) return `Call flow ${name} is still entered by another call flow. Change that flow first, then delete it.`;
+  const which = flows.length === 1 ? "the call flow" : "the call flows";
+  const those = flows.length === 1 ? "that flow" : "those flows";
+  return `Call flow ${name} is still entered by ${which} ${flows.join(", ")}. Change ${those} first, then delete it.`;
+}
 
 // Call flows are offered to administrators only (console-review-fixes design
 // decision 6). Anyone else reaching /flows is told why, and no flow or holiday
@@ -52,10 +61,10 @@ function FlowsAdmin() {
   const [versionsError, setVersionsError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // One failure is shown at a time: the latest one, where it happened.
-  function pageFailure(err: unknown) {
+  function pageFailure(err: unknown, message = toApiError(err).message) {
     setDialogError(null);
     setVersionsError(null);
-    setFailure(toApiError(err).message);
+    setFailure(message);
   }
 
   // The dialog builds its menu text from the extension directory once, when it
@@ -107,7 +116,7 @@ function FlowsAdmin() {
     if (!window.confirm(`Delete call flow ${flow.name}? Its DID stops routing.`)) return;
     setBusy(true);
     try { await remove(flow.id); toast.show(`Call flow ${flow.name} deleted.`); }
-    catch (err) { pageFailure(err); }
+    catch (err) { pageFailure(err, err instanceof FlowInUse ? inUseText(flow.name, err.flows) : undefined); }
     finally { setBusy(false); }
   }
 

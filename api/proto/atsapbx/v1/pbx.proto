@@ -301,6 +301,22 @@ message ExtensionInUse {
   repeated string flow_names = 1;
 }
 
+// FlowInUse is the error detail on DeleteFlow's FAILED_PRECONDITION when
+// other flows' active revisions still enter the flow (pbx-ivr-flow-graph
+// design D7). flow_names are the caller's own tenant's flows, sorted; the
+// error message itself names none.
+message FlowInUse {
+  repeated string flow_names = 1;
+}
+
+// ScheduleInUse is the error detail on DeleteSchedule's FAILED_PRECONDITION
+// when active IVR flow revisions still branch on the schedule
+// (pbx-ivr-flow-graph design D7). flow_names are the caller's own tenant's
+// flows, sorted; the error message itself names none.
+message ScheduleInUse {
+  repeated string flow_names = 1;
+}
+
 message FlowConfig {
   string open_extension_id = 1;
   string closed_extension_id = 2;

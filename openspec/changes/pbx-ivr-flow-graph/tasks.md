@@ -53,7 +53,7 @@ B is browser (Playwright `e2e`, mocked transport), R is browser on the rig
 ## 5. Slice: integrity
 
 - [x] 5.1 `DeleteExtension` refuses while an active revision targets it, naming flows; console shows the refusal (scenario "Deleting an extension a flow uses") — I, W, C, R
-- [ ] 5.2 `DeleteFlow` and the schedule delete refuse while another flow's active revision enters the flow, or any active revision uses the schedule, naming the referring flows (D7); console shows the refusal (scenarios "Deleting a flow another flow enters", "Deleting a schedule a flow uses") — I, W, C, R, **slice gate: full I**
+- [x] 5.2 `DeleteFlow` and the schedule delete refuse while another flow's active revision enters the flow, or any active revision uses the schedule, naming the referring flows (D7); console shows the refusal (scenarios "Deleting a flow another flow enters", "Deleting a schedule a flow uses") — I, W, C, R, **slice gate: full I**
 
 ## 6. Change end
 

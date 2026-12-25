@@ -1,7 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { create, toBinary } from "@bufbuild/protobuf";
+import { base64Encode } from "@bufbuild/protobuf/wire";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
+import { ScheduleInUseSchema } from "../../api/gen/atsapbx/v1/pbx_pb";
 import { routes } from "../../app/routes";
 import { server } from "../../test/msw";
 import { renderApp, tenantA } from "../../test/session";
@@ -173,5 +176,76 @@ describe("schedules", () => {
     expect(document.body.textContent).not.toMatch(/pq:/);
     await user.click(dialog.getByRole("button", { name: "Cancel" }));
     expect(screen.getByRole("row", { name: /Office hours/ })).toHaveTextContent("Following the schedule");
+  });
+});
+
+// inUse is the server's FAILED_PRECONDITION refusal of a schedule delete,
+// with a ScheduleInUse detail naming flows (or none when null).
+function inUse(flowNames: string[] | null) {
+  const details =
+    flowNames === null
+      ? []
+      : [{ type: "atsapbx.v1.ScheduleInUse", value: base64Encode(toBinary(ScheduleInUseSchema, create(ScheduleInUseSchema, { flowNames })), "std_raw") }];
+  return HttpResponse.json({ code: "failed_precondition", message: "schedule is used by an active IVR flow", details }, { status: 400 });
+}
+
+describe("deleting a schedule", () => {
+  function setup(onDelete: (body: unknown) => Response) {
+    let schedules: ScheduleWire[] = [officeHours];
+    server.use(
+      http.post(IDENTITY + "GetTenantTimeZone", () => HttpResponse.json({ timeZone: "Africa/Douala" })),
+      http.post(PBX + "ListSchedules", () => HttpResponse.json({ schedules })),
+      http.post(PBX + "DeleteSchedule", async ({ request }) => {
+        const res = onDelete(await request.json());
+        if (res.ok) schedules = [];
+        return res;
+      }),
+    );
+    renderApp(routes, "/schedules");
+    return userEvent.setup();
+  }
+
+  it("deletes a schedule after confirmation", async () => {
+    let sent: unknown;
+    const user = setup((body) => { sent = body; return HttpResponse.json({}); });
+    const row = await screen.findByRole("row", { name: /Office hours/ });
+    await user.click(within(row).getByRole("button", { name: "Delete…" }));
+    const confirm = within(screen.getByRole("dialog", { name: "Delete schedule Office hours?" }));
+    await user.click(confirm.getByRole("button", { name: "Delete schedule" }));
+    await waitFor(() => expect(sent).toEqual({ tenantId: tenantA.tenantId, scheduleId: "s1" }));
+    expect(await screen.findByText("Schedule Office hours deleted.")).toBeInTheDocument();
+    expect(await screen.findByText("No schedules yet.")).toBeInTheDocument();
+  });
+
+  // pbx-ivr-flow-graph 5.2 (design D7), scenario "Deleting a schedule a
+  // flow uses": the refusal names the flow from the ScheduleInUse detail,
+  // never the server's message, and the schedule stays.
+  it("shows a delete refusal naming the referring flow and keeps the schedule", async () => {
+    const user = setup(() => inUse(["Main line"]));
+    const row = await screen.findByRole("row", { name: /Office hours/ });
+    await user.click(within(row).getByRole("button", { name: "Delete…" }));
+    const confirm = within(screen.getByRole("dialog", { name: "Delete schedule Office hours?" }));
+    await user.click(confirm.getByRole("button", { name: "Delete schedule" }));
+    expect(await confirm.findByText("Schedule Office hours is still used by the call flow Main line. Change that flow first, then delete it.")).toBeInTheDocument();
+    expect(screen.queryByText(/active IVR flow/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Schedule Office hours deleted.")).not.toBeInTheDocument();
+    await user.click(confirm.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("row", { name: /Office hours/ })).toHaveTextContent("Africa/Douala");
+  });
+
+  it("names every flow, or none when the refusal carries no detail", async () => {
+    let withDetail = true;
+    const user = setup(() => (withDetail ? inUse(["Main line", "Night line"]) : inUse(null)));
+    const row = await screen.findByRole("row", { name: /Office hours/ });
+    await user.click(within(row).getByRole("button", { name: "Delete…" }));
+    const confirm = within(screen.getByRole("dialog", { name: "Delete schedule Office hours?" }));
+    await user.click(confirm.getByRole("button", { name: "Delete schedule" }));
+    expect(
+      await confirm.findByText("Schedule Office hours is still used by the call flows Main line, Night line. Change those flows first, then delete it."),
+    ).toBeInTheDocument();
+
+    withDetail = false;
+    await user.click(confirm.getByRole("button", { name: "Delete schedule" }));
+    expect(await confirm.findByText("Schedule Office hours is still used by a call flow. Change that flow first, then delete it.")).toBeInTheDocument();
   });
 });

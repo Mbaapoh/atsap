@@ -81,6 +81,14 @@ var (
 	// still routes to (pbx-ivr-flow-graph design D7). It is reported as
 	// an *ExtensionInUseError naming the flows.
 	ErrExtensionInUse = errors.New("extension is used by an active flow")
+
+	// ErrFlowInUse is deleting a flow another flow's active revision still
+	// enters (design D7), reported as a *FlowInUseError.
+	ErrFlowInUse = errors.New("flow is entered by another active flow")
+
+	// ErrScheduleInUse is deleting a schedule an active revision still
+	// branches on (design D7), reported as a *ScheduleInUseError.
+	ErrScheduleInUse = errors.New("schedule is used by an active flow")
 )
 
 // ExtensionInUseError refuses an extension delete, naming the flows (of
@@ -96,6 +104,32 @@ func (e *ExtensionInUseError) Error() string {
 
 // Unwrap lets callers branch on ErrExtensionInUse.
 func (e *ExtensionInUseError) Unwrap() error { return ErrExtensionInUse }
+
+// FlowInUseError refuses a flow delete, naming the other flows (of the
+// caller's own tenant) whose active revision enters it, sorted by name.
+type FlowInUseError struct {
+	Flows []string
+}
+
+func (e *FlowInUseError) Error() string {
+	return fmt.Sprintf("%v: %s", ErrFlowInUse, strings.Join(e.Flows, ", "))
+}
+
+// Unwrap lets callers branch on ErrFlowInUse.
+func (e *FlowInUseError) Unwrap() error { return ErrFlowInUse }
+
+// ScheduleInUseError refuses a schedule delete, naming the flows (of the
+// caller's own tenant) whose active revision branches on it, sorted.
+type ScheduleInUseError struct {
+	Flows []string
+}
+
+func (e *ScheduleInUseError) Error() string {
+	return fmt.Sprintf("%v: %s", ErrScheduleInUse, strings.Join(e.Flows, ", "))
+}
+
+// Unwrap lets callers branch on ErrScheduleInUse.
+func (e *ScheduleInUseError) Unwrap() error { return ErrScheduleInUse }
 
 // ExtensionCap supplies the installation's extension cap — the mirror of
 // identity's TenantCap (D-51, license-provisioning-enforcement design
@@ -371,6 +405,12 @@ type CreateFlowCommand struct {
 type FlowStore interface {
 	Create(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, flow domain.Flow, v domain.FlowVersion) error
 	Get(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID) (domain.Flow, domain.FlowVersion, error)
+	// GetForUpdate and GetForKeyShare read like Get and lock the flow's row
+	// until tx ends: a delete takes the exclusive lock before its in-use
+	// check, publish validation the key-share lock on every flow a revision
+	// enters, so the two serialize (design D7).
+	GetForUpdate(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID) (domain.Flow, domain.FlowVersion, error)
+	GetForKeyShare(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID) (domain.Flow, domain.FlowVersion, error)
 	FindByNumber(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, number string) (domain.Flow, domain.FlowVersion, error)
 	// Revision loads a published revision by version, active or not: the
 	// revision a call in progress is pinned to (design D3).
@@ -402,6 +442,11 @@ type ScheduleStore interface {
 	Create(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, rec ScheduleRecord) error
 	// Get restores the schedule through domain.RestoreSchedule.
 	Get(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (ScheduleRecord, error)
+	// GetForUpdate and GetForKeyShare read like Get and lock the row until tx
+	// ends, so a delete's in-use check and a publish naming the schedule
+	// serialize (design D7).
+	GetForUpdate(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (ScheduleRecord, error)
+	GetForKeyShare(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (ScheduleRecord, error)
 	// List returns the tenant's schedules ordered by name.
 	List(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID) ([]ScheduleRecord, error)
 	// Update replaces the name, zone and ranges; the override is kept.
@@ -833,12 +878,12 @@ type ExtensionStore interface {
 
 	Get(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.ExtensionID) (domain.Extension, error)
 
-	// GetForUpdate and GetForShare read like Get and lock the row until
+	// GetForUpdate and GetForKeyShare read like Get and lock the row until
 	// tx ends: a delete takes the exclusive lock before its in-use check,
-	// publish validation the share lock on every extension a revision
+	// publish validation the key-share lock on every extension a revision
 	// names, so the two serialize (pbx-ivr-flow-graph design D7).
 	GetForUpdate(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.ExtensionID) (domain.Extension, error)
-	GetForShare(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.ExtensionID) (domain.Extension, error)
+	GetForKeyShare(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.ExtensionID) (domain.Extension, error)
 
 	// CountForCreate counts the tenant's extensions after serializing
 	// against every other creation in the same tenant until tx ends. A

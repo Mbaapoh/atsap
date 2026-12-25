@@ -213,3 +213,15 @@ func TestFlowGraph_RoutesTo(t *testing.T) {
 	assert.False(t, g.RoutesTo(domain.FlowDestination{Kind: domain.FlowDestExtension, Ref: "e2"}))
 	assert.False(t, g.RoutesTo(domain.FlowDestination{Kind: domain.FlowDestFlow, Ref: "e1"}))
 }
+
+// Design D7: the schedule delete asks whether a revision uses a schedule;
+// any schedule node naming it counts.
+func TestFlowGraph_UsesSchedule(t *testing.T) {
+	g := domain.FlowGraph{SchemaVersion: 2, Entry: "hours", Nodes: nodes{
+		"hours": {Kind: domain.NodeSchedule, Schedule: &domain.ScheduleNode{ScheduleID: "s1", Open: "bye", Closed: "bye"}},
+		"bye":   {Kind: domain.NodeHangup, Hangup: &domain.HangupNode{Reason: "bye"}},
+	}}
+	assert.True(t, g.UsesSchedule("s1"))
+	assert.False(t, g.UsesSchedule("s2"))
+	assert.False(t, domain.FlowGraph{}.UsesSchedule("s1"), "an empty revision uses nothing")
+}

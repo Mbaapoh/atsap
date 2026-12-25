@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { toApiError } from "../../api/errors";
 import { Alert } from "../../components/Alert";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { DataTable, type Column } from "../../components/DataTable";
 import { Modal } from "../../components/Modal";
 import { PageHeader } from "../../components/PageHeader";
@@ -8,6 +9,7 @@ import { TextField } from "../../components/TextField";
 import { useToast } from "../../components/Toast";
 import { usePermissions } from "../auth/permissions";
 import {
+  ScheduleInUse,
   ScheduleOverride,
   useScheduleChanges,
   useSchedules,
@@ -18,6 +20,15 @@ import {
 } from "./adapter";
 
 const pageDescription = "Weekly opening hours in a time zone. A call flow's time condition asks a schedule whether it is open.";
+
+// inUseText names the call flows that still use a schedule being deleted,
+// so the administrator knows which to change first.
+function inUseText(name: string, flows: readonly string[]): string {
+  if (flows.length === 0) return `Schedule ${name} is still used by a call flow. Change that flow first, then delete it.`;
+  const which = flows.length === 1 ? "the call flow" : "the call flows";
+  const those = flows.length === 1 ? "that flow" : "those flows";
+  return `Schedule ${name} is still used by ${which} ${flows.join(", ")}. Change ${those} first, then delete it.`;
+}
 
 // The zones offered: the browser's IANA list (every browser the console
 // supports has Intl.supportedValuesOf, as does the test runtime). UTC is
@@ -112,11 +123,12 @@ export function SchedulesPage() {
 function SchedulesAdmin() {
   const zone = useTenantTimeZone();
   const schedules = useSchedules();
-  const { create, setOverride } = useScheduleChanges();
+  const { create, setOverride, remove } = useScheduleChanges();
   const saveZone = useSetTenantTimeZone();
   const toast = useToast();
   const [adding, setAdding] = useState(false);
   const [overriding, setOverriding] = useState<Schedule | null>(null);
+  const [deleting, setDeleting] = useState<Schedule | null>(null);
   // A refusal belongs to the open dialog, or to the page when none is open.
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -140,7 +152,7 @@ function SchedulesAdmin() {
       toast.show(done);
       return true;
     } catch (err) {
-      onError(toApiError(err).message);
+      onError(err instanceof ScheduleInUse && deleting ? inUseText(deleting.name, err.flows) : toApiError(err).message);
       return false;
     } finally {
       setBusy(false);
@@ -150,6 +162,7 @@ function SchedulesAdmin() {
   function closeDialogs() {
     setAdding(false);
     setOverriding(null);
+    setDeleting(null);
     setDialogError(null);
   }
 
@@ -177,7 +190,10 @@ function SchedulesAdmin() {
           rows={schedules.data}
           rowKey={(s) => s.id}
           rowActions={(s) => (
-            <button type="button" className="button" onClick={() => { setDialogError(null); setOverriding(s); }} disabled={busy}>Override…</button>
+            <div className="row-actions">
+              <button type="button" className="button" onClick={() => { setDialogError(null); setOverriding(s); }} disabled={busy}>Override…</button>
+              <button type="button" className="button button-danger" onClick={() => { setDialogError(null); setDeleting(s); }} disabled={busy}>Delete…</button>
+            </div>
           )}
           empty={<p>No schedules yet.</p>}
         />
@@ -200,6 +216,19 @@ function SchedulesAdmin() {
           onClose={closeDialogs}
           onSet={(override) => run(async () => { await setOverride({ id: overriding.id, override }); setOverriding(null); }, `Override set on ${overriding.name}.`, setDialogError)}
         />
+      ) : null}
+      {deleting ? (
+        <ConfirmDialog
+          open
+          title={`Delete schedule ${deleting.name}?`}
+          confirmLabel="Delete schedule"
+          destructive
+          busy={busy}
+          onConfirm={() => void run(async () => { await remove(deleting.id); setDeleting(null); }, `Schedule ${deleting.name} deleted.`, setDialogError)}
+          onCancel={closeDialogs}
+        >
+          {dialogError ? <Alert tone="danger" title={dialogError} focusOnMount /> : <p>A call flow can no longer use it. This cannot be undone.</p>}
+        </ConfirmDialog>
       ) : null}
     </section>
   );

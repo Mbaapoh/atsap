@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -334,4 +335,178 @@ func TestPublishFlow_ExternalInternationalRefusedForNationalTenant(t *testing.T)
 		"main":   menuNode(`"1":"douala"`),
 		"douala": gotoNode("external", "+237699000000"),
 	})), "a number the policy allows publishes")
+}
+
+// scheduleGraph is a v2 graph document whose entry is a schedule node
+// naming scheduleID; every branch hangs up.
+func scheduleGraph(scheduleID string) string {
+	return graphDoc("hours", map[string]string{
+		"hours": fmt.Sprintf(`{"kind":"schedule","schedule":{"schedule_id":%q,"open":"bye","closed":"bye"}}`, scheduleID),
+		"bye":   hangupNode,
+	})
+}
+
+// activateUnvalidated writes graph as the flow's next revision and makes
+// it active without publish validation: the state a revision is in when
+// validation cannot refuse it (a hop to itself, for instance).
+func (h *flowHarness) activateUnvalidated(t *testing.T, flowID shareddomain.FlowID, graph string) {
+	t.Helper()
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		var version int
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(version), 0) + 1 FROM ivr_flow_versions WHERE flow_id=$1`, flowID.String()).Scan(&version); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions (tenant_id, flow_id, version, business_start_minute, business_end_minute, schema_version, graph, published_by)
+			VALUES ($1, $2, $3, 0, 0, 2, $4::jsonb, $5)`, h.tenant.String(), flowID.String(), version, graph, uuid.New()); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE ivr_flows SET active_version=$2 WHERE id=$1`, flowID.String(), version)
+		return err
+	}))
+}
+
+// pbx-ivr-flow-graph 5.2 (design D7), scenario "Deleting a flow another
+// flow enters": a flow another flow's active revision hops to is refused,
+// naming the referring flows, and remains. The flow's own active revision
+// and an inactive revision of another flow do not block.
+func TestDeleteFlow_RefusedWhileAnotherActiveRevisionEntersIt(t *testing.T) {
+	h := newFlowHarness(t)
+	target := h.createFlow(t, "4611")
+	hop := gotoNode("flow", target.ID.String())
+
+	direct := h.createFlow(t, "4612")
+	require.NoError(t, h.publishCandidate(t, direct.ID, graphDoc("hop", map[string]string{"hop": hop})))
+	viaMenu := h.createFlow(t, "4613")
+	require.NoError(t, h.publishCandidate(t, viaMenu.ID, graphDoc("menu", map[string]string{
+		"menu": menuNode(`"1":"hop"`),
+		"hop":  hop,
+	})))
+	// An old revision of this flow hopped to target; v1 is active again.
+	old := h.createFlow(t, "4614")
+	require.NoError(t, h.publishCandidate(t, old.ID, graphDoc("hop", map[string]string{"hop": hop})))
+	_, err := h.svc.RollbackFlow(h.ctx, h.tenant, old.ID, 1)
+	require.NoError(t, err)
+	// Target's own active revision hops to itself.
+	h.activateUnvalidated(t, target.ID, graphDoc("hop", map[string]string{"hop": hop}))
+
+	err = h.svc.DeleteFlow(h.ctx, h.tenant, target.ID)
+	require.ErrorIs(t, err, ports.ErrFlowInUse)
+	var inUse *ports.FlowInUseError
+	require.True(t, errors.As(err, &inUse))
+	assert.Equal(t, []string{"Flow 4612", "Flow 4613"}, inUse.Flows, "the referring flows, sorted; not itself, not an old revision")
+	_, err = h.svc.GetFlow(h.ctx, h.tenant, target.ID)
+	require.NoError(t, err, "the flow remains")
+
+	// Once the referring flows move away, only its own and an old
+	// revision name it, and neither blocks.
+	for _, f := range []ports.FlowView{direct, viaMenu} {
+		require.NoError(t, h.publishCandidate(t, f.ID, graphDoc("bye", map[string]string{"bye": hangupNode})))
+	}
+	require.NoError(t, h.svc.DeleteFlow(h.ctx, h.tenant, target.ID))
+	_, err = h.svc.GetFlow(h.ctx, h.tenant, target.ID)
+	assert.ErrorIs(t, err, ports.ErrNotFound)
+}
+
+// pbx-ivr-flow-graph 5.2 (design D7): a delete and a publish naming the
+// same flow serialize on its row. The delete locks it FOR UPDATE before
+// the in-use check; publish validation reads an entered flow FOR KEY SHARE.
+func TestFlowDeleteAndPublish_SerializeOnTheFlowRow(t *testing.T) {
+	h := newFlowHarness(t)
+	store := pbxpg.NewFlowStore()
+
+	t.Run("a delete waits for a publish holding the key-share lock, then refuses", func(t *testing.T) {
+		target := h.createFlow(t, "4631")
+		referrer := h.createFlow(t, "4632")
+		done := make(chan error, 1)
+		require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			if _, _, err := store.GetForKeyShare(ctx, tx, h.tenant, target.ID); err != nil {
+				return err
+			}
+			// What the publish then writes: an active revision entering target.
+			if _, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions (tenant_id, flow_id, version, business_start_minute, business_end_minute, schema_version, graph, published_by)
+				VALUES ($1, $2, 2, 0, 0, 2, $3::jsonb, $4)`, h.tenant.String(), referrer.ID.String(),
+				graphDoc("hop", map[string]string{"hop": gotoNode("flow", target.ID.String())}), uuid.New()); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE ivr_flows SET active_version = 2 WHERE id = $1`, referrer.ID.String()); err != nil {
+				return err
+			}
+			go func() { done <- h.svc.DeleteFlow(h.ctx, h.tenant, target.ID) }()
+			h.waitForLockWaiter(t, done)
+			return nil
+		}))
+		err := receive(t, done)
+		require.ErrorIs(t, err, ports.ErrFlowInUse, "the delete re-checks after the publish commits")
+		_, gerr := h.svc.GetFlow(h.ctx, h.tenant, target.ID)
+		assert.NoError(t, gerr, "the flow remains")
+	})
+
+	t.Run("a publish entering the flow waits for a delete holding it, then refuses", func(t *testing.T) {
+		target := h.createFlow(t, "4633")
+		referrer := h.createFlow(t, "4634")
+		require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions (tenant_id, flow_id, version, business_start_minute, business_end_minute, schema_version, graph, published_by)
+				VALUES ($1, $2, 2, 0, 0, 2, $3::jsonb, $4)`, h.tenant.String(), referrer.ID.String(),
+				graphDoc("hop", map[string]string{"hop": gotoNode("flow", target.ID.String())}), uuid.New())
+			return err
+		}))
+		done := make(chan error, 1)
+		require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			if _, _, err := store.GetForUpdate(ctx, tx, h.tenant, target.ID); err != nil {
+				return err
+			}
+			go func() {
+				_, err := h.svc.RollbackFlow(h.ctx, h.tenant, referrer.ID, 2)
+				done <- err
+			}()
+			h.waitForLockWaiter(t, done)
+			return store.Delete(ctx, tx, h.tenant, target.ID)
+		}))
+		err := receive(t, done)
+		require.ErrorIs(t, err, ports.ErrInvalidInput, "validation re-reads after the delete commits")
+		assert.ErrorIs(t, err, domain.ErrGraphFlowNotFound)
+	})
+}
+
+// pbx-ivr-flow-graph 5.2 review: publish validation key-share locks the
+// flows it enters, which a plain UPDATE of active_version does not wait
+// on, so two publishes entering each other (A enters B, B enters A) both
+// commit. A FOR SHARE lock made them deadlock.
+func TestPublishFlow_MutualEntriesDoNotDeadlock(t *testing.T) {
+	h := newFlowHarness(t)
+	store := pbxpg.NewFlowStore()
+	a := h.createFlow(t, "4641")
+	b := h.createFlow(t, "4642")
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions (tenant_id, flow_id, version, business_start_minute, business_end_minute, schema_version, graph, published_by)
+			VALUES ($1, $2, 2, 0, 0, 2, $3::jsonb, $4)`, h.tenant.String(), b.ID.String(),
+			graphDoc("hop", map[string]string{"hop": gotoNode("flow", a.ID.String())}), uuid.New())
+		return err
+	}))
+
+	done := make(chan error, 1)
+	var publishB error
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		// Publish A: validation locks B, the flow A enters.
+		if _, _, err := store.GetForKeyShare(ctx, tx, h.tenant, b.ID); err != nil {
+			return err
+		}
+		// Publish B, entering A, runs to completion meanwhile.
+		go func() {
+			_, err := h.svc.RollbackFlow(h.ctx, h.tenant, b.ID, 2)
+			done <- err
+		}()
+		select {
+		case publishB = <-done:
+		case <-time.After(3 * time.Second):
+			publishB = errors.New("publish B waited on publish A's validation lock")
+		}
+		// Publish A then moves its own active revision.
+		_, err := tx.Exec(ctx, `UPDATE ivr_flows SET active_version = 1, updated_at = NOW() WHERE id = $1`, a.ID.String())
+		return err
+	}), "publish A commits without a deadlock")
+	require.NoError(t, publishB, "publish B commits without waiting on A")
+	got, err := h.svc.GetFlow(h.ctx, h.tenant, b.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 2, got.ActiveVersion)
 }

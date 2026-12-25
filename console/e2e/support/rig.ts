@@ -248,6 +248,23 @@ ${calls
 COMMIT;`);
 }
 
+// seedActiveGraph writes a v2 graph document as the flow's next revision
+// and makes it active, the row a graph publish stores. Graph publishes
+// reach the public API with pbx-ivr-flow-graph task 3.3; until then a spec
+// that needs a flow hop or a schedule node seeds it here. Deleting the
+// flow through the API removes the revision with it.
+export function seedActiveGraph(tenantId: string, flowId: string, graph: object): void {
+  const doc = JSON.stringify(graph).replace(/'/g, "''");
+  psql(`
+BEGIN;
+SELECT set_config('app.tenant_id', '${tenantId}', true);
+INSERT INTO ivr_flow_versions (tenant_id, flow_id, version, business_start_minute, business_end_minute, schema_version, graph, published_by)
+  SELECT '${tenantId}', '${flowId}', COALESCE(MAX(version), 0) + 1, 0, 0, 2, '${doc}'::jsonb, gen_random_uuid()
+  FROM ivr_flow_versions WHERE flow_id = '${flowId}';
+UPDATE ivr_flows SET active_version = (SELECT MAX(version) FROM ivr_flow_versions WHERE flow_id = '${flowId}') WHERE id = '${flowId}';
+COMMIT;`);
+}
+
 // signIn signs a seeded person in through the console and waits for the
 // overview, so a test never navigates away mid-sign-in.
 export async function signIn(page: Page, email: string, password = FIXTURE_PASSWORD) {

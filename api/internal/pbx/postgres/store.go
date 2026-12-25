@@ -174,18 +174,18 @@ func (s *Store) Get(ctx context.Context, tx pgx.Tx, _ shareddomain.TenantID, id 
 
 // GetForUpdate reads the extension and locks its row until tx ends, so a
 // delete's in-use check cannot race a publish naming it (pbx-ivr-flow-graph
-// design D7). A publish already holding the share lock makes it wait; the
+// design D7). A publish already holding the key-share lock makes it wait; the
 // check then runs after that publish commits.
 func (s *Store) GetForUpdate(ctx context.Context, tx pgx.Tx, _ shareddomain.TenantID, id shareddomain.ExtensionID) (domain.Extension, error) {
 	return getExtension(ctx, tx, id, selectExtension+` FOR UPDATE`)
 }
 
-// GetForShare reads the extension and holds a share lock on its row until
-// tx ends: publish validation takes it for every extension a revision
-// names, so a concurrent delete waits for the publish (design D7). Shares
-// do not block each other, so concurrent publishes are unaffected.
-func (s *Store) GetForShare(ctx context.Context, tx pgx.Tx, _ shareddomain.TenantID, id shareddomain.ExtensionID) (domain.Extension, error) {
-	return getExtension(ctx, tx, id, selectExtension+` FOR SHARE`)
+// GetForKeyShare reads the extension and holds a key-share lock on its
+// row until tx ends: publish validation takes it for every extension a
+// revision names, so a concurrent delete waits for the publish (design
+// D7). Key-share locks block neither each other nor a plain UPDATE.
+func (s *Store) GetForKeyShare(ctx context.Context, tx pgx.Tx, _ shareddomain.TenantID, id shareddomain.ExtensionID) (domain.Extension, error) {
+	return getExtension(ctx, tx, id, selectExtension+` FOR KEY SHARE`)
 }
 
 const selectExtension = `

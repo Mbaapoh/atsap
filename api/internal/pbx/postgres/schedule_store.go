@@ -70,7 +70,27 @@ func (s *ScheduleStore) Create(ctx context.Context, tx pgx.Tx, tenantID shareddo
 const scheduleColumns = `id, name, time_zone, ranges, override, override_until, created_at, updated_at`
 
 func (s *ScheduleStore) Get(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (ports.ScheduleRecord, error) {
-	row := tx.QueryRow(ctx, `SELECT `+scheduleColumns+` FROM ivr_schedules WHERE tenant_id=$1 AND id=$2`, tenantID.String(), id)
+	return getSchedule(ctx, tx, tenantID, id, "")
+}
+
+// GetForUpdate reads the schedule and locks its row until tx ends, so a
+// delete's in-use check cannot race a publish naming it (pbx-ivr-flow-graph
+// design D7): a publish holding the key-share lock makes it wait.
+func (s *ScheduleStore) GetForUpdate(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (ports.ScheduleRecord, error) {
+	return getSchedule(ctx, tx, tenantID, id, " FOR UPDATE")
+}
+
+// GetForKeyShare reads the schedule and holds a key-share lock on its
+// row until tx ends: publish validation takes it for every schedule a
+// revision names, so a concurrent delete waits for the publish (design
+// D7). KEY SHARE does not block a plain UPDATE (UpdateSchedule,
+// SetOverride).
+func (s *ScheduleStore) GetForKeyShare(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (ports.ScheduleRecord, error) {
+	return getSchedule(ctx, tx, tenantID, id, " FOR KEY SHARE")
+}
+
+func getSchedule(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID, lock string) (ports.ScheduleRecord, error) {
+	row := tx.QueryRow(ctx, `SELECT `+scheduleColumns+` FROM ivr_schedules WHERE tenant_id=$1 AND id=$2`+lock, tenantID.String(), id)
 	rec, err := scanSchedule(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.ScheduleRecord{}, ports.ErrNotFound

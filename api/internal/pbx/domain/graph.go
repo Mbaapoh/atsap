@@ -388,3 +388,15 @@ func (g FlowGraph) RoutesTo(d FlowDestination) bool {
 	}
 	return false
 }
+
+// UsesSchedule reports whether any schedule node of the revision branches
+// on the schedule with this id. The schedule delete guard (design D7) asks
+// it of each active revision.
+func (g FlowGraph) UsesSchedule(id string) bool {
+	for _, n := range g.Nodes {
+		if n.Kind == NodeSchedule && n.Schedule != nil && n.Schedule.ScheduleID == id {
+			return true
+		}
+	}
+	return false
+}

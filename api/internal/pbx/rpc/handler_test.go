@@ -405,6 +405,51 @@ func TestDeleteExtension_InUseIsFailedPreconditionNamingFlows(t *testing.T) {
 	assert.Equal(t, []string{"Main menu", `Sales, "after hours"`}, inUse.GetFlowNames())
 }
 
+// pbx-ivr-flow-graph 5.2 (design D7): a flow another flow's active
+// revision enters is refused with FAILED_PRECONDITION. The referring flow
+// names travel in a FlowInUse error detail; the message names nothing.
+func TestDeleteFlow_InUseIsFailedPreconditionNamingFlows(t *testing.T) {
+	e := newEnv(t)
+	e.svc.err = &ports.FlowInUseError{Flows: []string{"Main menu", `Sales, "after hours"`}}
+
+	_, err := e.h.DeleteFlow(e.ctx, connect.NewRequest(&atsapbxv1.DeleteFlowRequest{
+		TenantId: e.tenant.String(), FlowId: shareddomain.NewFlowID().String(),
+	}))
+	inUse := requireInUseDetail[*atsapbxv1.FlowInUse](t, err, "flow is entered by another active IVR flow")
+	assert.Equal(t, []string{"Main menu", `Sales, "after hours"`}, inUse.GetFlowNames())
+}
+
+// pbx-ivr-flow-graph 5.2 (design D7): a schedule an active revision uses is
+// refused the same way, with a ScheduleInUse error detail.
+func TestDeleteSchedule_InUseIsFailedPreconditionNamingFlows(t *testing.T) {
+	e := newEnv(t)
+	e.svc.schedules.deleteErr = &ports.ScheduleInUseError{Flows: []string{"Main menu"}}
+
+	_, err := e.h.DeleteSchedule(e.ctx, connect.NewRequest(&atsapbxv1.DeleteScheduleRequest{
+		TenantId: e.tenant.String(), ScheduleId: uuid.NewString(),
+	}))
+	inUse := requireInUseDetail[*atsapbxv1.ScheduleInUse](t, err, "schedule is used by an active IVR flow")
+	assert.Equal(t, []string{"Main menu"}, inUse.GetFlowNames())
+}
+
+// requireInUseDetail asserts a FAILED_PRECONDITION with the fixed message,
+// naming no flow, and exactly one error detail of type D, which it returns.
+func requireInUseDetail[D proto.Message](t *testing.T, err error, message string) D {
+	t.Helper()
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	var ce *connect.Error
+	require.True(t, errors.As(err, &ce))
+	assert.Equal(t, message, ce.Message())
+	assert.NotContains(t, ce.Message(), "Main menu", "names travel only in the detail")
+	require.Len(t, ce.Details(), 1)
+	v, derr := ce.Details()[0].Value()
+	require.NoError(t, derr)
+	d, ok := v.(D)
+	require.True(t, ok, "the detail is a %T, got %T", d, v)
+	return d
+}
+
 // An internal failure must not leak the underlying error text, which can
 // name a table, a constraint, or an engine object.
 func TestInternalError_DoesNotLeakTheUnderlyingMessage(t *testing.T) {
@@ -805,6 +850,8 @@ type scheduleKey struct {
 type scheduleFake struct {
 	rows map[scheduleKey]ports.ScheduleView
 	deny bool
+	// deleteErr, when set, is what DeleteSchedule refuses with.
+	deleteErr error
 }
 
 func (f *fakeService) scheduleRows() map[scheduleKey]ports.ScheduleView {
@@ -878,6 +925,9 @@ func (f *fakeService) UpdateSchedule(ctx context.Context, tenantID shareddomain.
 }
 
 func (f *fakeService) DeleteSchedule(ctx context.Context, tenantID shareddomain.TenantID, id uuid.UUID) error {
+	if f.schedules.deleteErr != nil {
+		return f.schedules.deleteErr
+	}
 	if _, err := f.GetSchedule(ctx, tenantID, id); err != nil {
 		return err
 	}

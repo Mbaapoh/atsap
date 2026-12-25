@@ -22,6 +22,7 @@ import (
 	"errors"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"atsap-api/internal/shared/wire"
@@ -601,6 +602,10 @@ func mapErr(err error) error {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("invalid extension"))
 	case errors.Is(err, ports.ErrExtensionInUse):
 		return extensionInUse(err)
+	case errors.Is(err, ports.ErrFlowInUse):
+		return flowInUse(err)
+	case errors.Is(err, ports.ErrScheduleInUse):
+		return scheduleInUse(err)
 	default:
 		// Deliberately does not wrap err: an internal failure's text can
 		// name a table, a constraint, or an engine object, and none of
@@ -609,20 +614,44 @@ func mapErr(err error) error {
 	}
 }
 
-// extensionInUse refuses an extension delete while active flows route to
-// it (pbx-ivr-flow-graph design D7). The message is fixed and names
-// nothing; the flow names travel in an ExtensionInUse error detail. They
-// are the caller's own tenant's flows (read under RLS) and author-chosen
-// names, never ids or engine detail.
+// extensionInUse, flowInUse and scheduleInUse refuse a delete while
+// active flow revisions use the target (pbx-ivr-flow-graph design D7).
+// The message is fixed and names nothing; the flow names travel in an
+// error detail. They are the caller's own tenant's flows (read under RLS)
+// and author-chosen names, never ids or engine detail.
 func extensionInUse(err error) error {
-	cerr := connect.NewError(connect.CodeFailedPrecondition, errors.New("extension is used by an active IVR flow"))
 	var inUse *ports.ExtensionInUseError
 	if !errors.As(err, &inUse) {
+		return inUseRefusal("extension is used by an active IVR flow", nil)
+	}
+	return inUseRefusal("extension is used by an active IVR flow", &atsapbxv1.ExtensionInUse{FlowNames: inUse.Flows})
+}
+
+func flowInUse(err error) error {
+	var inUse *ports.FlowInUseError
+	if !errors.As(err, &inUse) {
+		return inUseRefusal("flow is entered by another active IVR flow", nil)
+	}
+	return inUseRefusal("flow is entered by another active IVR flow", &atsapbxv1.FlowInUse{FlowNames: inUse.Flows})
+}
+
+func scheduleInUse(err error) error {
+	var inUse *ports.ScheduleInUseError
+	if !errors.As(err, &inUse) {
+		return inUseRefusal("schedule is used by an active IVR flow", nil)
+	}
+	return inUseRefusal("schedule is used by an active IVR flow", &atsapbxv1.ScheduleInUse{FlowNames: inUse.Flows})
+}
+
+// inUseRefusal is FAILED_PRECONDITION with the fixed message and, when
+// given, the detail naming the flows.
+func inUseRefusal(message string, detail proto.Message) error {
+	cerr := connect.NewError(connect.CodeFailedPrecondition, errors.New(message))
+	if detail == nil {
 		return cerr
 	}
-	detail, derr := connect.NewErrorDetail(&atsapbxv1.ExtensionInUse{FlowNames: inUse.Flows})
-	if derr == nil {
-		cerr.AddDetail(detail)
+	if d, derr := connect.NewErrorDetail(detail); derr == nil {
+		cerr.AddDetail(d)
 	}
 	return cerr
 }

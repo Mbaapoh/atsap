@@ -5,6 +5,7 @@ package application_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -254,7 +255,13 @@ func TestResolveInbound_StoredScheduleAnsweredAtCallTime(t *testing.T) {
 	assert.Equal(t, "holiday_branch", answer(), "a holiday on the schedule's local date")
 	require.NoError(t, h.svc.DeleteHoliday(h.ctx, h.tenant, localToday))
 
-	require.NoError(t, h.svc.DeleteSchedule(h.ctx, h.tenant, s.ID))
+	// The schedule delete refuses while this active revision uses it (D7),
+	// so its row is removed under the guard, as a target lost after
+	// publish would be: the revision still answers closed, never open.
+	require.ErrorIs(t, h.svc.DeleteSchedule(h.ctx, h.tenant, s.ID), ports.ErrScheduleInUse)
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		return pbxpg.NewScheduleStore().Delete(ctx, tx, h.tenant, s.ID)
+	}))
 	assert.Equal(t, "closed_branch", answer(), "a deleted schedule is closed, never open by accident")
 }
 
@@ -405,4 +412,99 @@ func TestUpdateSchedule_NoTransitionClearsUntilNextOverride(t *testing.T) {
 	assert.Equal(t, uuid.UUID(tc.PrincipalID).String(), deletes[0].actor)
 	assert.Equal(t, map[string]any{"name": "Never", "time_zone": "UTC", "ranges": []any{}, "override": "none"}, deletes[0].before)
 	assert.Nil(t, deletes[0].after, "a deleted schedule has no state after")
+}
+
+// pbx-ivr-flow-graph 5.2 (design D7), scenario "Deleting a schedule a flow
+// uses": a schedule an active revision's schedule node uses is refused,
+// naming the flow, and remains. An inactive revision does not block.
+func TestDeleteSchedule_RefusedWhileAnActiveRevisionUsesIt(t *testing.T) {
+	h := newFlowHarness(t)
+	used, err := h.svc.CreateSchedule(h.ctx, ports.ScheduleCommand{TenantID: h.tenant, Name: "Office", Ranges: allWeek()})
+	require.NoError(t, err)
+	oldOnly, err := h.svc.CreateSchedule(h.ctx, ports.ScheduleCommand{TenantID: h.tenant, Name: "Old hours", Ranges: allWeek()})
+	require.NoError(t, err)
+
+	active := h.createFlow(t, "4621")
+	require.NoError(t, h.publishCandidate(t, active.ID, scheduleGraph(used.ID.String())))
+	// An old revision of this flow used oldOnly; v1 is active again.
+	old := h.createFlow(t, "4622")
+	require.NoError(t, h.publishCandidate(t, old.ID, scheduleGraph(oldOnly.ID.String())))
+	_, err = h.svc.RollbackFlow(h.ctx, h.tenant, old.ID, 1)
+	require.NoError(t, err)
+
+	err = h.svc.DeleteSchedule(h.ctx, h.tenant, used.ID)
+	require.ErrorIs(t, err, ports.ErrScheduleInUse)
+	var inUse *ports.ScheduleInUseError
+	require.True(t, errors.As(err, &inUse))
+	assert.Equal(t, []string{"Flow 4621"}, inUse.Flows, "the refusal names the referring flow")
+	_, err = h.svc.GetSchedule(h.ctx, h.tenant, used.ID)
+	require.NoError(t, err, "the schedule remains")
+
+	require.NoError(t, h.svc.DeleteSchedule(h.ctx, h.tenant, oldOnly.ID), "an inactive revision does not block")
+	_, err = h.svc.GetSchedule(h.ctx, h.tenant, oldOnly.ID)
+	assert.ErrorIs(t, err, ports.ErrNotFound)
+}
+
+// pbx-ivr-flow-graph 5.2 (design D7): a delete and a publish naming the
+// same schedule serialize on its row. The delete locks it FOR UPDATE
+// before the in-use check; publish validation reads it FOR KEY SHARE.
+func TestScheduleDeleteAndPublish_SerializeOnTheScheduleRow(t *testing.T) {
+	h := newFlowHarness(t)
+	store := pbxpg.NewScheduleStore()
+	newSchedule := func(t *testing.T, name string) uuid.UUID {
+		s, err := h.svc.CreateSchedule(h.ctx, ports.ScheduleCommand{TenantID: h.tenant, Name: name, Ranges: allWeek()})
+		require.NoError(t, err)
+		return s.ID
+	}
+
+	t.Run("a delete waits for a publish holding the key-share lock, then refuses", func(t *testing.T) {
+		sched := newSchedule(t, "Locked by publish")
+		f := h.createFlow(t, "4641")
+		done := make(chan error, 1)
+		require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			if _, err := store.GetForKeyShare(ctx, tx, h.tenant, sched); err != nil {
+				return err
+			}
+			// What the publish then writes: an active revision using sched.
+			if _, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions (tenant_id, flow_id, version, business_start_minute, business_end_minute, schema_version, graph, published_by)
+				VALUES ($1, $2, 2, 0, 0, 2, $3::jsonb, $4)`, h.tenant.String(), f.ID.String(), scheduleGraph(sched.String()), uuid.New()); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE ivr_flows SET active_version = 2 WHERE id = $1`, f.ID.String()); err != nil {
+				return err
+			}
+			go func() { done <- h.svc.DeleteSchedule(h.ctx, h.tenant, sched) }()
+			h.waitForLockWaiter(t, done)
+			return nil
+		}))
+		err := receive(t, done)
+		require.ErrorIs(t, err, ports.ErrScheduleInUse, "the delete re-checks after the publish commits")
+		_, gerr := h.svc.GetSchedule(h.ctx, h.tenant, sched)
+		assert.NoError(t, gerr, "the schedule remains")
+	})
+
+	t.Run("a publish using the schedule waits for a delete holding it, then refuses", func(t *testing.T) {
+		sched := newSchedule(t, "Locked by delete")
+		f := h.createFlow(t, "4642")
+		require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions (tenant_id, flow_id, version, business_start_minute, business_end_minute, schema_version, graph, published_by)
+				VALUES ($1, $2, 2, 0, 0, 2, $3::jsonb, $4)`, h.tenant.String(), f.ID.String(), scheduleGraph(sched.String()), uuid.New())
+			return err
+		}))
+		done := make(chan error, 1)
+		require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			if _, err := store.GetForUpdate(ctx, tx, h.tenant, sched); err != nil {
+				return err
+			}
+			go func() {
+				_, err := h.svc.RollbackFlow(h.ctx, h.tenant, f.ID, 2)
+				done <- err
+			}()
+			h.waitForLockWaiter(t, done)
+			return store.Delete(ctx, tx, h.tenant, sched)
+		}))
+		err := receive(t, done)
+		require.ErrorIs(t, err, ports.ErrInvalidInput, "validation re-reads after the delete commits")
+		assert.ErrorIs(t, err, domain.ErrGraphScheduleNotFound)
+	})
 }

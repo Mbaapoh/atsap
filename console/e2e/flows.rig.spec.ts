@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { FIXTURE_PASSWORD, rigAvailable, seedUser, signIn, type RigUser } from "./support/rig";
+import { FIXTURE_PASSWORD, rigAvailable, seedActiveGraph, seedUser, signIn, type RigUser } from "./support/rig";
 
 // console-review-fixes slice 1 (R5) against the real API on the rig:
 // pbx-core/call-flows "Republishing without edits keeps the menu" and
@@ -181,4 +181,55 @@ test("call flows: an administrator adds and removes a holiday", async ({ page, r
   expect((await removed).status()).toBe(200);
   await expect(row).toHaveCount(0);
   expect(await holidays()).toEqual([]);
+});
+
+// pbx-ivr-flow-graph 5.2 (design D7), scenario "Deleting a flow another
+// flow enters": a flow another flow's active version hops to cannot be
+// deleted; the console names the referring flow and the flow stays.
+test("call flows: deleting a flow another flow enters is refused naming it", async ({ page, request }) => {
+  user = seedUser(["Acme"]);
+  const tenantId = user.tenants[0]!.id;
+  const signedIn = await request.post("/atsapbx.v1.AuthService/SignIn", { data: { email: user.email, password: FIXTURE_PASSWORD } });
+  expect(signedIn.status()).toBe(200);
+  const token = ((await signedIn.json()) as { access: { token: string } }).access.token;
+  const call = (rpc: string, data: Record<string, unknown>) =>
+    request.post(`/atsapbx.v1.PbxService/${rpc}`, { data: { tenantId, ...data }, headers: { Authorization: `Bearer ${token}` } });
+
+  const stamp = String(Date.now()).slice(-4);
+  const ext = await call("CreateExtension", { number: `74${stamp}`, displayName: "Hop e2e", deviceType: "DEVICE_TYPE_SIP" });
+  expect(ext.status()).toBe(200);
+  const extensionId = ((await ext.json()) as { extension: { extensionId: string } }).extension.extensionId;
+  const flowIds: string[] = [];
+  teardown = async () => {
+    // The referring flow first: the target cannot go while it is entered.
+    for (const flowId of flowIds.toReversed()) await call("DeleteFlow", { flowId });
+    await call("DeleteExtension", { extensionId });
+  };
+  const createFlow = async (name: string, did: string) => {
+    const res = await call("CreateFlow", { number: did, name, config: { openExtensionId: extensionId } });
+    expect(res.status(), await res.text()).toBe(200);
+    const flowId = ((await res.json()) as { flow: { flowId: string } }).flow.flowId;
+    flowIds.push(flowId);
+    return flowId;
+  };
+  const targetName = `Hop target ${stamp}`;
+  const referrerName = `Hop source ${stamp}`;
+  const targetDid = `9${String(Date.now()).slice(-9)}`;
+  const target = await createFlow(targetName, targetDid);
+  const referrer = await createFlow(referrerName, `8${String(Date.now()).slice(-9)}`);
+  seedActiveGraph(tenantId, referrer, {
+    schema_version: 2, entry: "hop", nodes: { hop: { kind: "goto", goto: { destination: { kind: "flow", ref: target } } } },
+  });
+
+  await signIn(page, user.email);
+  await page.goto("/flows");
+  const row = page.getByRole("table", { name: "Call flows of this tenant" }).getByRole("row", { name: new RegExp(targetDid) });
+  await expect(row).toContainText(targetName);
+  page.once("dialog", (d) => void d.accept());
+  const refused = page.waitForResponse("**/atsapbx.v1.PbxService/DeleteFlow");
+  await row.getByRole("button", { name: "Delete" }).click();
+  expect((await refused).status()).toBe(400);
+  await expect(page.getByText(`Call flow ${targetName} is still entered by the call flow ${referrerName}. Change that flow first, then delete it.`)).toBeVisible();
+  await expect(row).toContainText(targetName);
+  expect((await call("GetFlow", { flowId: target })).status()).toBe(200);
 });

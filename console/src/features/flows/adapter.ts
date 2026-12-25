@@ -2,11 +2,12 @@ import { create as createMessage } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApiClients } from "../../api/ApiProvider";
-import { callApi, type ApiError } from "../../api/errors";
+import { callApi, errorDetail, findErrorDetails, toApiError, type ApiError } from "../../api/errors";
 import {
   CreateFlowRequestSchema,
   DeleteFlowRequestSchema,
   FlowConfigSchema,
+  FlowInUseSchema,
   PublishFlowRequestSchema,
   RollbackFlowRequestSchema,
   type FlowConfig as WireFlowConfig,
@@ -88,6 +89,26 @@ export function useFlows() {
 
 export interface FlowInput { number: string; name: string; config: FlowConfig }
 
+// FlowInUse is a delete refused because other call flows' active versions
+// still enter the flow (pbx-ivr-flow-graph design D7). flows holds the
+// names from the server's FlowInUse error detail, or is empty when it sent
+// none. The server's message is never shown.
+export class FlowInUse extends Error {
+  readonly flows: readonly string[];
+
+  constructor(flows: readonly string[]) {
+    super("flow is entered by other call flows");
+    this.name = "FlowInUse";
+    this.flows = flows;
+  }
+}
+
+function flowInUse(err: unknown): FlowInUse | null {
+  if (errorDetail(err).kind !== "conflict") return null;
+  const [detail] = findErrorDetails(err, FlowInUseSchema);
+  return new FlowInUse(detail ? detail.flowNames.filter((n) => n !== "") : []);
+}
+
 export function useFlowChanges() {
   const { pbx } = useApiClients();
   const tenantId = useSession().access?.tenantId ?? "";
@@ -118,10 +139,14 @@ export function useFlowChanges() {
     }),
     onSuccess: refetch,
   });
-  const remove = useMutation<void, ApiError, string>({
-    mutationFn: (id) => callApi(async () => {
-      await pbx.deleteFlow(createMessage(DeleteFlowRequestSchema, { tenantId, flowId: id }));
-    }),
+  const remove = useMutation<void, ApiError | FlowInUse, string>({
+    mutationFn: async (id) => {
+      try {
+        await pbx.deleteFlow(createMessage(DeleteFlowRequestSchema, { tenantId, flowId: id }));
+      } catch (err) {
+        throw flowInUse(err) ?? toApiError(err);
+      }
+    },
     onSuccess: refetch,
   });
   return { create: create.mutateAsync, publish: publish.mutateAsync, rollback: rollback.mutateAsync, remove: remove.mutateAsync };
