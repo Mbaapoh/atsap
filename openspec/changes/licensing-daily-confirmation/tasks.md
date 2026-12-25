@@ -8,7 +8,7 @@ test plan is `coverage.md`.
 
 ## 0. Test plan
 
-- [ ] 0.1 `coverage.md`: every delta-spec scenario mapped to tiers (U/I/W/E) and named tests; gaps with reasons (qa-engineer)
+- [x] 0.1 `coverage.md`: every delta-spec scenario mapped to tiers (U/I/W/E) and named tests; gaps with reasons (qa-engineer)
 
 ## 1. Confirmation that confirms
 
