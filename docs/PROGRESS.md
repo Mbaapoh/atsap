@@ -10,7 +10,7 @@ they win and this file is wrong.
 **Continuing next week? Read [HANDOFF.md](HANDOFF.md) first.**
 
 **Last updated:** 2026-12-25. `licensing-daily-confirmation` is done
-(7/7, archive pending): the daily licence confirmation now runs, through
+(7/7, archived 2026-12-25): the daily licence confirmation now runs, through
 an `EntitlementConfirmer` port with a `local` confirmer (D-102), so an
 installation no longer goes Degraded seven days after activation.
 `console-review-fixes` is at its change end (15/18).
