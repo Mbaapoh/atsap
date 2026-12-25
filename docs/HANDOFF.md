@@ -26,7 +26,7 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
 | ✓ | **`console-review-fixes`**: Call flows republish no longer wipes the IVR menu, dialog refusals show in the dialog, the missing browser/real-API specs and the Medium/Low findings (PROGRESS R5–R7) | **Done** 2026-12-25 (18/18): 6.1 gate green, 6.2 accepted with findings F-A, F-B; archived 2026-12-25 | — |
 | ✓ | **`licensing-daily-confirmation`**: `EntitlementConfirmer` port, `local` confirmer, hourly `ConfirmationWorker` (D-102) | **Done** 2026-12-25 (7/7); archived as `2026-12-25-licensing-daily-confirmation` | — |
 | 0 | **`console-a11y-scan`**: every console browser (B) and rig (R) test runs an axe WCAG 2.0/2.1/2.2 A/AA scan through one shared fixture; a Vitest guard catches specs that skip it (D-103) | **Code complete** 2026-12-25 (tasks 0.1–1.3 done; 1.4 gates recorded in its `coverage.md`, the exclusion list is empty). Open: the product-owner keyboard and screen-reader spot-check, the 1.4 tick, the commit and the archive | Finish 1.4: run the acceptance walk, record verdicts in `acceptance.md`, then archive |
-| ✓ | **`pbx-ivr-flow-graph`**: typed destinations, multi-level node graphs, IANA-zone schedules with override, re-prompt, direct dial, delete guards | **Done** 2026-12-25 (25/25, D-91), accepted with findings; archive pending. Owner steps: `docs/uat/ivr-menu.md` 9-16 on a handset, the timed AC-03.6 walk | `/opsx:archive pbx-ivr-flow-graph` |
+| ✓ | **`pbx-ivr-flow-graph`**: typed destinations, multi-level node graphs, IANA-zone schedules with override, re-prompt, direct dial, delete guards | **Done** 2026-12-25 (25/25, D-91), accepted with findings; archived 2026-12-25. Owner steps: `docs/uat/ivr-menu.md` 9-16 on a handset, the timed AC-03.6 walk | `/opsx:archive pbx-ivr-flow-graph` |
 | 1 | **`pbx-queues`**: ACD queues, agents and state, hot-desk (LLD-03 §3.3) | Designed | Propose first; it adds the `queue` destination kind |
 | 2 | **`pbx-voicemail`**, then recording governance (LLD-03 §3.4, LLD-09) | Designed | After #1 |
 | 3 | **`reporting-cdr-ledger`**: an event-fed, INSERT-only CDR replaces the read over telephony tables | Flagged (D-92) | Before the R1.0 gate |
@@ -109,7 +109,7 @@ media over ARI) should be scheduled before R1.0. Ask the owner when.
 
 ### 2026-12-25 — IVR flow graph (D-91)
 
-`pbx-ivr-flow-graph` (25/25; archive pending). Typed destinations
+`pbx-ivr-flow-graph` (25/25; archived 2026-12-25). Typed destinations
 (`extension`, `flow`, `hangup`, `external`), multi-level menus as a node
 graph, weekly schedules in an IANA zone with a manual override, re-prompt
 and direct dial, and delete guards for extensions, flows and schedules.
