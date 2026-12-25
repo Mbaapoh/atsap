@@ -37,22 +37,22 @@ touch and would contradict D1):
 
 | Scenario | Tier | Test (file : name) | Task |
 |---|---|---|---|
-| Confirmation runs on its own schedule | U | `internal/licensing/application/service_test.go` : `TestVerifyDailyEntitlement_ConfirmedAdvancesLastConfirmed` (returns `StateValid`, `LastConfirmedAt == now`) | 1.2 |
+| Confirmation runs on its own schedule | U | `internal/licensing/application/confirmation_test.go` : `TestVerifyDailyEntitlement_ConfirmedAdvancesLastConfirmed` (returns `StateValid`, `LastConfirmedAt == now`) | 1.2 |
 | | I | `internal/licensing/postgres/store_integration_test.go` : `TestStore_TouchConfirmedMovesOnlyTheClock` (existing, stays green) | 1.2 |
 | | I | `cmd/atsap-api/licensing_integration_test.go` : `TestLicensingWiring_BootConfirmationAdvancesLastConfirmed` | 1.4 |
 | | E | `internal/pbx/e2e/console_apis_test.go` : `TestConsoleAPIs_LicenceConfirmedSinceBoot` (new; `GetLicenseStatus` is `LICENSE_STATE_VALID` with `lastConfirmedAt` within the last 25 h; adds `LastConfirmedAt` to `licenceStatus`) | 2.1 |
-| A failed confirmation does not advance the last confirmed time | U | `internal/licensing/application/service_test.go` : `TestVerifyDailyEntitlement_RefusedLeavesLastConfirmedAndWarns` (last confirmed 2 days ago; refusing fake; no error; `LastConfirmedAt` unchanged; one `WARN` record in a captured `slog` handler; state equals the elapsed-time state) | 1.2 |
+| A failed confirmation does not advance the last confirmed time | U | `internal/licensing/application/confirmation_test.go` : `TestVerifyDailyEntitlement_RefusedLeavesLastConfirmedAndWarns` (last confirmed 2 days ago; refusing fake; no error; `LastConfirmedAt` unchanged; one `WARN` record in a captured `slog` handler; state equals the elapsed-time state; subtest: a successful confirm whose touch fails also warns once) | 1.2 |
 | An expired licence is not confirmed | U | `internal/licensing/confirmer/local_test.go` : `TestLocal_RefusesExpiredToken` | 1.1 |
-| | U | `internal/licensing/application/service_test.go` : `TestVerifyDailyEntitlement_ExpiredNotConfirmed` (real `confirmer.Local`, clock past expiry, `LastConfirmedAt` unchanged) | 1.2 |
+| | U | `internal/licensing/application/confirmation_test.go` : `TestVerifyDailyEntitlement_ExpiredNotConfirmed` (real `confirmer.Local`, clock past expiry, `LastConfirmedAt` unchanged) | 1.2 |
 | A tampered licence is not confirmed | U | `internal/licensing/confirmer/local_test.go` : `TestLocal_RefusesBadSignature`, `TestLocal_RefusesInstanceMismatch`, `TestLocal_ConfirmsValidToken` (control) | 1.1 |
-| | U | `internal/licensing/application/service_test.go` : `TestVerifyDailyEntitlement_TamperedNotConfirmed` (real `confirmer.Local`, stored token with a broken signature, `LastConfirmedAt` unchanged) | 1.2 |
-| No licence means no confirmation | U | `internal/licensing/application/service_test.go` : `TestVerifyDailyEntitlement_NoLicenceIsNoOp` (fake confirmer records zero calls; no touch) | 1.2 |
+| | U | `internal/licensing/application/confirmation_test.go` : `TestVerifyDailyEntitlement_TamperedNotConfirmed` (real `confirmer.Local`, stored token with a broken signature, `LastConfirmedAt` unchanged) | 1.2 |
+| No licence means no confirmation | U | `internal/licensing/application/confirmation_test.go` : `TestVerifyDailyEntitlement_NoLicenceIsNoOp` (fake confirmer records zero calls; no touch) | 1.2 |
 | Confirmation runs at start | U | `internal/licensing/application/worker_test.go` : `TestConfirmationWorker_RunsOnceAtStart` (`Run` with a 1 h interval attempts before any tick) | 1.3 |
 | | I | `cmd/atsap-api/licensing_integration_test.go` : `TestLicensingWiring_BootConfirmationAdvancesLastConfirmed` (seeds a licence confirmed 2 days ago, starts the app, polls `licensing_state.last_confirmed_at`) | 1.4 |
 | A recent confirmation is not repeated | U | `internal/licensing/application/worker_test.go` : `TestConfirmationWorker_SkipsWhenConfirmedWithin24h`, `TestConfirmationWorker_ConfirmsWhenOlderThan24h` | 1.3 |
 | The schedule stops with the installation | U | `internal/licensing/application/worker_test.go` : `TestConfirmationWorker_StopsOnCancel` (`Run` returns after cancel; fake records no further attempt) | 1.3 |
-| An unreachable entitlement service does not affect calls | U | `internal/licensing/application/service_test.go` : `TestConfirmationFailureDoesNotAffectCallSetup` (existing, rewritten as above), `TestValidateCapacity_NeverCallsConfirmer` (reserve and release with a counting fake; zero calls) | 1.2 |
-| A slow entitlement service does not affect calls | U | `internal/licensing/application/service_test.go` : `TestValidateCapacity_DoesNotWaitOnBlockingConfirmer` (worker blocked inside `Confirm` until cancel; `ValidateCapacity` returns within a short deadline) | 1.2 |
+| An unreachable entitlement service does not affect calls | U | `internal/licensing/application/confirmation_test.go` : `TestConfirmationFailureDoesNotAffectCallSetup` (moved from `service_test.go`, rewritten with a refusing confirmer), `TestValidateCapacity_NeverCallsConfirmer` (reserve and release with a counting fake; zero calls) | 1.2 |
+| A slow entitlement service does not affect calls | U | `internal/licensing/application/confirmation_test.go` : `TestValidateCapacity_DoesNotWaitOnBlockingConfirmer` (worker blocked inside `Confirm` until cancel; `ValidateCapacity` returns within a short deadline) | 1.2 |
 
 ### Requirement: The confirmer is selected by configuration and an unknown one refuses to start
 

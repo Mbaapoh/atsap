@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"atsap-api/internal/licensing/application"
+	"atsap-api/internal/licensing/confirmer"
 	"atsap-api/internal/licensing/domain"
 	"atsap-api/internal/licensing/ports"
 	shareddomain "atsap-api/internal/shared/domain"
@@ -184,8 +185,10 @@ func TestGraceEndToEndAgainstARealLicence(t *testing.T) {
 	require.NoError(t, store.Save(ctx, lic))
 
 	at := func(d time.Duration) *application.Service {
+		clock := func() time.Time { return now.Add(d) }
 		return application.NewService(store, keys, slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil))).
-			WithClock(func() time.Time { return now.Add(d) })
+			WithClock(clock).
+			WithConfirmer(confirmer.NewLocal(store, keys, clock))
 	}
 
 	t.Run("day 0: valid, full capacity", func(t *testing.T) {

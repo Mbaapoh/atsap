@@ -260,64 +260,6 @@ func TestStoreFailureFailsClosed(t *testing.T) {
 	assert.False(t, e.PermitsCalls(), "an unreadable licence grants nothing")
 }
 
-// TestVerifyDailyEntitlement is task 3.6.
-func TestVerifyDailyEntitlement(t *testing.T) {
-	ctx := context.Background()
-
-	t.Run("a successful confirmation returns to valid and moves the clock", func(t *testing.T) {
-		r := newRig(t)
-		require.NoError(t, r.svc.ApplyLicenseKey(ctx, r.sign(licensed(32))))
-
-		later := now.Add(3 * 24 * time.Hour)
-		r.svc.WithClock(func() time.Time { return later })
-
-		state, err := r.svc.VerifyDailyEntitlement(ctx)
-
-		require.NoError(t, err)
-		assert.Equal(t, domain.StateValid, state)
-		assert.Equal(t, later, r.store.lic.LastConfirmedAt)
-	})
-
-	t.Run("a failing confirmation is not an error — that is what grace is for", func(t *testing.T) {
-		r := newRig(t)
-		require.NoError(t, r.svc.ApplyLicenseKey(ctx, r.sign(licensed(32))))
-		r.store.failTouch = errors.New("entitlement service unreachable")
-
-		state, err := r.svc.VerifyDailyEntitlement(ctx)
-
-		require.NoError(t, err, "an unreachable entitlement service is survivable by design (D-14)")
-		assert.Equal(t, domain.StateValid, state, "still inside the grace window")
-	})
-
-	t.Run("an unactivated installation has nothing to confirm", func(t *testing.T) {
-		r := newRig(t)
-
-		state, err := r.svc.VerifyDailyEntitlement(ctx)
-
-		require.NoError(t, err)
-		assert.Equal(t, domain.StateSetup, state)
-		assert.Zero(t, r.store.touches, "there is no licence to confirm")
-	})
-}
-
-// TestConfirmationFailureDoesNotAffectCallSetup is AC-06.3: no
-// entitlement work sits in the call path. Asserted by breaking
-// confirmation entirely and showing capacity is unaffected.
-func TestConfirmationFailureDoesNotAffectCallSetup(t *testing.T) {
-	ctx := context.Background()
-	r := newRig(t)
-	require.NoError(t, r.svc.ApplyLicenseKey(ctx, r.sign(licensed(4))))
-	r.store.failTouch = errors.New("entitlement service hanging")
-
-	_, _ = r.svc.VerifyDailyEntitlement(ctx)
-
-	for i := 0; i < 4; i++ {
-		v, err := r.svc.ValidateCapacity(ctx, shareddomain.NewTenantID(), string(rune('a'+i)), 1)
-		require.NoError(t, err)
-		assert.True(t, v.Permitted, "call setup is unaffected by a failing confirmation")
-	}
-}
-
 // TestGraceElapsesToTheFloor drives the full window with an injected
 // clock, through the service rather than the pure function.
 func TestGraceElapsesToTheFloor(t *testing.T) {

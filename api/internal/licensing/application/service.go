@@ -24,8 +24,9 @@ type Service struct {
 	keys   domain.KeySet
 	logger *slog.Logger
 
-	counter *domain.Counter
-	now     func() time.Time
+	counter   *domain.Counter
+	now       func() time.Time
+	confirmer ports.EntitlementConfirmer
 
 	// mu guards cached.
 	//
@@ -74,6 +75,15 @@ func NewService(store ports.Store, keys domain.KeySet, logger *slog.Logger) *Ser
 // period without waiting seven days.
 func (s *Service) WithClock(now func() time.Time) *Service {
 	s.now = now
+	return s
+}
+
+// WithConfirmer injects the EntitlementConfirmer VerifyDailyEntitlement
+// consults before advancing the last-confirmation time (design D1 of
+// licensing-daily-confirmation). Without one, confirmation never
+// succeeds: the service fails safe and lets grace run.
+func (s *Service) WithConfirmer(c ports.EntitlementConfirmer) *Service {
+	s.confirmer = c
 	return s
 }
 
@@ -250,10 +260,17 @@ func (s *Service) ApplyLicenseKey(ctx context.Context, token string) error {
 
 // VerifyDailyEntitlement performs the scheduled confirmation.
 //
+// With no licence it does nothing. Otherwise it asks the configured
+// EntitlementConfirmer to confirm the stored licence and, only when
+// Confirm succeeds, advances the last-confirmation time and returns
+// Valid. A refused confirmation, a failed touch or a missing confirmer
+// is logged at WARN and the elapsed-time state is returned unchanged:
+// not an error to the caller, because the grace period exists precisely
+// so that failure is survivable (design D1).
+//
 // Never called during call setup (AC-06.3): it is invoked by a
-// scheduler, and a call never waits on it. An unreachable or hanging
-// entitlement service therefore cannot affect a call — the grace period
-// exists precisely so that failure is survivable.
+// scheduler, and a call never waits on it, so an unreachable or hanging
+// entitlement service cannot affect a call.
 func (s *Service) VerifyDailyEntitlement(ctx context.Context) (domain.State, error) {
 	e, err := s.Entitlement(ctx)
 	if err != nil {
@@ -264,11 +281,29 @@ func (s *Service) VerifyDailyEntitlement(ctx context.Context) (domain.State, err
 		return domain.StateSetup, nil
 	}
 
+	if s.confirmer == nil {
+		// Fail safe: an unconfigured confirmer must never count as a
+		// confirmation, or grace would never run.
+		s.logger.Warn("licensing: no entitlement confirmer configured, not confirming")
+		return e.State, nil
+	}
+
+	stored, err := s.store.Load(ctx)
+	if err != nil {
+		s.logger.Warn("licensing: loading the licence for confirmation failed", "error", err)
+		return e.State, nil
+	}
+
+	// Interim: stored.InstanceID stands in for the installation identity
+	// until an independent one exists. No fingerprint is collected yet,
+	// so none is sent.
+	if err := s.confirmer.Confirm(ctx, stored.InstanceID, ""); err != nil {
+		s.logger.Warn("licensing: entitlement confirmation refused", "error", err)
+		return e.State, nil
+	}
+
 	if err := s.store.TouchConfirmed(ctx, s.now()); err != nil {
-		// Confirmation failed. That is the case the grace period is for,
-		// so it is not an error to the caller — the state simply reflects
-		// how long it has been failing.
-		s.logger.Warn("licensing: entitlement confirmation failed", "error", err)
+		s.logger.Warn("licensing: recording entitlement confirmation failed", "error", err)
 		return e.State, nil
 	}
 
