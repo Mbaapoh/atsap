@@ -13,7 +13,13 @@ they win and this file is wrong.
 (7/7, archived 2026-12-25): the daily licence confirmation now runs, through
 an `EntitlementConfirmer` port with a `local` confirmer (D-102), so an
 installation no longer goes Degraded seven days after activation.
-`console-review-fixes` is at its change end (15/18).
+`console-review-fixes` is done (18/18, archived 2026-12-25): the
+console review's R5 and R6 are closed and R7 is closed except the
+softphone DTMF keypad and ringtone. Republishing a call flow keeps its
+menu, flow dialogs show their refusals, and Reports, Call flows, Outbound
+protection, ownership and Google sign-in now have browser proof (rig proof
+for all but Google). Acceptance found two non-blocking findings, F-A and
+F-B (*Open gaps*).
 
 Earlier, 2026-11-10: every R1.0 flow now has an LLD that meets
 the twelve-item Flow Definition of Ready (D-98). That covers LLD-01, 03,
@@ -41,7 +47,7 @@ removes before the R1.0 gate. The full list is in
 *Architecture review 2026-11-07* below; the per-change history is in the
 *Done* table.
 
-**Next work:** finish `console-review-fixes` (6.1 to 6.3), then `pbx-ivr-flow-graph` (proposed, D-91), then `pbx-queues`
+**Next work:** `pbx-ivr-flow-graph` (proposed, D-91, 0/19), then `pbx-queues`
 (ACD, agents, hot-desk), then voicemail and recording, then
 `reporting-cdr-ledger` (D-92) and the remaining LLD-09 quality and
 retention work. MFA and company-domain SSO remain before GA. Hold,
@@ -67,7 +73,7 @@ A row is ticked only when its proof ran green. "Code merged" is not proof.
 | Phase | A partner can… | Backend | Console | Status |
 |---|---|---|---|---|
 | **A** | install it, licence it, make and receive real calls, configured entirely in the UI | **Done**: every console slice A endpoint exists, and every before-pilot item is closed | **A1–A5 screens done** (`console-foundation`, `console-admin-screens`), plus click-to-call, the live call session, browser calling with TURN, T-6 health with alerts, outbound classes, Google sign-in, the fraud guard, a hardened scanned Asterisk image | **Done** 2026-11-04 (pilot-ready; MFA before GA) |
-| **B** | run it as a business phone system: users ↔ extensions, IVR, queues and agents, CDR and reporting, voicemail, recording | **In progress**: ownership (D-87), call-record reporting read model (D-88), IVR routing and single-level menu (D-89, D-90). Refactor flagged: IVR model (D-91), CDR ledger (D-92) | Call flows, Reports, "Assigned to" delivered; IVR flow graph, then queues and recording | In progress |
+| **B** | run it as a business phone system: users ↔ extensions, IVR, queues and agents, CDR and reporting, voicemail, recording | **In progress**: ownership (D-87), call-record reporting read model (D-88), IVR routing and single-level menu (D-89, D-90). Refactor flagged: IVR model (D-91), CDR ledger (D-92) | Call flows, Reports, "Assigned to" delivered and proven in the browser and on the rig (`console-review-fixes`); IVR flow graph, then queues and recording | In progress |
 | **C** | run an outbound operation (compliance first, then the power dialler) | — | — | Not started |
 
 **Proof tiers:** U unit · I integration (real Postgres) · W wire · E e2e
@@ -224,13 +230,13 @@ that link.
 | 2026-11-04 | `identity-oidc-google` | 10/10 | U I E C; installation-wide Google OIDC, linked-only sign-in, invitation and account linking, single-use state/PKCE/nonce (D-83); full integration, full Go e2e, console-check and phone UATs, docs and SCA. Live Google smoke stays in UAT |
 | 2026-11-04 | `pbx-outbound-classes` | 10/10 | U I E A; per-extension INTERNAL/NATIONAL/INTERNATIONAL, NATIONAL default, `+` classification, refusal before the engine, emergency exempt (D-82); full pbx integration, full Go e2e, console-check and UAT, docs and SCA |
 | 2026-11-05 | `pbx-ivr-menu` | 5/5 | U I E A; ARI prompt/DTMF execution, timeout and no-input/invalid fallbacks, console menu editor (D-90); full integration, e2e, race, console-check; live handset UAT documented |
+| 2026-12-25 | `console-review-fixes` | 18/18 | Console C (617/617), B (51), R on the rig (36), console UAT (3); full Go I on `atsapbx_test` (with the `ListFlowVersions` fix), full Go e2e, race (§6 container), `uat-auto`, `uat-placement`, `uat-inbound`, lint, SCA, secrets, coverage ratchet (the Go unit floor re-run alone after the F4 fix, 79.9%); product-owner acceptance with findings F-A, F-B. Closes review R5, R6 and R7 except DTMF/ringtone. Not run: `docs/uat/ivr-menu.md` step 9 on a handset, live Google (owner steps). Archive pending |
+| 2026-12-25 | `licensing-daily-confirmation` | 7/7 | U I E; confirmer port, `local` confirmer, hourly `ConfirmationWorker` (D-102); full integration on `atsapbx_test`, full Go e2e, race (§6 container), live worker proof on the rig |
 
 ## Active changes
 
 | Change | State | Tasks |
 |---|---|---|
-| `licensing-daily-confirmation` | Done 2026-12-25 (D-102): U I W E, lint, race (§6 container), live worker proof on the rig; archived 2026-12-25 | 7/7 |
-| `console-review-fixes` | At change end: 6.1 gate re-run pending; 6.2 acceptance and 6.3 docs open | 15/18 |
 | `pbx-ivr-flow-graph` | Proposed 2026-11-07 (D-91); not started | 0/19 |
 
 ## Open gaps
@@ -242,7 +248,7 @@ design; *accepted* = no fix planned.
 
 | Gap | Where it came from | Severity |
 |---|---|---|
-| Live Google sign-in is not automated (no client secret/account in CI) | identity-oidc-google G1 | **Medium** — run `docs/uat/google-sign-in.md` before a release |
+| Live Google sign-in is not automated (no client secret/account in CI, no stub OIDC issuer on the rig) | identity-oidc-google G1, console-review-fixes G1 (owner step pending) | **Medium** — run `docs/uat/google-sign-in.md` before a release |
 | ~~AC-08.2 anomaly detection and spend caps~~ | pbx-outbound-classes G1 | Closed: `pbx-fraud-guard` (D-85) adds rated caps, blocked prefixes and anomaly suspension |
 | The fraud anomaly rule is blunt: volume of international-form attempts outside 08:00–18:00 UTC, default 20 in 10 minutes | pbx-fraud-guard G1 | Accepted: a false positive needs an explicit resume; thresholds are per tenant |
 | Spend is rated from route cost and answered duration; calls longer than six hours are not observed | pbx-fraud-guard G2 | Accepted in Phase A; LLD-04 rating replaces it |
@@ -286,6 +292,11 @@ design; *accepted* = no fix planned.
 | The Go integration tier defaults to the rig's live database and migrates it down; run it with `DATABASE_URL`/`ENGINE_DATABASE_URL` on `atsapbx_test` to keep the rig's data. 13 older integration test files still default an unset `DATABASE_URL` to `atsapbx` (`MigrateDownAll` would wipe the rig) | phase-a-hardening; recounted 2026-12-25 | **Medium** — tooling: default them to `atsapbx_test` |
 | Daily confirmation is `local` only: grace ends on expiry or tamper, never on loss of contact with the vendor | licensing-daily-confirmation (D-102) | Accepted (owner, 2026-12-25) until `licensing-remote-confirmer` |
 | The daily confirmation does not check the hardware fingerprint; the stored licence's `instance_id` stands in for installation identity | licensing-daily-confirmation (D-102) | Planned: with hardware fingerprinting |
+| A refused flow create or publish shows only "Some details are not valid…"; a taken DID or missing prompt is never named as a field error | console-review-fixes F-A (acceptance 2026-12-25) | Low — usability: map the server's field violation to a field error |
+| No in-call indicator away from /phone; a page reload during a browser call leaves the far end in call for more than 10 s (no BYE) | console-review-fixes F-B (acceptance 2026-12-25) | Medium — with the softphone DTMF/ringtone change |
+| The browser phone has no in-call DTMF keypad and no ringtone | review 2026-11-07 R7 (out of scope in `console-review-fixes`) | Medium — needs its own change (media path) |
+| "Republish keeps the menu" is not yet heard on a handset (`docs/uat/ivr-menu.md` step 9); the data path is proven at C, B, R and Go I | console-review-fixes 6.1 | Low — owner step |
+| The console's `parseMenu` could drift from the server's menu validation | console-review-fixes G5 | Low — the server stays authoritative (R spec) |
 | 13 `ORPHANED` projected extension endpoints on the rig, left by the browser-phone test teardown | console-review-fixes slice 4; recounted 2026-12-25 | Low — rig hygiene: fix the teardown, then reconcile with `--fix` |
 | Static fixtures 1000/1001 cannot dial (no tenant) | inbound G5 | Accepted |
 | e2e/UAT need the host firewall to admit the Docker bridge on UDP 5070–5071 and 18000–18039 | call-placement G7 | Environment |
@@ -353,9 +364,9 @@ of all 11 changes; the two High findings were then confirmed in the code):
 
 | # | What | Change | Severity |
 |---|---|---|---|
-| R5 | Call flows republish wipes the menu; hidden dialog errors | `console-review-fixes` (before `pbx-ivr-flow-graph`) | **High** |
-| R6 | Browser e2e / real-API specs for Reports, Call flows, Outbound protection, ownership, Google (stub IdP) | `console-review-fixes` | **High** (proof debt) |
-| R7 | The Medium/Low console findings above | `console-review-fixes`; the softphone DTMF/ringtone may need its own change | Medium |
+| R5 | ~~Call flows republish wipes the menu; hidden dialog errors~~ | Closed 2026-12-25: `console-review-fixes` | **High** |
+| R6 | ~~Browser e2e / real-API specs for Reports, Call flows, Outbound protection, ownership, Google~~ | Closed 2026-12-25: `console-review-fixes` (Google at B only, no stub IdP on the rig; live Google is the UAT) | **High** (proof debt) |
+| R7 | The Medium/Low console findings above | Closed 2026-12-25 by `console-review-fixes`, except the softphone DTMF keypad and ringtone (open gap, own change) | Medium |
 
 **Spec hygiene:** two main specs created in this batch
 (`pbx-core/call-flows`, `reporting/call-records`) were structurally

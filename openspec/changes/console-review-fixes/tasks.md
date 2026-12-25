@@ -194,7 +194,7 @@ transport), R is rig (Playwright `integration`, the real API) and A is UAT.
   protection, Reports and the browser phone sign-out as the PRD
   administrator persona, and give a verdict per AC in `acceptance.md`.
   Verify: no `REJECT`.
-- [ ] 6.3 Docs (docs-steward).
+- [x] 6.3 Docs (docs-steward).
   - Close R5–R7 in PROGRESS (Done row, gaps, *Last updated*), and mark
     HANDOFF §1 row 0 done.
   - Run `make docs` and `openspec validate --specs --strict`, then

@@ -12,7 +12,7 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
 | # | What | State | How to start |
 |---|---|---|---|
 | −1 | **Owner decisions** in `docs/lld/OPEN-DECISIONS.md` (A1–A24: dependencies, security trade-offs, legal and scope), then the **spikes** listed there | LLDs ready (D-98, verified 2026-11-10; HLD-20 §11) | Walk the list with the owner; record answers as D-numbers |
-| 0 | **`console-review-fixes`**: Call flows republish wipes the IVR menu (data loss), dialog errors hidden behind the modal, then the missing browser/real-API specs and the Medium findings (PROGRESS R5–R7) | **Proposed; at its change end** (15/18): 6.1 gate re-run pending (needs owner consent for UDP 5070/5071), 6.2 acceptance and 6.3 docs open | `/opsx:apply console-review-fixes` from task 6.1 |
+| ✓ | **`console-review-fixes`**: Call flows republish no longer wipes the IVR menu, dialog refusals show in the dialog, the missing browser/real-API specs and the Medium/Low findings (PROGRESS R5–R7) | **Done** 2026-12-25 (18/18): 6.1 gate green, 6.2 accepted with findings F-A, F-B; archived 2026-12-25 | `/opsx:archive console-review-fixes` |
 | ✓ | **`licensing-daily-confirmation`**: `EntitlementConfirmer` port, `local` confirmer, hourly `ConfirmationWorker` (D-102) | **Done** 2026-12-25 (7/7); archived as `2026-12-25-licensing-daily-confirmation` | — |
 | 1 | **`pbx-ivr-flow-graph`**: typed destinations, multi-level menus as a node graph, weekly schedules in an IANA time zone with a manual override, re-prompt, direct dial, and an extension delete that checks flows | **Proposed** (D-91); planning artifacts in `openspec/changes/pbx-ivr-flow-graph/` | `/opsx:apply pbx-ivr-flow-graph`, one task and one commit at a time |
 | 2 | **`pbx-queues`**: ACD queues, agents and state, hot-desk (LLD-03 §3.3) | Designed | Propose after #1; it adds the `queue` destination kind |
@@ -23,6 +23,20 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
 | 7 | **MFA and company-domain SSO** (LLD-02 revision 4) | Designed | Before GA |
 
 **Follow-ups found 2026-12-25** (none is proposed yet):
+- **F-A, flow refusals name no field** (`console-review-fixes`
+  acceptance): a refused create or publish shows only "Some details are
+  not valid. Check them and try again.", so a taken DID is never named.
+  Map the server's field violation to a field error on the DID (or
+  prompt, or destination).
+- **F-B, the browser phone outside /phone** (same acceptance): there is
+  no in-call indicator on other pages, and a full page reload mid-call
+  leaves the far end in call for more than 10 s (no BYE). Candidate for
+  the softphone DTMF keypad and ringtone change, which is also still
+  open (R7, out of scope in `console-review-fixes`).
+- **Owner steps pending:** `docs/uat/ivr-menu.md` step 9 on a handset
+  (republish without edits, digit 1 still routes), and live Google
+  sign-in (`docs/uat/google-sign-in.md`). Neither blocks; the data path
+  and the mocked Google flow are proven.
 - **`licensing-remote-confirmer`**: the `remote` adapter (vendor
   entitlement service, D-14) behind the D-102 port. Until it ships, grace
   ends only on expiry or tamper.
@@ -74,6 +88,31 @@ media over ARI) should be scheduled before R1.0. Ask the owner when.
 ---
 
 ## 2. What was done this week
+
+### 2026-12-25 — console review fixes (PROGRESS R5–R7)
+
+`console-review-fixes` (18/18; archived 2026-12-25). Console only, plus one
+server defect the rig spec found:
+- Call flows: one wire mapper, so republishing without edits keeps the
+  menu, timeout and fallbacks; create and publish refusals show inside the
+  open dialog; malformed menu entries are refused with a field error;
+  rollback is confirmed; Call flows is offered to administrators only.
+- `ListFlowVersions` returned 500 for every flow (the store query missed
+  the D-90 menu columns); fixed, no RPC change.
+- Outbound protection takes caps in route-cost units and validates before
+  saving.
+- The browser phone unregisters on sign-out, session end and tenant
+  switch, and asks first during a call.
+- Reports shows direction and end reason in plain words; the Google
+  callback restores `returnTo` and uses the console's sign-in wording.
+
+**Proof:** console C 617/617, B 51, R 36 and console UAT 3; full Go
+integration on `atsapbx_test`, full Go e2e, race, the three phone UATs,
+SCA, secrets and the coverage ratchet (`coverage.md`). The 6.1 gate first
+failed on the licence rig specs (F1), govulncheck (F2) and the Go unit
+coverage floor (F4); all three were fixed and re-run green. Acceptance:
+ACCEPT WITH FINDINGS (F-A, F-B; §1). Not done: the DTMF keypad and
+ringtone, and two owner steps (§1).
 
 ### 2026-12-25 — daily licence confirmation (D-102)
 
