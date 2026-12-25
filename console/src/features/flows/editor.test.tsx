@@ -72,7 +72,7 @@ describe("tree editor edges", () => {
     await user.selectOptions(then(dialogEl, "Start"), "Menu");
     const menu = stepNamed(dialogEl, "menu-1");
     await user.type(within(menu).getByLabelText("Prompt"), "sound:menu");
-    await user.click(within(menu).getByLabelText("Direct dial"));
+    await user.click(within(menu).getByLabelText("Allow direct dial"));
     await user.click(within(menu).getByRole("button", { name: "Add option" }));
     await user.click(within(menu).getByRole("button", { name: "Add option" }));
     await user.click(within(menu).getByRole("button", { name: "Remove option 2" }));
@@ -97,7 +97,7 @@ describe("tree editor edges", () => {
     const g = created[0]!.graph!;
     expect(created[0]).not.toHaveProperty("config");
     expect(g.entry).toBe("menu-1");
-    expect(g.nodes["menu-1"]).toEqual({ menu: { prompt: "sound:menu", timeoutSeconds: 5, directDial: true, options: { "9": "play-1" }, invalid: "hours-1" } });
+    expect(g.nodes["menu-1"]).toEqual({ menu: { prompt: "sound:menu", timeoutSeconds: 5, retries: 2, directDial: true, options: { "9": "play-1" }, invalid: "hours-1" } });
     expect(g.nodes["play-1"]).toEqual({ play: { prompt: "sound:bye", next: "menu-1" } });
     expect(g.nodes["hours-1"]).toMatchObject({ schedule: { scheduleId: "s1" } });
   });

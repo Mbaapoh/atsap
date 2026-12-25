@@ -239,6 +239,20 @@ func (s *Store) FindByNumber(ctx context.Context, tx pgx.Tx, number string) (dom
 	return s.Get(ctx, tx, shareddomain.TenantID{}, id)
 }
 
+// ListNumbers returns the transaction's tenant's extension numbers (RLS):
+// another tenant's numbers are invisible.
+func (s *Store) ListNumbers(ctx context.Context, tx pgx.Tx) ([]string, error) {
+	rows, err := tx.Query(ctx, `SELECT extension_number FROM extensions ORDER BY extension_number`)
+	if err != nil {
+		return nil, fmt.Errorf("list extension numbers: %w", err)
+	}
+	numbers, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("scan extension numbers: %w", err)
+	}
+	return numbers, nil
+}
+
 // List returns one page of the current tenant's extensions inside tx,
 // ordered by number so the console shows a directory, not an insertion
 // history. Like Get, it relies on the caller's RLS context for tenancy,

@@ -1578,12 +1578,30 @@ type fakeDirectory struct {
 	exts     map[string]ports.IVRDestination
 	flows    map[string]ports.IVRFlow
 	external map[string]ports.IVRResolution // number -> what the placement path answers
+	// numbers are the tenant's extension numbers a direct-dial menu
+	// resolves at call time (task 4.2, design D8); pbx looks them up under
+	// the tenant's RLS scope, so another tenant's number is not here.
+	numbers  map[string]ports.IVRDestination
 	resolved []ports.IVRTarget
 }
 
 func newFakeDirectory() *fakeDirectory {
 	return &fakeDirectory{exts: map[string]ports.IVRDestination{}, flows: map[string]ports.IVRFlow{},
-		external: map[string]ports.IVRResolution{}}
+		external: map[string]ports.IVRResolution{}, numbers: map[string]ports.IVRDestination{}}
+}
+
+// addNumber gives the tenant an extension number a caller can direct-dial.
+func (d *fakeDirectory) addNumber(number, uri string) {
+	ext := shareddomain.NewExtensionID()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.numbers[number] = ports.IVRDestination{EndpointURI: uri, ExtensionID: &ext}
+}
+
+func (d *fakeDirectory) resolvedTargets() []ports.IVRTarget {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]ports.IVRTarget(nil), d.resolved...)
 }
 
 // addExternal models pbx's placement path screening number at dial time
@@ -1639,6 +1657,9 @@ func (d *fakeDirectory) resolve(t ports.IVRTarget) (ports.IVRResolution, error) 
 	if res, ok := d.external[t.Ref]; ok && t.Kind == "external" {
 		return res, nil
 	}
+	if dest, ok := d.numbers[t.Ref]; ok && t.Kind == "extension_number" {
+		return ports.IVRResolution{Destination: &dest}, nil
+	}
 	return ports.IVRResolution{}, fmt.Errorf("resolve %s %s: not found", t.Kind, t.Ref)
 }
 
@@ -1666,6 +1687,13 @@ type scriptedFlow struct {
 	// retries is the menu's re-prompts (task 4.1, design D8): a timeout or
 	// an invalid key replays the prompt while attempts < retries.
 	retries int
+	// directDial, when set, is the tenant's extension length for a
+	// direct-dial menu (task 4.2, design D8): a digit 0-9 is collected
+	// (CommandCollect with interDigit) until that length, # or the
+	// inter-digit timeout, then routed as an extension_number target; the
+	// call stays at the menu, so a RouteFailed there is invalid input.
+	directDial int
+	interDigit time.Duration
 
 	mu       sync.Mutex
 	events   []ports.IVREvent
@@ -1699,6 +1727,14 @@ func (f *scriptedFlow) step(node string, attempts int, ev ports.IVREvent) (strin
 	}
 	route := func(t ports.IVRTarget) ports.IVRCommand {
 		return ports.IVRCommand{Kind: ports.IVRCommandRoute, Target: t}
+	}
+	if node == "menu" && f.directDial > 0 {
+		if cmds, ok := f.directDialStep(ev); ok {
+			return node, attempts, cmds
+		}
+	}
+	if node == "menu" && ev.Kind == ports.IVREventRouteFailed {
+		ev = ports.IVREvent{Kind: ports.IVREventDigit} // a dialled number that is not there: invalid input
 	}
 	switch ev.Kind {
 	case ports.IVREventEntered:
@@ -1745,6 +1781,30 @@ func (f *scriptedFlow) step(node string, attempts int, ev ports.IVREvent) (strin
 		}
 	}
 	return node, attempts, nil
+}
+
+// directDialStep collects a direct-dial number the way domain.Step does
+// (D8), reporting false for a key that is an option or invalid input.
+func (f *scriptedFlow) directDialStep(ev ports.IVREvent) ([]ports.IVRCommand, bool) {
+	stop := ports.IVRCommand{Kind: ports.IVRCommandStopPlayback}
+	dial := func(number string) []ports.IVRCommand {
+		return []ports.IVRCommand{stop, {Kind: ports.IVRCommandRoute, Target: ports.IVRTarget{Kind: "extension_number", Ref: number}}}
+	}
+	switch {
+	case ev.Kind == ports.IVREventInterDigitTimeout:
+		return dial(ev.Collected), true
+	case ev.Kind != ports.IVREventDigit:
+		return nil, false
+	case ev.Digit == "#" && ev.Collected != "":
+		return dial(ev.Collected), true
+	case len(ev.Digit) == 1 && ev.Digit[0] >= '0' && ev.Digit[0] <= '9':
+		number := ev.Collected + ev.Digit
+		if len(number) >= f.directDial {
+			return dial(number), true
+		}
+		return []ports.IVRCommand{stop, {Kind: ports.IVRCommandCollect, Digits: number, Timeout: f.interDigit}}, true
+	}
+	return nil, false
 }
 
 func (f *scriptedFlow) Resolve(_ context.Context, t ports.IVRTarget) (ports.IVRResolution, error) {

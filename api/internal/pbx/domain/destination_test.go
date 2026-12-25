@@ -22,6 +22,11 @@ func TestDestination_ReservedAndUnknownKindsAreRefused(t *testing.T) {
 	err := reg.Check(domain.FlowDestination{Kind: "teleport", Ref: "x"})
 	assert.ErrorIs(t, err, domain.ErrDestinationKindUnknown)
 
+	// A direct-dialled number exists only at call time (D8); a revision can
+	// never publish one, so it can never become a stored route.
+	err = reg.Check(domain.FlowDestination{Kind: domain.FlowDestExtensionNumber, Ref: "1001"})
+	assert.ErrorIs(t, err, domain.ErrDestinationKindUnknown)
+
 	for _, d := range []domain.FlowDestination{
 		{Kind: domain.FlowDestExtension, Ref: "ext-1"},
 		{Kind: domain.FlowDestFlow, Ref: "flow-1"},

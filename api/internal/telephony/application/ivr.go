@@ -16,6 +16,10 @@ import (
 // without a duration.
 const defaultIVRTimeout = 5 * time.Second
 
+// defaultIVRInterDigitTimeout is the wait for the next key of a
+// direct-dial number when a collect names no duration (design D8).
+const defaultIVRInterDigitTimeout = 2 * time.Second
+
 // maxIVRHopsWithoutInput bounds flow hops taken without caller input.
 // Publish refuses a deeper or input-free chain (design D6); this is
 // defence in depth so a stored chain can never spin the session.
@@ -38,7 +42,14 @@ type ivrSession struct {
 	node              string
 	// attempts is the re-prompts made at the current menu (design D8),
 	// handed to every step and replaced by what the step returns.
-	attempts   int
+	attempts int
+	// collected is the direct-dial digits the last step's IVRCommandCollect
+	// handed out (design D8), given back with the next key or the
+	// inter-digit timeout; every other step clears it.
+	collected string
+	// timerEvent is what the pending timer steps when it fires: the menu's
+	// no-input timeout, or the inter-digit timeout of a collect.
+	timerEvent ports.IVREventKind
 	hops       int
 	playbackID string
 	timer      *time.Timer
@@ -80,7 +91,7 @@ func (s *Service) IVRDigit(ctx context.Context, channelID, digit string) error {
 		return nil // not an IVR channel, or a digit after the flow moved on
 	}
 	session.hops = 0
-	return s.stepIVR(ctx, session, ports.IVREvent{Kind: ports.IVREventDigit, Digit: digit})
+	return s.stepIVR(ctx, session, ports.IVREvent{Kind: ports.IVREventDigit, Digit: digit, Collected: session.collected})
 }
 
 // IVRPlaybackFinished steps the session waiting on channelID when its own
@@ -130,7 +141,11 @@ func (s *Service) ivrTimeout(ctx context.Context, channelID string, gen uint64) 
 		return
 	}
 	session.hops = 0
-	if err := s.stepIVR(ctx, session, ports.IVREvent{Kind: ports.IVREventTimeout}); err != nil {
+	ev := ports.IVREvent{Kind: ports.IVREventTimeout}
+	if session.timerEvent == ports.IVREventInterDigitTimeout {
+		ev = ports.IVREvent{Kind: ports.IVREventInterDigitTimeout, Collected: session.collected}
+	}
+	if err := s.stepIVR(ctx, session, ev); err != nil {
 		s.logger.Error("IVR timeout step failed", "error", err, "call_id", session.callID)
 	}
 }
@@ -185,6 +200,7 @@ func (st ivrStep) acts(session *ivrSession) bool {
 // its commands.
 func (s *Service) runIVR(ctx context.Context, session *ivrSession, step ivrStep) error {
 	session.node, session.attempts = step.node, step.attempts
+	session.collected, session.timerEvent = "", ports.IVREventTimeout
 	var timeout time.Duration
 	for _, cmd := range step.cmds {
 		switch cmd.Kind {
@@ -209,6 +225,13 @@ func (s *Service) runIVR(ctx context.Context, session *ivrSession, step ivrStep)
 			timeout = cmd.Timeout
 			if timeout <= 0 {
 				timeout = defaultIVRTimeout
+			}
+		case ports.IVRCommandCollect:
+			// The inter-digit timer replaces the menu's no-input timer.
+			session.collected, session.timerEvent = cmd.Digits, ports.IVREventInterDigitTimeout
+			timeout = cmd.Timeout
+			if timeout <= 0 {
+				timeout = defaultIVRInterDigitTimeout
 			}
 		case ports.IVRCommandStopPlayback:
 			if session.playbackID != "" { // a finished prompt has nothing to stop
@@ -343,7 +366,7 @@ func (s *Service) routeIVRTarget(ctx context.Context, session *ivrSession, targe
 	case err == nil:
 		err = errors.New("empty resolution")
 	}
-	s.logger.Warn("IVR route target could not be resolved; ending the call",
+	s.logger.Warn("IVR route target could not be resolved; the flow decides what follows",
 		"error", err, "call_id", session.callID, "target_kind", target.Kind)
 	return s.stepIVR(ctx, session, ports.IVREvent{Kind: ports.IVREventRouteFailed})
 }

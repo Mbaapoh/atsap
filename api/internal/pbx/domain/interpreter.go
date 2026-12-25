@@ -2,6 +2,7 @@ package domain
 
 import (
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -23,11 +24,63 @@ type Calendar interface {
 	Evaluate(scheduleID string, now time.Time) ScheduleAnswer
 }
 
+// Directory answers what a direct-dial menu needs to know about the
+// tenant's extension numbers (design D8): how long the longest is, and
+// whether any starts with the digits collected so far. It is injected so
+// Step stays pure; the application loads the numbers when the call
+// arrives, and resolves a dialled number under RLS at call time.
+type Directory interface {
+	MaxExtensionLength() int
+	HasExtensionPrefix(digits string) bool
+}
+
+// Lookups is everything Step may consult besides the revision: the
+// calendar its schedules are answered with and the tenant's directory.
+type Lookups interface {
+	Calendar
+	Directory
+}
+
+// ExtensionNumbers is the production Directory: the tenant's extension
+// numbers as loaded when the call arrived.
+type ExtensionNumbers []string
+
+var _ Directory = ExtensionNumbers(nil)
+
+// MaxExtensionLength is the length of the longest number, 0 when none.
+func (n ExtensionNumbers) MaxExtensionLength() int {
+	longest := 0
+	for _, number := range n {
+		longest = max(longest, len(number))
+	}
+	return longest
+}
+
+// HasExtensionPrefix reports whether any number starts with digits.
+func (n ExtensionNumbers) HasExtensionPrefix(digits string) bool {
+	for _, number := range n {
+		if strings.HasPrefix(number, digits) {
+			return true
+		}
+	}
+	return false
+}
+
+// FlowLookups joins a calendar and a directory into Step's Lookups.
+type FlowLookups struct {
+	Calendar
+	Directory
+}
+
+var _ Lookups = FlowLookups{}
+
 // EventKind is what happened to the call at its current node (design D3).
 type EventKind int
 
 // Events. PlaybackFinished moves a play node on; RouteFailed reports that
-// the session could not resolve a goto's destination at call time.
+// the session could not resolve a route target at call time (a goto's
+// destination, or a direct-dialled number at a menu). InterDigitTimeout
+// ends a direct-dial number being collected (design D8).
 const (
 	EventEntered EventKind = iota
 	EventDigit
@@ -35,19 +88,26 @@ const (
 	EventPlaybackFinished
 	EventPlaybackFailed
 	EventRouteFailed
+	EventInterDigitTimeout
 )
 
 // Event is one input to Step. Digit is set for EventDigit only.
+// Collected is the direct-dial digits collected before this event, as the
+// last CommandCollect handed them to the session (design D8); it is set
+// for EventDigit and EventInterDigitTimeout only.
 type Event struct {
-	Kind  EventKind
-	Digit string
+	Kind      EventKind
+	Digit     string
+	Collected string
 }
 
 // CommandKind is what the telephony session must do next (design D3).
 type CommandKind int
 
 // Commands. The session cancels its pending timer before executing the
-// commands of any step, so there is no stop-timer command.
+// commands of any step, so there is no stop-timer command. CommandCollect
+// asks the session to hold Digits and start the inter-digit timer of
+// Seconds, handing the digits back with the next key or timeout (D8).
 const (
 	CommandAnswer CommandKind = iota
 	CommandPlay
@@ -55,6 +115,7 @@ const (
 	CommandStopPlayback
 	CommandRoute
 	CommandHangup
+	CommandCollect
 )
 
 // Command is one instruction to the session. Only the field matching Kind
@@ -65,6 +126,7 @@ type Command struct {
 	Seconds     int
 	Destination FlowDestination
 	Reason      string
+	Digits      string
 }
 
 // Stated reasons for ending a call inside a flow.
@@ -82,6 +144,16 @@ const (
 // DefaultMenuTimeoutSeconds is the wait for a key when a menu sets none.
 const DefaultMenuTimeoutSeconds = 5
 
+// DirectDialInterDigitSeconds is the wait for the next key of a
+// direct-dial number before what was collected is taken (design D8).
+const DirectDialInterDigitSeconds = 2
+
+// FlowDestExtensionNumber is a direct-dialled extension number (design
+// D8). Only the interpreter produces it, never an author: it is not in the
+// destination registry, so publish refuses it. pbx resolves the number at
+// call time under the tenant's RLS scope.
+const FlowDestExtensionNumber FlowDestinationKind = "extension_number"
+
 // Step is the pure flow interpreter (design D3): given the pinned revision,
 // the call's current node, the attempts made at it and an event, it returns
 // the node the call is now at, the new attempts count and the commands to
@@ -95,7 +167,11 @@ const DefaultMenuTimeoutSeconds = 5
 // reason. Retries 0 is today's behaviour (D-90). The count is zero whenever
 // the call enters or leaves a node. A branch that cannot be followed ends
 // the call with ivr_unroutable rather than leaving it silent.
-func Step(rev FlowGraph, node NodeID, attempts int, ev Event, now time.Time, cal Calendar) (NodeID, int, []Command) {
+//
+// A direct-dial menu also collects extension numbers (D8, see
+// stepDirectDial); a dialled number is routed with the call left at the
+// menu, so a RouteFailed there is invalid input against the same count.
+func Step(rev FlowGraph, node NodeID, attempts int, ev Event, now time.Time, cal Lookups) (NodeID, int, []Command) {
 	if ev.Kind == EventPlaybackFailed {
 		return node, attempts, []Command{hangup(ReasonIVRPromptFailed)}
 	}
@@ -123,7 +199,13 @@ func Step(rev FlowGraph, node NodeID, attempts int, ev Event, now time.Time, cal
 	return node, attempts, nil
 }
 
-func stepMenu(rev FlowGraph, node NodeID, m MenuNode, attempts int, ev Event, now time.Time, cal Calendar) (NodeID, int, []Command) {
+func stepMenu(rev FlowGraph, node NodeID, m MenuNode, attempts int, ev Event, now time.Time, cal Lookups) (NodeID, int, []Command) {
+	if m.DirectDial {
+		var cmds []Command
+		if ev, cmds = stepDirectDial(m, ev, cal); cmds != nil {
+			return node, attempts, cmds
+		}
+	}
 	var target NodeID
 	var reason string
 	matched := false
@@ -133,6 +215,10 @@ func stepMenu(rev FlowGraph, node NodeID, m MenuNode, attempts int, ev Event, no
 		if to, ok := m.Options[ev.Digit]; ok {
 			target, matched = to, true
 		}
+	case EventRouteFailed:
+		// Only a dialled number is routed from a menu: one that is not
+		// the tenant's is invalid input (D8).
+		target, reason = m.Invalid, ReasonIVRInvalidInput
 	case EventTimeout:
 		target, reason = m.NoInput, ReasonIVRNoInput
 	default:
@@ -149,6 +235,58 @@ func stepMenu(rev FlowGraph, node NodeID, m MenuNode, attempts int, ev Event, no
 	return next, 0, append(cmds, more...)
 }
 
+// stepDirectDial applies a direct-dial menu's rules (design D8) to ev. It
+// either returns the commands that collect or dial a number, or returns
+// nil commands and the event the menu then handles as usual: the event
+// itself, a lone key to take as an option (or invalid input), or
+// RouteFailed for a number no extension starts with (invalid input).
+//
+// A digit 0-9 is collected while some extension number starts with the
+// digits so far, up to the longest number; a single key that is also an
+// option waits for the inter-digit timeout before the option is taken. #
+// ends a number being collected; * and a leading # are keys, never part of
+// a number. The inter-digit timeout dials what was collected.
+func stepDirectDial(m MenuNode, ev Event, dir Directory) (Event, []Command) {
+	switch {
+	case ev.Kind == EventInterDigitTimeout && ev.Collected == "":
+		return ev, nil
+	case ev.Kind == EventInterDigitTimeout:
+		if _, option := m.Options[ev.Collected]; option && len(ev.Collected) == 1 {
+			return Event{Kind: EventDigit, Digit: ev.Collected}, nil
+		}
+		return ev, dialNumber(ev.Collected)
+	case ev.Kind != EventDigit:
+		return ev, nil
+	case ev.Digit == "#" && ev.Collected != "":
+		return ev, dialNumber(ev.Collected)
+	case !isDialDigit(ev.Digit):
+		return Event{Kind: EventDigit, Digit: ev.Digit}, nil
+	}
+	number := ev.Collected + ev.Digit
+	if !dir.HasExtensionPrefix(number) {
+		if ev.Collected == "" {
+			return ev, nil // an option or invalid input, as without direct dial
+		}
+		return Event{Kind: EventRouteFailed}, nil
+	}
+	_, option := m.Options[number]
+	waitForOption := option && ev.Collected == ""
+	if !waitForOption && len(number) >= dir.MaxExtensionLength() {
+		return ev, dialNumber(number)
+	}
+	return ev, []Command{{Kind: CommandStopPlayback},
+		{Kind: CommandCollect, Digits: number, Seconds: DirectDialInterDigitSeconds}}
+}
+
+func isDialDigit(k string) bool { return len(k) == 1 && k[0] >= '0' && k[0] <= '9' }
+
+// dialNumber routes a direct-dialled number. The call stays at the menu
+// with its attempts, so an unknown number is invalid input there.
+func dialNumber(number string) []Command {
+	return []Command{{Kind: CommandStopPlayback},
+		{Kind: CommandRoute, Destination: FlowDestination{Kind: FlowDestExtensionNumber, Ref: number}}}
+}
+
 // menuPrompt plays a menu's prompt and starts its timer together.
 func menuPrompt(m MenuNode) []Command {
 	timeout := m.TimeoutSeconds
@@ -163,7 +301,7 @@ func menuPrompt(m MenuNode) []Command {
 
 // advance enters a node and follows schedules until the call waits on a
 // menu or play node, or leaves the flow at a goto or hangup.
-func advance(rev FlowGraph, id NodeID, now time.Time, cal Calendar) (NodeID, []Command) {
+func advance(rev FlowGraph, id NodeID, now time.Time, cal Lookups) (NodeID, []Command) {
 	for range len(rev.Nodes) + 1 {
 		n, ok := rev.Nodes[id]
 		if !ok {

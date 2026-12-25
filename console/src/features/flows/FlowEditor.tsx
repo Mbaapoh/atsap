@@ -7,6 +7,7 @@ import {
   chooseThen,
   entrySlot,
   fieldTarget,
+  limitTarget,
   patchMenu,
   removeOption,
   setOptionKey,
@@ -181,15 +182,15 @@ function StepItem({ id }: { id: string }) {
             <Field label="Prompt" target={stepTarget(id)}>
               {(c) => <input {...c} className="input" value={n.prompt} onChange={(e) => onChange(setPrompt(draft, id, e.target.value))} />}
             </Field>
-            <Field label="Timeout (seconds)" target={`${stepTarget(id)}:timeout`}>
+            <Field label="Timeout (seconds)" target={limitTarget(id, "timeout")}>
               {(c) => <input {...c} className="input" type="number" min={1} max={60} value={n.timeout} onChange={(e) => onChange(patchMenu(draft, id, { timeout: e.target.value }))} />}
             </Field>
-            <Field label="Retries" target={`${stepTarget(id)}:retries`}>
+            <Field label="Retries" target={limitTarget(id, "retries")}>
               {(c) => <input {...c} className="input" type="number" min={0} max={5} value={n.retries} onChange={(e) => onChange(patchMenu(draft, id, { retries: e.target.value }))} />}
             </Field>
             <label className="choice">
               <input type="checkbox" checked={n.directDial} onChange={(e) => onChange(patchMenu(draft, id, { directDial: e.target.checked }))} />
-              Direct dial
+              Allow direct dial
             </label>
             {n.options.map((o, i) => (
               <OptionRow key={i} step={id} index={i} optionKey={o.key} />

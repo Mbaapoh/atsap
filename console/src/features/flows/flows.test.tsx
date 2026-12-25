@@ -30,9 +30,12 @@ import { renderApp, signedIn, tenantA } from "../../test/session";
 //   name), External number an "External number" input; a goto or hangup
 //   node has no step of its own: its field is in the branch that leads
 //   to it. Menu, Schedule and Play a prompt add a new step below.
-// - A menu step has "Prompt", "Timeout (seconds)", "Retries", a "Direct
-//   dial" checkbox and an "Add option" button; a schedule step a
-//   "Schedule" select; a play step a "Prompt".
+// - A menu step has "Prompt", "Timeout (seconds)" (1-60, 5 for a new
+//   menu), "Retries" (0-5, 2 for a new menu), an "Allow direct dial"
+//   checkbox (the menu's direct_dial) and an "Add option" button; a
+//   schedule step a "Schedule" select; a play step a "Prompt". The range
+//   checks are a local field error only; the server stays authoritative,
+//   and its refusal of a menu's timeout or retries focuses that field.
 // - A local refusal is a field error (aria-invalid, described by the
 //   message, focused) naming the step and key; nothing is sent. A server
 //   refusal naming a node is an alert inside the dialog naming the step
@@ -527,7 +530,7 @@ describe("flow edit keeps the whole revision", () => {
     expect(within(step(dialogEl, "hours")).getByLabelText("Schedule")).toHaveDisplayValue("Office hours");
     const main = step(dialogEl, "main");
     expect(within(main).getByLabelText("Retries")).toHaveValue(2);
-    expect(within(main).getByLabelText("Direct dial")).toBeChecked();
+    expect(within(main).getByLabelText("Allow direct dial")).toBeChecked();
     expect(within(option(main, "*")).getByLabelText("Then")).toHaveDisplayValue("Menu");
     expect(within(option(main, "#")).getByLabelText("Then")).toHaveDisplayValue("Hang up");
     const sub = step(dialogEl, "sub");
@@ -726,6 +729,76 @@ describe("menu node", () => {
     await waitFor(() => expect(created).toHaveLength(1));
     expect(shapeOf(created[0]!.graph!)).toMatchObject({ menu: "sound:welcome", options: { "*": "hang up", "#": { extension: "x2" } } });
     expect(created[0]).not.toHaveProperty("config");
+  });
+
+  // Scenario "Direct dial reaches an extension" (C, task 4.2).
+  it("turns direct dial on and sends direct_dial in the publish", async () => {
+    const { published } = listing({ flows: [mainLine(menuGraph), nightLine] });
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const dialogEl = await openPublish(user);
+    const main = step(dialogEl, "main");
+    const direct = within(main).getByLabelText("Allow direct dial");
+    expect(direct).not.toBeChecked();
+    await user.click(direct);
+    await user.click(within(dialogEl).getByRole("button", { name: "Publish version" }));
+    await waitFor(() => expect(published).toHaveLength(1));
+    expect(published[0]!.graph).toEqual({ ...menuGraph, nodes: { ...menuGraph.nodes, main: { menu: { ...menuGraph.nodes.main!.menu as object, directDial: true } } } });
+  });
+
+  it("starts a new menu with two retries, a five second timeout and direct dial off", async () => {
+    const { created } = listing();
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const dialogEl = await openAdd(user);
+    await user.type(within(dialogEl).getByLabelText("DID number"), "4421");
+    await user.type(within(dialogEl).getByLabelText("Name"), "Defaults line");
+    await user.selectOptions(within(branch(dialogEl, "Start")).getByLabelText("Then"), "Menu");
+    const main = steps(dialogEl)[0]!;
+    expect(within(main).getByLabelText("Retries")).toHaveValue(2);
+    expect(within(main).getByLabelText("Timeout (seconds)")).toHaveValue(5);
+    expect(within(main).getByLabelText("Allow direct dial")).not.toBeChecked();
+    await user.type(within(main).getByLabelText("Prompt"), "sound:welcome");
+    await addOption(user, main, "1", "Hang up");
+    await user.click(within(dialogEl).getByRole("button", { name: "Create flow" }));
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(shapeOf(created[0]!.graph!)).toMatchObject({ timeoutSeconds: 5, retries: 2, directDial: false });
+  });
+
+  it.each([
+    ["Retries", "6", "Step main: retries must be a whole number from 0 to 5."],
+    ["Retries", "-1", "Step main: retries must be a whole number from 0 to 5."],
+    ["Retries", "", "Step main: retries must be a whole number from 0 to 5."],
+    ["Timeout (seconds)", "0", "Step main: the timeout must be a whole number of seconds from 1 to 60."],
+    ["Timeout (seconds)", "61", "Step main: the timeout must be a whole number of seconds from 1 to 60."],
+  ])("refuses %s %j on its field and sends nothing", async (label, value, message) => {
+    const { published } = listing({ flows: [mainLine(menuGraph), nightLine] });
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const dialogEl = await openPublish(user);
+    const input = within(step(dialogEl, "main")).getByLabelText(label);
+    await user.clear(input);
+    if (value !== "") await user.type(input, value);
+    await user.click(within(dialogEl).getByRole("button", { name: "Publish version" }));
+    expect(await within(dialogEl).findByText(message)).toBeInTheDocument();
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAccessibleDescription(message);
+    expect(input).toHaveFocus();
+    expect(published).toHaveLength(0);
+  });
+
+  it.each([
+    ["Retries", "menu retries must be 0-5", /retries/],
+    ["Timeout (seconds)", "menu timeout must be 1-60 seconds", /timeout/],
+  ])("focuses %s when the server refuses it", async (label, cause, named) => {
+    listing({ flows: [mainLine(menuGraph), nightLine], publish: refusal("main", cause) });
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const dialogEl = await openPublish(user);
+    const main = step(dialogEl, "main");
+    await user.click(within(dialogEl).getByRole("button", { name: "Publish version" }));
+    await expectNamedRefusal(dialogEl, [/Step main/, named], main);
+    expect(within(main).getByLabelText(label)).toHaveFocus();
   });
 });
 

@@ -257,6 +257,29 @@ test("call flows: a two-level flow republished unchanged sends the same graph", 
   expect(published[0]).not.toHaveProperty("config");
 });
 
+// "Direct dial reaches an extension" and "Star and hash are accepted
+// keys" (B, task 4.2): the intercepted PublishFlow carries direct_dial and
+// the star and hash options.
+test("call flows: direct dial and star and hash options are sent in the publish", async ({ page }) => {
+  const { published } = await mockFlows(page, [mainLine(menuGraph), nightLine]);
+  await page.goto("/flows");
+  const dialog = await openPublish(page);
+  const main = step(dialog, "main");
+  await expect(main.getByLabel("Retries")).toHaveValue("2");
+  await expect(main.getByLabel("Allow direct dial")).not.toBeChecked();
+  await main.getByLabel("Allow direct dial").check();
+  await addOption(main, "*", "Hang up");
+  await (await addOption(main, "#", "Extension")).getByLabel("Extension", { exact: true }).fill("1002");
+  await dialog.getByRole("button", { name: "Publish version" }).click();
+  await expect(dialog).toBeHidden();
+  expect(published).toHaveLength(1);
+  const sent = published[0]!.graph!;
+  const menu = sent.nodes.main!.menu as Record<string, unknown>;
+  expect(menu).toMatchObject({ timeoutSeconds: 7, retries: 2, directDial: true });
+  expect(shapeOf(sent)).toMatchObject({ options: { "1": { extension: "x1" }, "2": { extension: "x2" }, "*": "hang up", "#": { extension: "x2" } } });
+  expect(published[0]).not.toHaveProperty("config");
+});
+
 // "A refused publish is visible in the dialog" (B).
 test("call flows: a refused publish is announced inside the dialog", async ({ page }) => {
   const { published } = await mockFlows(page, [mainLine(menuGraph)], { publish: refusal("main", "menu needs a prompt") });

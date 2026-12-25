@@ -921,6 +921,11 @@ type ExtensionStore interface {
 	// FindByNumber resolves a tenant-local extension number, the dial
 	// plan's internal lookup. ErrNotFound when no extension has it.
 	FindByNumber(ctx context.Context, tx pgx.Tx, number string) (domain.Extension, error)
+
+	// ListNumbers returns every extension number of the transaction's
+	// tenant (RLS), which a direct-dial menu collects against
+	// (pbx-ivr-flow-graph D8).
+	ListNumbers(ctx context.Context, tx pgx.Tx) ([]string, error)
 }
 
 // ProjectionInventory is what the engine currently holds, expressed in

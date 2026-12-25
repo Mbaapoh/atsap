@@ -23,16 +23,18 @@ var errNoIVRResolver = errors.New("flow has no destination resolver")
 // pbx as the destination it came from.
 type ivrFlow struct {
 	graph   domain.FlowGraph
-	cal     domain.Calendar
+	lookups domain.Lookups
 	resolve IVRResolver
 }
 
 var _ telephonyports.IVRFlow = (*ivrFlow)(nil)
 
-// NewIVRFlow wraps a revision's graph, the calendar its schedules are
-// answered with and a call-time resolver as a telephony IVRFlow.
-func NewIVRFlow(graph domain.FlowGraph, cal domain.Calendar, resolve IVRResolver) telephonyports.IVRFlow {
-	return &ivrFlow{graph: graph, cal: cal, resolve: resolve}
+// NewIVRFlow wraps a revision's graph, the lookups it is stepped with (the
+// calendar its schedules are answered with and the tenant's extension
+// numbers a direct-dial menu collects against, design D8) and a call-time
+// resolver as a telephony IVRFlow.
+func NewIVRFlow(graph domain.FlowGraph, lookups domain.Lookups, resolve IVRResolver) telephonyports.IVRFlow {
+	return &ivrFlow{graph: graph, lookups: lookups, resolve: resolve}
 }
 
 // Entry is the revision's entry node.
@@ -40,7 +42,7 @@ func (f *ivrFlow) Entry() string { return string(f.graph.Entry) }
 
 // Step runs domain.Step in the session's terms.
 func (f *ivrFlow) Step(node string, attempts int, ev telephonyports.IVREvent, now time.Time) (string, int, []telephonyports.IVRCommand) {
-	next, after, cmds := domain.Step(f.graph, domain.NodeID(node), attempts, domainEvent(ev), now, f.cal)
+	next, after, cmds := domain.Step(f.graph, domain.NodeID(node), attempts, domainEvent(ev), now, f.lookups)
 	out := make([]telephonyports.IVRCommand, 0, len(cmds))
 	for _, c := range cmds {
 		out = append(out, sessionCommand(c))
@@ -74,8 +76,10 @@ func domainEvent(ev telephonyports.IVREvent) domain.Event {
 		kind = domain.EventPlaybackFailed
 	case telephonyports.IVREventRouteFailed:
 		kind = domain.EventRouteFailed
+	case telephonyports.IVREventInterDigitTimeout:
+		kind = domain.EventInterDigitTimeout
 	}
-	return domain.Event{Kind: kind, Digit: ev.Digit}
+	return domain.Event{Kind: kind, Digit: ev.Digit, Collected: ev.Collected}
 }
 
 func sessionCommand(c domain.Command) telephonyports.IVRCommand {
@@ -93,6 +97,9 @@ func sessionCommand(c domain.Command) telephonyports.IVRCommand {
 			Target: telephonyports.IVRTarget{Kind: string(c.Destination.Kind), Ref: c.Destination.Ref}}
 	case domain.CommandHangup:
 		return telephonyports.IVRCommand{Kind: telephonyports.IVRCommandHangup, Reason: c.Reason}
+	case domain.CommandCollect:
+		return telephonyports.IVRCommand{Kind: telephonyports.IVRCommandCollect, Digits: c.Digits,
+			Timeout: time.Duration(c.Seconds) * time.Second}
 	}
 	// An unknown command never leaves the caller silent.
 	return telephonyports.IVRCommand{Kind: telephonyports.IVRCommandHangup, Reason: domain.ReasonIVRUnroutable}

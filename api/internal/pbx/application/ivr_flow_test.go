@@ -34,7 +34,7 @@ func v1MenuFlow(t *testing.T, resolve application.IVRResolver) (telephonyports.I
 	})
 	require.NoError(t, err)
 	cal := domain.FlowCalendar{IsHoliday: func(time.Time) bool { return false }}
-	return application.NewIVRFlow(g, cal, resolve), open, noInput
+	return application.NewIVRFlow(g, domain.FlowLookups{Calendar: cal}, resolve), open, noInput
 }
 
 // Scenario "Open hours ring the open destination" / "A digit routes the
@@ -93,7 +93,7 @@ func TestIVRFlow_ClosedWithoutDestinationHangsUpUnroutable(t *testing.T) {
 	open := shareddomain.NewExtensionID()
 	g, err := domain.ConvertV1(domain.FlowConfig{OpenExtensionID: &open, BusinessStartMinute: 480, BusinessEndMinute: 1080})
 	require.NoError(t, err)
-	flow := application.NewIVRFlow(g, domain.FlowCalendar{}, nil)
+	flow := application.NewIVRFlow(g, domain.FlowLookups{Calendar: domain.FlowCalendar{}}, nil)
 	closedHours := time.Date(2026, 12, 24, 20, 0, 0, 0, time.UTC)
 
 	_, _, cmds := flow.Step(flow.Entry(), 0, telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, closedHours)
@@ -136,7 +136,7 @@ func TestIVRFlow_StepThreadsTheAttemptsCount(t *testing.T) {
 		"op": {Kind: domain.NodeGoto, Goto: &domain.GotoNode{
 			Destination: domain.FlowDestination{Kind: domain.FlowDestExtension, Ref: "e-op"}}},
 	}}
-	flow := application.NewIVRFlow(g, domain.FlowCalendar{IsHoliday: func(time.Time) bool { return false }}, nil)
+	flow := application.NewIVRFlow(g, domain.FlowLookups{Calendar: domain.FlowCalendar{IsHoliday: func(time.Time) bool { return false }}}, nil)
 	timeout := telephonyports.IVREvent{Kind: telephonyports.IVREventTimeout}
 
 	node, attempts, cmds := flow.Step("main", 0, timeout, ivrNow)
@@ -155,4 +155,45 @@ func TestIVRFlow_StepThreadsTheAttemptsCount(t *testing.T) {
 		{Kind: telephonyports.IVRCommandStopPlayback},
 		{Kind: telephonyports.IVRCommandRoute, Target: telephonyports.IVRTarget{Kind: string(domain.FlowDestExtension), Ref: "e-op"}},
 	}, cmds, "the last retry used, no input takes its fallback")
+}
+
+// Task 4.2, design D8: the adapter steps a direct-dial menu against the
+// tenant's numbers it was built with, hands the collected digits to
+// domain.Step and back out as a collect with its inter-digit timer, and
+// routes the dialled number as an extension_number target.
+func TestIVRFlow_StepThreadsDirectDialDigits(t *testing.T) {
+	g := domain.FlowGraph{SchemaVersion: 2, Entry: "main", Nodes: map[domain.NodeID]domain.Node{
+		"main": {Kind: domain.NodeMenu, Menu: &domain.MenuNode{
+			Prompt: "sound:welcome", TimeoutSeconds: 4, Retries: 1, DirectDial: true, Options: map[string]domain.NodeID{"1": "op"}}},
+		"op": {Kind: domain.NodeGoto, Goto: &domain.GotoNode{
+			Destination: domain.FlowDestination{Kind: domain.FlowDestExtension, Ref: "e-op"}}},
+	}}
+	lookups := domain.FlowLookups{Calendar: domain.FlowCalendar{}, Directory: domain.ExtensionNumbers{"150", "201"}}
+	flow := application.NewIVRFlow(g, lookups, nil)
+	stop := telephonyports.IVRCommand{Kind: telephonyports.IVRCommandStopPlayback}
+	digit := func(collected, k string) telephonyports.IVREvent {
+		return telephonyports.IVREvent{Kind: telephonyports.IVREventDigit, Digit: k, Collected: collected}
+	}
+
+	node, attempts, cmds := flow.Step("main", 0, digit("", "2"), ivrNow)
+	assert.Equal(t, "main", node)
+	assert.Equal(t, 0, attempts)
+	assert.Equal(t, []telephonyports.IVRCommand{stop,
+		{Kind: telephonyports.IVRCommandCollect, Digits: "2", Timeout: 2 * time.Second},
+	}, cmds, "a key an extension starts with is collected, with the inter-digit timer")
+
+	_, _, cmds = flow.Step("main", 0, digit("20", "1"), ivrNow)
+	assert.Equal(t, []telephonyports.IVRCommand{stop,
+		{Kind: telephonyports.IVRCommandRoute, Target: telephonyports.IVRTarget{Kind: "extension_number", Ref: "201"}},
+	}, cmds, "the collected digits come back in and the full number is routed")
+
+	node, _, cmds = flow.Step("main", 0, telephonyports.IVREvent{Kind: telephonyports.IVREventInterDigitTimeout, Collected: "1"}, ivrNow)
+	assert.Equal(t, "op", node, "a lone option key that starts 150 is taken when the inter-digit timer fires")
+	assert.Equal(t, []telephonyports.IVRCommand{stop,
+		{Kind: telephonyports.IVRCommandRoute, Target: telephonyports.IVRTarget{Kind: string(domain.FlowDestExtension), Ref: "e-op"}},
+	}, cmds)
+
+	node, attempts, _ = flow.Step("main", 0, telephonyports.IVREvent{Kind: telephonyports.IVREventRouteFailed}, ivrNow)
+	assert.Equal(t, "main", node)
+	assert.Equal(t, 1, attempts, "an unknown number is invalid input against the retries")
 }

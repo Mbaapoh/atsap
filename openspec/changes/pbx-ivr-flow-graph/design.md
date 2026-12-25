@@ -218,6 +218,27 @@ input or a timeout replays the prompt while `attempts < retries`, then
 takes the fallback; a missing fallback hangs up with `ivr_no_input` or
 `ivr_invalid_input`.
 
+As built (task 4.2, API): `domain.Step` takes `Lookups` (the `Calendar`
+plus a `Directory`: `MaxExtensionLength`, `HasExtensionPrefix`). pbx loads
+the tenant's extension numbers under RLS when it pins a revision, and only
+when a menu direct-dials (`ExtensionStore.ListNumbers`), so a flow without
+one never reads them. The session holds the digits collected so far: the
+interpreter's `Collect` command hands them out with a 2 s inter-digit
+timer that replaces the menu's no-input timer (same generation guard), and
+the next key or `InterDigitTimeout` hands them back in `Event.Collected`;
+any other step clears them. Precedence: a digit 0-9 is collected while
+some number starts with the digits so far, up to the longest number; a
+single key that is also an option waits, and the option is taken if the
+timer fires with only that key. `*` is always a key (option or invalid);
+`#` is a key when first and ends the number otherwise. A collected number
+no extension starts with is invalid input at once. A dialled number is
+routed as the runtime-only `extension_number` kind (not in the registry,
+so publish refuses it) with the call left at the menu and its attempts
+unchanged; pbx resolves it by number under RLS at call time, so an absent
+and a foreign number both fail as `ErrNotFound`, the session steps
+`RouteFailed`, and the menu counts it as invalid input on the shared
+attempts count.
+
 ## D9. External destinations are screened again at dial time
 
 Publish screens an `external` number against the tenant's outbound class

@@ -26,7 +26,8 @@ var errIVRExternalUnconfigured = errors.New("external flow destinations need cal
 
 // pinIVRFlow wraps a revision as the flow a call steps, with the tenant's
 // holidays and the revision's schedules loaded now and pinned for the call
-// (design D3), and a resolver bound to the call.
+// (design D3), the tenant's extension numbers when a menu direct-dials
+// (D8), and a resolver bound to the call.
 func (s *Service) pinIVRFlow(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID,
 	callID shareddomain.CallID, version domain.FlowVersion) (telephonyports.IVRFlow, error) {
 	holidays, err := s.flows.ListHolidays(ctx, tx, tenantID)
@@ -37,7 +38,25 @@ func (s *Service) pinIVRFlow(ctx context.Context, tx pgx.Tx, tenantID shareddoma
 	if err != nil {
 		return nil, err
 	}
-	return NewIVRFlow(version.Graph, flowCalendar(holidays, schedules), s.ivrResolver(tenantID, callID)), nil
+	var numbers domain.ExtensionNumbers
+	if hasDirectDial(version.Graph) {
+		if numbers, err = s.store.ListNumbers(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
+	lookups := domain.FlowLookups{Calendar: flowCalendar(holidays, schedules), Directory: numbers}
+	return NewIVRFlow(version.Graph, lookups, s.ivrResolver(tenantID, callID)), nil
+}
+
+// hasDirectDial reports whether any menu of the graph direct-dials, so
+// a flow without one never loads the tenant's numbers.
+func hasDirectDial(g domain.FlowGraph) bool {
+	for _, n := range g.Nodes {
+		if n.Kind == domain.NodeMenu && n.Menu != nil && n.Menu.DirectDial {
+			return true
+		}
+	}
+	return false
 }
 
 // ivrResolver resolves a flow's route targets for the tenant at call time
@@ -53,6 +72,8 @@ func (s *Service) ivrResolver(tenantID shareddomain.TenantID, callID shareddomai
 			return s.resolveIVRFlow(ctx, tenantID, callID, d.Ref)
 		case domain.FlowDestExternal:
 			return s.placeIVRExternal(ctx, tenantID, callID, d.Ref)
+		case domain.FlowDestExtensionNumber:
+			return s.resolveIVRExtensionNumber(ctx, tenantID, d.Ref)
 		}
 		return telephonyports.IVRResolution{}, fmt.Errorf("%w: %q", errIVRDestinationNotRoutable, d.Kind)
 	}
@@ -71,6 +92,24 @@ func (s *Service) resolveIVRExtension(ctx context.Context, tenantID shareddomain
 	})
 	if err != nil {
 		return telephonyports.IVRResolution{}, fmt.Errorf("resolve flow destination extension %s: %w", extID, err)
+	}
+	dest := s.ivrDestination(ctx, tenantID, extID)
+	return telephonyports.IVRResolution{Destination: &dest}, nil
+}
+
+// resolveIVRExtensionNumber rings the tenant's extension with a
+// direct-dialled number (design D8), looked up now under the tenant's RLS
+// scope: an absent number and another tenant's are both ErrNotFound, so
+// the session steps RouteFailed and the menu takes invalid input.
+func (s *Service) resolveIVRExtensionNumber(ctx context.Context, tenantID shareddomain.TenantID, number string) (telephonyports.IVRResolution, error) {
+	var extID shareddomain.ExtensionID
+	err := s.pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		ext, err := s.store.FindByNumber(ctx, tx, number)
+		extID = ext.ID
+		return err
+	})
+	if err != nil {
+		return telephonyports.IVRResolution{}, fmt.Errorf("resolve direct-dialled number: %w", err)
 	}
 	dest := s.ivrDestination(ctx, tenantID, extID)
 	return telephonyports.IVRResolution{Destination: &dest}, nil

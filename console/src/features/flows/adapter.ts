@@ -18,7 +18,7 @@ import { useSession } from "../auth/adapter";
 export type GraphInit = MessageInitShape<typeof FlowGraphSchema>;
 
 // RefusalReason is the console's reading of why the server refused a node.
-export type RefusalReason = "dead-end" | "too-deep" | "prompt" | "policy" | "missing" | "other";
+export type RefusalReason = "dead-end" | "too-deep" | "prompt" | "policy" | "missing" | "timeout" | "retries" | "other";
 
 // A flow is read as its graph (pbx-ivr-flow-graph task 3.4); a revision
 // written before the graph arrives converted by the server (design D5),
@@ -79,6 +79,8 @@ function reasonOf(raw: string): RefusalReason {
   if (m.includes("dead end")) return "dead-end";
   if (m.includes("too deep")) return "too-deep";
   if (m.includes("prompt")) return "prompt";
+  if (m.includes("menu timeout")) return "timeout";
+  if (m.includes("menu retries")) return "retries";
   if (m.includes("outbound policy")) return "policy";
   if (m.includes("not found") || m.includes("missing") || m.includes("no active")) return "missing";
   return "other";

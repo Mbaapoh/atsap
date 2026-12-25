@@ -176,7 +176,9 @@ type IVRFlow interface {
 type IVREventKind int
 
 // IVR events. PlaybackFinished moves a play node on; RouteFailed reports
-// that the session could not resolve a route target at call time.
+// that the session could not resolve a route target at call time;
+// InterDigitTimeout is the timer an IVRCommandCollect started firing
+// (pbx-ivr-flow-graph D8).
 const (
 	IVREventEntered IVREventKind = iota
 	IVREventDigit
@@ -184,13 +186,17 @@ const (
 	IVREventPlaybackFinished
 	IVREventPlaybackFailed
 	IVREventRouteFailed
+	IVREventInterDigitTimeout
 )
 
 // IVREvent is one input to IVRFlow.Step. Digit is set for IVREventDigit
-// only, exactly as pressed (0-9, * or #).
+// only, exactly as pressed (0-9, * or #). Collected is the digits the last
+// IVRCommandCollect handed the session, set for IVREventDigit and
+// IVREventInterDigitTimeout only; empty when nothing is being collected.
 type IVREvent struct {
-	Kind  IVREventKind
-	Digit string
+	Kind      IVREventKind
+	Digit     string
+	Collected string
 }
 
 // IVRCommandKind is what the session must do next.
@@ -198,6 +204,9 @@ type IVRCommandKind int
 
 // IVR commands. The session cancels its pending timer before executing
 // the commands of any step, so there is no stop-timer command.
+// IVRCommandCollect makes the session hold Digits (a direct-dial number
+// being keyed, D8) and start the inter-digit timer of Timeout instead of
+// any no-input timer; every other step clears the held digits.
 const (
 	IVRCommandAnswer IVRCommandKind = iota
 	IVRCommandPlay
@@ -205,6 +214,7 @@ const (
 	IVRCommandStopPlayback
 	IVRCommandRoute
 	IVRCommandHangup
+	IVRCommandCollect
 )
 
 // IVRCommand is one instruction to the session. Only the field matching
@@ -215,6 +225,7 @@ type IVRCommand struct {
 	Timeout time.Duration
 	Target  IVRTarget
 	Reason  string
+	Digits  string
 }
 
 // IVRTarget is a route target, opaque to telephony-core: pbx-core's

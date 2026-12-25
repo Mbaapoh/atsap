@@ -255,7 +255,7 @@ function freshId(d: Draft, prefix: string): string {
 }
 
 const fresh: Record<"menu" | "schedule" | "play", () => DraftNode> = {
-  menu: () => ({ type: "menu", prompt: "", timeout: "5", retries: "0", directDial: false, options: [], noInput: "", invalid: "" }),
+  menu: () => ({ type: "menu", prompt: "", timeout: "5", retries: "2", directDial: false, options: [], noInput: "", invalid: "" }),
   schedule: () => ({ type: "schedule", scheduleId: "", open: "", closed: "", holiday: "" }),
   play: () => ({ type: "play", prompt: "", next: "" }),
 };
@@ -480,6 +480,32 @@ export function stepTarget(id: string): string {
   return `step:${id}`;
 }
 
+// MenuLimit is a menu step's numeric field: its own target and range.
+export type MenuLimit = "timeout" | "retries";
+
+export function limitTarget(id: string, limit: MenuLimit): string {
+  return `${stepTarget(id)}:${limit}`;
+}
+
+const limits: Record<MenuLimit, { min: number; max: number; text: string }> = {
+  timeout: { min: 1, max: 60, text: "the timeout must be a whole number of seconds from 1 to 60." },
+  retries: { min: 0, max: 5, text: "retries must be a whole number from 0 to 5." },
+};
+
+// limitProblem mirrors the server's menu limits (design D6) as a field
+// error only; the server stays authoritative.
+function limitProblem(id: string, n: { timeout: string; retries: string }): Problem | null {
+  for (const limit of ["timeout", "retries"] as const) {
+    const raw = n[limit].trim();
+    const v = Number(raw);
+    const { min, max, text } = limits[limit];
+    if (raw === "" || !Number.isInteger(v) || v < min || v > max) {
+      return { target: limitTarget(id, limit), message: `Step ${id}: ${text}`, server: false };
+    }
+  }
+  return null;
+}
+
 // localProblem checks the draft before anything is sent: the start is
 // chosen, then every menu (validateGraph), then the destinations of the
 // other branches.
@@ -495,6 +521,8 @@ export function localProblem(
   for (const id of w.steps) {
     const n = d.nodes[id];
     if (n?.type !== "menu") continue;
+    const limit = limitProblem(id, n);
+    if (limit) return limit;
     menus.push({
       step: id,
       options: n.options.map((o, i) => {
@@ -525,6 +553,8 @@ const reasons: Record<RefusalReason, string> = {
   prompt: "a menu needs a prompt.",
   policy: "the outbound policy refuses this number.",
   missing: "what it points to no longer exists; choose another.",
+  timeout: limits.timeout.text,
+  retries: limits.retries.text,
   other: "this step was refused; check its fields.",
 };
 
@@ -534,6 +564,9 @@ const reasons: Record<RefusalReason, string> = {
 export function serverProblem(d: Draft, node: string, reason: RefusalReason): Problem | null {
   const n = d.nodes[node];
   if (!n) return null;
+  if (n.type === "menu" && (reason === "timeout" || reason === "retries")) {
+    return { target: limitTarget(node, reason), message: `Step ${node}: ${reasons[reason]}`, server: true };
+  }
   if (isStep(n)) return { target: stepTarget(node), message: `Step ${node}: ${reasons[reason]}`, server: true };
   const s = walk(d).firstSlot.get(node);
   if (!s) return null;
