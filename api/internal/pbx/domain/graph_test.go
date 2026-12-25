@@ -199,3 +199,29 @@ func TestGraph_MenuDepthsCountMenusOnTheDeepestPath(t *testing.T) {
 	require.NoError(t, g.ValidateStructure())
 	assert.Equal(t, map[domain.NodeID]int{"m1": 1, "m2": 2, "hop": 2, "lone": 1}, g.MenuDepths())
 }
+
+// Design D7: a deletion guard asks whether a revision routes to a
+// destination; any goto node naming it counts, whatever leads there.
+func TestFlowGraph_RoutesTo(t *testing.T) {
+	ext := domain.FlowDestination{Kind: domain.FlowDestExtension, Ref: "e1"}
+	g := domain.FlowGraph{SchemaVersion: 2, Entry: "menu", Nodes: nodes{
+		"menu": {Kind: domain.NodeMenu, Menu: &domain.MenuNode{Prompt: "p", Options: map[string]domain.NodeID{"1": "bye"}, NoInput: "late"}},
+		"late": gotoExt("e1"),
+		"bye":  {Kind: domain.NodeHangup, Hangup: &domain.HangupNode{Reason: "bye"}},
+	}}
+	assert.True(t, g.RoutesTo(ext), "a menu fallback to the extension routes to it")
+	assert.False(t, g.RoutesTo(domain.FlowDestination{Kind: domain.FlowDestExtension, Ref: "e2"}))
+	assert.False(t, g.RoutesTo(domain.FlowDestination{Kind: domain.FlowDestFlow, Ref: "e1"}))
+}
+
+// Design D7: the schedule delete asks whether a revision uses a schedule;
+// any schedule node naming it counts.
+func TestFlowGraph_UsesSchedule(t *testing.T) {
+	g := domain.FlowGraph{SchemaVersion: 2, Entry: "hours", Nodes: nodes{
+		"hours": {Kind: domain.NodeSchedule, Schedule: &domain.ScheduleNode{ScheduleID: "s1", Open: "bye", Closed: "bye"}},
+		"bye":   {Kind: domain.NodeHangup, Hangup: &domain.HangupNode{Reason: "bye"}},
+	}}
+	assert.True(t, g.UsesSchedule("s1"))
+	assert.False(t, g.UsesSchedule("s2"))
+	assert.False(t, domain.FlowGraph{}.UsesSchedule("s1"), "an empty revision uses nothing")
+}

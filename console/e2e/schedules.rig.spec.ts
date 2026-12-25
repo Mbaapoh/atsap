@@ -167,3 +167,55 @@ test("schedules: a second tenant's administrator sees none of the first tenant's
   expect(own.status()).toBe(200);
   expect(((await own.json()) as { schedule: ScheduleWire }).schedule.override).toBe("SCHEDULE_OVERRIDE_NONE");
 });
+
+// pbx-ivr-flow-graph 5.2 (design D7), scenario "Deleting a schedule a flow
+// uses": a schedule an active flow version branches on cannot be deleted;
+// the console names the flow and the schedule stays.
+test("schedules: deleting a schedule a flow uses is refused naming the flow", async ({ page, request }) => {
+  const user = seedUser(["Acme"]);
+  users.push(user);
+  const { call, list } = await api(request, user);
+  const stamp = String(Date.now()).slice(-4);
+  const scheduleName = `Guarded hours ${stamp}`;
+  const created = await call("PbxService", "CreateSchedule", { name: scheduleName, timeZone: "Africa/Douala", ranges: weekdays });
+  expect(created.status(), await created.text()).toBe(200);
+  const scheduleId = ((await created.json()) as { schedule: ScheduleWire }).schedule.scheduleId;
+
+  const ext = await call("PbxService", "CreateExtension", { number: `75${stamp}`, displayName: "Schedule e2e", deviceType: "DEVICE_TYPE_SIP" });
+  expect(ext.status()).toBe(200);
+  const extensionId = ((await ext.json()) as { extension: { extensionId: string } }).extension.extensionId;
+  const flowName = `Hours line ${stamp}`;
+  const flow = await call("PbxService", "CreateFlow", { number: `9${String(Date.now()).slice(-9)}`, name: flowName, config: { openExtensionId: extensionId } });
+  expect(flow.status(), await flow.text()).toBe(200);
+  const flowId = ((await flow.json()) as { flow: { flowId: string } }).flow.flowId;
+  // The flow goes before the schedule teardown runs: the schedule cannot
+  // be deleted while the flow uses it.
+  teardowns.unshift(async () => {
+    await call("PbxService", "DeleteFlow", { flowId });
+    await call("PbxService", "DeleteExtension", { extensionId });
+  });
+  const published = await call("PbxService", "PublishFlow", {
+    flowId,
+    graph: {
+      entry: "hours",
+      nodes: {
+        hours: { schedule: { scheduleId, open: "bye", closed: "bye" } },
+        bye: { hangup: { reason: "bye" } },
+      },
+    },
+  });
+  expect(published.status(), await published.text()).toBe(200);
+
+  await signIn(page, user.email);
+  await page.goto("/schedules");
+  const row = page.getByRole("table", { name: "Schedules of this tenant" }).getByRole("row", { name: new RegExp(scheduleName) });
+  await row.getByRole("button", { name: "Delete…" }).click();
+  const confirm = page.getByRole("dialog", { name: `Delete schedule ${scheduleName}?` });
+  const refused = page.waitForResponse("**/atsapbx.v1.PbxService/DeleteSchedule");
+  await confirm.getByRole("button", { name: "Delete schedule" }).click();
+  expect((await refused).status()).toBe(400);
+  await expect(confirm).toContainText(`Schedule ${scheduleName} is still used by the call flow ${flowName}. Change that flow first, then delete it.`);
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(row).toContainText("Africa/Douala");
+  expect((await list()).map((s) => s.scheduleId)).toContain(scheduleId);
+});

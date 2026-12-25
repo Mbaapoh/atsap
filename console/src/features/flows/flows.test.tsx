@@ -1,7 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { create, toBinary } from "@bufbuild/protobuf";
+import { base64Encode } from "@bufbuild/protobuf/wire";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
+import { FlowInUseSchema } from "../../api/gen/atsapbx/v1/pbx_pb";
 import { routes } from "../../app/routes";
 import { server } from "../../test/msw";
 import { renderApp, signedIn, tenantA } from "../../test/session";
@@ -156,7 +159,57 @@ describe("flow edges", () => {
     await user.click(screen.getByRole("button", { name: "Add holiday" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
   });
+
+  // pbx-ivr-flow-graph 5.2 (design D7), scenario "Deleting a flow another
+  // flow enters": the refusal names the referring flow from the FlowInUse
+  // detail, never the server's message, and the flow stays listed.
+  it("shows a delete refusal naming the referring flow and keeps the flow", async () => {
+    const user = setupDelete(() => inUse(["Night line"]));
+    const row = await screen.findByRole("row", { name: /4420/ });
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Call flow Main line is still entered by the call flow Night line. Change that flow first, then delete it.")).toBeInTheDocument();
+    expect(screen.queryByText(/active IVR flow/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Call flow Main line deleted.")).not.toBeInTheDocument();
+    expect(screen.getByRole("row", { name: /4420/ })).toHaveTextContent("Main line");
+  });
+
+  it("names every referring flow, or none when the refusal carries no detail", async () => {
+    let withDetail = true;
+    const user = setupDelete(() => (withDetail ? inUse(["Night line", "<b>Sales</b>"]) : inUse(null)));
+    const row = await screen.findByRole("row", { name: /4420/ });
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    expect(
+      await screen.findByText("Call flow Main line is still entered by the call flows Night line, <b>Sales</b>. Change those flows first, then delete it."),
+    ).toBeInTheDocument();
+
+    withDetail = false;
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Call flow Main line is still entered by another call flow. Change that flow first, then delete it.")).toBeInTheDocument();
+  });
 });
+
+// inUse is the server's FAILED_PRECONDITION refusal of a flow delete, with
+// a FlowInUse detail naming the referring flows (or none when null).
+function inUse(flowNames: string[] | null) {
+  const details =
+    flowNames === null
+      ? []
+      : [{ type: "atsapbx.v1.FlowInUse", value: base64Encode(toBinary(FlowInUseSchema, create(FlowInUseSchema, { flowNames })), "std_raw") }];
+  return HttpResponse.json({ code: "failed_precondition", message: "flow is entered by another active IVR flow", details }, { status: 400 });
+}
+
+// setupDelete lists one flow whose delete the server answers with refusal.
+function setupDelete(refusal: () => Response) {
+  server.use(
+    http.post(BASE + "ListFlows", () => HttpResponse.json({ flows: [flow] })),
+    http.post(BASE + "ListHolidays", () => HttpResponse.json({ holidays: [] })),
+    http.post(EXT_URL, () => HttpResponse.json({ extensions: [ext("x1", "1001")] })),
+    http.post(BASE + "DeleteFlow", refusal),
+  );
+  Object.defineProperty(window, "confirm", { configurable: true, value: () => true });
+  renderApp(routes, "/flows");
+  return userEvent.setup();
+}
 
 describe("flow failure paths", () => {
   it("cancels a delete, reports delete/rollback/holiday failures, and closes dialogs", async () => {

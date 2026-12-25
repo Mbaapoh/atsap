@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -208,12 +209,58 @@ func (s *Service) DeleteFlow(ctx context.Context, tenantID shareddomain.TenantID
 	if err := s.authz.AuthorizeAction(ctx, actor.PrincipalID, actionManageFlows, tenantID.String()); err != nil {
 		return err
 	}
+	if s.flows == nil {
+		return ports.ErrNotFound
+	}
 	return s.pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// Locked first: a publish entering the flow holds a key-share lock
+		// until it commits, so the in-use check below sees its revision.
+		if _, _, err := s.flows.GetForUpdate(ctx, tx, tenantID, id); err != nil {
+			return err
+		}
+		// A flow another active revision hops to stays (design D7); its
+		// own active revision and inactive revisions do not count.
+		target := domain.FlowDestination{Kind: domain.FlowDestFlow, Ref: id.String()}
+		names, err := s.activeFlowsWhere(ctx, tx, tenantID, func(f shareddomain.FlowID, g domain.FlowGraph) bool {
+			return f != id && g.RoutesTo(target)
+		})
+		if err != nil {
+			return err
+		}
+		if len(names) > 0 {
+			return &ports.FlowInUseError{Flows: names}
+		}
 		if err := s.flows.Delete(ctx, tx, tenantID, id); err != nil {
 			return err
 		}
 		return s.appendAuditEntry(ctx, tx, actor, tenantID, "flow.deleted", "flow", id.String(), nil, nil)
 	})
+}
+
+// activeFlowsWhere names, sorted, every flow of the tenant whose active
+// revision satisfies uses: the deletion guards' lookup (design D7). The
+// flow store reads under the caller's RLS scope, so only the tenant's own
+// flows are seen and named. Revisions are read converted (D5).
+func (s *Service) activeFlowsWhere(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, uses func(shareddomain.FlowID, domain.FlowGraph) bool) ([]string, error) {
+	if s.flows == nil {
+		return nil, nil
+	}
+	flows, err := s.flows.List(ctx, tx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, f := range flows {
+		_, active, err := s.flows.Get(ctx, tx, tenantID, f.ID)
+		if err != nil {
+			return nil, err
+		}
+		if uses(f.ID, active.Graph) {
+			names = append(names, f.Name)
+		}
+	}
+	slices.Sort(names)
+	return names, nil
 }
 
 // ListFlowVersions reads published revisions, newest first.
@@ -308,21 +355,28 @@ type txGraphRefs struct {
 	tenant shareddomain.TenantID
 }
 
+// Extension holds a key-share lock on the row until the publish commits, so a
+// concurrent delete waits and then sees the revision (design D7).
 func (r txGraphRefs) Extension(ctx context.Context, id shareddomain.ExtensionID) error {
-	_, err := r.s.store.Get(ctx, r.tx, r.tenant, id)
+	_, err := r.s.store.GetForKeyShare(ctx, r.tx, r.tenant, id)
 	return err
 }
 
+// Schedule holds a key-share lock on the row until the publish commits, so a
+// concurrent schedule delete waits and then sees the revision (design D7).
 func (r txGraphRefs) Schedule(ctx context.Context, id uuid.UUID) error {
 	if r.s.schedules == nil {
 		return ports.ErrNotFound
 	}
-	_, err := r.s.schedules.Get(ctx, r.tx, r.tenant, id)
+	_, err := r.s.schedules.GetForKeyShare(ctx, r.tx, r.tenant, id)
 	return err
 }
 
+// ActiveFlow holds a key-share lock on every flow the walk enters until the
+// publish commits, so a concurrent delete of one waits and then sees the
+// revision (design D7).
 func (r txGraphRefs) ActiveFlow(ctx context.Context, id shareddomain.FlowID) (domain.FlowGraph, error) {
-	_, v, err := r.s.flows.Get(ctx, r.tx, r.tenant, id)
+	_, v, err := r.s.flows.GetForKeyShare(ctx, r.tx, r.tenant, id)
 	return v.Graph, err
 }
 

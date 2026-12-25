@@ -306,8 +306,15 @@ func (s *Service) DeleteExtension(ctx context.Context, tenantID shareddomain.Ten
 	}
 
 	return s.pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		before, err := s.store.Get(ctx, tx, tenantID, id)
+		// Locked first: a publish naming the extension holds a key-share lock
+		// until it commits, so the in-use check below sees its revision.
+		before, err := s.store.GetForUpdate(ctx, tx, tenantID, id)
 		if err != nil {
+			return err
+		}
+		// An extension an active flow revision routes to stays (design
+		// D7): deleting it would leave a published flow ringing nothing.
+		if err := s.refuseIfFlowsRouteTo(ctx, tx, tenantID, id); err != nil {
 			return err
 		}
 		// The extension's DIDs leave with it, each audited, mirroring
@@ -337,6 +344,19 @@ func (s *Service) DeleteExtension(ctx context.Context, tenantID shareddomain.Ten
 		}
 		return s.appendAudit(ctx, tx, actor, "extension.deleted", before, &before, nil)
 	})
+}
+
+// refuseIfFlowsRouteTo returns an *ports.ExtensionInUseError naming every
+// flow whose active revision routes to the extension (design D7). A v1
+// revision is read converted (D5), so its branches count too; inactive
+// revisions are not consulted.
+func (s *Service) refuseIfFlowsRouteTo(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.ExtensionID) error {
+	target := domain.FlowDestination{Kind: domain.FlowDestExtension, Ref: id.String()}
+	names, err := s.activeFlowsWhere(ctx, tx, tenantID, func(_ shareddomain.FlowID, g domain.FlowGraph) bool { return g.RoutesTo(target) })
+	if err != nil || len(names) == 0 {
+		return err
+	}
+	return &ports.ExtensionInUseError{Flows: names}
 }
 
 // GetExtension reads one extension, with its live registration state.

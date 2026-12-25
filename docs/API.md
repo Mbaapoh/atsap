@@ -302,6 +302,20 @@ Connect codes, mapped consistently:
 | Refused because of current state (suspended tenant, revoked key) | `failed_precondition` |
 | Capacity or licence exhausted | `resource_exhausted` |
 
+Messages are fixed text; structured facts travel as Connect error details.
+A delete refused because active IVR flow revisions still use the target
+answers `failed_precondition` with a detail listing the tenant's flows
+that use it (`flow_names`, sorted):
+
+| RPC | Detail | The flows listed |
+|---|---|---|
+| `DeleteExtension` | `atsapbx.v1.ExtensionInUse` | route to the extension |
+| `DeleteFlow` | `atsapbx.v1.FlowInUse` | other flows that enter the flow (its own revision does not count) |
+| `DeleteSchedule` | `atsapbx.v1.ScheduleInUse` | branch on the schedule |
+
+Only active revisions count; an older revision that names the target does
+not block the delete, and re-activating it later is refused.
+
 Messages are safe to show a user and disclose nothing about other
 tenants. Every authentication failure returns the same code *and the same
 message* whatever its cause — the distinction lives in logs (INV-10).

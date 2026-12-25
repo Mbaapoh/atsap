@@ -1,3 +1,4 @@
+import type { DescMessage, MessageShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 
 // ApiErrorKind is what the console needs to know about a failed call to
@@ -91,6 +92,13 @@ export function errorDetail(err: unknown): ErrorDetail {
   if (err instanceof ApiError) return { kind: err.kind, rawMessage: "" };
   const ce = ConnectError.from(err);
   return { kind: kindOf(ce.code), rawMessage: ce.rawMessage };
+}
+
+// findErrorDetails returns the typed error details of schema the server
+// attached to a failure (Connect error details), so a feature can read
+// them without importing the transport. Empty when there are none.
+export function findErrorDetails<Desc extends DescMessage>(err: unknown, schema: Desc): MessageShape<Desc>[] {
+  return err instanceof ConnectError ? err.findDetails(schema) : [];
 }
 
 // toApiError turns anything a call threw into an ApiError.

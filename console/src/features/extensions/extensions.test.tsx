@@ -1,7 +1,10 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEventLib from "@testing-library/user-event";
+import { create, toBinary } from "@bufbuild/protobuf";
+import { base64Encode } from "@bufbuild/protobuf/wire";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
+import { ExtensionInUseSchema } from "../../api/gen/atsapbx/v1/pbx_pb";
 import { routes } from "../../app/routes";
 import { PAGE_SIZE } from "../../components/Pager";
 import { OVERVIEW_URLS, server } from "../../test/msw";
@@ -270,7 +273,50 @@ describe("editing, rotating and deleting", () => {
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete extension" }));
     expect(await screen.findByText("This extension no longer exists. It may have been removed.")).toBeInTheDocument();
   });
+
+  // pbx-ivr-flow-graph 5.1 (design D7): the server refuses while an active
+  // flow revision routes to the extension and names those flows in an
+  // ExtensionInUse error detail; its message names nothing.
+  it("shows the refusal naming the flow and keeps the extension", async () => {
+    server.use(http.post(DELETE, () => inUse(["Main menu"])));
+    const { user } = await setup();
+    await user.click(screen.getByRole("menuitem", { name: "Delete extension…" }));
+    const confirm = within(screen.getByRole("dialog", { name: "Delete extension 1001?" }));
+    await user.click(confirm.getByRole("button", { name: "Delete extension" }));
+    expect(await confirm.findByText("Extension 1001 is still used by the call flow Main menu. Change that flow first, then delete it.")).toBeInTheDocument();
+    expect(screen.queryByText(/active IVR flow/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Extension 1001 deleted.")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Delete extension 1001?" })).toBeInTheDocument();
+  });
+
+  it("names every flow, or none when the refusal carries no detail", async () => {
+    let withDetail = true;
+    server.use(http.post(DELETE, () => (withDetail ? inUse(["Main menu", "<b>After hours</b>"]) : inUse(null))));
+    const { user } = await setup();
+    await user.click(screen.getByRole("menuitem", { name: "Delete extension…" }));
+    const confirm = within(screen.getByRole("dialog"));
+    await user.click(confirm.getByRole("button", { name: "Delete extension" }));
+    expect(
+      await confirm.findByText(
+        "Extension 1001 is still used by the call flows Main menu, <b>After hours</b>. Change those flows first, then delete it.",
+      ),
+    ).toBeInTheDocument();
+
+    withDetail = false;
+    await user.click(confirm.getByRole("button", { name: "Delete extension" }));
+    expect(await confirm.findByText("Extension 1001 is still used by a call flow. Change that flow first, then delete it.")).toBeInTheDocument();
+  });
 });
+
+// inUse is the server's FAILED_PRECONDITION refusal of an extension
+// delete, with an ExtensionInUse detail naming flows (or none when null).
+function inUse(flowNames: string[] | null) {
+  const details =
+    flowNames === null
+      ? []
+      : [{ type: "atsapbx.v1.ExtensionInUse", value: base64Encode(toBinary(ExtensionInUseSchema, create(ExtensionInUseSchema, { flowNames })), "std_raw") }];
+  return HttpResponse.json({ code: "failed_precondition", message: "extension is used by an active IVR flow", details }, { status: 400 });
+}
 
 describe("assigning an owner", () => {
   const ASSIGN = "http://localhost:3000/atsapbx.v1.PbxService/AssignExtension";

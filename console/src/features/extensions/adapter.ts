@@ -1,12 +1,13 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { useApiClients } from "../../api/ApiProvider";
-import { callApi, type ApiError } from "../../api/errors";
+import { callApi, errorDetail, findErrorDetails, toApiError, type ApiError } from "../../api/errors";
 import { PrincipalStatus } from "../../api/gen/atsapbx/v1/identity_pb";
 import { create as createMessage } from "@bufbuild/protobuf";
 import {
   AssignExtensionRequestSchema,
   DeviceType,
+  ExtensionInUseSchema,
   OutboundClass,
   RegistrationStatus,
   UnassignExtensionRequestSchema,
@@ -222,6 +223,26 @@ export function useCreateExtension() {
   return { create };
 }
 
+// ExtensionInUse is a delete refused because active call flows still
+// route to the extension (pbx-ivr-flow-graph design D7). flows holds the
+// names from the server's ExtensionInUse error detail, or is empty when it
+// sent none. The server's message is never shown.
+export class ExtensionInUse extends Error {
+  readonly flows: readonly string[];
+
+  constructor(flows: readonly string[]) {
+    super("extension is used by call flows");
+    this.name = "ExtensionInUse";
+    this.flows = flows;
+  }
+}
+
+function extensionInUse(err: unknown): ExtensionInUse | null {
+  if (errorDetail(err).kind !== "conflict") return null;
+  const [detail] = findErrorDetails(err, ExtensionInUseSchema);
+  return new ExtensionInUse(detail ? detail.flowNames.filter((n) => n !== "") : []);
+}
+
 // useExtensionChanges edits, rotates and deletes. Every change is
 // confirmed in the UI first and the list is refetched afterwards; nothing
 // is optimistic. A rotated secret is returned once, never cached.
@@ -237,11 +258,14 @@ export function useExtensionChanges() {
       }),
     onSuccess: refetch,
   });
-  const remove = useMutation<void, ApiError, string>({
-    mutationFn: (id) =>
-      callApi(async () => {
+  const remove = useMutation<void, ApiError | ExtensionInUse, string>({
+    mutationFn: async (id) => {
+      try {
         await pbx.deleteExtension({ tenantId, extensionId: id });
-      }),
+      } catch (err) {
+        throw extensionInUse(err) ?? toApiError(err);
+      }
+    },
     onSuccess: refetch,
   });
   const rotation = useMutation<Credentials, ApiError, string>({

@@ -4508,6 +4508,21 @@ components:
       description: |-
         Extension is what a caller sees. It carries no credential digest and
          no engine object of any kind.
+    atsapbx.v1.ExtensionInUse:
+      type: object
+      properties:
+        flowNames:
+          type: array
+          items:
+            type: string
+          title: flow_names
+      title: ExtensionInUse
+      additionalProperties: false
+      description: |-
+        ExtensionInUse is the error detail on DeleteExtension's
+         FAILED_PRECONDITION when active IVR flow revisions still route to the
+         extension (pbx-ivr-flow-graph design D7). flow_names are the caller's own
+         tenant's flows, sorted; the error message itself names none.
     atsapbx.v1.Flow:
       type: object
       properties:
@@ -4657,6 +4672,21 @@ components:
       title: FlowHangupNode
       additionalProperties: false
       description: FlowHangupNode ends the call; reason is a short snake_case code.
+    atsapbx.v1.FlowInUse:
+      type: object
+      properties:
+        flowNames:
+          type: array
+          items:
+            type: string
+          title: flow_names
+      title: FlowInUse
+      additionalProperties: false
+      description: |-
+        FlowInUse is the error detail on DeleteFlow's FAILED_PRECONDITION when
+         other flows' active revisions still enter the flow (pbx-ivr-flow-graph
+         design D7). flow_names are the caller's own tenant's flows, sorted; the
+         error message itself names none.
     atsapbx.v1.FlowMenuNode:
       type: object
       properties:
@@ -5415,6 +5445,21 @@ components:
           $ref: '#/components/schemas/google.protobuf.Timestamp'
       title: Schedule
       additionalProperties: false
+    atsapbx.v1.ScheduleInUse:
+      type: object
+      properties:
+        flowNames:
+          type: array
+          items:
+            type: string
+          title: flow_names
+      title: ScheduleInUse
+      additionalProperties: false
+      description: |-
+        ScheduleInUse is the error detail on DeleteSchedule's FAILED_PRECONDITION
+         when active IVR flow revisions still branch on the schedule
+         (pbx-ivr-flow-graph design D7). flow_names are the caller's own tenant's
+         flows, sorted; the error message itself names none.
     atsapbx.v1.ScheduleRange:
       type: object
       properties:

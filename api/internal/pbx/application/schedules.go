@@ -164,8 +164,9 @@ func (s *Service) UpdateSchedule(ctx context.Context, tenantID shareddomain.Tena
 	return scheduleView(after, now), nil
 }
 
-// DeleteSchedule removes a schedule. A revision that still names it
-// answers closed for it from then on (FlowCalendar), never open.
+// DeleteSchedule removes a schedule. It refuses while an active revision
+// branches on it, naming the flows (design D7). An inactive revision may
+// still name it: activating that revision re-runs validation and refuses.
 func (s *Service) DeleteSchedule(ctx context.Context, tenantID shareddomain.TenantID, id uuid.UUID) error {
 	actor, err := s.authorizeSchedules(ctx, tenantID)
 	if err != nil {
@@ -173,9 +174,20 @@ func (s *Service) DeleteSchedule(ctx context.Context, tenantID shareddomain.Tena
 	}
 	now := s.now()
 	return s.pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		before, err := s.schedules.Get(ctx, tx, tenantID, id)
+		// Locked first: a publish naming the schedule holds a key-share lock
+		// until it commits, so the in-use check below sees its revision.
+		before, err := s.schedules.GetForUpdate(ctx, tx, tenantID, id)
 		if err != nil {
 			return err
+		}
+		names, err := s.activeFlowsWhere(ctx, tx, tenantID, func(_ shareddomain.FlowID, g domain.FlowGraph) bool {
+			return g.UsesSchedule(id.String())
+		})
+		if err != nil {
+			return err
+		}
+		if len(names) > 0 {
+			return &ports.ScheduleInUseError{Flows: names}
 		}
 		if err := s.schedules.Delete(ctx, tx, tenantID, id); err != nil {
 			return err

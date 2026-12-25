@@ -2,9 +2,11 @@ import { create as createMessage } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApiClients } from "../../api/ApiProvider";
-import { callApi, type ApiError } from "../../api/errors";
+import { callApi, errorDetail, findErrorDetails, toApiError, type ApiError } from "../../api/errors";
 import {
   CreateScheduleRequestSchema,
+  DeleteScheduleRequestSchema,
+  ScheduleInUseSchema,
   ScheduleOverride,
   ScheduleRangeSchema,
   SetScheduleOverrideRequestSchema,
@@ -86,6 +88,26 @@ export function useSchedules() {
   });
 }
 
+// ScheduleInUse is a delete refused because active call flows still branch
+// on the schedule (pbx-ivr-flow-graph design D7). flows holds the names
+// from the server's ScheduleInUse error detail, or is empty when it sent
+// none. The server's message is never shown.
+export class ScheduleInUse extends Error {
+  readonly flows: readonly string[];
+
+  constructor(flows: readonly string[]) {
+    super("schedule is used by call flows");
+    this.name = "ScheduleInUse";
+    this.flows = flows;
+  }
+}
+
+function scheduleInUse(err: unknown): ScheduleInUse | null {
+  if (errorDetail(err).kind !== "conflict") return null;
+  const [detail] = findErrorDetails(err, ScheduleInUseSchema);
+  return new ScheduleInUse(detail ? detail.flowNames.filter((n) => n !== "") : []);
+}
+
 export function useScheduleChanges() {
   const { pbx } = useApiClients();
   const tenantId = useTenantId();
@@ -110,5 +132,15 @@ export function useScheduleChanges() {
       }),
     onSuccess: refetch,
   });
-  return { create: create.mutateAsync, setOverride: setOverride.mutateAsync };
+  const remove = useMutation<void, ApiError | ScheduleInUse, string>({
+    mutationFn: async (id) => {
+      try {
+        await pbx.deleteSchedule(createMessage(DeleteScheduleRequestSchema, { tenantId, scheduleId: id }));
+      } catch (err) {
+        throw scheduleInUse(err) ?? toApiError(err);
+      }
+    },
+    onSuccess: refetch,
+  });
+  return { create: create.mutateAsync, setOverride: setOverride.mutateAsync, remove: remove.mutateAsync };
 }
