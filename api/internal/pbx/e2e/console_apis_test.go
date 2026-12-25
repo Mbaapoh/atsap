@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -112,6 +113,9 @@ type licenceStatus struct {
 	Condition     string `json:"condition"`
 	Tier          string `json:"tier"`
 	Capacity      string `json:"capacity"`
+	// LastConfirmedAt is the protojson RFC 3339 timestamp, empty when the
+	// installation has never confirmed its licence.
+	LastConfirmedAt string `json:"lastConfirmedAt"`
 }
 
 func (r *rig) licence(t *testing.T, token string) licenceStatus {
@@ -241,6 +245,30 @@ func TestConsoleAPIs_CallHistory(t *testing.T) {
 	body := p.call(t, "TelephonyService/ListCalls", p.token, map[string]any{"tenantId": shareddomain.NewTenantID().String()},
 		nil, http.StatusBadRequest)
 	assert.Contains(t, string(body), "does not match the authenticated tenant")
+}
+
+// TestConsoleAPIs_LicenceConfirmedSinceBoot is licensing-daily-confirmation
+// task 2.1, scenario "Confirmation runs on its own schedule": against the
+// running app, the licence reads Valid and its last confirmation is at
+// most 24 h before the app container started (the worker confirms at
+// start unless a confirmation within 24 h already stands) and not in the
+// future.
+func TestConsoleAPIs_LicenceConfirmedSinceBoot(t *testing.T) {
+	r := newRig(t)
+	out, err := exec.Command("docker", "inspect", appContainer(), "--format", "{{.State.StartedAt}}").Output() // #nosec G204 -- fixed test command
+	require.NoError(t, err)
+	booted, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(string(out)))
+	require.NoError(t, err)
+
+	st := r.licence(t, r.token)
+	assert.Equal(t, "LICENSE_STATE_VALID", st.State)
+	require.NotEmpty(t, st.LastConfirmedAt, "a licensed installation reports when it last confirmed")
+	confirmed, err := time.Parse(time.RFC3339Nano, st.LastConfirmedAt)
+	require.NoError(t, err)
+	assert.False(t, confirmed.Before(booted.Add(-24*time.Hour)),
+		"last confirmed %s is more than 24 h before the app booted at %s", confirmed, booted)
+	assert.False(t, confirmed.After(time.Now().Add(time.Minute)), "last confirmed %s is in the future", confirmed)
+	assert.WithinDuration(t, time.Now(), confirmed, 25*time.Hour, "confirmed within the last day")
 }
 
 // TestConsoleAPIs_LicenceConditions is licensing-status-conditions task
