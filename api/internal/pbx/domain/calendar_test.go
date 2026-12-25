@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"atsap-api/internal/pbx/domain"
 )
@@ -74,4 +75,33 @@ func TestFlowCalendar_ConvertedV1WithoutClosedHangsUpUnroutable(t *testing.T) {
 			assert.Equal(t, []domain.Command{{Kind: domain.CommandHangup, Reason: domain.ReasonIVRUnroutable}}, cmds)
 		})
 	}
+}
+
+// Task 2.2: the calendar answers a stored schedule id with the schedule
+// pinned for the call, holidays matched on the schedule's local date; an
+// id it was not given is closed; v1 synthetic ids keep the UTC answer.
+func TestFlowCalendar_StoredScheduleAnswersInItsZoneWithLocalHolidays(t *testing.T) {
+	const id = "3f1c2b9e-0000-0000-0000-000000000001"
+	douala, err := domain.NewSchedule("Africa/Douala", []domain.ScheduleRange{{Weekday: time.Thursday, StartMinute: 480, EndMinute: 1020}})
+	require.NoError(t, err)
+	// 2026-12-24 is a Thursday; Douala is UTC+1.
+	christmas := func(local string) bool { return local == "2026-12-25" }
+	cal := domain.FlowCalendar{
+		Schedules:   map[string]domain.Schedule{id: douala},
+		IsHolidayOn: christmas,
+		IsHoliday:   func(now time.Time) bool { return now.UTC().Format(time.DateOnly) == "2026-12-25" },
+	}
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 24, h, m, 0, 0, time.UTC) }
+
+	assert.Equal(t, domain.ScheduleOpen, cal.Evaluate(id, at(7, 30)), "08:30 local is open")
+	assert.Equal(t, domain.ScheduleClosed, cal.Evaluate(id, at(6, 30)), "07:30 local is closed")
+	assert.Equal(t, domain.ScheduleHoliday, cal.Evaluate(id, at(23, 30)), "already the 25th locally")
+	assert.Equal(t, domain.ScheduleClosed, cal.Evaluate("3f1c2b9e-0000-0000-0000-000000000002", at(9, 0)), "an id not pinned is closed")
+	assert.Equal(t, domain.ScheduleOpen, cal.Evaluate(domain.V1ScheduleID(480, 1080), at(9, 0)), "v1 ids still work")
+	assert.Equal(t, domain.ScheduleOpen, cal.Evaluate(domain.V1ScheduleID(0, 0), at(23, 30)), "v1 holidays stay on the UTC date")
+
+	forced, err := douala.SetOverride(domain.OverrideClosed, at(7, 0))
+	require.NoError(t, err)
+	cal.Schedules[id] = forced
+	assert.Equal(t, domain.ScheduleClosed, cal.Evaluate(id, at(9, 0)), "the override wins")
 }

@@ -365,6 +365,64 @@ type FlowStore interface {
 	IsHoliday(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, day string) (bool, error)
 }
 
+// ScheduleRecord is one stored schedule (design D4): its identity and
+// name around the validated domain value, override included.
+type ScheduleRecord struct {
+	ID        uuid.UUID
+	Name      string
+	Schedule  domain.Schedule
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// ScheduleStore persists a tenant's schedules under RLS. Every method
+// reports ErrNotFound for an id the tenant does not own.
+type ScheduleStore interface {
+	Create(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, rec ScheduleRecord) error
+	// Get restores the schedule through domain.RestoreSchedule.
+	Get(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (ScheduleRecord, error)
+	// List returns the tenant's schedules ordered by name.
+	List(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID) ([]ScheduleRecord, error)
+	// Update replaces the name, zone and ranges; the override is kept.
+	Update(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, rec ScheduleRecord) error
+	// SetOverride stores an override and, for an "until next" form, the
+	// instant it clears (zero otherwise).
+	SetOverride(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID, override domain.ScheduleOverride, until, at time.Time) error
+	// ClearOverride returns the schedule to none.
+	ClearOverride(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID, at time.Time) error
+	Delete(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) error
+}
+
+// TenantZones reads a tenant's IANA time zone (design D4). identity owns
+// the tenants table, so pbx asks through this port rather than reading
+// the column (D-20); identity's store implements it.
+type TenantZones interface {
+	TenantTimeZone(ctx context.Context, tenantID shareddomain.TenantID) (string, error)
+}
+
+// ScheduleCommand creates or replaces a schedule. An empty Zone takes the
+// tenant's zone at the time of the save.
+type ScheduleCommand struct {
+	TenantID shareddomain.TenantID
+	Name     string
+	Zone     string
+	Ranges   []domain.ScheduleRange
+}
+
+// ScheduleView is a schedule as a caller sees it. Override is the override
+// in force now: an expired "until next" reads as none (AC-10.9), and
+// OverrideUntil is set only for an active "until next".
+type ScheduleView struct {
+	ID            uuid.UUID
+	Name          string
+	Zone          string
+	Ranges        []domain.ScheduleRange
+	Override      domain.ScheduleOverride
+	OverrideUntil *time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
 // OutboundPolicyView is the fraud guard as the console sees it.
 type OutboundPolicyView struct {
 	DailySpendCapMicros   int64

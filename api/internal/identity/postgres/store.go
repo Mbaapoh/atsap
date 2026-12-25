@@ -53,7 +53,7 @@ func NewStore(pool *corepostgres.Pool) *Store {
 // --- tenants -------------------------------------------------------
 //
 // Tenants are the root of tenancy: the table has no tenant_id and no RLS
-// policy, so these three methods use the pool directly rather than
+// policy, so the tenant methods below use the pool directly rather than
 // WithTenant. Every other method in this file is tenant-scoped.
 
 // HasTenants reports whether any tenant exists. Used by the bootstrap
@@ -133,6 +133,21 @@ func (s *Store) GetTenant(ctx context.Context, id shareddomain.TenantID) (domain
 	t.ID = id
 	t.Status = domain.TenantStatus(status)
 	return t, nil
+}
+
+// TenantTimeZone reads the tenant's IANA time zone (migration 0028,
+// pbx-ivr-flow-graph design D4). pbx-core consumes it through its
+// TenantZones port: identity owns the tenants table (D-20).
+func (s *Store) TenantTimeZone(ctx context.Context, id shareddomain.TenantID) (string, error) {
+	var zone string
+	err := s.pool.Unwrap().QueryRow(ctx, `SELECT time_zone FROM tenants WHERE id = $1`, id.String()).Scan(&zone)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", fmt.Errorf("tenant %s: %w", id, ports.ErrNotFound)
+	}
+	if err != nil {
+		return "", fmt.Errorf("query tenant time zone: %w", err)
+	}
+	return zone, nil
 }
 
 // SetTenantStatus suspends or reactivates a tenant. It deliberately

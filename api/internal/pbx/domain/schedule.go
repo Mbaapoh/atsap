@@ -90,6 +90,43 @@ func NewSchedule(zone string, ranges []ScheduleRange) (Schedule, error) {
 	return Schedule{zoneName: zone, loc: loc, ranges: slices.Clone(ranges), override: OverrideNone}, nil
 }
 
+// RestoreSchedule rebuilds a stored schedule with its override (task 2.2).
+// It validates like NewSchedule and also the stored override: one of the
+// five states, and an end instant present exactly for the "until next"
+// forms. It does not recompute the end: an expired "until next" is kept
+// as stored and simply no longer applies (see ActiveOverride).
+func RestoreSchedule(zone string, ranges []ScheduleRange, override ScheduleOverride, until time.Time) (Schedule, error) {
+	s, err := NewSchedule(zone, ranges)
+	if err != nil {
+		return Schedule{}, err
+	}
+	switch override {
+	case OverrideNone, OverrideOpen, OverrideClosed:
+		if !until.IsZero() {
+			return Schedule{}, fmt.Errorf("%w: %q has no end time", ErrScheduleOverrideInvalid, override)
+		}
+	case OverrideOpenUntilNext, OverrideClosedUntilNext:
+		if until.IsZero() {
+			return Schedule{}, fmt.Errorf("%w: %q needs an end time", ErrScheduleOverrideInvalid, override)
+		}
+	default:
+		return Schedule{}, fmt.Errorf("%w: %q", ErrScheduleOverrideInvalid, override)
+	}
+	s.override, s.overrideUntil = override, until
+	return s, nil
+}
+
+// ActiveOverride is the override in force at now and, for an "until
+// next" form, when it clears. An "until next" override whose end has
+// passed is reported as none (AC-10.9).
+func (s Schedule) ActiveOverride(now time.Time) (ScheduleOverride, time.Time) {
+	o := s.Override()
+	if (o == OverrideOpenUntilNext || o == OverrideClosedUntilNext) && !now.Before(s.overrideUntil) {
+		return OverrideNone, time.Time{}
+	}
+	return o, s.overrideUntil
+}
+
 // Zone is the schedule's IANA zone name.
 func (s Schedule) Zone() string { return s.zoneName }
 

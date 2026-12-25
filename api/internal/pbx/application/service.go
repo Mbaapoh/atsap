@@ -85,6 +85,8 @@ type Service struct {
 	assignments ports.AssignmentStore
 	principals  PrincipalReader
 	flows       ports.FlowStore
+	schedules   ports.ScheduleStore
+	zones       ports.TenantZones
 	rand        io.Reader
 	now         func() time.Time
 }

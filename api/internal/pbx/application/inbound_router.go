@@ -99,7 +99,11 @@ func (s *Service) resolveTrunkCall(ctx context.Context, req telephonyports.Inbou
 				if err != nil {
 					return err
 				}
-				flow = NewIVRFlow(version.Graph, holidayCalendar(holidays), s.ivrResolver(req.TenantID))
+				schedules, err := s.pinnedSchedules(ctx, tx, req.TenantID, version.Graph)
+				if err != nil {
+					return err
+				}
+				flow = NewIVRFlow(version.Graph, flowCalendar(holidays, schedules), s.ivrResolver(req.TenantID))
 				return nil
 			}
 			if !errors.Is(err, ports.ErrNotFound) {
@@ -137,14 +141,23 @@ func (s *Service) resolveTrunkCall(ctx context.Context, req telephonyports.Inbou
 	}, nil
 }
 
-// holidayCalendar answers a revision's schedules with the tenant's
-// holidays as loaded when the call arrived, matched on the UTC date as the
-// v1 router did.
-func holidayCalendar(holidays map[string]string) domain.FlowCalendar {
-	return domain.FlowCalendar{IsHoliday: func(now time.Time) bool {
-		_, ok := holidays[now.UTC().Format("2006-01-02")]
-		return ok
-	}}
+// flowCalendar answers a revision's schedules with the tenant's holidays
+// and stored schedules as loaded when the call arrived (pinned for the
+// call, design D3). A v1 synthetic schedule matches a holiday on the UTC
+// date, as the v1 router did; a stored schedule matches it on its own
+// local date (design D4).
+func flowCalendar(holidays map[string]string, schedules map[string]domain.Schedule) domain.FlowCalendar {
+	return domain.FlowCalendar{
+		IsHoliday: func(now time.Time) bool {
+			_, ok := holidays[now.UTC().Format(time.DateOnly)]
+			return ok
+		},
+		Schedules: schedules,
+		IsHolidayOn: func(localDate string) bool {
+			_, ok := holidays[localDate]
+			return ok
+		},
+	}
 }
 
 // errIVRDestinationNotRoutable is a flow destination kind the session

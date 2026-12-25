@@ -290,6 +290,9 @@ func run() int {
 	// the installer knows (pbx-sip-registrar-settings).
 	pbxSvc = pbxSvc.WithAssignments(pbxpostgres.NewAssignmentStore(), identityStore)
 	pbxSvc = pbxSvc.WithFlows(pbxpostgres.NewFlowStore())
+	// Stored IVR schedules (pbx-ivr-flow-graph D4); the tenant zone is
+	// identity's, read through pbx's TenantZones port (D-20).
+	pbxSvc = pbxSvc.WithSchedules(pbxpostgres.NewScheduleStore(), identityStore)
 	pbxSvc = pbxSvc.WithRegistrar(pbxports.SipRegistrar{
 		Host: cfg.SIPPublicHost, Port: cfg.SIPPublicPort, Transport: cfg.SIPPublicTransport,
 		WebRTCURL:  cfg.SIPWebRTCURL,
