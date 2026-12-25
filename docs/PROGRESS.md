@@ -27,7 +27,7 @@ protection, ownership and Google sign-in now have browser proof (rig proof
 for all but Google). Acceptance found two non-blocking findings, F-A and
 F-B (*Open gaps*).
 
-2026-12-26: `flow-number-refusal` is done (3/3, archive pending): a taken
+2026-12-26: `flow-number-refusal` is done (3/3, archived 2026-12-26): a taken
 number is named on its field (F-A, create half closed).
 
 Earlier, 2026-11-10: every R1.0 flow now has an LLD that meets
@@ -312,7 +312,7 @@ design; *accepted* = no fix planned.
 | ~~The Go integration tier defaults to the rig's live database~~ | phase-a-hardening | **Closed 2026-12-25**: every test default is `atsapbx_test`; the guard `TestNoLiveDatabaseURLInTests` keeps it so |
 | Daily confirmation is `local` only: grace ends on expiry or tamper, never on loss of contact with the vendor | licensing-daily-confirmation (D-102) | Accepted (owner, 2026-12-25) until `licensing-remote-confirmer` |
 | The daily confirmation does not check the hardware fingerprint; the stored licence's `instance_id` stands in for installation identity | licensing-daily-confirmation (D-102) | Planned: with hardware fingerprinting |
-| ~~A refused flow create or publish shows only "Some details are not valid…"; a taken DID is never named~~ | console-review-fixes F-A | **Create half closed 2026-12-26** by `flow-number-refusal` (done, archive pending): a taken number is refused with a `NumberTaken` detail and named on the Number field of Add flow and Add inbound number. **Publish half still open**: a missing prompt is not named as a field error (Low) |
+| ~~A refused flow create or publish shows only "Some details are not valid…"; a taken DID is never named~~ | console-review-fixes F-A | **Create half closed 2026-12-26** by `flow-number-refusal` (done, archived 2026-12-26): a taken number is refused with a `NumberTaken` detail and named on the Number field of Add flow and Add inbound number. **Publish half still open**: a missing prompt is not named as a field error (Low) |
 | No in-call indicator away from /phone; a page reload during a browser call leaves the far end in call for more than 10 s (no BYE) | console-review-fixes F-B (acceptance 2026-12-25) | Medium — with the softphone DTMF/ringtone change |
 | The browser phone has no in-call DTMF keypad and no ringtone | review 2026-11-07 R7 (out of scope in `console-review-fixes`) | Medium — needs its own change (media path) |
 | "Republish keeps the menu" is not yet heard on a handset (`docs/uat/ivr-menu.md` step 9); the data path is proven at C, B, R and Go I | console-review-fixes 6.1 | Low — owner step |

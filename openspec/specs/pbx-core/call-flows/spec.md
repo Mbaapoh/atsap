@@ -13,7 +13,9 @@ starts at an entry node. A `schedule` node SHALL choose its open, closed
 or holiday branch from a named schedule evaluated in the schedule's IANA
 time zone (the tenant default unless set): several ranges per weekday,
 ranges that may cross midnight, and the tenant's holidays matched on the
-local date. A DID SHALL NOT be both a flow and a direct inbound number.
+local date. A DID SHALL NOT be both a flow and a direct inbound number, and a
+refusal for that reason SHALL name the field and what holds the number
+(a call flow or an inbound number) without naming another tenant's data.
 
 #### Scenario: Open hours ring the open destination
 - **WHEN** a call arrives inside one of the schedule's ranges for the local weekday and the local date is not a holiday
@@ -38,6 +40,18 @@ local date. A DID SHALL NOT be both a flow and a direct inbound number.
 #### Scenario: A branch that cannot be routed at call time ends the call with a reason
 - **WHEN** a branch taken at call time cannot be routed (defence in depth, for example a target that disappeared after publish)
 - **THEN** the call is ended with a stated reason rather than left silent
+
+#### Scenario: A number already used is refused and named
+- **WHEN** an administrator adds a flow on a number that is already a flow or an inbound number of the same tenant
+- **THEN** the request is refused as already existing with a typed detail carrying the number and whether a flow or an inbound number holds it, and the console shows it on the Number field, focused, with the input kept
+
+#### Scenario: Adding an inbound number on a flow's number is named
+- **WHEN** an administrator adds an inbound number that is the number of one of the tenant's flows
+- **THEN** the request is refused with the same detail naming a flow as the holder
+
+#### Scenario: A number used by another tenant is not disclosed
+- **WHEN** a number is used by a different tenant and an administrator adds it to their own tenant
+- **THEN** the add is decided only on the administrator's own tenant, and no response mentions the other tenant
 
 ### Requirement: Flow revisions are published and rollbackable
 
