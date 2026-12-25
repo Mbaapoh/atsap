@@ -17,44 +17,22 @@ how to finish it. Update it whenever the in-flight state changes; delete the
   class for a flow's external destination — see design.md D6 "Open
   question". Do not invent one; it needs an owner decision.
 
-## In flight (uncommitted) — finish these before starting anything else
+## In flight
 
-1. **Task 3.2** — done and pushed (`0c601ff`), including the review fixes (buffered early PlaybackFinished, leg-based carrier spend).
-2. **Task 3.3 (graph over the wire)** — red W tests already written in
-   `api/internal/pbx/rpc/handler_test.go` (uncommitted; `TestFlows_GraphWire`,
-   `TestFlows_V1RequestTranslatedToGraph`, the `TestFlows_Wire` and
-   `TestNotFound_*` additions). Proposed proto: `FlowDestination{kind, ref}`,
-   `FlowScheduleNode`/`FlowMenuNode`/`FlowPlayNode`/`FlowGotoNode`/`FlowHangupNode`,
-   `FlowNode{oneof}`, `FlowGraph{entry, map<string,FlowNode> nodes}`,
-   `graph` on `PublishFlowRequest` and `Flow`, `config` deprecated. Start the
-   implementer was started after 3.2 was committed; it was running when this note was last updated. Planned: migration **0029** relaxing the NOT NULL v1 columns for graph-only revisions.
-   The 3.3 line in tasks.md lists every carry-over (NOT NULL v1 columns,
-   switching interim fixtures to `PublishFlow`, the refusal text format).
-3. **Tasks 5.1/5.2 (deletion guards)** — run in parallel in a separate git
-   worktree: `/home/mbaapoh/atsap-wt-guards`, branch `ivr-deletion-guards`
-   (from `0c00852`), integration on a **second scratch DB `atsapbx_test2`**
-   (created on the rig's postgres, owner `atsapbx_app`). 5.1 is implemented
-   (uncommitted in the worktree); its review approved with two should-fix
-   notes being applied: the flow names travel as a Connect error detail
-   `ExtensionInUse{flow_names}` (the first ErrorDetail in the codebase),
-   and extension rows are locked (`FOR SHARE` on publish checks,
-   `FOR UPDATE` on delete). 5.1 adds no migration; if 5.2 needs one, use
-   the next number after whatever 3.3 takes (3.3 plans 0029). Finish: review → commit on the branch
-   (tick in the branch's tasks.md) → 5.2 the same way → rebase onto
-   `develop` → merge → push → `git worktree remove ../atsap-wt-guards` →
-   `DROP DATABASE atsapbx_test2` (as the `asterisk` superuser in
-   `deploy-postgres-1`). Never point the worktree at `atsapbx_test` while the
-   main tree runs integration, and never at `atsapbx`.
-4. **`console-a11y-scan`** (a separate change, owner-approved 2026-12-25):
-   axe scan in every console Playwright spec; dependency
-   `@axe-core/playwright` approved; MPL-2.0 handled as a named test-only
-   licence exception (lightningcss precedent); D-103 to be recorded at its
-   task 1.1. Proposal committed (`371a43d`, WCAG 2.2 A/AA, new `console/accessibility` capability); 0.1 and 1.1 (dependency, D-103) committed (`372cc00`). Task 1.2 (shared fixture `console/e2e/support/test.ts`, exclusions file, import guard, proof spec) was in progress, uncommitted, in the main tree under `console/e2e/**` — keep IVR agents out of those files.
+Nothing uncommitted as of `a4bd1f8`. Done since the first version of this
+note: 3.2 (`0c601ff`), 3.3 (`8a73a59`, migration 0029; v1-origin revisions
+keep their v1 columns until the console moves to graphs), 5.1 and 5.2
+(built in a parallel worktree on a scratch DB, merged in `a4bd1f8`; the
+worktree, branch and `atsapbx_test2` were removed). `console-a11y-scan`
+is archived: every console browser spec now runs an axe WCAG 2.2 A/AA
+scan and must import `test` from `console/e2e/support/test.ts`.
+Next free migration number: **0030**.
 
-## Remaining after the in-flight work
+## Remaining
 
-3.4 (console tree editor; slice-3 gate — split the gate into its own task
-as slices 1 and 2 did), 4.1, 4.2 (slice-4 gate, split likewise), 6.1
+3.4 (console tree editor; its line carries the 3.3 review follow-ups;
+slice-3 gate — split the gate into its own task as slices 1 and 2 did),
+4.1, 4.2 (slice-4 gate, split likewise), 6.1
 (change-end tiers; phone UATs only with the owner's consent or when baresip
 is not running), 6.2 (docs), then archive.
 
