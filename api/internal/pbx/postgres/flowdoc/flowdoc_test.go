@@ -1,4 +1,4 @@
-package postgres
+package flowdoc
 
 import (
 	"encoding/json"
@@ -25,19 +25,19 @@ func everyNodeKind() domain.FlowGraph {
 
 func TestFlowGraphJSON_RoundTripsEveryNodeKind(t *testing.T) {
 	g := everyNodeKind()
-	raw, err := encodeFlowGraph(g)
+	raw, err := Encode(g)
 	require.NoError(t, err)
-	got, err := decodeFlowGraph(raw)
+	got, err := Decode(raw)
 	require.NoError(t, err)
 	assert.Equal(t, g, got)
 
-	again, err := encodeFlowGraph(got)
+	again, err := Encode(got)
 	require.NoError(t, err)
 	assert.Equal(t, string(raw), string(again), "the encoding is stable")
 }
 
 func TestFlowGraphJSON_ExplicitFieldNames(t *testing.T) {
-	raw, err := encodeFlowGraph(everyNodeKind())
+	raw, err := Encode(everyNodeKind())
 	require.NoError(t, err)
 	var doc map[string]any
 	require.NoError(t, json.Unmarshal(raw, &doc))
@@ -70,7 +70,7 @@ func TestFlowGraphJSON_DecodeRefusals(t *testing.T) {
 		"not an object":            `[]`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := decodeFlowGraph([]byte(raw))
+			_, err := Decode([]byte(raw))
 			assert.Error(t, err)
 		})
 	}
@@ -79,12 +79,12 @@ func TestFlowGraphJSON_DecodeRefusals(t *testing.T) {
 func TestFlowGraphJSON_EncodeRefusesAnotherVersion(t *testing.T) {
 	g := everyNodeKind()
 	g.SchemaVersion = 3
-	_, err := encodeFlowGraph(g)
+	_, err := Encode(g)
 	assert.Error(t, err)
 }
 
 func TestRevisionGraph_RefusesUnknownSchemaVersion(t *testing.T) {
-	_, err := revisionGraph(3, []byte(`{"schema_version":3}`), domain.FlowConfig{})
+	_, err := Revision(3, []byte(`{"schema_version":3}`), domain.FlowConfig{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "schema version 3")
 }

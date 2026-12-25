@@ -1,4 +1,9 @@
-package application
+// Package ivrflow holds pbx-core's pure IVR flow pieces: the publish-time
+// GraphValidator (design D6) and the IVRFlow adapter that puts a pinned
+// revision behind telephony-core's port (design D3). It depends only on
+// pbx/domain, pbx/ports and telephony/ports, so its unit tests do not pull
+// the application layer into the unit coverage tier.
+package ivrflow
 
 import (
 	"context"

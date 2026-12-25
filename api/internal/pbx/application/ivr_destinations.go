@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"atsap-api/internal/pbx/domain"
+	"atsap-api/internal/pbx/ivrflow"
 	"atsap-api/internal/pbx/ports"
 	shareddomain "atsap-api/internal/shared/domain"
 	telephonyports "atsap-api/internal/telephony/ports"
@@ -45,7 +46,7 @@ func (s *Service) pinIVRFlow(ctx context.Context, tx pgx.Tx, tenantID shareddoma
 		}
 	}
 	lookups := domain.FlowLookups{Calendar: flowCalendar(holidays, schedules), Directory: numbers}
-	return NewIVRFlow(version.Graph, lookups, s.ivrResolver(tenantID, callID)), nil
+	return ivrflow.NewIVRFlow(version.Graph, lookups, s.ivrResolver(tenantID, callID)), nil
 }
 
 // hasDirectDial reports whether any menu of the graph direct-dials, so
@@ -63,7 +64,7 @@ func hasDirectDial(g domain.FlowGraph) bool {
 // (design D2/D3): an extension that still exists rings; a flow is entered
 // at its active revision, pinned from then on; an external number is
 // placed through the placement path, screened again at dial time (D9).
-func (s *Service) ivrResolver(tenantID shareddomain.TenantID, callID shareddomain.CallID) IVRResolver {
+func (s *Service) ivrResolver(tenantID shareddomain.TenantID, callID shareddomain.CallID) ivrflow.IVRResolver {
 	return func(ctx context.Context, d domain.FlowDestination) (telephonyports.IVRResolution, error) {
 		switch d.Kind {
 		case domain.FlowDestExtension:

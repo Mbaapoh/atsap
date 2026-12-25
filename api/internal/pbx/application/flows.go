@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"atsap-api/internal/pbx/domain"
+	"atsap-api/internal/pbx/ivrflow"
 	"atsap-api/internal/pbx/ports"
 	shareddomain "atsap-api/internal/shared/domain"
 )
@@ -347,7 +348,7 @@ const revisionSchemaGraph = 2
 
 // graphRefs answers the validator's lookups inside tx, the publishing
 // tenant's RLS scope, through each aggregate's own store.
-func (s *Service) graphRefs(tx pgx.Tx, tenantID shareddomain.TenantID) GraphRefs {
+func (s *Service) graphRefs(tx pgx.Tx, tenantID shareddomain.TenantID) ivrflow.GraphRefs {
 	return txGraphRefs{s: s, tx: tx, tenant: tenantID}
 }
 

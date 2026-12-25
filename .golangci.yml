@@ -113,6 +113,7 @@ linters:
             - "**/internal/pbx/ports/**"
             - "**/internal/pbx/rpc/**"
             - "**/internal/pbx/postgres/**"
+            - "**/internal/pbx/ivrflow/**"
           deny:
             - pkg: atsap-api/internal/pbx/acl/asterisk
               desc: "The Asterisk projection stays behind ports.EndpointProjector (D-41, D-47, LLD-03 §2)"

@@ -250,6 +250,16 @@ not dial; the call ends with a stated reason (`ivr_external_refused`).
 Emergency calls (INV-01) are unaffected: they never pass through an
 inbound flow.
 
+## Corrected during apply: package layout (F5)
+
+The pure, unit-tested pieces live in their own packages so the unit
+coverage tier counts only what unit tests exercise (the F4 precedent):
+`internal/pbx/ivrflow` holds the GraphValidator and the IVRFlow adapter
+(imports pbx/domain, pbx/ports, telephony/ports only; covered by the
+pbx-acl-boundary lint rule), and `internal/pbx/postgres/flowdoc` holds
+the stored graph's JSON codec. `pbx/application` and `pbx/postgres` keep
+only integration-tested code.
+
 ## Live proof
 
 - **Interpreter and validator:** table-driven unit tests, including DST

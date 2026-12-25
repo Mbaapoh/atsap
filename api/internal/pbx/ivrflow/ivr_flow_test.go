@@ -1,4 +1,4 @@
-package application_test
+package ivrflow_test
 
 import (
 	"context"
@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"atsap-api/internal/pbx/application"
 	"atsap-api/internal/pbx/domain"
+	"atsap-api/internal/pbx/ivrflow"
 	shareddomain "atsap-api/internal/shared/domain"
 	telephonyports "atsap-api/internal/telephony/ports"
 )
@@ -24,7 +24,7 @@ import (
 
 var ivrNow = time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC) // inside 08:00-18:00 UTC
 
-func v1MenuFlow(t *testing.T, resolve application.IVRResolver) (telephonyports.IVRFlow, shareddomain.ExtensionID, shareddomain.ExtensionID) {
+func v1MenuFlow(t *testing.T, resolve ivrflow.IVRResolver) (telephonyports.IVRFlow, shareddomain.ExtensionID, shareddomain.ExtensionID) {
 	t.Helper()
 	open, noInput := shareddomain.NewExtensionID(), shareddomain.NewExtensionID()
 	g, err := domain.ConvertV1(domain.FlowConfig{
@@ -34,7 +34,7 @@ func v1MenuFlow(t *testing.T, resolve application.IVRResolver) (telephonyports.I
 	})
 	require.NoError(t, err)
 	cal := domain.FlowCalendar{IsHoliday: func(time.Time) bool { return false }}
-	return application.NewIVRFlow(g, domain.FlowLookups{Calendar: cal}, resolve), open, noInput
+	return ivrflow.NewIVRFlow(g, domain.FlowLookups{Calendar: cal}, resolve), open, noInput
 }
 
 // Scenario "Open hours ring the open destination" / "A digit routes the
@@ -93,7 +93,7 @@ func TestIVRFlow_ClosedWithoutDestinationHangsUpUnroutable(t *testing.T) {
 	open := shareddomain.NewExtensionID()
 	g, err := domain.ConvertV1(domain.FlowConfig{OpenExtensionID: &open, BusinessStartMinute: 480, BusinessEndMinute: 1080})
 	require.NoError(t, err)
-	flow := application.NewIVRFlow(g, domain.FlowLookups{Calendar: domain.FlowCalendar{}}, nil)
+	flow := ivrflow.NewIVRFlow(g, domain.FlowLookups{Calendar: domain.FlowCalendar{}}, nil)
 	closedHours := time.Date(2026, 12, 24, 20, 0, 0, 0, time.UTC)
 
 	_, _, cmds := flow.Step(flow.Entry(), 0, telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, closedHours)
@@ -136,7 +136,7 @@ func TestIVRFlow_StepThreadsTheAttemptsCount(t *testing.T) {
 		"op": {Kind: domain.NodeGoto, Goto: &domain.GotoNode{
 			Destination: domain.FlowDestination{Kind: domain.FlowDestExtension, Ref: "e-op"}}},
 	}}
-	flow := application.NewIVRFlow(g, domain.FlowLookups{Calendar: domain.FlowCalendar{IsHoliday: func(time.Time) bool { return false }}}, nil)
+	flow := ivrflow.NewIVRFlow(g, domain.FlowLookups{Calendar: domain.FlowCalendar{IsHoliday: func(time.Time) bool { return false }}}, nil)
 	timeout := telephonyports.IVREvent{Kind: telephonyports.IVREventTimeout}
 
 	node, attempts, cmds := flow.Step("main", 0, timeout, ivrNow)
@@ -169,7 +169,7 @@ func TestIVRFlow_StepThreadsDirectDialDigits(t *testing.T) {
 			Destination: domain.FlowDestination{Kind: domain.FlowDestExtension, Ref: "e-op"}}},
 	}}
 	lookups := domain.FlowLookups{Calendar: domain.FlowCalendar{}, Directory: domain.ExtensionNumbers{"150", "201"}}
-	flow := application.NewIVRFlow(g, lookups, nil)
+	flow := ivrflow.NewIVRFlow(g, lookups, nil)
 	stop := telephonyports.IVRCommand{Kind: telephonyports.IVRCommandStopPlayback}
 	digit := func(collected, k string) telephonyports.IVREvent {
 		return telephonyports.IVREvent{Kind: telephonyports.IVREventDigit, Digit: k, Collected: collected}

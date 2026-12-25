@@ -1,4 +1,8 @@
-package postgres
+// Package flowdoc is the stored form of an IVR flow revision (design D5):
+// the v2 graph document and the read of a v1 row as a graph. It is pure,
+// so its unit tests do not pull the postgres adapter into the unit
+// coverage tier.
+package flowdoc
 
 import (
 	"bytes"
@@ -9,27 +13,28 @@ import (
 	"atsap-api/internal/pbx/domain"
 )
 
-// Revision storage forms (design D5). A v1 row has only the 0025 columns
-// and is converted on read; a v2 row carries its graph document.
+// Revision storage forms (design D5), the schema_version column. A v1 row
+// has only the 0025 columns and is converted on read; a v2 row carries its
+// graph document.
 const (
-	revisionSchemaV1 = 1
-	revisionSchemaV2 = 2
+	SchemaV1 = 1
+	SchemaV2 = 2
 )
 
-// errRevisionSchemaUnknown refuses a revision this build cannot read.
-var errRevisionSchemaUnknown = errors.New("flow revision has an unknown schema version")
+// ErrSchemaUnknown refuses a revision this build cannot read.
+var ErrSchemaUnknown = errors.New("flow revision has an unknown schema version")
 
-// revisionGraph returns a stored revision as a v2 graph: a v1 row is
+// Revision returns a stored revision as a v2 graph: a v1 row is
 // converted from its columns, a v2 row is decoded, and any other version
 // is refused rather than guessed at.
-func revisionGraph(schemaVersion int, raw []byte, config domain.FlowConfig) (domain.FlowGraph, error) {
+func Revision(schemaVersion int, raw []byte, config domain.FlowConfig) (domain.FlowGraph, error) {
 	switch schemaVersion {
-	case revisionSchemaV1:
+	case SchemaV1:
 		return domain.ConvertV1(config)
-	case revisionSchemaV2:
-		return decodeFlowGraph(raw)
+	case SchemaV2:
+		return Decode(raw)
 	default:
-		return domain.FlowGraph{}, fmt.Errorf("%w: schema version %d", errRevisionSchemaUnknown, schemaVersion)
+		return domain.FlowGraph{}, fmt.Errorf("%w: schema version %d", ErrSchemaUnknown, schemaVersion)
 	}
 }
 
@@ -86,12 +91,12 @@ type hangupDoc struct {
 	Reason string `json:"reason"`
 }
 
-// encodeFlowGraph writes a v2 graph document.
-func encodeFlowGraph(g domain.FlowGraph) ([]byte, error) {
-	if g.SchemaVersion != revisionSchemaV2 {
-		return nil, fmt.Errorf("%w: schema version %d", errRevisionSchemaUnknown, g.SchemaVersion)
+// Encode writes a v2 graph document.
+func Encode(g domain.FlowGraph) ([]byte, error) {
+	if g.SchemaVersion != SchemaV2 {
+		return nil, fmt.Errorf("%w: schema version %d", ErrSchemaUnknown, g.SchemaVersion)
 	}
-	doc := graphDoc{SchemaVersion: revisionSchemaV2, Entry: string(g.Entry), Nodes: make(map[string]nodeDoc, len(g.Nodes))}
+	doc := graphDoc{SchemaVersion: SchemaV2, Entry: string(g.Entry), Nodes: make(map[string]nodeDoc, len(g.Nodes))}
 	for id, n := range g.Nodes {
 		nd := nodeDoc{Kind: string(n.Kind)}
 		if s := n.Schedule; s != nil {
@@ -125,26 +130,21 @@ func encodeFlowGraph(g domain.FlowGraph) ([]byte, error) {
 	return json.Marshal(doc)
 }
 
-// DecodeFlowGraph reads a graph written in the stored v2 document format,
-// with the same refusals as a stored row. Integration tests use it to
-// publish a graph written as its document.
-func DecodeFlowGraph(raw []byte) (domain.FlowGraph, error) { return decodeFlowGraph(raw) }
-
-// decodeFlowGraph reads a v2 graph document. It refuses an unknown field,
+// Decode reads a v2 graph document. It refuses an unknown field,
 // a document of another version and a node whose payload does not match
 // its kind, so the interpreter never meets a half-read node.
-func decodeFlowGraph(raw []byte) (domain.FlowGraph, error) {
+func Decode(raw []byte) (domain.FlowGraph, error) {
 	var doc graphDoc
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&doc); err != nil {
 		return domain.FlowGraph{}, fmt.Errorf("decode flow graph: %w", err)
 	}
-	if doc.SchemaVersion != revisionSchemaV2 {
+	if doc.SchemaVersion != SchemaV2 {
 		return domain.FlowGraph{}, fmt.Errorf("decode flow graph: %w: schema version %d in a v2 row",
-			errRevisionSchemaUnknown, doc.SchemaVersion)
+			ErrSchemaUnknown, doc.SchemaVersion)
 	}
-	g := domain.FlowGraph{SchemaVersion: revisionSchemaV2, Entry: domain.NodeID(doc.Entry), Nodes: make(map[domain.NodeID]domain.Node, len(doc.Nodes))}
+	g := domain.FlowGraph{SchemaVersion: SchemaV2, Entry: domain.NodeID(doc.Entry), Nodes: make(map[domain.NodeID]domain.Node, len(doc.Nodes))}
 	for id, nd := range doc.Nodes {
 		if err := checkNodeDoc(nd); err != nil {
 			return domain.FlowGraph{}, fmt.Errorf("decode flow graph: node %q: %w", id, err)

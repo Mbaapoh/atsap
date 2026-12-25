@@ -18,6 +18,7 @@ import (
 	identitydomain "atsap-api/internal/identity/domain"
 	identityports "atsap-api/internal/identity/ports"
 	"atsap-api/internal/pbx/domain"
+	"atsap-api/internal/pbx/ivrflow"
 	"atsap-api/internal/pbx/ports"
 	corepostgres "atsap-api/internal/postgres"
 	shareddomain "atsap-api/internal/shared/domain"
@@ -87,7 +88,7 @@ type Service struct {
 	flows       ports.FlowStore
 	schedules   ports.ScheduleStore
 	zones       ports.TenantZones
-	flowGraphs  GraphValidator
+	flowGraphs  ivrflow.GraphValidator
 	rand        io.Reader
 	now         func() time.Time
 }
@@ -122,7 +123,7 @@ func NewService(
 		realm:     realm,
 		// The kinds this release ships (design D2); a change that ships a
 		// reserved kind enables it here.
-		flowGraphs: NewGraphValidator(domain.NewDestinationRegistry()),
+		flowGraphs: ivrflow.NewGraphValidator(domain.NewDestinationRegistry()),
 		rand:       rand.Reader,
 		now:        func() time.Time { return time.Now().UTC() },
 	}

@@ -1,4 +1,4 @@
-package application_test
+package ivrflow_test
 
 import (
 	"context"
@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"atsap-api/internal/pbx/application"
 	"atsap-api/internal/pbx/domain"
+	"atsap-api/internal/pbx/ivrflow"
 	"atsap-api/internal/pbx/ports"
 	shareddomain "atsap-api/internal/shared/domain"
 )
@@ -123,7 +123,7 @@ func requireRefusal(t *testing.T, err error, cause error, node domain.NodeID) {
 	assert.Contains(t, err.Error(), fmt.Sprintf("%q", node))
 }
 
-var validator = application.NewGraphValidator(domain.NewDestinationRegistry())
+var validator = ivrflow.NewGraphValidator(domain.NewDestinationRegistry())
 
 // Design D6: a graph naming one of each in-scope kind, a stored schedule
 // and a referenced flow is accepted.
@@ -354,8 +354,8 @@ func TestGraphValidator_FlowLadderIsLookedUpOncePerFlow(t *testing.T) {
 // too deep, naming the goto, without walking the rest.
 func TestGraphValidator_FlowLookupBudgetRefusesTooDeep(t *testing.T) {
 	refs := newFakeRefs()
-	top := ladder(refs, application.MaxFlowLookups+10, vgraph("bye", vnodes{"bye": vhangup()}))
+	top := ladder(refs, ivrflow.MaxFlowLookups+10, vgraph("bye", vnodes{"bye": vhangup()}))
 	err := validator.Validate(context.Background(), refs, shareddomain.NewFlowID(), vgraph("hop", vnodes{"hop": vgoto(domain.FlowDestFlow, top.String())}))
 	requireRefusal(t, err, domain.ErrGraphTooDeep, "hop")
-	assert.LessOrEqual(t, refs.lookups, application.MaxFlowLookups+1)
+	assert.LessOrEqual(t, refs.lookups, ivrflow.MaxFlowLookups+1)
 }

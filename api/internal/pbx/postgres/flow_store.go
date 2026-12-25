@@ -11,6 +11,7 @@ import (
 
 	"atsap-api/internal/pbx/domain"
 	"atsap-api/internal/pbx/ports"
+	"atsap-api/internal/pbx/postgres/flowdoc"
 	shareddomain "atsap-api/internal/shared/domain"
 )
 
@@ -162,7 +163,7 @@ func (s *FlowStore) Publish(ctx context.Context, tx pgx.Tx, tenantID shareddomai
 // their defaults and the hours are NULL; it is never read from them.
 func insertVersion(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, flowID shareddomain.FlowID, version int,
 	graph domain.FlowGraph, v1 *domain.FlowConfig, by shareddomain.PrincipalID, at time.Time) error {
-	doc, err := encodeFlowGraph(graph)
+	doc, err := flowdoc.Encode(graph)
 	if err != nil {
 		return err
 	}
@@ -170,7 +171,7 @@ func insertVersion(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantI
 		_, err = tx.Exec(ctx, `INSERT INTO ivr_flow_versions
 			(tenant_id, flow_id, version, published_at, published_by, schema_version, graph)
 			VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-			tenantID.String(), flowID.String(), version, at, by.String(), revisionSchemaV2, doc)
+			tenantID.String(), flowID.String(), version, at, by.String(), flowdoc.SchemaV2, doc)
 		return err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO ivr_flow_versions
@@ -179,7 +180,7 @@ func insertVersion(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantI
 		tenantID.String(), flowID.String(), version, nullableExtension(v1.OpenExtensionID), nullableExtension(v1.ClosedExtensionID),
 		v1.BusinessStartMinute, v1.BusinessEndMinute, v1.Prompt, menuJSON(v1.Menu),
 		v1.MenuTimeoutSeconds, nullableExtension(v1.NoInputExtensionID), nullableExtension(v1.InvalidExtensionID),
-		at, by.String(), revisionSchemaV2, doc)
+		at, by.String(), flowdoc.SchemaV2, doc)
 	return err
 }
 
@@ -303,7 +304,7 @@ func scanVersion(row pgx.Row) (ports.FlowVersionView, error) {
 	if start == nil || end == nil {
 		// A graph-only revision (migration 0029) has no v1 form.
 		v.Config = domain.FlowConfig{}
-		graph, err := revisionGraph(schemaVersion, graphRaw, v.Config)
+		graph, err := flowdoc.Revision(schemaVersion, graphRaw, v.Config)
 		if err != nil {
 			return v, fmt.Errorf("flow revision %d: %w", v.Version, err)
 		}
@@ -353,7 +354,7 @@ func scanVersion(row pgx.Row) (ports.FlowVersionView, error) {
 		}
 		v.Config.Menu[digit] = ext
 	}
-	graph, err := revisionGraph(schemaVersion, graphRaw, v.Config)
+	graph, err := flowdoc.Revision(schemaVersion, graphRaw, v.Config)
 	if err != nil {
 		return v, fmt.Errorf("flow revision %d: %w", v.Version, err)
 	}
@@ -381,3 +382,8 @@ func nullableExtension(id *shareddomain.ExtensionID) *string {
 func flowView(f domain.Flow, v domain.FlowVersion) ports.FlowView {
 	return ports.FlowView{ID: f.ID, Number: f.Number, Name: f.Name, ActiveVersion: f.ActiveVersion, Config: v.Config, Graph: v.Graph}
 }
+
+// DecodeFlowGraph reads a graph written in the stored v2 document format,
+// with the same refusals as a stored row. Integration tests use it to
+// publish a graph written as its document.
+func DecodeFlowGraph(raw []byte) (domain.FlowGraph, error) { return flowdoc.Decode(raw) }
