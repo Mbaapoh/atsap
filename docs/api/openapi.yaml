@@ -957,6 +957,84 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/atsapbx.v1.SetUserStatusResponse'
+  /atsapbx.v1.IdentityService/GetTenantTimeZone:
+    post:
+      tags:
+        - atsapbx.v1.IdentityService
+      summary: GetTenantTimeZone
+      description: |-
+        GetTenantTimeZone reads the tenant's IANA time zone, which a schedule
+         saved without one takes (pbx-ivr-flow-graph design D4). A new tenant
+         is "UTC".
+      operationId: atsapbx.v1.IdentityService.GetTenantTimeZone
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.GetTenantTimeZoneRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.GetTenantTimeZoneResponse'
+  /atsapbx.v1.IdentityService/SetTenantTimeZone:
+    post:
+      tags:
+        - atsapbx.v1.IdentityService
+      summary: SetTenantTimeZone
+      description: |-
+        SetTenantTimeZone sets the tenant's IANA time zone. An unknown name,
+         "Local" or an empty one is INVALID_ARGUMENT. Audited. A schedule
+         already saved keeps its own zone.
+      operationId: atsapbx.v1.IdentityService.SetTenantTimeZone
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.SetTenantTimeZoneRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.SetTenantTimeZoneResponse'
   /atsapbx.v1.LicensingService/GetLicenseStatus:
     post:
       tags:
@@ -1615,6 +1693,233 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/atsapbx.v1.HolidaysResponse'
+  /atsapbx.v1.PbxService/CreateSchedule:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: CreateSchedule
+      description: |-
+        Schedules (design D4): weekly open hours in an IANA time zone, which
+         a flow's schedule node evaluates at call time. A schedule saved
+         without a zone takes the tenant's (IdentityService.GetTenantTimeZone).
+         Every change, and every override set or clear, is audited.
+      operationId: atsapbx.v1.PbxService.CreateSchedule
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.CreateScheduleRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.CreateScheduleResponse'
+  /atsapbx.v1.PbxService/GetSchedule:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: GetSchedule
+      operationId: atsapbx.v1.PbxService.GetSchedule
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.GetScheduleRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.GetScheduleResponse'
+  /atsapbx.v1.PbxService/ListSchedules:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: ListSchedules
+      operationId: atsapbx.v1.PbxService.ListSchedules
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.ListSchedulesRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.ListSchedulesResponse'
+  /atsapbx.v1.PbxService/UpdateSchedule:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: UpdateSchedule
+      description: |-
+        UpdateSchedule replaces the name, zone and ranges. A fixed override
+         is kept; an active "until next" one is recomputed against the new
+         ranges, or cleared when they have no transition ahead.
+      operationId: atsapbx.v1.PbxService.UpdateSchedule
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.UpdateScheduleRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.UpdateScheduleResponse'
+  /atsapbx.v1.PbxService/DeleteSchedule:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: DeleteSchedule
+      description: |-
+        DeleteSchedule removes a schedule. A published revision that still
+         names it answers closed for it from then on, never open.
+      operationId: atsapbx.v1.PbxService.DeleteSchedule
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.DeleteScheduleRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.DeleteScheduleResponse'
+  /atsapbx.v1.PbxService/SetScheduleOverride:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: SetScheduleOverride
+      description: |-
+        SetScheduleOverride forces a schedule open or closed by hand.
+         SCHEDULE_OVERRIDE_NONE clears it. The "until next" forms clear
+         themselves at the next scheduled transition, reported in
+         override_until, and are refused when the ranges have none ahead.
+      operationId: atsapbx.v1.PbxService.SetScheduleOverride
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.SetScheduleOverrideRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.SetScheduleOverrideResponse'
   /atsapbx.v1.PbxService/UnassignExtension:
     post:
       tags:
@@ -3167,6 +3472,23 @@ components:
           title: principal_id
       title: AuthenticateUserResponse
       additionalProperties: false
+    atsapbx.v1.GetTenantTimeZoneRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+      title: GetTenantTimeZoneRequest
+      additionalProperties: false
+    atsapbx.v1.GetTenantTimeZoneResponse:
+      type: object
+      properties:
+        timeZone:
+          type: string
+          title: time_zone
+          description: An IANA zone name, e.g. "Africa/Douala".
+      title: GetTenantTimeZoneResponse
+      additionalProperties: false
     atsapbx.v1.GrantRoleRequest:
       type: object
       properties:
@@ -3499,6 +3821,26 @@ components:
           $ref: '#/components/schemas/atsapbx.v1.Tenant'
       title: SetTenantStatusResponse
       additionalProperties: false
+    atsapbx.v1.SetTenantTimeZoneRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        timeZone:
+          type: string
+          title: time_zone
+          description: An IANA zone name, e.g. "Africa/Douala".
+      title: SetTenantTimeZoneRequest
+      additionalProperties: false
+    atsapbx.v1.SetTenantTimeZoneResponse:
+      type: object
+      properties:
+        timeZone:
+          type: string
+          title: time_zone
+      title: SetTenantTimeZoneResponse
+      additionalProperties: false
     atsapbx.v1.SetUserStatusRequest:
       type: object
       properties:
@@ -3694,6 +4036,19 @@ components:
         - REGISTRATION_STATUS_UNSPECIFIED
         - REGISTRATION_STATUS_NOT_REGISTERED
         - REGISTRATION_STATUS_REGISTERED
+    atsapbx.v1.ScheduleOverride:
+      type: string
+      title: ScheduleOverride
+      enum:
+        - SCHEDULE_OVERRIDE_UNSPECIFIED
+        - SCHEDULE_OVERRIDE_NONE
+        - SCHEDULE_OVERRIDE_OPEN
+        - SCHEDULE_OVERRIDE_CLOSED
+        - SCHEDULE_OVERRIDE_OPEN_UNTIL_NEXT
+        - SCHEDULE_OVERRIDE_CLOSED_UNTIL_NEXT
+      description: |-
+        ScheduleOverride is an administrator's manual state (design D4).
+         UNSPECIFIED is refused, never read as NONE.
     atsapbx.v1.TrunkHealth:
       type: string
       title: TrunkHealth
@@ -3883,6 +4238,34 @@ components:
           $ref: '#/components/schemas/atsapbx.v1.Route'
       title: CreateRouteResponse
       additionalProperties: false
+    atsapbx.v1.CreateScheduleRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        name:
+          type: string
+          title: name
+        timeZone:
+          type: string
+          title: time_zone
+          description: Empty takes the tenant's zone at the time of the save.
+        ranges:
+          type: array
+          items:
+            $ref: '#/components/schemas/atsapbx.v1.ScheduleRange'
+          title: ranges
+      title: CreateScheduleRequest
+      additionalProperties: false
+    atsapbx.v1.CreateScheduleResponse:
+      type: object
+      properties:
+        schedule:
+          title: schedule
+          $ref: '#/components/schemas/atsapbx.v1.Schedule'
+      title: CreateScheduleResponse
+      additionalProperties: false
     atsapbx.v1.CreateTrunkRequest:
       type: object
       properties:
@@ -4023,6 +4406,21 @@ components:
     atsapbx.v1.DeleteRouteResponse:
       type: object
       title: DeleteRouteResponse
+      additionalProperties: false
+    atsapbx.v1.DeleteScheduleRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        scheduleId:
+          type: string
+          title: schedule_id
+      title: DeleteScheduleRequest
+      additionalProperties: false
+    atsapbx.v1.DeleteScheduleResponse:
+      type: object
+      title: DeleteScheduleResponse
       additionalProperties: false
     atsapbx.v1.DeleteTrunkRequest:
       type: object
@@ -4277,6 +4675,25 @@ components:
           $ref: '#/components/schemas/atsapbx.v1.OutboundPolicy'
       title: GetOutboundPolicyResponse
       additionalProperties: false
+    atsapbx.v1.GetScheduleRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        scheduleId:
+          type: string
+          title: schedule_id
+      title: GetScheduleRequest
+      additionalProperties: false
+    atsapbx.v1.GetScheduleResponse:
+      type: object
+      properties:
+        schedule:
+          title: schedule
+          $ref: '#/components/schemas/atsapbx.v1.Schedule'
+      title: GetScheduleResponse
+      additionalProperties: false
     atsapbx.v1.GetSipRegistrarRequest:
       type: object
       properties:
@@ -4528,6 +4945,24 @@ components:
           title: routes
       title: ListRoutesResponse
       additionalProperties: false
+    atsapbx.v1.ListSchedulesRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+      title: ListSchedulesRequest
+      additionalProperties: false
+    atsapbx.v1.ListSchedulesResponse:
+      type: object
+      properties:
+        schedules:
+          type: array
+          items:
+            $ref: '#/components/schemas/atsapbx.v1.Schedule'
+          title: schedules
+      title: ListSchedulesResponse
+      additionalProperties: false
     atsapbx.v1.ListTrunksRequest:
       type: object
       properties:
@@ -4726,6 +5161,62 @@ components:
       title: Route
       additionalProperties: false
       description: Route sends dialled numbers matching prefix_pattern to trunk_id.
+    atsapbx.v1.Schedule:
+      type: object
+      properties:
+        scheduleId:
+          type: string
+          title: schedule_id
+        name:
+          type: string
+          title: name
+        timeZone:
+          type: string
+          title: time_zone
+          description: An IANA zone name, e.g. "Africa/Douala".
+        ranges:
+          type: array
+          items:
+            $ref: '#/components/schemas/atsapbx.v1.ScheduleRange'
+          title: ranges
+        override:
+          title: override
+          description: 'The override in force now: an expired "until next" reads as NONE.'
+          $ref: '#/components/schemas/atsapbx.v1.ScheduleOverride'
+        overrideUntil:
+          title: override_until
+          description: 'Set only for an active "until next" override: when it clears.'
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        createdAt:
+          title: created_at
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        updatedAt:
+          title: updated_at
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+      title: Schedule
+      additionalProperties: false
+    atsapbx.v1.ScheduleRange:
+      type: object
+      properties:
+        weekday:
+          type: integer
+          title: weekday
+          format: int32
+        startMinute:
+          type: integer
+          title: start_minute
+          format: int32
+        endMinute:
+          type: integer
+          title: end_minute
+          format: int32
+      title: ScheduleRange
+      additionalProperties: false
+      description: |-
+        ScheduleRange opens on weekday (0 = Sunday .. 6 = Saturday) at
+         start_minute (0-1439) and closes at end_minute (0-1440), local time in
+         the schedule's zone. end_minute below start_minute crosses midnight
+         into the next weekday.
     atsapbx.v1.SetEmergencyProfileRequest:
       type: object
       properties:
@@ -4741,6 +5232,28 @@ components:
     atsapbx.v1.SetEmergencyProfileResponse:
       type: object
       title: SetEmergencyProfileResponse
+      additionalProperties: false
+    atsapbx.v1.SetScheduleOverrideRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        scheduleId:
+          type: string
+          title: schedule_id
+        override:
+          title: override
+          $ref: '#/components/schemas/atsapbx.v1.ScheduleOverride'
+      title: SetScheduleOverrideRequest
+      additionalProperties: false
+    atsapbx.v1.SetScheduleOverrideResponse:
+      type: object
+      properties:
+        schedule:
+          title: schedule
+          $ref: '#/components/schemas/atsapbx.v1.Schedule'
+      title: SetScheduleOverrideResponse
       additionalProperties: false
     atsapbx.v1.Trunk:
       type: object
@@ -4901,6 +5414,37 @@ components:
           title: policy
           $ref: '#/components/schemas/atsapbx.v1.OutboundPolicy'
       title: UpdateOutboundPolicyResponse
+      additionalProperties: false
+    atsapbx.v1.UpdateScheduleRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        scheduleId:
+          type: string
+          title: schedule_id
+        name:
+          type: string
+          title: name
+        timeZone:
+          type: string
+          title: time_zone
+          description: Empty takes the tenant's zone at the time of the save.
+        ranges:
+          type: array
+          items:
+            $ref: '#/components/schemas/atsapbx.v1.ScheduleRange'
+          title: ranges
+      title: UpdateScheduleRequest
+      additionalProperties: false
+    atsapbx.v1.UpdateScheduleResponse:
+      type: object
+      properties:
+        schedule:
+          title: schedule
+          $ref: '#/components/schemas/atsapbx.v1.Schedule'
+      title: UpdateScheduleResponse
       additionalProperties: false
     atsapbx.v1.UpdateTrunkRequest:
       type: object

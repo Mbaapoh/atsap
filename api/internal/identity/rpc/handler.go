@@ -138,6 +138,48 @@ func (h *IdentityHandler) SetTenantStatus(ctx context.Context, req *connect.Requ
 	return connect.NewResponse(&atsapbxv1.SetTenantStatusResponse{Tenant: toProtoTenant(tenant)}), nil
 }
 
+// GetTenantTimeZone reads the zone a schedule saved without one takes
+// (pbx-ivr-flow-graph design D4). Reading it is a tenant read.
+func (h *IdentityHandler) GetTenantTimeZone(ctx context.Context, req *connect.Request[atsapbxv1.GetTenantTimeZoneRequest]) (*connect.Response[atsapbxv1.GetTenantTimeZoneResponse], error) {
+	if _, err := h.authorizeForTenant(ctx, "tenant.read", req, req.Msg.GetTenantId()); err != nil {
+		return nil, err
+	}
+	tenantID, err := shareddomain.ParseTenantID(req.Msg.GetTenantId())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid tenant_id"))
+	}
+	zone, err := h.svc.TenantTimeZone(ctx, tenantID)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return connect.NewResponse(&atsapbxv1.GetTenantTimeZoneResponse{TimeZone: zone}), nil
+}
+
+// SetTenantTimeZone sets the tenant's zone, under the tenant
+// administrator's authority; an unknown name, "Local" or an empty one is
+// INVALID_ARGUMENT.
+func (h *IdentityHandler) SetTenantTimeZone(ctx context.Context, req *connect.Request[atsapbxv1.SetTenantTimeZoneRequest]) (*connect.Response[atsapbxv1.SetTenantTimeZoneResponse], error) {
+	actor, err := h.authorizeForTenant(ctx, "tenant.timezone.set", req, req.Msg.GetTenantId())
+	if err != nil {
+		return nil, err
+	}
+	tenantID, err := shareddomain.ParseTenantID(req.Msg.GetTenantId())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid tenant_id"))
+	}
+	if err := h.svc.SetTenantTimeZone(ctx, actor, tenantID, req.Msg.GetTimeZone()); err != nil {
+		if errors.Is(err, ports.ErrInvalidInput) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("time_zone must be an IANA zone name"))
+		}
+		return nil, mapErr(err)
+	}
+	zone, err := h.svc.TenantTimeZone(ctx, tenantID)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return connect.NewResponse(&atsapbxv1.SetTenantTimeZoneResponse{TimeZone: zone}), nil
+}
+
 func (h *IdentityHandler) SetPrincipalStatus(ctx context.Context, req *connect.Request[atsapbxv1.SetPrincipalStatusRequest]) (*connect.Response[atsapbxv1.SetPrincipalStatusResponse], error) {
 	actor, err := h.authorizeForTenant(ctx, "principal.status.set", req, req.Msg.GetTenantId())
 	if err != nil {
@@ -614,6 +656,10 @@ func TenantID(request any) (string, bool) {
 	case *atsapbxv1.ProvisionPrincipalRequest:
 		return r.GetTenantId(), r.GetTenantId() != ""
 	case *atsapbxv1.SetTenantStatusRequest:
+		return r.GetTenantId(), r.GetTenantId() != ""
+	case *atsapbxv1.GetTenantTimeZoneRequest:
+		return r.GetTenantId(), r.GetTenantId() != ""
+	case *atsapbxv1.SetTenantTimeZoneRequest:
 		return r.GetTenantId(), r.GetTenantId() != ""
 	case *atsapbxv1.SetPrincipalStatusRequest:
 		return r.GetTenantId(), r.GetTenantId() != ""

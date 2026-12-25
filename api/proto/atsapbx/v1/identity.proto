@@ -83,6 +83,16 @@ service IdentityService {
   // ending their sessions. System scope only: a tenant administrator
   // governs memberships (SetPrincipalStatus), never the person (D-61).
   rpc SetUserStatus(SetUserStatusRequest) returns (SetUserStatusResponse);
+
+  // GetTenantTimeZone reads the tenant's IANA time zone, which a schedule
+  // saved without one takes (pbx-ivr-flow-graph design D4). A new tenant
+  // is "UTC".
+  rpc GetTenantTimeZone(GetTenantTimeZoneRequest) returns (GetTenantTimeZoneResponse);
+
+  // SetTenantTimeZone sets the tenant's IANA time zone. An unknown name,
+  // "Local" or an empty one is INVALID_ARGUMENT. Audited. A schedule
+  // already saved keeps its own zone.
+  rpc SetTenantTimeZone(SetTenantTimeZoneRequest) returns (SetTenantTimeZoneResponse);
 }
 
 // TenantStatus mirrors the domain's tenant lifecycle.
@@ -306,3 +316,22 @@ message SetUserStatusRequest {
 }
 
 message SetUserStatusResponse {}
+
+message GetTenantTimeZoneRequest {
+  string tenant_id = 1;
+}
+
+message GetTenantTimeZoneResponse {
+  // An IANA zone name, e.g. "Africa/Douala".
+  string time_zone = 1;
+}
+
+message SetTenantTimeZoneRequest {
+  string tenant_id = 1;
+  // An IANA zone name, e.g. "Africa/Douala".
+  string time_zone = 2;
+}
+
+message SetTenantTimeZoneResponse {
+  string time_zone = 1;
+}

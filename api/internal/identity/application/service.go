@@ -24,6 +24,7 @@ import (
 var IdentityActions = []string{
 	"tenant.create",
 	"tenant.status.set",
+	"tenant.timezone.set",
 	"principal.create",
 	"principal.status.set",
 	"principal.role.grant",
@@ -370,6 +371,37 @@ func (s *Service) SetTenantStatus(ctx context.Context, actor Actor, tenantID sha
 	s.record(ctx, actor, tenantID, "tenant.status.set", "tenant", tenantID.String(),
 		map[string]any{"status": string(before.Status)},
 		map[string]any{"status": string(status)})
+	return nil
+}
+
+// TenantTimeZone reads the tenant's IANA time zone (pbx-ivr-flow-graph
+// design D4).
+func (s *Service) TenantTimeZone(ctx context.Context, tenantID shareddomain.TenantID) (string, error) {
+	return s.tenants.TenantTimeZone(ctx, tenantID)
+}
+
+// SetTenantTimeZone sets the tenant's IANA time zone, which a schedule
+// saved without one takes. An empty name and "Local" are refused: the
+// first loads as UTC and the second as the server's zone, and neither is
+// what a tenant meant. The change is audited.
+func (s *Service) SetTenantTimeZone(ctx context.Context, actor Actor, tenantID shareddomain.TenantID, zone string) error {
+	zone = strings.TrimSpace(zone)
+	if zone == "" || zone == "Local" {
+		return fmt.Errorf("%w: time zone must be an IANA zone name", ports.ErrInvalidInput)
+	}
+	if _, err := time.LoadLocation(zone); err != nil {
+		return fmt.Errorf("%w: time zone must be an IANA zone name", ports.ErrInvalidInput)
+	}
+	before, err := s.tenants.TenantTimeZone(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	if err := s.tenants.SetTenantTimeZone(ctx, tenantID, zone); err != nil {
+		return err
+	}
+	s.record(ctx, actor, tenantID, "tenant.timezone.set", "tenant", tenantID.String(),
+		map[string]any{"time_zone": before},
+		map[string]any{"time_zone": zone})
 	return nil
 }
 

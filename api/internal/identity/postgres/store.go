@@ -150,6 +150,21 @@ func (s *Store) TenantTimeZone(ctx context.Context, id shareddomain.TenantID) (s
 	return zone, nil
 }
 
+// SetTenantTimeZone replaces the tenant's IANA time zone. The name is
+// validated by the application; this writes only the zone column.
+func (s *Store) SetTenantTimeZone(ctx context.Context, id shareddomain.TenantID, zone string) error {
+	tag, err := s.pool.Unwrap().Exec(ctx, `
+		UPDATE tenants SET time_zone = $2, updated_at = NOW() WHERE id = $1
+	`, id.String(), zone)
+	if err != nil {
+		return fmt.Errorf("update tenant time zone: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("tenant %s: %w", id, ports.ErrNotFound)
+	}
+	return nil
+}
+
 // SetTenantStatus suspends or reactivates a tenant. It deliberately
 // updates only status: residency_zone is immutable once set
 // (LLD-02 §10.6), and no method here offers a way to change it.

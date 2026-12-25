@@ -63,6 +63,30 @@ service PbxService {
   rpc ListHolidays(ListHolidaysRequest) returns (HolidaysResponse);
   rpc AddHoliday(AddHolidayRequest) returns (HolidaysResponse);
   rpc DeleteHoliday(DeleteHolidayRequest) returns (HolidaysResponse);
+
+  // Schedules (design D4): weekly open hours in an IANA time zone, which
+  // a flow's schedule node evaluates at call time. A schedule saved
+  // without a zone takes the tenant's (IdentityService.GetTenantTimeZone).
+  // Every change, and every override set or clear, is audited.
+  rpc CreateSchedule(CreateScheduleRequest) returns (CreateScheduleResponse);
+  rpc GetSchedule(GetScheduleRequest) returns (GetScheduleResponse);
+  rpc ListSchedules(ListSchedulesRequest) returns (ListSchedulesResponse);
+
+  // UpdateSchedule replaces the name, zone and ranges. A fixed override
+  // is kept; an active "until next" one is recomputed against the new
+  // ranges, or cleared when they have no transition ahead.
+  rpc UpdateSchedule(UpdateScheduleRequest) returns (UpdateScheduleResponse);
+
+  // DeleteSchedule removes a schedule. A published revision that still
+  // names it answers closed for it from then on, never open.
+  rpc DeleteSchedule(DeleteScheduleRequest) returns (DeleteScheduleResponse);
+
+  // SetScheduleOverride forces a schedule open or closed by hand.
+  // SCHEDULE_OVERRIDE_NONE clears it. The "until next" forms clear
+  // themselves at the next scheduled transition, reported in
+  // override_until, and are refused when the ranges have none ahead.
+  rpc SetScheduleOverride(SetScheduleOverrideRequest) returns (SetScheduleOverrideResponse);
+
   rpc UnassignExtension(UnassignExtensionRequest) returns (UnassignExtensionResponse);
 
   // RegenerateSecret issues a new credential. The previous one stops
@@ -312,6 +336,71 @@ message HolidaysResponse { repeated Holiday holidays = 1; }
 message ListHolidaysRequest { string tenant_id = 1; }
 message AddHolidayRequest { string tenant_id = 1; string day = 2; string name = 3; }
 message DeleteHolidayRequest { string tenant_id = 1; string day = 2; }
+
+// ScheduleOverride is an administrator's manual state (design D4).
+// UNSPECIFIED is refused, never read as NONE.
+enum ScheduleOverride {
+  SCHEDULE_OVERRIDE_UNSPECIFIED = 0;
+  SCHEDULE_OVERRIDE_NONE = 1;
+  SCHEDULE_OVERRIDE_OPEN = 2;
+  SCHEDULE_OVERRIDE_CLOSED = 3;
+  SCHEDULE_OVERRIDE_OPEN_UNTIL_NEXT = 4;
+  SCHEDULE_OVERRIDE_CLOSED_UNTIL_NEXT = 5;
+}
+
+// ScheduleRange opens on weekday (0 = Sunday .. 6 = Saturday) at
+// start_minute (0-1439) and closes at end_minute (0-1440), local time in
+// the schedule's zone. end_minute below start_minute crosses midnight
+// into the next weekday.
+message ScheduleRange {
+  int32 weekday = 1;
+  int32 start_minute = 2;
+  int32 end_minute = 3;
+}
+
+message Schedule {
+  string schedule_id = 1;
+  string name = 2;
+  // An IANA zone name, e.g. "Africa/Douala".
+  string time_zone = 3;
+  repeated ScheduleRange ranges = 4;
+  // The override in force now: an expired "until next" reads as NONE.
+  ScheduleOverride override = 5;
+  // Set only for an active "until next" override: when it clears.
+  google.protobuf.Timestamp override_until = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp updated_at = 8;
+}
+
+message CreateScheduleRequest {
+  string tenant_id = 1;
+  string name = 2;
+  // Empty takes the tenant's zone at the time of the save.
+  string time_zone = 3;
+  repeated ScheduleRange ranges = 4;
+}
+message CreateScheduleResponse { Schedule schedule = 1; }
+message GetScheduleRequest { string tenant_id = 1; string schedule_id = 2; }
+message GetScheduleResponse { Schedule schedule = 1; }
+message ListSchedulesRequest { string tenant_id = 1; }
+message ListSchedulesResponse { repeated Schedule schedules = 1; }
+message UpdateScheduleRequest {
+  string tenant_id = 1;
+  string schedule_id = 2;
+  string name = 3;
+  // Empty takes the tenant's zone at the time of the save.
+  string time_zone = 4;
+  repeated ScheduleRange ranges = 5;
+}
+message UpdateScheduleResponse { Schedule schedule = 1; }
+message DeleteScheduleRequest { string tenant_id = 1; string schedule_id = 2; }
+message DeleteScheduleResponse {}
+message SetScheduleOverrideRequest {
+  string tenant_id = 1;
+  string schedule_id = 2;
+  ScheduleOverride override = 3;
+}
+message SetScheduleOverrideResponse { Schedule schedule = 1; }
 
 message AssignExtensionRequest {
   string tenant_id = 1;

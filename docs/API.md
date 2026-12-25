@@ -28,6 +28,7 @@ as gRPC, gRPC-Web, or plain HTTP+JSON at
 | `ProvisionTenant` | `atsapbx.v1.IdentityService` | `identity-api` | EPIC-01 admin stories; the portal's first screens |
 | `ProvisionPrincipal` | `atsapbx.v1.IdentityService` | `identity-api`; by email since `identity-accounts-and-sessions` | Console users screen (A2): adds a person by email; a new person without a password is invited; the response never reveals an existing account (D-61) |
 | `SetTenantStatus` | `atsapbx.v1.IdentityService` | `identity-api` | AC-01.7 — suspend is a console action |
+| `GetTenantTimeZone`, `SetTenantTimeZone` | `atsapbx.v1.IdentityService` | `pbx-ivr-flow-graph` (design D4) | Console schedules screen: the tenant's IANA time zone (`UTC` until set), which a schedule saved without one takes. Setting it needs the tenant administrator (`tenant.timezone.set`) and is audited; reading it is a tenant read. An unknown name, `Local` or an empty one is `INVALID_ARGUMENT`; schedules already saved keep their own zone |
 | `SetPrincipalStatus` | `atsapbx.v1.IdentityService` | `identity-api` | AC-01.5 — disable is a console action |
 | `GrantRole` | `atsapbx.v1.IdentityService` | `identity-api` | EPIC-01 RBAC management |
 | `IssueApiKey` | `atsapbx.v1.IdentityService` | `identity-api` | Partner key self-service (US-05.1) |
@@ -63,6 +64,8 @@ as gRPC, gRPC-Web, or plain HTTP+JSON at
 | `PublishFlow`, `RollbackFlow` | `atsapbx.v1.PbxService` | `pbx-ivr-routing` (D-89) | Appends an immutable revision or activates an older one; both audited |
 | `DeleteFlow`, `ListFlowVersions` | `atsapbx.v1.PbxService` | `pbx-ivr-routing` (D-89) | Removes a flow or lists its published revisions |
 | `ListHolidays`, `AddHoliday`, `DeleteHoliday` | `atsapbx.v1.PbxService` | `pbx-ivr-routing` (D-89) | The tenant's closed-day calendar, always taking the closed branch |
+| `CreateSchedule`, `GetSchedule`, `ListSchedules`, `UpdateSchedule`, `DeleteSchedule` | `atsapbx.v1.PbxService` | `pbx-ivr-flow-graph` (design D4) | Console schedules screen: weekly ranges (`weekday` 0 = Sunday, minutes local to the schedule's IANA `time_zone`; an end before the start crosses midnight) that a flow's schedule node evaluates at call time. An empty zone takes the tenant's; an invalid one is `INVALID_ARGUMENT` naming the field. Authorized as managing flows; every change audited. A deleted schedule answers closed in any revision still naming it |
+| `SetScheduleOverride` | `atsapbx.v1.PbxService` | `pbx-ivr-flow-graph` (design D4) | Forces a schedule `OPEN` or `CLOSED`, or `OPEN_UNTIL_NEXT` / `CLOSED_UNTIL_NEXT`, which clear at the next scheduled transition reported in `override_until`; `NONE` clears it and `UNSPECIFIED` is refused. Every set and clear is audited with the actor; a caller without flow management is `PERMISSION_DENIED` |
 | `AssignExtension` | `atsapbx.v1.PbxService` | `pbx-extension-ownership` (D-65, D-87) | Makes an active membership the extension's owner; one owner per extension, several extensions per person |
 | `UnassignExtension` | `atsapbx.v1.PbxService` | `pbx-extension-ownership` (D-65, D-87) | Removes the owner; unassigned lines still work |
 | `DeleteExtension` | `atsapbx.v1.PbxService` | `pbx-extensions-projection` (LLD-03) | Console deprovisioning |

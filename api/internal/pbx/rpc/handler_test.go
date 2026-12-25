@@ -61,6 +61,7 @@ type fakeService struct {
 	flowVersions    []ports.FlowVersionView
 	holidays        map[string]string
 	lastFlow        ports.CreateFlowCommand
+	schedules       scheduleFake
 }
 
 func (f *fakeService) CreateFlow(_ context.Context, cmd ports.CreateFlowCommand) (ports.FlowView, error) {
@@ -764,4 +765,284 @@ func TestFlows_Wire(t *testing.T) {
 	_, err = e.h.CreateFlow(e.ctx, connect.NewRequest(&atsapbxv1.CreateFlowRequest{TenantId: e.tenant.String(), Config: &atsapbxv1.FlowConfig{
 		OpenExtensionId: extID.String(), InvalidExtensionId: "bad"}}))
 	require.Error(t, err)
+}
+
+// scheduleKey keys the fake's schedules by tenant, as RLS does.
+type scheduleKey struct {
+	tenant shareddomain.TenantID
+	id     uuid.UUID
+}
+
+// scheduleFake is the schedule half of the application, faked with just
+// enough behaviour to prove the wire: zone validation as the use case
+// does it, tenant-keyed lookups (a foreign id is absent), and a refusal
+// for a caller without the flow permission.
+type scheduleFake struct {
+	rows map[scheduleKey]ports.ScheduleView
+	deny bool
+}
+
+func (f *fakeService) scheduleRows() map[scheduleKey]ports.ScheduleView {
+	if f.schedules.rows == nil {
+		f.schedules.rows = map[scheduleKey]ports.ScheduleView{}
+	}
+	return f.schedules.rows
+}
+
+func (f *fakeService) scheduleFromCmd(cmd ports.ScheduleCommand) (domain.Schedule, error) {
+	if f.schedules.deny {
+		return domain.Schedule{}, identityports.ErrPermissionDenied
+	}
+	zone := cmd.Zone
+	if zone == "" {
+		zone = "UTC" // the tenant's zone, in the real use case
+	}
+	sched, err := domain.NewSchedule(zone, cmd.Ranges)
+	if err != nil {
+		return domain.Schedule{}, fmt.Errorf("%w: %v", ports.ErrInvalidInput, err)
+	}
+	return sched, nil
+}
+
+func (f *fakeService) CreateSchedule(_ context.Context, cmd ports.ScheduleCommand) (ports.ScheduleView, error) {
+	sched, err := f.scheduleFromCmd(cmd)
+	if err != nil {
+		return ports.ScheduleView{}, err
+	}
+	v := ports.ScheduleView{ID: uuid.New(), Name: cmd.Name, Zone: sched.Zone(), Ranges: sched.Ranges(), Override: domain.OverrideNone}
+	f.scheduleRows()[scheduleKey{cmd.TenantID, v.ID}] = v
+	return v, nil
+}
+
+func (f *fakeService) GetSchedule(_ context.Context, tenantID shareddomain.TenantID, id uuid.UUID) (ports.ScheduleView, error) {
+	if f.schedules.deny {
+		return ports.ScheduleView{}, identityports.ErrPermissionDenied
+	}
+	v, ok := f.scheduleRows()[scheduleKey{tenantID, id}]
+	if !ok {
+		return ports.ScheduleView{}, fmt.Errorf("schedule %s: %w", id, ports.ErrNotFound)
+	}
+	return v, nil
+}
+
+func (f *fakeService) ListSchedules(_ context.Context, tenantID shareddomain.TenantID) ([]ports.ScheduleView, error) {
+	if f.schedules.deny {
+		return nil, identityports.ErrPermissionDenied
+	}
+	var out []ports.ScheduleView
+	for k, v := range f.scheduleRows() {
+		if k.tenant == tenantID {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeService) UpdateSchedule(ctx context.Context, tenantID shareddomain.TenantID, id uuid.UUID, cmd ports.ScheduleCommand) (ports.ScheduleView, error) {
+	sched, err := f.scheduleFromCmd(cmd)
+	if err != nil {
+		return ports.ScheduleView{}, err
+	}
+	v, err := f.GetSchedule(ctx, tenantID, id)
+	if err != nil {
+		return ports.ScheduleView{}, err
+	}
+	v.Name, v.Zone, v.Ranges = cmd.Name, sched.Zone(), sched.Ranges()
+	f.scheduleRows()[scheduleKey{tenantID, id}] = v
+	return v, nil
+}
+
+func (f *fakeService) DeleteSchedule(ctx context.Context, tenantID shareddomain.TenantID, id uuid.UUID) error {
+	if _, err := f.GetSchedule(ctx, tenantID, id); err != nil {
+		return err
+	}
+	delete(f.scheduleRows(), scheduleKey{tenantID, id})
+	return nil
+}
+
+func (f *fakeService) SetScheduleOverride(ctx context.Context, tenantID shareddomain.TenantID, id uuid.UUID, o domain.ScheduleOverride) (ports.ScheduleView, error) {
+	v, err := f.GetSchedule(ctx, tenantID, id)
+	if err != nil {
+		return ports.ScheduleView{}, err
+	}
+	v.Override, v.OverrideUntil = o, nil
+	if o == domain.OverrideClosedUntilNext || o == domain.OverrideOpenUntilNext {
+		until := time.Date(2026, 12, 28, 8, 0, 0, 0, time.UTC)
+		v.OverrideUntil = &until
+	}
+	f.scheduleRows()[scheduleKey{tenantID, id}] = v
+	return v, nil
+}
+
+func TestSchedules_Wire(t *testing.T) {
+	weekdays := []*atsapbxv1.ScheduleRange{
+		{Weekday: 1, StartMinute: 480, EndMinute: 1020},
+		{Weekday: 5, StartMinute: 1320, EndMinute: 120}, // crosses midnight
+	}
+
+	t.Run("zone round-trips", func(t *testing.T) {
+		e := newEnv(t)
+		created, err := e.h.CreateSchedule(e.ctx, connect.NewRequest(&atsapbxv1.CreateScheduleRequest{
+			TenantId: e.tenant.String(), Name: "Office", TimeZone: "Africa/Douala", Ranges: weekdays,
+		}))
+		require.NoError(t, err)
+		s := created.Msg.GetSchedule()
+		assert.Equal(t, "Africa/Douala", s.GetTimeZone())
+		assert.Equal(t, "Office", s.GetName())
+		require.Len(t, s.GetRanges(), 2)
+		assert.Equal(t, int32(5), s.GetRanges()[1].GetWeekday())
+		assert.Equal(t, int32(1320), s.GetRanges()[1].GetStartMinute())
+		assert.Equal(t, int32(120), s.GetRanges()[1].GetEndMinute())
+		assert.Equal(t, atsapbxv1.ScheduleOverride_SCHEDULE_OVERRIDE_NONE, s.GetOverride())
+		assert.Nil(t, s.GetOverrideUntil())
+
+		got, err := e.h.GetSchedule(e.ctx, connect.NewRequest(&atsapbxv1.GetScheduleRequest{
+			TenantId: e.tenant.String(), ScheduleId: s.GetScheduleId(),
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, "Africa/Douala", got.Msg.GetSchedule().GetTimeZone())
+
+		updated, err := e.h.UpdateSchedule(e.ctx, connect.NewRequest(&atsapbxv1.UpdateScheduleRequest{
+			TenantId: e.tenant.String(), ScheduleId: s.GetScheduleId(), Name: "Paris office", TimeZone: "Europe/Paris", Ranges: weekdays[:1],
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, "Europe/Paris", updated.Msg.GetSchedule().GetTimeZone())
+		require.Len(t, updated.Msg.GetSchedule().GetRanges(), 1)
+
+		listed, err := e.h.ListSchedules(e.ctx, connect.NewRequest(&atsapbxv1.ListSchedulesRequest{TenantId: e.tenant.String()}))
+		require.NoError(t, err)
+		require.Len(t, listed.Msg.GetSchedules(), 1)
+		assert.Equal(t, "Paris office", listed.Msg.GetSchedules()[0].GetName())
+
+		_, err = e.h.DeleteSchedule(e.ctx, connect.NewRequest(&atsapbxv1.DeleteScheduleRequest{
+			TenantId: e.tenant.String(), ScheduleId: s.GetScheduleId(),
+		}))
+		require.NoError(t, err)
+		_, err = e.h.GetSchedule(e.ctx, connect.NewRequest(&atsapbxv1.GetScheduleRequest{
+			TenantId: e.tenant.String(), ScheduleId: s.GetScheduleId(),
+		}))
+		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+	})
+
+	t.Run("an empty zone takes the tenant zone", func(t *testing.T) {
+		e := newEnv(t)
+		created, err := e.h.CreateSchedule(e.ctx, connect.NewRequest(&atsapbxv1.CreateScheduleRequest{
+			TenantId: e.tenant.String(), Name: "Office", Ranges: weekdays,
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, "UTC", created.Msg.GetSchedule().GetTimeZone())
+	})
+
+	t.Run("an invalid IANA name is InvalidArgument", func(t *testing.T) {
+		e := newEnv(t)
+		for _, zone := range []string{"Mars/Olympus_Mons", "Local"} {
+			_, err := e.h.CreateSchedule(e.ctx, connect.NewRequest(&atsapbxv1.CreateScheduleRequest{
+				TenantId: e.tenant.String(), Name: "Office", TimeZone: zone, Ranges: weekdays,
+			}))
+			require.Error(t, err, zone)
+			assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), zone)
+			assert.Contains(t, err.Error(), "time zone", "the reason names the field, not a table")
+		}
+	})
+
+	t.Run("a malformed id is InvalidArgument", func(t *testing.T) {
+		e := newEnv(t)
+		_, err := e.h.GetSchedule(e.ctx, connect.NewRequest(&atsapbxv1.GetScheduleRequest{
+			TenantId: e.tenant.String(), ScheduleId: "not-a-uuid",
+		}))
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	})
+
+	t.Run("foreign id is NotFound, identical to a nonexistent id", func(t *testing.T) {
+		e := newEnv(t)
+		other := shareddomain.NewTenantID()
+		theirs, err := e.svc.CreateSchedule(context.Background(), ports.ScheduleCommand{TenantID: other, Name: "Theirs", Zone: "UTC"})
+		require.NoError(t, err)
+
+		calls := map[string]func(id string) error{
+			"Get": func(id string) error {
+				_, err := e.h.GetSchedule(e.ctx, connect.NewRequest(&atsapbxv1.GetScheduleRequest{TenantId: e.tenant.String(), ScheduleId: id}))
+				return err
+			},
+			"Update": func(id string) error {
+				_, err := e.h.UpdateSchedule(e.ctx, connect.NewRequest(&atsapbxv1.UpdateScheduleRequest{TenantId: e.tenant.String(), ScheduleId: id, Name: "Mine", TimeZone: "UTC"}))
+				return err
+			},
+			"Delete": func(id string) error {
+				_, err := e.h.DeleteSchedule(e.ctx, connect.NewRequest(&atsapbxv1.DeleteScheduleRequest{TenantId: e.tenant.String(), ScheduleId: id}))
+				return err
+			},
+			"SetOverride": func(id string) error {
+				_, err := e.h.SetScheduleOverride(e.ctx, connect.NewRequest(&atsapbxv1.SetScheduleOverrideRequest{
+					TenantId: e.tenant.String(), ScheduleId: id, Override: atsapbxv1.ScheduleOverride_SCHEDULE_OVERRIDE_CLOSED,
+				}))
+				return err
+			},
+		}
+		for name, call := range calls {
+			foreign, missing := call(theirs.ID.String()), call(uuid.NewString())
+			require.Error(t, foreign, name)
+			assert.Equal(t, connect.CodeNotFound, connect.CodeOf(foreign), name)
+			assert.Equal(t, missing.Error(), foreign.Error(), "%s: a foreign id answers exactly as a nonexistent one", name)
+		}
+
+		listed, err := e.h.ListSchedules(e.ctx, connect.NewRequest(&atsapbxv1.ListSchedulesRequest{TenantId: e.tenant.String()}))
+		require.NoError(t, err)
+		assert.Empty(t, listed.Msg.GetSchedules())
+	})
+
+	t.Run("another tenant in the body is refused before the service", func(t *testing.T) {
+		e := newEnv(t)
+		_, err := e.h.ListSchedules(e.ctx, connect.NewRequest(&atsapbxv1.ListSchedulesRequest{TenantId: shareddomain.NewTenantID().String()}))
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+		_, err = e.h.ListSchedules(context.Background(), connect.NewRequest(&atsapbxv1.ListSchedulesRequest{}))
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+	})
+
+	t.Run("override set and clear", func(t *testing.T) {
+		e := newEnv(t)
+		created, err := e.h.CreateSchedule(e.ctx, connect.NewRequest(&atsapbxv1.CreateScheduleRequest{
+			TenantId: e.tenant.String(), Name: "Office", TimeZone: "Africa/Douala", Ranges: weekdays,
+		}))
+		require.NoError(t, err)
+		id := created.Msg.GetSchedule().GetScheduleId()
+
+		set, err := e.h.SetScheduleOverride(e.ctx, connect.NewRequest(&atsapbxv1.SetScheduleOverrideRequest{
+			TenantId: e.tenant.String(), ScheduleId: id, Override: atsapbxv1.ScheduleOverride_SCHEDULE_OVERRIDE_CLOSED_UNTIL_NEXT,
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, atsapbxv1.ScheduleOverride_SCHEDULE_OVERRIDE_CLOSED_UNTIL_NEXT, set.Msg.GetSchedule().GetOverride())
+		require.NotNil(t, set.Msg.GetSchedule().GetOverrideUntil(), "an until-next override says when it ends")
+		assert.Equal(t, time.Date(2026, 12, 28, 8, 0, 0, 0, time.UTC), set.Msg.GetSchedule().GetOverrideUntil().AsTime())
+
+		cleared, err := e.h.SetScheduleOverride(e.ctx, connect.NewRequest(&atsapbxv1.SetScheduleOverrideRequest{
+			TenantId: e.tenant.String(), ScheduleId: id, Override: atsapbxv1.ScheduleOverride_SCHEDULE_OVERRIDE_NONE,
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, atsapbxv1.ScheduleOverride_SCHEDULE_OVERRIDE_NONE, cleared.Msg.GetSchedule().GetOverride())
+		assert.Nil(t, cleared.Msg.GetSchedule().GetOverrideUntil())
+
+		_, err = e.h.SetScheduleOverride(e.ctx, connect.NewRequest(&atsapbxv1.SetScheduleOverrideRequest{
+			TenantId: e.tenant.String(), ScheduleId: id,
+		}))
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "an unspecified override is not silently none")
+	})
+
+	t.Run("a non-admin is PermissionDenied", func(t *testing.T) {
+		e := newEnv(t)
+		created, err := e.h.CreateSchedule(e.ctx, connect.NewRequest(&atsapbxv1.CreateScheduleRequest{
+			TenantId: e.tenant.String(), Name: "Office", TimeZone: "UTC",
+		}))
+		require.NoError(t, err)
+		e.svc.schedules.deny = true
+		_, err = e.h.SetScheduleOverride(e.ctx, connect.NewRequest(&atsapbxv1.SetScheduleOverrideRequest{
+			TenantId: e.tenant.String(), ScheduleId: created.Msg.GetSchedule().GetScheduleId(),
+			Override: atsapbxv1.ScheduleOverride_SCHEDULE_OVERRIDE_OPEN,
+		}))
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+		_, err = e.h.CreateSchedule(e.ctx, connect.NewRequest(&atsapbxv1.CreateScheduleRequest{
+			TenantId: e.tenant.String(), Name: "Office", TimeZone: "UTC",
+		}))
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	})
 }

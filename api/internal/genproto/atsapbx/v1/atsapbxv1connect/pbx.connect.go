@@ -72,6 +72,23 @@ const (
 	// PbxServiceDeleteHolidayProcedure is the fully-qualified name of the PbxService's DeleteHoliday
 	// RPC.
 	PbxServiceDeleteHolidayProcedure = "/atsapbx.v1.PbxService/DeleteHoliday"
+	// PbxServiceCreateScheduleProcedure is the fully-qualified name of the PbxService's CreateSchedule
+	// RPC.
+	PbxServiceCreateScheduleProcedure = "/atsapbx.v1.PbxService/CreateSchedule"
+	// PbxServiceGetScheduleProcedure is the fully-qualified name of the PbxService's GetSchedule RPC.
+	PbxServiceGetScheduleProcedure = "/atsapbx.v1.PbxService/GetSchedule"
+	// PbxServiceListSchedulesProcedure is the fully-qualified name of the PbxService's ListSchedules
+	// RPC.
+	PbxServiceListSchedulesProcedure = "/atsapbx.v1.PbxService/ListSchedules"
+	// PbxServiceUpdateScheduleProcedure is the fully-qualified name of the PbxService's UpdateSchedule
+	// RPC.
+	PbxServiceUpdateScheduleProcedure = "/atsapbx.v1.PbxService/UpdateSchedule"
+	// PbxServiceDeleteScheduleProcedure is the fully-qualified name of the PbxService's DeleteSchedule
+	// RPC.
+	PbxServiceDeleteScheduleProcedure = "/atsapbx.v1.PbxService/DeleteSchedule"
+	// PbxServiceSetScheduleOverrideProcedure is the fully-qualified name of the PbxService's
+	// SetScheduleOverride RPC.
+	PbxServiceSetScheduleOverrideProcedure = "/atsapbx.v1.PbxService/SetScheduleOverride"
 	// PbxServiceUnassignExtensionProcedure is the fully-qualified name of the PbxService's
 	// UnassignExtension RPC.
 	PbxServiceUnassignExtensionProcedure = "/atsapbx.v1.PbxService/UnassignExtension"
@@ -166,6 +183,25 @@ type PbxServiceClient interface {
 	ListHolidays(context.Context, *connect.Request[v1.ListHolidaysRequest]) (*connect.Response[v1.HolidaysResponse], error)
 	AddHoliday(context.Context, *connect.Request[v1.AddHolidayRequest]) (*connect.Response[v1.HolidaysResponse], error)
 	DeleteHoliday(context.Context, *connect.Request[v1.DeleteHolidayRequest]) (*connect.Response[v1.HolidaysResponse], error)
+	// Schedules (design D4): weekly open hours in an IANA time zone, which
+	// a flow's schedule node evaluates at call time. A schedule saved
+	// without a zone takes the tenant's (IdentityService.GetTenantTimeZone).
+	// Every change, and every override set or clear, is audited.
+	CreateSchedule(context.Context, *connect.Request[v1.CreateScheduleRequest]) (*connect.Response[v1.CreateScheduleResponse], error)
+	GetSchedule(context.Context, *connect.Request[v1.GetScheduleRequest]) (*connect.Response[v1.GetScheduleResponse], error)
+	ListSchedules(context.Context, *connect.Request[v1.ListSchedulesRequest]) (*connect.Response[v1.ListSchedulesResponse], error)
+	// UpdateSchedule replaces the name, zone and ranges. A fixed override
+	// is kept; an active "until next" one is recomputed against the new
+	// ranges, or cleared when they have no transition ahead.
+	UpdateSchedule(context.Context, *connect.Request[v1.UpdateScheduleRequest]) (*connect.Response[v1.UpdateScheduleResponse], error)
+	// DeleteSchedule removes a schedule. A published revision that still
+	// names it answers closed for it from then on, never open.
+	DeleteSchedule(context.Context, *connect.Request[v1.DeleteScheduleRequest]) (*connect.Response[v1.DeleteScheduleResponse], error)
+	// SetScheduleOverride forces a schedule open or closed by hand.
+	// SCHEDULE_OVERRIDE_NONE clears it. The "until next" forms clear
+	// themselves at the next scheduled transition, reported in
+	// override_until, and are refused when the ranges have none ahead.
+	SetScheduleOverride(context.Context, *connect.Request[v1.SetScheduleOverrideRequest]) (*connect.Response[v1.SetScheduleOverrideResponse], error)
 	UnassignExtension(context.Context, *connect.Request[v1.UnassignExtensionRequest]) (*connect.Response[v1.UnassignExtensionResponse], error)
 	// RegenerateSecret issues a new credential. The previous one stops
 	// working the moment this returns — two live credentials for one
@@ -353,6 +389,42 @@ func NewPbxServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(pbxServiceMethods.ByName("DeleteHoliday")),
 			connect.WithClientOptions(opts...),
 		),
+		createSchedule: connect.NewClient[v1.CreateScheduleRequest, v1.CreateScheduleResponse](
+			httpClient,
+			baseURL+PbxServiceCreateScheduleProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("CreateSchedule")),
+			connect.WithClientOptions(opts...),
+		),
+		getSchedule: connect.NewClient[v1.GetScheduleRequest, v1.GetScheduleResponse](
+			httpClient,
+			baseURL+PbxServiceGetScheduleProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("GetSchedule")),
+			connect.WithClientOptions(opts...),
+		),
+		listSchedules: connect.NewClient[v1.ListSchedulesRequest, v1.ListSchedulesResponse](
+			httpClient,
+			baseURL+PbxServiceListSchedulesProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("ListSchedules")),
+			connect.WithClientOptions(opts...),
+		),
+		updateSchedule: connect.NewClient[v1.UpdateScheduleRequest, v1.UpdateScheduleResponse](
+			httpClient,
+			baseURL+PbxServiceUpdateScheduleProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("UpdateSchedule")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteSchedule: connect.NewClient[v1.DeleteScheduleRequest, v1.DeleteScheduleResponse](
+			httpClient,
+			baseURL+PbxServiceDeleteScheduleProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("DeleteSchedule")),
+			connect.WithClientOptions(opts...),
+		),
+		setScheduleOverride: connect.NewClient[v1.SetScheduleOverrideRequest, v1.SetScheduleOverrideResponse](
+			httpClient,
+			baseURL+PbxServiceSetScheduleOverrideProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("SetScheduleOverride")),
+			connect.WithClientOptions(opts...),
+		),
 		unassignExtension: connect.NewClient[v1.UnassignExtensionRequest, v1.UnassignExtensionResponse](
 			httpClient,
 			baseURL+PbxServiceUnassignExtensionProcedure,
@@ -512,6 +584,12 @@ type pbxServiceClient struct {
 	listHolidays          *connect.Client[v1.ListHolidaysRequest, v1.HolidaysResponse]
 	addHoliday            *connect.Client[v1.AddHolidayRequest, v1.HolidaysResponse]
 	deleteHoliday         *connect.Client[v1.DeleteHolidayRequest, v1.HolidaysResponse]
+	createSchedule        *connect.Client[v1.CreateScheduleRequest, v1.CreateScheduleResponse]
+	getSchedule           *connect.Client[v1.GetScheduleRequest, v1.GetScheduleResponse]
+	listSchedules         *connect.Client[v1.ListSchedulesRequest, v1.ListSchedulesResponse]
+	updateSchedule        *connect.Client[v1.UpdateScheduleRequest, v1.UpdateScheduleResponse]
+	deleteSchedule        *connect.Client[v1.DeleteScheduleRequest, v1.DeleteScheduleResponse]
+	setScheduleOverride   *connect.Client[v1.SetScheduleOverrideRequest, v1.SetScheduleOverrideResponse]
 	unassignExtension     *connect.Client[v1.UnassignExtensionRequest, v1.UnassignExtensionResponse]
 	regenerateSecret      *connect.Client[v1.RegenerateSecretRequest, v1.RegenerateSecretResponse]
 	getSipRegistrar       *connect.Client[v1.GetSipRegistrarRequest, v1.GetSipRegistrarResponse]
@@ -615,6 +693,36 @@ func (c *pbxServiceClient) AddHoliday(ctx context.Context, req *connect.Request[
 // DeleteHoliday calls atsapbx.v1.PbxService.DeleteHoliday.
 func (c *pbxServiceClient) DeleteHoliday(ctx context.Context, req *connect.Request[v1.DeleteHolidayRequest]) (*connect.Response[v1.HolidaysResponse], error) {
 	return c.deleteHoliday.CallUnary(ctx, req)
+}
+
+// CreateSchedule calls atsapbx.v1.PbxService.CreateSchedule.
+func (c *pbxServiceClient) CreateSchedule(ctx context.Context, req *connect.Request[v1.CreateScheduleRequest]) (*connect.Response[v1.CreateScheduleResponse], error) {
+	return c.createSchedule.CallUnary(ctx, req)
+}
+
+// GetSchedule calls atsapbx.v1.PbxService.GetSchedule.
+func (c *pbxServiceClient) GetSchedule(ctx context.Context, req *connect.Request[v1.GetScheduleRequest]) (*connect.Response[v1.GetScheduleResponse], error) {
+	return c.getSchedule.CallUnary(ctx, req)
+}
+
+// ListSchedules calls atsapbx.v1.PbxService.ListSchedules.
+func (c *pbxServiceClient) ListSchedules(ctx context.Context, req *connect.Request[v1.ListSchedulesRequest]) (*connect.Response[v1.ListSchedulesResponse], error) {
+	return c.listSchedules.CallUnary(ctx, req)
+}
+
+// UpdateSchedule calls atsapbx.v1.PbxService.UpdateSchedule.
+func (c *pbxServiceClient) UpdateSchedule(ctx context.Context, req *connect.Request[v1.UpdateScheduleRequest]) (*connect.Response[v1.UpdateScheduleResponse], error) {
+	return c.updateSchedule.CallUnary(ctx, req)
+}
+
+// DeleteSchedule calls atsapbx.v1.PbxService.DeleteSchedule.
+func (c *pbxServiceClient) DeleteSchedule(ctx context.Context, req *connect.Request[v1.DeleteScheduleRequest]) (*connect.Response[v1.DeleteScheduleResponse], error) {
+	return c.deleteSchedule.CallUnary(ctx, req)
+}
+
+// SetScheduleOverride calls atsapbx.v1.PbxService.SetScheduleOverride.
+func (c *pbxServiceClient) SetScheduleOverride(ctx context.Context, req *connect.Request[v1.SetScheduleOverrideRequest]) (*connect.Response[v1.SetScheduleOverrideResponse], error) {
+	return c.setScheduleOverride.CallUnary(ctx, req)
 }
 
 // UnassignExtension calls atsapbx.v1.PbxService.UnassignExtension.
@@ -764,6 +872,25 @@ type PbxServiceHandler interface {
 	ListHolidays(context.Context, *connect.Request[v1.ListHolidaysRequest]) (*connect.Response[v1.HolidaysResponse], error)
 	AddHoliday(context.Context, *connect.Request[v1.AddHolidayRequest]) (*connect.Response[v1.HolidaysResponse], error)
 	DeleteHoliday(context.Context, *connect.Request[v1.DeleteHolidayRequest]) (*connect.Response[v1.HolidaysResponse], error)
+	// Schedules (design D4): weekly open hours in an IANA time zone, which
+	// a flow's schedule node evaluates at call time. A schedule saved
+	// without a zone takes the tenant's (IdentityService.GetTenantTimeZone).
+	// Every change, and every override set or clear, is audited.
+	CreateSchedule(context.Context, *connect.Request[v1.CreateScheduleRequest]) (*connect.Response[v1.CreateScheduleResponse], error)
+	GetSchedule(context.Context, *connect.Request[v1.GetScheduleRequest]) (*connect.Response[v1.GetScheduleResponse], error)
+	ListSchedules(context.Context, *connect.Request[v1.ListSchedulesRequest]) (*connect.Response[v1.ListSchedulesResponse], error)
+	// UpdateSchedule replaces the name, zone and ranges. A fixed override
+	// is kept; an active "until next" one is recomputed against the new
+	// ranges, or cleared when they have no transition ahead.
+	UpdateSchedule(context.Context, *connect.Request[v1.UpdateScheduleRequest]) (*connect.Response[v1.UpdateScheduleResponse], error)
+	// DeleteSchedule removes a schedule. A published revision that still
+	// names it answers closed for it from then on, never open.
+	DeleteSchedule(context.Context, *connect.Request[v1.DeleteScheduleRequest]) (*connect.Response[v1.DeleteScheduleResponse], error)
+	// SetScheduleOverride forces a schedule open or closed by hand.
+	// SCHEDULE_OVERRIDE_NONE clears it. The "until next" forms clear
+	// themselves at the next scheduled transition, reported in
+	// override_until, and are refused when the ranges have none ahead.
+	SetScheduleOverride(context.Context, *connect.Request[v1.SetScheduleOverrideRequest]) (*connect.Response[v1.SetScheduleOverrideResponse], error)
 	UnassignExtension(context.Context, *connect.Request[v1.UnassignExtensionRequest]) (*connect.Response[v1.UnassignExtensionResponse], error)
 	// RegenerateSecret issues a new credential. The previous one stops
 	// working the moment this returns — two live credentials for one
@@ -947,6 +1074,42 @@ func NewPbxServiceHandler(svc PbxServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(pbxServiceMethods.ByName("DeleteHoliday")),
 		connect.WithHandlerOptions(opts...),
 	)
+	pbxServiceCreateScheduleHandler := connect.NewUnaryHandler(
+		PbxServiceCreateScheduleProcedure,
+		svc.CreateSchedule,
+		connect.WithSchema(pbxServiceMethods.ByName("CreateSchedule")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceGetScheduleHandler := connect.NewUnaryHandler(
+		PbxServiceGetScheduleProcedure,
+		svc.GetSchedule,
+		connect.WithSchema(pbxServiceMethods.ByName("GetSchedule")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceListSchedulesHandler := connect.NewUnaryHandler(
+		PbxServiceListSchedulesProcedure,
+		svc.ListSchedules,
+		connect.WithSchema(pbxServiceMethods.ByName("ListSchedules")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceUpdateScheduleHandler := connect.NewUnaryHandler(
+		PbxServiceUpdateScheduleProcedure,
+		svc.UpdateSchedule,
+		connect.WithSchema(pbxServiceMethods.ByName("UpdateSchedule")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceDeleteScheduleHandler := connect.NewUnaryHandler(
+		PbxServiceDeleteScheduleProcedure,
+		svc.DeleteSchedule,
+		connect.WithSchema(pbxServiceMethods.ByName("DeleteSchedule")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceSetScheduleOverrideHandler := connect.NewUnaryHandler(
+		PbxServiceSetScheduleOverrideProcedure,
+		svc.SetScheduleOverride,
+		connect.WithSchema(pbxServiceMethods.ByName("SetScheduleOverride")),
+		connect.WithHandlerOptions(opts...),
+	)
 	pbxServiceUnassignExtensionHandler := connect.NewUnaryHandler(
 		PbxServiceUnassignExtensionProcedure,
 		svc.UnassignExtension,
@@ -1119,6 +1282,18 @@ func NewPbxServiceHandler(svc PbxServiceHandler, opts ...connect.HandlerOption) 
 			pbxServiceAddHolidayHandler.ServeHTTP(w, r)
 		case PbxServiceDeleteHolidayProcedure:
 			pbxServiceDeleteHolidayHandler.ServeHTTP(w, r)
+		case PbxServiceCreateScheduleProcedure:
+			pbxServiceCreateScheduleHandler.ServeHTTP(w, r)
+		case PbxServiceGetScheduleProcedure:
+			pbxServiceGetScheduleHandler.ServeHTTP(w, r)
+		case PbxServiceListSchedulesProcedure:
+			pbxServiceListSchedulesHandler.ServeHTTP(w, r)
+		case PbxServiceUpdateScheduleProcedure:
+			pbxServiceUpdateScheduleHandler.ServeHTTP(w, r)
+		case PbxServiceDeleteScheduleProcedure:
+			pbxServiceDeleteScheduleHandler.ServeHTTP(w, r)
+		case PbxServiceSetScheduleOverrideProcedure:
+			pbxServiceSetScheduleOverrideHandler.ServeHTTP(w, r)
 		case PbxServiceUnassignExtensionProcedure:
 			pbxServiceUnassignExtensionHandler.ServeHTTP(w, r)
 		case PbxServiceRegenerateSecretProcedure:
@@ -1236,6 +1411,30 @@ func (UnimplementedPbxServiceHandler) AddHoliday(context.Context, *connect.Reque
 
 func (UnimplementedPbxServiceHandler) DeleteHoliday(context.Context, *connect.Request[v1.DeleteHolidayRequest]) (*connect.Response[v1.HolidaysResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.DeleteHoliday is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) CreateSchedule(context.Context, *connect.Request[v1.CreateScheduleRequest]) (*connect.Response[v1.CreateScheduleResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.CreateSchedule is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) GetSchedule(context.Context, *connect.Request[v1.GetScheduleRequest]) (*connect.Response[v1.GetScheduleResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.GetSchedule is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) ListSchedules(context.Context, *connect.Request[v1.ListSchedulesRequest]) (*connect.Response[v1.ListSchedulesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.ListSchedules is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) UpdateSchedule(context.Context, *connect.Request[v1.UpdateScheduleRequest]) (*connect.Response[v1.UpdateScheduleResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.UpdateSchedule is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) DeleteSchedule(context.Context, *connect.Request[v1.DeleteScheduleRequest]) (*connect.Response[v1.DeleteScheduleResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.DeleteSchedule is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) SetScheduleOverride(context.Context, *connect.Request[v1.SetScheduleOverrideRequest]) (*connect.Response[v1.SetScheduleOverrideResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.SetScheduleOverride is not implemented"))
 }
 
 func (UnimplementedPbxServiceHandler) UnassignExtension(context.Context, *connect.Request[v1.UnassignExtensionRequest]) (*connect.Response[v1.UnassignExtensionResponse], error) {

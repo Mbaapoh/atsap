@@ -514,6 +514,15 @@ type ConfigService interface {
 	ListHolidays(ctx context.Context, tenantID shareddomain.TenantID) (map[string]string, error)
 	AddHoliday(ctx context.Context, tenantID shareddomain.TenantID, day, name string) error
 	DeleteHoliday(ctx context.Context, tenantID shareddomain.TenantID, day string) error
+
+	// Schedules (design D4): stored per tenant, evaluated at call time.
+	CreateSchedule(ctx context.Context, cmd ScheduleCommand) (ScheduleView, error)
+	GetSchedule(ctx context.Context, tenantID shareddomain.TenantID, id uuid.UUID) (ScheduleView, error)
+	ListSchedules(ctx context.Context, tenantID shareddomain.TenantID) ([]ScheduleView, error)
+	UpdateSchedule(ctx context.Context, tenantID shareddomain.TenantID, id uuid.UUID, cmd ScheduleCommand) (ScheduleView, error)
+	DeleteSchedule(ctx context.Context, tenantID shareddomain.TenantID, id uuid.UUID) error
+	SetScheduleOverride(ctx context.Context, tenantID shareddomain.TenantID, id uuid.UUID, override domain.ScheduleOverride) (ScheduleView, error)
+
 	AssignExtension(ctx context.Context, cmd AssignExtensionCommand) error
 	UnassignExtension(ctx context.Context, tenantID shareddomain.TenantID, extensionID shareddomain.ExtensionID) error
 	GetOutboundPolicy(ctx context.Context, tenantID shareddomain.TenantID) (OutboundPolicyView, error)

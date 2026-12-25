@@ -32,6 +32,7 @@ type Store struct {
 	mu sync.Mutex
 
 	tenants    map[shareddomain.TenantID]domain.Tenant
+	zones      map[shareddomain.TenantID]string
 	principals map[shareddomain.PrincipalID]domain.Principal
 	bindings   []domain.RoleBinding
 	apiKeys    map[shareddomain.APIKeyID]domain.APIKey
@@ -82,6 +83,7 @@ type throttleRow struct {
 func New() *Store {
 	return &Store{
 		tenants:    map[shareddomain.TenantID]domain.Tenant{},
+		zones:      map[shareddomain.TenantID]string{},
 		principals: map[shareddomain.PrincipalID]domain.Principal{},
 		apiKeys:    map[shareddomain.APIKeyID]domain.APIKey{},
 		users:      map[domain.UserID]domain.User{},
@@ -129,6 +131,30 @@ func (s *Store) SetTenantStatus(_ context.Context, id shareddomain.TenantID, sta
 	}
 	t.Status = status
 	s.tenants[id] = t
+	return nil
+}
+
+// TenantTimeZone reads the tenant's zone; "UTC" until set, as the
+// column's default.
+func (s *Store) TenantTimeZone(_ context.Context, id shareddomain.TenantID) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.tenants[id]; !ok {
+		return "", ports.ErrNotFound
+	}
+	if zone, ok := s.zones[id]; ok {
+		return zone, nil
+	}
+	return "UTC", nil
+}
+
+func (s *Store) SetTenantTimeZone(_ context.Context, id shareddomain.TenantID, zone string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.tenants[id]; !ok {
+		return ports.ErrNotFound
+	}
+	s.zones[id] = zone
 	return nil
 }
 

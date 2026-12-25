@@ -105,6 +105,29 @@ func TestStore_TenantRoundTrip(t *testing.T) {
 	assert.ErrorIs(t, err, ports.ErrNotFound)
 }
 
+// TestStore_TenantTimeZoneRoundTrip: a new tenant is UTC (migration 0028
+// default); a set zone reads back, touches only that tenant, and an
+// unknown tenant is not found (pbx-ivr-flow-graph design D4).
+func TestStore_TenantTimeZoneRoundTrip(t *testing.T) {
+	store, tenantA, tenantB := newStore(t)
+	ctx := context.Background()
+
+	zone, err := store.TenantTimeZone(ctx, tenantA)
+	require.NoError(t, err)
+	assert.Equal(t, "UTC", zone)
+
+	require.NoError(t, store.SetTenantTimeZone(ctx, tenantA, "Africa/Douala"))
+	zone, err = store.TenantTimeZone(ctx, tenantA)
+	require.NoError(t, err)
+	assert.Equal(t, "Africa/Douala", zone)
+	zone, err = store.TenantTimeZone(ctx, tenantB)
+	require.NoError(t, err)
+	assert.Equal(t, "UTC", zone, "setting one tenant's zone leaves the other's alone")
+
+	err = store.SetTenantTimeZone(ctx, shareddomain.NewTenantID(), "Europe/Paris")
+	assert.ErrorIs(t, err, ports.ErrNotFound)
+}
+
 func TestStore_PrincipalRoundTrip(t *testing.T) {
 	store, tenantA, _ := newStore(t)
 	ctx := context.Background()

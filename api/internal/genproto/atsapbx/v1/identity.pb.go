@@ -1967,6 +1967,192 @@ func (*SetUserStatusResponse) Descriptor() ([]byte, []int) {
 	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{30}
 }
 
+type GetTenantTimeZoneRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetTenantTimeZoneRequest) Reset() {
+	*x = GetTenantTimeZoneRequest{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetTenantTimeZoneRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetTenantTimeZoneRequest) ProtoMessage() {}
+
+func (x *GetTenantTimeZoneRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetTenantTimeZoneRequest.ProtoReflect.Descriptor instead.
+func (*GetTenantTimeZoneRequest) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *GetTenantTimeZoneRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+type GetTenantTimeZoneResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// An IANA zone name, e.g. "Africa/Douala".
+	TimeZone      string `protobuf:"bytes,1,opt,name=time_zone,json=timeZone,proto3" json:"time_zone,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetTenantTimeZoneResponse) Reset() {
+	*x = GetTenantTimeZoneResponse{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetTenantTimeZoneResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetTenantTimeZoneResponse) ProtoMessage() {}
+
+func (x *GetTenantTimeZoneResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetTenantTimeZoneResponse.ProtoReflect.Descriptor instead.
+func (*GetTenantTimeZoneResponse) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *GetTenantTimeZoneResponse) GetTimeZone() string {
+	if x != nil {
+		return x.TimeZone
+	}
+	return ""
+}
+
+type SetTenantTimeZoneRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	TenantId string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	// An IANA zone name, e.g. "Africa/Douala".
+	TimeZone      string `protobuf:"bytes,2,opt,name=time_zone,json=timeZone,proto3" json:"time_zone,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetTenantTimeZoneRequest) Reset() {
+	*x = SetTenantTimeZoneRequest{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetTenantTimeZoneRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetTenantTimeZoneRequest) ProtoMessage() {}
+
+func (x *SetTenantTimeZoneRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetTenantTimeZoneRequest.ProtoReflect.Descriptor instead.
+func (*SetTenantTimeZoneRequest) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *SetTenantTimeZoneRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *SetTenantTimeZoneRequest) GetTimeZone() string {
+	if x != nil {
+		return x.TimeZone
+	}
+	return ""
+}
+
+type SetTenantTimeZoneResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TimeZone      string                 `protobuf:"bytes,1,opt,name=time_zone,json=timeZone,proto3" json:"time_zone,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetTenantTimeZoneResponse) Reset() {
+	*x = SetTenantTimeZoneResponse{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetTenantTimeZoneResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetTenantTimeZoneResponse) ProtoMessage() {}
+
+func (x *SetTenantTimeZoneResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetTenantTimeZoneResponse.ProtoReflect.Descriptor instead.
+func (*SetTenantTimeZoneResponse) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *SetTenantTimeZoneResponse) GetTimeZone() string {
+	if x != nil {
+		return x.TimeZone
+	}
+	return ""
+}
+
 var File_atsapbx_v1_identity_proto protoreflect.FileDescriptor
 
 const file_atsapbx_v1_identity_proto_rawDesc = "" +
@@ -2096,7 +2282,16 @@ const file_atsapbx_v1_identity_proto_rawDesc = "" +
 	"\x14SetUserStatusRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12.\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x16.atsapbx.v1.UserStatusR\x06status\"\x17\n" +
-	"\x15SetUserStatusResponse*d\n" +
+	"\x15SetUserStatusResponse\"7\n" +
+	"\x18GetTenantTimeZoneRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"8\n" +
+	"\x19GetTenantTimeZoneResponse\x12\x1b\n" +
+	"\ttime_zone\x18\x01 \x01(\tR\btimeZone\"T\n" +
+	"\x18SetTenantTimeZoneRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1b\n" +
+	"\ttime_zone\x18\x02 \x01(\tR\btimeZone\"8\n" +
+	"\x19SetTenantTimeZoneResponse\x12\x1b\n" +
+	"\ttime_zone\x18\x01 \x01(\tR\btimeZone*d\n" +
 	"\fTenantStatus\x12\x1d\n" +
 	"\x19TENANT_STATUS_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14TENANT_STATUS_ACTIVE\x10\x01\x12\x1b\n" +
@@ -2109,7 +2304,8 @@ const file_atsapbx_v1_identity_proto_rawDesc = "" +
 	"UserStatus\x12\x1b\n" +
 	"\x17USER_STATUS_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12USER_STATUS_ACTIVE\x10\x01\x12\x18\n" +
-	"\x14USER_STATUS_DISABLED\x10\x022\x96\t\n" +
+	"\x14USER_STATUS_DISABLED\x10\x022\xda\n" +
+	"\n" +
 	"\x0fIdentityService\x12]\n" +
 	"\x10AuthenticateUser\x12#.atsapbx.v1.AuthenticateUserRequest\x1a$.atsapbx.v1.AuthenticateUserResponse\x12Z\n" +
 	"\x0fProvisionTenant\x12\".atsapbx.v1.ProvisionTenantRequest\x1a#.atsapbx.v1.ProvisionTenantResponse\x12c\n" +
@@ -2124,7 +2320,9 @@ const file_atsapbx_v1_identity_proto_rawDesc = "" +
 	"\n" +
 	"RevokeRole\x12\x1d.atsapbx.v1.RevokeRoleRequest\x1a\x1e.atsapbx.v1.RevokeRoleResponse\x12o\n" +
 	"\x16ResetPrincipalPassword\x12).atsapbx.v1.ResetPrincipalPasswordRequest\x1a*.atsapbx.v1.ResetPrincipalPasswordResponse\x12T\n" +
-	"\rSetUserStatus\x12 .atsapbx.v1.SetUserStatusRequest\x1a!.atsapbx.v1.SetUserStatusResponseB2Z0atsap-api/internal/genproto/atsapbx/v1;atsapbxv1b\x06proto3"
+	"\rSetUserStatus\x12 .atsapbx.v1.SetUserStatusRequest\x1a!.atsapbx.v1.SetUserStatusResponse\x12`\n" +
+	"\x11GetTenantTimeZone\x12$.atsapbx.v1.GetTenantTimeZoneRequest\x1a%.atsapbx.v1.GetTenantTimeZoneResponse\x12`\n" +
+	"\x11SetTenantTimeZone\x12$.atsapbx.v1.SetTenantTimeZoneRequest\x1a%.atsapbx.v1.SetTenantTimeZoneResponseB2Z0atsap-api/internal/genproto/atsapbx/v1;atsapbxv1b\x06proto3"
 
 var (
 	file_atsapbx_v1_identity_proto_rawDescOnce sync.Once
@@ -2139,7 +2337,7 @@ func file_atsapbx_v1_identity_proto_rawDescGZIP() []byte {
 }
 
 var file_atsapbx_v1_identity_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_atsapbx_v1_identity_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_atsapbx_v1_identity_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_atsapbx_v1_identity_proto_goTypes = []any{
 	(TenantStatus)(0),                      // 0: atsapbx.v1.TenantStatus
 	(PrincipalStatus)(0),                   // 1: atsapbx.v1.PrincipalStatus
@@ -2175,23 +2373,27 @@ var file_atsapbx_v1_identity_proto_goTypes = []any{
 	(*ResetPrincipalPasswordResponse)(nil), // 31: atsapbx.v1.ResetPrincipalPasswordResponse
 	(*SetUserStatusRequest)(nil),           // 32: atsapbx.v1.SetUserStatusRequest
 	(*SetUserStatusResponse)(nil),          // 33: atsapbx.v1.SetUserStatusResponse
-	(*timestamppb.Timestamp)(nil),          // 34: google.protobuf.Timestamp
+	(*GetTenantTimeZoneRequest)(nil),       // 34: atsapbx.v1.GetTenantTimeZoneRequest
+	(*GetTenantTimeZoneResponse)(nil),      // 35: atsapbx.v1.GetTenantTimeZoneResponse
+	(*SetTenantTimeZoneRequest)(nil),       // 36: atsapbx.v1.SetTenantTimeZoneRequest
+	(*SetTenantTimeZoneResponse)(nil),      // 37: atsapbx.v1.SetTenantTimeZoneResponse
+	(*timestamppb.Timestamp)(nil),          // 38: google.protobuf.Timestamp
 }
 var file_atsapbx_v1_identity_proto_depIdxs = []int32{
 	0,  // 0: atsapbx.v1.Tenant.status:type_name -> atsapbx.v1.TenantStatus
-	34, // 1: atsapbx.v1.Tenant.created_at:type_name -> google.protobuf.Timestamp
+	38, // 1: atsapbx.v1.Tenant.created_at:type_name -> google.protobuf.Timestamp
 	1,  // 2: atsapbx.v1.Principal.status:type_name -> atsapbx.v1.PrincipalStatus
-	34, // 3: atsapbx.v1.Principal.created_at:type_name -> google.protobuf.Timestamp
-	34, // 4: atsapbx.v1.AuthenticateUserResponse.expires_at:type_name -> google.protobuf.Timestamp
+	38, // 3: atsapbx.v1.Principal.created_at:type_name -> google.protobuf.Timestamp
+	38, // 4: atsapbx.v1.AuthenticateUserResponse.expires_at:type_name -> google.protobuf.Timestamp
 	3,  // 5: atsapbx.v1.ProvisionTenantResponse.tenant:type_name -> atsapbx.v1.Tenant
 	4,  // 6: atsapbx.v1.ProvisionPrincipalResponse.principal:type_name -> atsapbx.v1.Principal
 	0,  // 7: atsapbx.v1.SetTenantStatusRequest.status:type_name -> atsapbx.v1.TenantStatus
 	3,  // 8: atsapbx.v1.SetTenantStatusResponse.tenant:type_name -> atsapbx.v1.Tenant
 	1,  // 9: atsapbx.v1.SetPrincipalStatusRequest.status:type_name -> atsapbx.v1.PrincipalStatus
 	4,  // 10: atsapbx.v1.SetPrincipalStatusResponse.principal:type_name -> atsapbx.v1.Principal
-	34, // 11: atsapbx.v1.IssueApiKeyRequest.expires_at:type_name -> google.protobuf.Timestamp
-	34, // 12: atsapbx.v1.IssueApiKeyResponse.expires_at:type_name -> google.protobuf.Timestamp
-	34, // 13: atsapbx.v1.AuditRecord.created_at:type_name -> google.protobuf.Timestamp
+	38, // 11: atsapbx.v1.IssueApiKeyRequest.expires_at:type_name -> google.protobuf.Timestamp
+	38, // 12: atsapbx.v1.IssueApiKeyResponse.expires_at:type_name -> google.protobuf.Timestamp
+	38, // 13: atsapbx.v1.AuditRecord.created_at:type_name -> google.protobuf.Timestamp
 	21, // 14: atsapbx.v1.ListAuditResponse.records:type_name -> atsapbx.v1.AuditRecord
 	4,  // 15: atsapbx.v1.ListedPrincipal.principal:type_name -> atsapbx.v1.Principal
 	24, // 16: atsapbx.v1.ListedPrincipal.role_bindings:type_name -> atsapbx.v1.RoleBinding
@@ -2210,21 +2412,25 @@ var file_atsapbx_v1_identity_proto_depIdxs = []int32{
 	28, // 29: atsapbx.v1.IdentityService.RevokeRole:input_type -> atsapbx.v1.RevokeRoleRequest
 	30, // 30: atsapbx.v1.IdentityService.ResetPrincipalPassword:input_type -> atsapbx.v1.ResetPrincipalPasswordRequest
 	32, // 31: atsapbx.v1.IdentityService.SetUserStatus:input_type -> atsapbx.v1.SetUserStatusRequest
-	6,  // 32: atsapbx.v1.IdentityService.AuthenticateUser:output_type -> atsapbx.v1.AuthenticateUserResponse
-	8,  // 33: atsapbx.v1.IdentityService.ProvisionTenant:output_type -> atsapbx.v1.ProvisionTenantResponse
-	10, // 34: atsapbx.v1.IdentityService.ProvisionPrincipal:output_type -> atsapbx.v1.ProvisionPrincipalResponse
-	12, // 35: atsapbx.v1.IdentityService.SetTenantStatus:output_type -> atsapbx.v1.SetTenantStatusResponse
-	14, // 36: atsapbx.v1.IdentityService.SetPrincipalStatus:output_type -> atsapbx.v1.SetPrincipalStatusResponse
-	16, // 37: atsapbx.v1.IdentityService.GrantRole:output_type -> atsapbx.v1.GrantRoleResponse
-	18, // 38: atsapbx.v1.IdentityService.IssueApiKey:output_type -> atsapbx.v1.IssueApiKeyResponse
-	20, // 39: atsapbx.v1.IdentityService.RevokeApiKey:output_type -> atsapbx.v1.RevokeApiKeyResponse
-	23, // 40: atsapbx.v1.IdentityService.ListAudit:output_type -> atsapbx.v1.ListAuditResponse
-	27, // 41: atsapbx.v1.IdentityService.ListPrincipals:output_type -> atsapbx.v1.ListPrincipalsResponse
-	29, // 42: atsapbx.v1.IdentityService.RevokeRole:output_type -> atsapbx.v1.RevokeRoleResponse
-	31, // 43: atsapbx.v1.IdentityService.ResetPrincipalPassword:output_type -> atsapbx.v1.ResetPrincipalPasswordResponse
-	33, // 44: atsapbx.v1.IdentityService.SetUserStatus:output_type -> atsapbx.v1.SetUserStatusResponse
-	32, // [32:45] is the sub-list for method output_type
-	19, // [19:32] is the sub-list for method input_type
+	34, // 32: atsapbx.v1.IdentityService.GetTenantTimeZone:input_type -> atsapbx.v1.GetTenantTimeZoneRequest
+	36, // 33: atsapbx.v1.IdentityService.SetTenantTimeZone:input_type -> atsapbx.v1.SetTenantTimeZoneRequest
+	6,  // 34: atsapbx.v1.IdentityService.AuthenticateUser:output_type -> atsapbx.v1.AuthenticateUserResponse
+	8,  // 35: atsapbx.v1.IdentityService.ProvisionTenant:output_type -> atsapbx.v1.ProvisionTenantResponse
+	10, // 36: atsapbx.v1.IdentityService.ProvisionPrincipal:output_type -> atsapbx.v1.ProvisionPrincipalResponse
+	12, // 37: atsapbx.v1.IdentityService.SetTenantStatus:output_type -> atsapbx.v1.SetTenantStatusResponse
+	14, // 38: atsapbx.v1.IdentityService.SetPrincipalStatus:output_type -> atsapbx.v1.SetPrincipalStatusResponse
+	16, // 39: atsapbx.v1.IdentityService.GrantRole:output_type -> atsapbx.v1.GrantRoleResponse
+	18, // 40: atsapbx.v1.IdentityService.IssueApiKey:output_type -> atsapbx.v1.IssueApiKeyResponse
+	20, // 41: atsapbx.v1.IdentityService.RevokeApiKey:output_type -> atsapbx.v1.RevokeApiKeyResponse
+	23, // 42: atsapbx.v1.IdentityService.ListAudit:output_type -> atsapbx.v1.ListAuditResponse
+	27, // 43: atsapbx.v1.IdentityService.ListPrincipals:output_type -> atsapbx.v1.ListPrincipalsResponse
+	29, // 44: atsapbx.v1.IdentityService.RevokeRole:output_type -> atsapbx.v1.RevokeRoleResponse
+	31, // 45: atsapbx.v1.IdentityService.ResetPrincipalPassword:output_type -> atsapbx.v1.ResetPrincipalPasswordResponse
+	33, // 46: atsapbx.v1.IdentityService.SetUserStatus:output_type -> atsapbx.v1.SetUserStatusResponse
+	35, // 47: atsapbx.v1.IdentityService.GetTenantTimeZone:output_type -> atsapbx.v1.GetTenantTimeZoneResponse
+	37, // 48: atsapbx.v1.IdentityService.SetTenantTimeZone:output_type -> atsapbx.v1.SetTenantTimeZoneResponse
+	34, // [34:49] is the sub-list for method output_type
+	19, // [19:34] is the sub-list for method input_type
 	19, // [19:19] is the sub-list for extension type_name
 	19, // [19:19] is the sub-list for extension extendee
 	0,  // [0:19] is the sub-list for field type_name
@@ -2241,7 +2447,7 @@ func file_atsapbx_v1_identity_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_atsapbx_v1_identity_proto_rawDesc), len(file_atsapbx_v1_identity_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   31,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

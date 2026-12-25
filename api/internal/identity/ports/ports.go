@@ -201,6 +201,11 @@ type TenantStore interface {
 	CreateTenant(ctx context.Context, tenant domain.Tenant, maxTenants int) error
 	GetTenant(ctx context.Context, id shareddomain.TenantID) (domain.Tenant, error)
 	SetTenantStatus(ctx context.Context, id shareddomain.TenantID, status domain.TenantStatus) error
+	// TenantTimeZone reads the tenant's IANA time zone ("UTC" until set);
+	// SetTenantTimeZone replaces it with an already-validated name
+	// (pbx-ivr-flow-graph design D4).
+	TenantTimeZone(ctx context.Context, id shareddomain.TenantID) (string, error)
+	SetTenantTimeZone(ctx context.Context, id shareddomain.TenantID, zone string) error
 }
 
 // PrincipalStore persists memberships within a tenant. Email and

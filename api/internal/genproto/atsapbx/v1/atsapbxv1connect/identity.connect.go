@@ -72,6 +72,12 @@ const (
 	// IdentityServiceSetUserStatusProcedure is the fully-qualified name of the IdentityService's
 	// SetUserStatus RPC.
 	IdentityServiceSetUserStatusProcedure = "/atsapbx.v1.IdentityService/SetUserStatus"
+	// IdentityServiceGetTenantTimeZoneProcedure is the fully-qualified name of the IdentityService's
+	// GetTenantTimeZone RPC.
+	IdentityServiceGetTenantTimeZoneProcedure = "/atsapbx.v1.IdentityService/GetTenantTimeZone"
+	// IdentityServiceSetTenantTimeZoneProcedure is the fully-qualified name of the IdentityService's
+	// SetTenantTimeZone RPC.
+	IdentityServiceSetTenantTimeZoneProcedure = "/atsapbx.v1.IdentityService/SetTenantTimeZone"
 )
 
 // IdentityServiceClient is a client for the atsapbx.v1.IdentityService service.
@@ -121,6 +127,14 @@ type IdentityServiceClient interface {
 	// ending their sessions. System scope only: a tenant administrator
 	// governs memberships (SetPrincipalStatus), never the person (D-61).
 	SetUserStatus(context.Context, *connect.Request[v1.SetUserStatusRequest]) (*connect.Response[v1.SetUserStatusResponse], error)
+	// GetTenantTimeZone reads the tenant's IANA time zone, which a schedule
+	// saved without one takes (pbx-ivr-flow-graph design D4). A new tenant
+	// is "UTC".
+	GetTenantTimeZone(context.Context, *connect.Request[v1.GetTenantTimeZoneRequest]) (*connect.Response[v1.GetTenantTimeZoneResponse], error)
+	// SetTenantTimeZone sets the tenant's IANA time zone. An unknown name,
+	// "Local" or an empty one is INVALID_ARGUMENT. Audited. A schedule
+	// already saved keeps its own zone.
+	SetTenantTimeZone(context.Context, *connect.Request[v1.SetTenantTimeZoneRequest]) (*connect.Response[v1.SetTenantTimeZoneResponse], error)
 }
 
 // NewIdentityServiceClient constructs a client for the atsapbx.v1.IdentityService service. By
@@ -212,6 +226,18 @@ func NewIdentityServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(identityServiceMethods.ByName("SetUserStatus")),
 			connect.WithClientOptions(opts...),
 		),
+		getTenantTimeZone: connect.NewClient[v1.GetTenantTimeZoneRequest, v1.GetTenantTimeZoneResponse](
+			httpClient,
+			baseURL+IdentityServiceGetTenantTimeZoneProcedure,
+			connect.WithSchema(identityServiceMethods.ByName("GetTenantTimeZone")),
+			connect.WithClientOptions(opts...),
+		),
+		setTenantTimeZone: connect.NewClient[v1.SetTenantTimeZoneRequest, v1.SetTenantTimeZoneResponse](
+			httpClient,
+			baseURL+IdentityServiceSetTenantTimeZoneProcedure,
+			connect.WithSchema(identityServiceMethods.ByName("SetTenantTimeZone")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -230,6 +256,8 @@ type identityServiceClient struct {
 	revokeRole             *connect.Client[v1.RevokeRoleRequest, v1.RevokeRoleResponse]
 	resetPrincipalPassword *connect.Client[v1.ResetPrincipalPasswordRequest, v1.ResetPrincipalPasswordResponse]
 	setUserStatus          *connect.Client[v1.SetUserStatusRequest, v1.SetUserStatusResponse]
+	getTenantTimeZone      *connect.Client[v1.GetTenantTimeZoneRequest, v1.GetTenantTimeZoneResponse]
+	setTenantTimeZone      *connect.Client[v1.SetTenantTimeZoneRequest, v1.SetTenantTimeZoneResponse]
 }
 
 // AuthenticateUser calls atsapbx.v1.IdentityService.AuthenticateUser.
@@ -297,6 +325,16 @@ func (c *identityServiceClient) SetUserStatus(ctx context.Context, req *connect.
 	return c.setUserStatus.CallUnary(ctx, req)
 }
 
+// GetTenantTimeZone calls atsapbx.v1.IdentityService.GetTenantTimeZone.
+func (c *identityServiceClient) GetTenantTimeZone(ctx context.Context, req *connect.Request[v1.GetTenantTimeZoneRequest]) (*connect.Response[v1.GetTenantTimeZoneResponse], error) {
+	return c.getTenantTimeZone.CallUnary(ctx, req)
+}
+
+// SetTenantTimeZone calls atsapbx.v1.IdentityService.SetTenantTimeZone.
+func (c *identityServiceClient) SetTenantTimeZone(ctx context.Context, req *connect.Request[v1.SetTenantTimeZoneRequest]) (*connect.Response[v1.SetTenantTimeZoneResponse], error) {
+	return c.setTenantTimeZone.CallUnary(ctx, req)
+}
+
 // IdentityServiceHandler is an implementation of the atsapbx.v1.IdentityService service.
 type IdentityServiceHandler interface {
 	// AuthenticateUser exchanges an email and password for a short-lived
@@ -344,6 +382,14 @@ type IdentityServiceHandler interface {
 	// ending their sessions. System scope only: a tenant administrator
 	// governs memberships (SetPrincipalStatus), never the person (D-61).
 	SetUserStatus(context.Context, *connect.Request[v1.SetUserStatusRequest]) (*connect.Response[v1.SetUserStatusResponse], error)
+	// GetTenantTimeZone reads the tenant's IANA time zone, which a schedule
+	// saved without one takes (pbx-ivr-flow-graph design D4). A new tenant
+	// is "UTC".
+	GetTenantTimeZone(context.Context, *connect.Request[v1.GetTenantTimeZoneRequest]) (*connect.Response[v1.GetTenantTimeZoneResponse], error)
+	// SetTenantTimeZone sets the tenant's IANA time zone. An unknown name,
+	// "Local" or an empty one is INVALID_ARGUMENT. Audited. A schedule
+	// already saved keeps its own zone.
+	SetTenantTimeZone(context.Context, *connect.Request[v1.SetTenantTimeZoneRequest]) (*connect.Response[v1.SetTenantTimeZoneResponse], error)
 }
 
 // NewIdentityServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -431,6 +477,18 @@ func NewIdentityServiceHandler(svc IdentityServiceHandler, opts ...connect.Handl
 		connect.WithSchema(identityServiceMethods.ByName("SetUserStatus")),
 		connect.WithHandlerOptions(opts...),
 	)
+	identityServiceGetTenantTimeZoneHandler := connect.NewUnaryHandler(
+		IdentityServiceGetTenantTimeZoneProcedure,
+		svc.GetTenantTimeZone,
+		connect.WithSchema(identityServiceMethods.ByName("GetTenantTimeZone")),
+		connect.WithHandlerOptions(opts...),
+	)
+	identityServiceSetTenantTimeZoneHandler := connect.NewUnaryHandler(
+		IdentityServiceSetTenantTimeZoneProcedure,
+		svc.SetTenantTimeZone,
+		connect.WithSchema(identityServiceMethods.ByName("SetTenantTimeZone")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/atsapbx.v1.IdentityService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case IdentityServiceAuthenticateUserProcedure:
@@ -459,6 +517,10 @@ func NewIdentityServiceHandler(svc IdentityServiceHandler, opts ...connect.Handl
 			identityServiceResetPrincipalPasswordHandler.ServeHTTP(w, r)
 		case IdentityServiceSetUserStatusProcedure:
 			identityServiceSetUserStatusHandler.ServeHTTP(w, r)
+		case IdentityServiceGetTenantTimeZoneProcedure:
+			identityServiceGetTenantTimeZoneHandler.ServeHTTP(w, r)
+		case IdentityServiceSetTenantTimeZoneProcedure:
+			identityServiceSetTenantTimeZoneHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -518,4 +580,12 @@ func (UnimplementedIdentityServiceHandler) ResetPrincipalPassword(context.Contex
 
 func (UnimplementedIdentityServiceHandler) SetUserStatus(context.Context, *connect.Request[v1.SetUserStatusRequest]) (*connect.Response[v1.SetUserStatusResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.IdentityService.SetUserStatus is not implemented"))
+}
+
+func (UnimplementedIdentityServiceHandler) GetTenantTimeZone(context.Context, *connect.Request[v1.GetTenantTimeZoneRequest]) (*connect.Response[v1.GetTenantTimeZoneResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.IdentityService.GetTenantTimeZone is not implemented"))
+}
+
+func (UnimplementedIdentityServiceHandler) SetTenantTimeZone(context.Context, *connect.Request[v1.SetTenantTimeZoneRequest]) (*connect.Response[v1.SetTenantTimeZoneResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.IdentityService.SetTenantTimeZone is not implemented"))
 }
