@@ -4,7 +4,7 @@
 review, so that anyone (a person, Claude, DeepSeek or another model) can
 pick up exactly here. Read this
 first, then [PROGRESS.md](PROGRESS.md). When this file and PROGRESS,
-DECISIONS or `openspec/specs/` disagree, **t## 1. The next work, in order (revised 2026-11-07)
+DECISIONS or `openspec/specs/` disagree, **t## 1. The next work, in order (revised 2026-12-25)
 
 Phase A is **done** and pilot-ready (every A1–A5 flow and every
 before-pilot item is closed; see PROGRESS). Phase B is in progress.
@@ -12,7 +12,8 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
 | # | What | State | How to start |
 |---|---|---|---|
 | −1 | **Owner decisions** in `docs/lld/OPEN-DECISIONS.md` (A1–A24: dependencies, security trade-offs, legal and scope), then the **spikes** listed there | LLDs ready (D-98, verified 2026-11-10; HLD-20 §11) | Walk the list with the owner; record answers as D-numbers |
-| 0 | **`console-review-fixes`**: Call flows republish wipes the IVR menu (data loss), dialog errors hidden behind the modal, then the missing browser/real-API specs and the Medium findings (PROGRESS R5–R7) | Found 2026-11-07; not proposed yet | `/opsx:propose console-review-fixes`; run it with the D-93 subagent loop |
+| 0 | **`console-review-fixes`**: Call flows republish wipes the IVR menu (data loss), dialog errors hidden behind the modal, then the missing browser/real-API specs and the Medium findings (PROGRESS R5–R7) | **Proposed; at its change end** (15/18): 6.1 gate re-run pending (needs owner consent for UDP 5070/5071), 6.2 acceptance and 6.3 docs open | `/opsx:apply console-review-fixes` from task 6.1 |
+| ✓ | **`licensing-daily-confirmation`**: `EntitlementConfirmer` port, `local` confirmer, hourly `ConfirmationWorker` (D-102) | **Done** 2026-12-25 (7/7); archive pending | `/opsx:archive licensing-daily-confirmation` |
 | 1 | **`pbx-ivr-flow-graph`**: typed destinations, multi-level menus as a node graph, weekly schedules in an IANA time zone with a manual override, re-prompt, direct dial, and an extension delete that checks flows | **Proposed** (D-91); planning artifacts in `openspec/changes/pbx-ivr-flow-graph/` | `/opsx:apply pbx-ivr-flow-graph`, one task and one commit at a time |
 | 2 | **`pbx-queues`**: ACD queues, agents and state, hot-desk (LLD-03 §3.3) | Designed | Propose after #1; it adds the `queue` destination kind |
 | 3 | **`pbx-voicemail`**, then recording governance (LLD-03 §3.4, LLD-09) | Designed | After #2 |
@@ -20,6 +21,26 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
 | 5 | **Call control**: hold, transfer, park, conference (FBR-R1-01); `HoldParticipant` and `TransferParticipant` are stubs | Not ordered by the owner yet | Ask the owner where it goes |
 | 6 | **`ListCalls`/`GetCall` role scoping**, as Reports does | Open gap (Medium) | Small change, any time |
 | 7 | **MFA and company-domain SSO** (LLD-02 revision 4) | Designed | Before GA |
+
+**Follow-ups found 2026-12-25** (none is proposed yet):
+- **`licensing-remote-confirmer`**: the `remote` adapter (vendor
+  entitlement service, D-14) behind the D-102 port. Until it ships, grace
+  ends only on expiry or tamper.
+- **Integration tests that default to the live database:** 13 older Go
+  integration test files default an unset `DATABASE_URL` to the rig's
+  `atsapbx`, where `MigrateDownAll` would wipe it. Default them to
+  `atsapbx_test`. Until then, always set both URLs (§4).
+- **App image build hangs** at `go mod download` in `docker build`.
+  Workaround: build the binary on the host and package it into
+  `atsap-api:dev` on the same distroless base.
+- **Console tests need Node 24** (`console/mise.toml`); the global mise
+  default is 26, and `mise exec` can hang. Kill it after 60 s and run the
+  underlying command.
+- **Go toolchain is 1.26.12** (`.mise.toml`), but the race recipe's cached
+  `golang:1.26-bookworm` image is 1.26.9 (§6). Pull a fresh image.
+- **13 `ORPHANED` projected extension endpoints** on the rig, from the
+  browser-phone test teardown (console-review-fixes slice 4). Fix the
+  teardown, then reconcile with `--fix`.
 
 **Flows:** [hld/20-call-flow-catalogue.md](hld/20-call-flow-catalogue.md)
 lists every PBX, contact-centre, outbound and predictive flow with its
@@ -53,6 +74,26 @@ media over ARI) should be scheduled before R1.0. Ask the owner when.
 ---
 
 ## 2. What was done this week
+
+### 2026-12-25 — daily licence confirmation (D-102)
+
+`licensing-daily-confirmation` (7/7, archive pending). Nothing called
+`VerifyDailyEntitlement` before, so every installation went Degraded seven
+days after activation. Now:
+- an `EntitlementConfirmer` port with a `local` adapter re-verifies the
+  stored token's signature, expiry and instance;
+- `VerifyDailyEntitlement` touches `last_confirmed_at` only when
+  `Confirm` succeeds;
+- `ConfirmationWorker` runs at boot, then hourly, and confirms when the
+  last confirmation is at least 24 h old;
+- `LICENSING_CONFIRMER` selects the confirmer (default `local`); an
+  unknown value fails startup.
+
+**Trade-off (owner, D-102):** until `remote` exists, grace ends only on
+expiry or tamper. **Proof:** U, I and W on `atsapbx_test`, full Go e2e,
+lint and race (§6 container), all green. On the rig, the worker
+re-confirmed an aged `last_confirmed_at` at boot (`coverage.md`).
+Follow-ups are listed in §1.
 
 ### 2026-11-07 — architecture review and documentation reconciliation
 

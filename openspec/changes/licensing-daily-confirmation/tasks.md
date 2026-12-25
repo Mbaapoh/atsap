@@ -20,4 +20,4 @@ test plan is `coverage.md`.
 ## 2. Change end
 
 - [x] 2.1 Change-end tiers: lint, unit, full integration on `atsapbx_test`, Go e2e including `TestConsoleAPIs_Licence`; results verbatim
-- [ ] 2.2 Docs: D-102 in `docs/DECISIONS.md` (confirmer port, local-first, the expiry-or-tamper-only trade-off); LLD-08 §6 and §11.2 diagram; `docs/PROGRESS.md`; `docs/HANDOFF.md`; `make docs`
+- [x] 2.2 Docs: D-102 in `docs/DECISIONS.md` (confirmer port, local-first, the expiry-or-tamper-only trade-off); LLD-08 §6 and §11.2 diagram; `docs/PROGRESS.md`; `docs/HANDOFF.md`; `make docs`

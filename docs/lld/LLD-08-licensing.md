@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Bounded context** | `licensing` (Tier 0 — see [`04-bounded-contexts.md` §10](../hld/04-bounded-contexts.md#10-bounded-context-build--dependency-graph)) |
-| **Status** | **Implemented & archived** — `licensing-capacity-grace`, `license-provisioning-enforcement`; licence RPCs in `console-apis-phase-a` (living specs under `openspec/specs/licensing/`). Pending: hardware fingerprinting, 3-of-5 matching, the licensing CLI |
+| **Status** | **Implemented & archived** — `licensing-capacity-grace`, `license-provisioning-enforcement`; licence RPCs in `console-apis-phase-a` (living specs under `openspec/specs/licensing/`). `licensing-daily-confirmation` implemented, archive pending. Pending: the `remote` confirmer, hardware fingerprinting, 3-of-5 matching, the licensing CLI |
 | **Traces to** | BRD FBR-R1-08/FBR-R1-12/§10; PRD EPIC-06 (US-06.1–06.7, AC-06.1–06.10), PRD §11.2 (licence states), INV-01/INV-03; HLD [04-bounded-contexts.md](../hld/04-bounded-contexts.md) §4, [03-domain-model.md](../hld/03-domain-model.md) §5, [11-decisions.md](../hld/11-decisions.md) (T-1–T-3); DECISIONS D-11–D-14, D-24 |
 | **Why a separate LLD** | Split out of LLD-02 on 2026-09-08 — see Document history |
 
@@ -12,6 +12,7 @@
 | Date | Change |
 |---|---|
 | 2026-09-07 | Written as the licensing half of `LLD-02-identity-licensing.md`. |
+| 2026-12-25 | **Daily confirmation wired (D-102).** `licensing-daily-confirmation`: an `EntitlementConfirmer` port with a `local` adapter (`LICENSING_CONFIRMER`, default `local`); `VerifyDailyEntitlement` touches `last_confirmed_at` only when `Confirm` succeeds; a `ConfirmationWorker` runs it at boot then hourly. §2, §6, §9 and §11.2 updated. |
 | 2026-10-12 | **§6.1 added: status conditions (D-70).** `GetLicenseStatus` gains the PRD §11.2 condition as one headline, plus the tier and capacity level it is built from, all computed server-side by a pure domain function. Proposed as `licensing-status-conditions`, ahead of the console's licence screen. |
 | 2026-09-09 | **The degradation floor gained a number, then the never-activated case was separated from it.** D-49 set the floor at 4 channels / 10 extensions / 1 tenant. D-52 then established that a never-activated installation is **Setup** with no call path — *not* that floor — and D-53/D-54 changed how the entitlement is stored and verified. See the scope note in §1, which is authoritative over this row. |
 | 2026-09-08 | **§3.1 added, correcting §2.** The inherited text said licensing's port *retires* `telephony/ports.LicenseManager`; that contradicted this LLD's own §1 tripwire and DoD 7, and the obvious way to honour it would have made `licensing` import `telephony/ports` — forbidden by HLD 04 §10.1. Both ports stay; the composition root adapts between them. |
@@ -109,7 +110,9 @@ api/internal/
     │                         #      CapacityVerdict. It does NOT replace
     │                         #      telephony's one-method port — §3.1
     ├── application/          # NEW: capacity monitor, daily entitlement
-    │                         #      worker, key-apply flow
+    │                         #      worker (ConfirmationWorker), key-apply flow
+    ├── confirmer/            # EntitlementConfirmer adapters: Local
+    │                         #      (D-102); remote is a later change
     └── postgres/             # NEW: licensing_state persistence
 ```
 
@@ -294,7 +297,7 @@ Per D-43, a capability gets an RPC when it has a named R1.0 consumer.
 | `ApplyLicenseKey` | **RPC** | Partner licence application (EPIC-06); the console's licence screen (Phase A slice, D-46) |
 | `GetLicenseStatus` | **RPC** | Entitlement display — the console header shows edition and channel capacity (HLD 18 flow A1) |
 | `ValidateCapacity`, `ReleaseCapacity` | Port only | Mechanism. `telephony-core` calls them per call; a client asking "have I capacity" separately from placing a call is an oracle whose answer changes between the two |
-| `VerifyDailyEntitlement` | Port only | A scheduled worker's job, not a caller's |
+| `VerifyDailyEntitlement` | Port only | A scheduled worker's job, not a caller's. `ConfirmationWorker` (started in `cmd/atsap-api`) calls it at boot, then hourly whenever `last_confirmed_at` is at least 24 h old. It advances `last_confirmed_at` only when the `EntitlementConfirmer` selected by `LICENSING_CONFIRMER` (default `local`; an unknown value fails startup) succeeds. With no confirmer it never touches (D-102) |
 
 `docs/API.md` §3 already lists the two RPCs as pending; the change that
 lands them updates §1 in the same commit.
@@ -424,6 +427,8 @@ file as the design source.
 | `licensing-capacity-grace` | `VerifyToken` and the trusted key set, `ApplyLicenseKey` as a domain operation, `ATSAPBX_LICENSE_TOKEN` intake, signed-payload storage with load-time re-verification, atomic counter with burst, 7-day grace tracker, `licensing_state` migration, and the `stub_license.go` cutover | First |
 | `licensing-apply-key` | The `ApplyLicenseKey`/`GetLicenseStatus` **RPCs** and CLI, hardware fingerprint collection and 3-of-5 matching, console licence screen | After: gives the token a portal, an operator interface and machine binding. *(The RPCs landed in `console-apis-phase-a`.)* |
 | `licensing-status-conditions` | §6.1: condition, tier and capacity level on `GetLicenseStatus` | **Archived** 2026-10-12, before `console-foundation` task 2.3 |
+| `licensing-daily-confirmation` | `EntitlementConfirmer` port, `local` adapter, `LICENSING_CONFIRMER` config, confirm-before-touch in `VerifyDailyEntitlement`, `ConfirmationWorker` (D-102) | **Implemented**, archive pending |
+| `licensing-remote-confirmer` | `remote` adapter: an HTTP client to the vendor entitlement service (D-14) behind the same port | Not proposed; after `licensing-daily-confirmation` |
 
 **Re-sliced 2026-09-09.** Token intake moved into the first change
 because D-52 removed the unsigned path: with no token applied an
@@ -495,6 +500,8 @@ sequenceDiagram
     participant Admin as Partner admin
     participant Lic as licensing/application
     participant DB as licensing_state
+    participant W as ConfirmationWorker
+    participant C as EntitlementConfirmer (local)
 
     Admin->>Lic: ApplyLicenseKey(signed payload)
     Lic->>Lic: Verify Ed25519 signature against the embedded vendor key
@@ -510,7 +517,20 @@ sequenceDiagram
     Lic-->>Admin: OK, capacity active
 
     Note over Lic,DB: Offline grace check (daily worker)
+    W->>Lic: Status (at boot, then hourly)
     Lic->>DB: Read last_confirmed_at
+    alt last_confirmed_at under 24 h old
+        W->>W: Skip
+    else 24 h or older
+        W->>Lic: VerifyDailyEntitlement
+        Lic->>C: Confirm(instance_id, fingerprint)
+        Note over C: Signature, expiry, instance. Fingerprint not checked yet
+        alt Confirmed
+            Lic->>DB: last_confirmed_at = now
+        else Not confirmed (or no confirmer)
+            Lic->>Lic: Warn, no touch, grace continues
+        end
+    end
     alt Days 1 to 6
         Lic->>Lic: Warn from day 2 (logs only, full function)
     else Day 7 and beyond

@@ -3756,6 +3756,52 @@ CREATEROLE, so `CREATE ROLE` in a migration fails.
 
 ---
 
+**D-102 · Daily licence confirmation goes through an
+`EntitlementConfirmer` port; the `local` confirmer is the default
+(2026-12-25).**
+
+**Context:** Nothing called `VerifyDailyEntitlement`, so
+`last_confirmed_at` never advanced after a key was applied and every
+installation went Degraded seven days after activation. The method also
+touched `last_confirmed_at` without confirming anything, so scheduling it
+as-is would have "confirmed" an expired or tampered key every day.
+
+**Decision:**
+- **A port**, `EntitlementConfirmer` (`licensing/ports`):
+  `Confirm(ctx, instanceID, fingerprint) error`.
+  `VerifyDailyEntitlement` advances `last_confirmed_at` only when
+  `Confirm` succeeds. A failure logs a warning and the grace period
+  continues.
+- **The `local` confirmer is the default** (chosen by the owner
+  2026-12-25). It re-verifies the stored token's Ed25519 signature,
+  its expiry and its instance. `LICENSING_CONFIRMER` selects it; an
+  unknown value fails startup.
+- **A `remote` confirmer** (the vendor entitlement service, D-14) joins
+  behind the same port in a later change.
+- **The worker** (`ConfirmationWorker`) runs once at boot, after licence
+  intake, then hourly. It confirms only when `last_confirmed_at` is at
+  least 24 hours old. It is never on the call setup path.
+- **No confirmer configured fails safe:** the service never touches
+  `last_confirmed_at`.
+- **Interim limits:**
+  - the stored licence's `instance_id` stands in for installation
+    identity;
+  - the fingerprint is not checked until hardware fingerprinting ships.
+
+**Trade-off (owner-approved):** until `remote` exists, the grace period
+ends only on expiry or tamper, never on loss of contact with the vendor.
+An offline installation with a valid, unexpired key stays Valid.
+
+**Alternatives:** *A scheduler calling the old method unchanged.*
+Rejected: it would confirm an expired or tampered key every day and make
+the grace period meaningless.
+
+**Related Decisions:** D-12, D-14, D-52, D-58
+**Traceability:** LLD-08 §6, §11.2; PRD AC-06.3–06.5; OpenSpec
+`licensing-daily-confirmation`
+
+---
+
 ## Known and accepted limitations
 
 - A call already in progress on a failed carrier route cannot be moved. External

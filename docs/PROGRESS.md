@@ -9,7 +9,13 @@ they win and this file is wrong.
 
 **Continuing next week? Read [HANDOFF.md](HANDOFF.md) first.**
 
-**Last updated:** 2026-11-10. Every R1.0 flow now has an LLD that meets
+**Last updated:** 2026-12-25. `licensing-daily-confirmation` is done
+(7/7, archive pending): the daily licence confirmation now runs, through
+an `EntitlementConfirmer` port with a `local` confirmer (D-102), so an
+installation no longer goes Degraded seven days after activation.
+`console-review-fixes` is at its change end (15/18).
+
+Earlier, 2026-11-10: every R1.0 flow now has an LLD that meets
 the twelve-item Flow Definition of Ready (D-98). That covers LLD-01, 03,
 04, 05, 06, 09, 10 and the new LLD-12. Three rounds of `code-reviewer`
 and `product-owner` verification confirmed them; the result is in
@@ -35,7 +41,7 @@ removes before the R1.0 gate. The full list is in
 *Architecture review 2026-11-07* below; the per-change history is in the
 *Done* table.
 
-**Next work:** `pbx-ivr-flow-graph` (proposed, D-91), then `pbx-queues`
+**Next work:** finish `console-review-fixes` (6.1 to 6.3), then `pbx-ivr-flow-graph` (proposed, D-91), then `pbx-queues`
 (ACD, agents, hot-desk), then voicemail and recording, then
 `reporting-cdr-ledger` (D-92) and the remaining LLD-09 quality and
 retention work. MFA and company-domain SSO remain before GA. Hold,
@@ -173,7 +179,7 @@ that link.
 | [LLD-01](lld/LLD-01-telephony-core-walking-skeleton.md) | telephony-core | Implemented: originate/bridge/hangup, arriving calls, either-party hang-up ends a two-party call |
 | [LLD-02](lld/LLD-02-identity.md) | identity | Revision 2 implemented, plus Google sign-in over generic OIDC (D-83). Designed (revision 4): `identity-mfa` (before GA), company-domain OIDC, `identity-scim` |
 | [LLD-03](lld/LLD-03-pbx-core.md) | pbx-core | Phase A implemented, plus trunk health, carrier ingress, outbound classes, fraud guard and TURN. Phase B: ownership, IVR routing and single-level menu implemented; IVR flow graph (§3.2.1, D-91), queues and voicemail designed |
-| [LLD-08](lld/LLD-08-licensing.md) | licensing | Implemented except the licence RPCs (pending), fingerprinting and the CLI |
+| [LLD-08](lld/LLD-08-licensing.md) | licensing | Implemented, including the licence RPCs and the daily confirmation (`local` confirmer, D-102). Pending: the `remote` confirmer, fingerprinting and the CLI |
 | [LLD-11](lld/LLD-11-entitlement.md) | entitlement (module gating) | Designed; after Phase A |
 | [LLD-09](lld/LLD-09-reporting.md) | reporting | First slice implemented (D-88: read model, attribution, audited export); CDR ledger (D-92), quality and retention designed |
 | LLD-04, 05, 06, 10 | compliance, webhooks, dialer, AI | Designed 2026-11-04; not implemented (Phases B/C, R2). No AI code exists yet |
@@ -223,7 +229,9 @@ that link.
 
 | Change | State | Tasks |
 |---|---|---|
-| `pbx-ivr-flow-graph` | Proposed 2026-11-07 (D-91); not started | 0/— |
+| `licensing-daily-confirmation` | Done 2026-12-25 (D-102): U I W E, lint, race (§6 container), live worker proof on the rig; archive pending | 7/7 |
+| `console-review-fixes` | At change end: 6.1 gate re-run pending; 6.2 acceptance and 6.3 docs open | 15/18 |
+| `pbx-ivr-flow-graph` | Proposed 2026-11-07 (D-91); not started | 0/19 |
 
 ## Open gaps
 
@@ -275,7 +283,10 @@ design; *accepted* = no fix planned.
 | ~~A trunk host that does not resolve (a typo such as `locslhodt`) makes Asterisk block about 5 s on DNS while identifying SIP requests, stalling call setup for **every** tenant~~ | phase-a-hardening (found on the dev rig, 2026-10-13) | Closed: `pbx-trunk-host-resolution` (D-75): the platform resolves carrier names; identify holds addresses only. Unresolvable hosts are accepted and flagged (owner) |
 | Outbound calls present no caller ID to the carrier: a tenant has no presentation number yet | phase-a-hardening (design non-goal) | Medium — pilot |
 | A Stasis application taken over by another process is not taken back: the instance stays not-ready until restarted | phase-a-hardening D5 | Accepted (D-73) |
-| The Go integration tier defaults to the rig's live database and migrates it down; run it with `DATABASE_URL`/`ENGINE_DATABASE_URL` on `atsapbx_test` to keep the rig's data | phase-a-hardening (found while testing) | Low — tooling: make the scratch database the default |
+| The Go integration tier defaults to the rig's live database and migrates it down; run it with `DATABASE_URL`/`ENGINE_DATABASE_URL` on `atsapbx_test` to keep the rig's data. 13 older integration test files still default an unset `DATABASE_URL` to `atsapbx` (`MigrateDownAll` would wipe the rig) | phase-a-hardening; recounted 2026-12-25 | **Medium** — tooling: default them to `atsapbx_test` |
+| Daily confirmation is `local` only: grace ends on expiry or tamper, never on loss of contact with the vendor | licensing-daily-confirmation (D-102) | Accepted (owner, 2026-12-25) until `licensing-remote-confirmer` |
+| The daily confirmation does not check the hardware fingerprint; the stored licence's `instance_id` stands in for installation identity | licensing-daily-confirmation (D-102) | Planned: with hardware fingerprinting |
+| 13 `ORPHANED` projected extension endpoints on the rig, left by the browser-phone test teardown | console-review-fixes slice 4; recounted 2026-12-25 | Low — rig hygiene: fix the teardown, then reconcile with `--fix` |
 | Static fixtures 1000/1001 cannot dial (no tenant) | inbound G5 | Accepted |
 | e2e/UAT need the host firewall to admit the Docker bridge on UDP 5070–5071 and 18000–18039 | call-placement G7 | Environment |
 | No live test of a full trunk being passed over, or of a trunk failing to originate | inbound G4, call-placement G8 | Low: proven at integration |
