@@ -202,7 +202,7 @@ the existing `api/internal/telephony/application/service_test.go`
 | | I | `flow_store_integration_test.go` : `TestFlowStore_V1RowsLoadAsV2AndAreNotRewritten` (a row inserted with the 0025 columns loads as a v2 graph; `schema_version` stays 1 and `graph` stays NULL after load and after rollback) | 1.4 |
 | | I | same file : `TestFlowStore_CreatePublishRollbackHolidays` and `TestFlowStore_VersionsKeepMenuTimeoutAndFallbacks` (existing; stay green) | 1.4 |
 | | W | `handler_test.go` : `TestFlows_Wire` (existing v1 request) still passes, translated; `TestFlows_V1RequestTranslatedToGraph` | 3.3 |
-| | E | `api/internal/pbx/e2e/ivr_test.go` *(new)* : `TestIVR_CarrierCallThroughConvertedV1Flow` (slice gate 1.5) | 1.5 |
+| | E | `api/internal/pbx/e2e/ivr_test.go` *(new)* : `TestIVR_CarrierCallThroughConvertedV1Flow` (slice gate 1.6) | 1.6 |
 | | C | `flows.test.tsx` : it `"opens a v1 revision as its equivalent tree"` | 3.4 |
 | | A | `docs/uat/ivr-menu.md` step 7, run against a revision published before the migration | 6.1 |
 
