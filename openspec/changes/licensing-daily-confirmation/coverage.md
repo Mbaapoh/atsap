@@ -46,7 +46,7 @@ touch and would contradict D1):
 | | U | `internal/licensing/application/confirmation_test.go` : `TestVerifyDailyEntitlement_ExpiredNotConfirmed` (real `confirmer.Local`, clock past expiry, `LastConfirmedAt` unchanged) | 1.2 |
 | A tampered licence is not confirmed | U | `internal/licensing/confirmer/local_test.go` : `TestLocal_RefusesBadSignature`, `TestLocal_RefusesInstanceMismatch`, `TestLocal_ConfirmsValidToken` (control) | 1.1 |
 | | U | `internal/licensing/application/confirmation_test.go` : `TestVerifyDailyEntitlement_TamperedNotConfirmed` (real `confirmer.Local`, stored token with a broken signature, `LastConfirmedAt` unchanged) | 1.2 |
-| No licence means no confirmation | U | `internal/licensing/application/confirmation_test.go` : `TestVerifyDailyEntitlement_NoLicenceIsNoOp` (fake confirmer records zero calls; no touch) | 1.2 |
+| No licence means no confirmation | U | `internal/licensing/application/confirmation_test.go` : `TestVerifyDailyEntitlement_NoLicenceIsNoOp` (fake confirmer records zero calls; no touch); `worker_test.go` : `TestConfirmationWorker_NoLicenceIsNoOp` | 1.2, 1.3 |
 | Confirmation runs at start | U | `internal/licensing/application/worker_test.go` : `TestConfirmationWorker_RunsOnceAtStart` (`Run` with a 1 h interval attempts before any tick) | 1.3 |
 | | I | `cmd/atsap-api/licensing_integration_test.go` : `TestLicensingWiring_BootConfirmationAdvancesLastConfirmed` (seeds a licence confirmed 2 days ago, starts the app, polls `licensing_state.last_confirmed_at`) | 1.4 |
 | A recent confirmation is not repeated | U | `internal/licensing/application/worker_test.go` : `TestConfirmationWorker_SkipsWhenConfirmedWithin24h`, `TestConfirmationWorker_ConfirmsWhenOlderThan24h` | 1.3 |

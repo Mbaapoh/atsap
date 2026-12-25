@@ -58,6 +58,12 @@ func (w *ConfirmationWorker) RunOnce(ctx context.Context)
 func (w *ConfirmationWorker) Run(ctx context.Context, interval time.Duration)
 ```
 
+- As built (task 1.3), the worker depends on a narrow `ConfirmationTarget`
+  interface (`Status` + `VerifyDailyEntitlement`, satisfied by `*Service`)
+  rather than `*Service`, and takes its ticker through `WithTicker`. Both
+  are test seams; behaviour is as below. It reads `last_confirmed_at` from
+  `Status`, which comes from the verified stored row, never the display
+  columns.
 - `Run` calls `RunOnce` immediately (boot, after licence intake), then on
   a ticker (`interval` = 1 hour in main), following `OutboxWorker.Run`
   (`api/internal/postgres/outbox.go`): `select` on `ctx.Done()` and
