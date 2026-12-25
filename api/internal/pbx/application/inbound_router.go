@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -86,28 +87,19 @@ func (s *Service) resolveTrunkCall(ctx context.Context, req telephonyports.Inbou
 	in := s.inbound
 
 	var (
-		extID       shareddomain.ExtensionID
-		flowRoute   *domain.FlowRoute
-		flowVersion *domain.FlowVersion
-		flowLooked  bool
-		now         = s.now()
+		extID shareddomain.ExtensionID
+		flow  telephonyports.IVRFlow
 	)
 	number := domain.NormalizeDialled(req.Dialled)
 	err := s.pool.WithTenant(ctx, req.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		if s.flows != nil {
 			_, version, err := s.flows.FindByNumber(ctx, tx, req.TenantID, number)
 			if err == nil {
-				holiday, err := s.flows.IsHoliday(ctx, tx, req.TenantID, now.UTC().Format("2006-01-02"))
+				holidays, err := s.flows.ListHolidays(ctx, tx, req.TenantID)
 				if err != nil {
 					return err
 				}
-				route, ok := domain.RouteFlow(version.Config, now, holiday)
-				if !ok {
-					return ports.ErrNotFound
-				}
-				flowRoute, flowLooked = &route, true
-				versionCopy := version
-				flowVersion = &versionCopy
+				flow = NewIVRFlow(version.Graph, holidayCalendar(holidays), s.ivrResolver(req.TenantID))
 				return nil
 			}
 			if !errors.Is(err, ports.ErrNotFound) {
@@ -131,15 +123,11 @@ func (s *Service) resolveTrunkCall(ctx context.Context, req telephonyports.Inbou
 	if err != nil {
 		return telephonyports.InboundDecision{}, err
 	}
-	if flowLooked {
-		if flowRoute.ExtensionID == nil {
-			return notFound, nil
-		}
-		if !flowRoute.Closed && flowVersion != nil && len(flowVersion.Config.Menu) > 0 {
-			menu := s.buildIVRMenu(ctx, req.TenantID, flowVersion.Config)
-			return telephonyports.InboundDecision{IVR: menu, Direction: telephonydomain.Inbound}, nil
-		}
-		extID = *flowRoute.ExtensionID
+	if flow != nil {
+		// The active revision is pinned for the call: telephony's session
+		// steps it, and a publish or rollback meanwhile does not change it
+		// (design D3).
+		return telephonyports.InboundDecision{Flow: flow, Direction: telephonydomain.Inbound}, nil
 	}
 	return telephonyports.InboundDecision{
 		DestinationURI:         in.Addresser.ExtensionAddress(extID),
@@ -149,22 +137,42 @@ func (s *Service) resolveTrunkCall(ctx context.Context, req telephonyports.Inbou
 	}, nil
 }
 
-func (s *Service) buildIVRMenu(ctx context.Context, tenantID shareddomain.TenantID, cfg domain.FlowConfig) *telephonyports.IVRMenu {
-	menu := &telephonyports.IVRMenu{Prompt: cfg.Prompt, Timeout: time.Duration(cfg.MenuTimeoutSeconds) * time.Second}
-	for digit, extID := range cfg.Menu {
-		menu.Options = append(menu.Options, telephonyports.IVRMenuOption{
-			Digit: digit, Destination: s.ivrDestination(ctx, tenantID, extID),
+// holidayCalendar answers a revision's schedules with the tenant's
+// holidays as loaded when the call arrived, matched on the UTC date as the
+// v1 router did.
+func holidayCalendar(holidays map[string]string) domain.FlowCalendar {
+	return domain.FlowCalendar{IsHoliday: func(now time.Time) bool {
+		_, ok := holidays[now.UTC().Format("2006-01-02")]
+		return ok
+	}}
+}
+
+// errIVRDestinationNotRoutable is a flow destination kind the session
+// cannot route to yet (flow, external: task 3.2). The session ends such a
+// call ivr_unroutable rather than leaving it silent.
+var errIVRDestinationNotRoutable = errors.New("flow destination kind is not routable yet")
+
+// ivrResolver resolves a flow's route targets for the tenant at call time,
+// so an extension deleted after publish fails here rather than ringing.
+func (s *Service) ivrResolver(tenantID shareddomain.TenantID) IVRResolver {
+	return func(ctx context.Context, d domain.FlowDestination) (telephonyports.IVRResolution, error) {
+		if d.Kind != domain.FlowDestExtension {
+			return telephonyports.IVRResolution{}, fmt.Errorf("%w: %q", errIVRDestinationNotRoutable, d.Kind)
+		}
+		extID, err := shareddomain.ParseExtensionID(d.Ref)
+		if err != nil {
+			return telephonyports.IVRResolution{}, fmt.Errorf("flow destination extension %q: %w", d.Ref, err)
+		}
+		err = s.pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+			_, err := s.store.Get(ctx, tx, tenantID, extID)
+			return err
 		})
+		if err != nil {
+			return telephonyports.IVRResolution{}, fmt.Errorf("resolve flow destination extension %s: %w", extID, err)
+		}
+		dest := s.ivrDestination(ctx, tenantID, extID)
+		return telephonyports.IVRResolution{Destination: &dest}, nil
 	}
-	if cfg.NoInputExtensionID != nil {
-		d := s.ivrDestination(ctx, tenantID, *cfg.NoInputExtensionID)
-		menu.NoInput = &d
-	}
-	if cfg.InvalidExtensionID != nil {
-		d := s.ivrDestination(ctx, tenantID, *cfg.InvalidExtensionID)
-		menu.Invalid = &d
-	}
-	return menu
 }
 
 func (s *Service) ivrDestination(ctx context.Context, tenantID shareddomain.TenantID, extID shareddomain.ExtensionID) telephonyports.IVRDestination {

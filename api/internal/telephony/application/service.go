@@ -83,8 +83,9 @@ type Service struct {
 	// call ID string: the caller participant, its placement timer, and
 	// whether the destination may be originated yet.
 	ordered map[string]*orderedCall
-	// ivr tracks arriving callers in a prompt/DTMF menu, keyed by the
-	// caller channel id (D-90).
+	// ivr tracks arriving callers waiting inside a call flow (a key, a
+	// timer or a prompt), keyed by the caller channel id (D-90; D3 of
+	// pbx-ivr-flow-graph).
 	ivr map[string]*ivrSession
 }
 
@@ -404,8 +405,8 @@ func (s *Service) orderedDestination(call *domain.Call, participantID shareddoma
 // originates its leg. A destination that cannot be reached refuses the
 // caller 480 rather than leaving it ringing.
 func (s *Service) connectArrived(ctx context.Context, call *domain.Call, decision ports.InboundDecision, callerRef ports.ChannelRef, now time.Time) error {
-	if decision.IVR != nil {
-		return s.startIVR(ctx, call, *decision.IVR, callerRef, now)
+	if decision.Flow != nil {
+		return s.enterIVR(ctx, call, decision.Flow, callerRef)
 	}
 	tenantID, callID := call.TenantID, call.ID
 	destination := &domain.CallParticipant{

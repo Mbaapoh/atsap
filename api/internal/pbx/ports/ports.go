@@ -351,6 +351,9 @@ type FlowStore interface {
 	Create(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, flow domain.Flow, v domain.FlowVersion) error
 	Get(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID) (domain.Flow, domain.FlowVersion, error)
 	FindByNumber(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, number string) (domain.Flow, domain.FlowVersion, error)
+	// Revision loads a published revision by version, active or not: the
+	// revision a call in progress is pinned to (design D3).
+	Revision(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, flowID shareddomain.FlowID, version int) (domain.FlowVersion, error)
 	List(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID) ([]FlowView, error)
 	Publish(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID, config domain.FlowConfig, by shareddomain.PrincipalID, at time.Time) (int, error)
 	Rollback(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID, version int) error

@@ -326,3 +326,77 @@ func TestFlowStore_UnknownSchemaVersionIsRefusedOnRead(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "schema version 3")
 }
+
+// Scenario (pbx-core/call-flows): "A call in progress keeps the revision it
+// started on" (design D3). The session pins (flow, version); that revision
+// must still load by its id after a publish moves the flow on and after a
+// rollback moves it back, while the active revision follows activation. A
+// version that was never published, or another tenant's flow, is not found.
+func TestFlowStore_RevisionByIDSurvivesActivationChange(t *testing.T) {
+	h := newStore(t)
+	ctx := context.Background()
+	store := pbxpostgres.NewFlowStore()
+	first, second := shareddomain.NewExtensionID(), shareddomain.NewExtensionID()
+	principal := shareddomain.NewPrincipalID()
+	now := time.Now().UTC()
+	cfgV1 := pbxdomain.FlowConfig{OpenExtensionID: &first, BusinessStartMinute: 480, BusinessEndMinute: 1080}
+	cfgV2 := pbxdomain.FlowConfig{OpenExtensionID: &second, BusinessStartMinute: 480, BusinessEndMinute: 1080}
+	flow := pbxdomain.Flow{ID: shareddomain.NewFlowID(), TenantID: h.tenantA, Number: "4422", Name: "Pinned", ActiveVersion: 1, CreatedAt: now, UpdatedAt: now}
+	graphV1, err := pbxdomain.ConvertV1(cfgV1)
+	require.NoError(t, err)
+	graphV2, err := pbxdomain.ConvertV1(cfgV2)
+	require.NoError(t, err)
+
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		return store.Create(ctx, tx, h.tenantA, flow, pbxdomain.FlowVersion{FlowID: flow.ID, Version: 1, Config: cfgV1, PublishedAt: now, PublishedBy: principal})
+	}))
+
+	revision := func(tenant shareddomain.TenantID, version int) (pbxdomain.FlowVersion, error) {
+		var got pbxdomain.FlowVersion
+		err := h.pool.WithTenant(ctx, tenant, func(ctx context.Context, tx pgx.Tx) error {
+			var err error
+			got, err = store.Revision(ctx, tx, tenant, flow.ID, version)
+			return err
+		})
+		return got, err
+	}
+	active := func() pbxdomain.FlowVersion {
+		var v pbxdomain.FlowVersion
+		require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+			var err error
+			_, v, err = store.FindByNumber(ctx, tx, h.tenantA, "4422")
+			return err
+		}))
+		return v
+	}
+
+	// A call starts on v1 and pins it.
+	pinned := active()
+	require.Equal(t, 1, pinned.Version)
+
+	// Publish v2: the flow moves on, the pinned v1 still loads unchanged.
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := store.Publish(ctx, tx, h.tenantA, flow.ID, cfgV2, principal, now)
+		return err
+	}))
+	assert.Equal(t, 2, active().Version, "the next call reads the newly active revision")
+	got, err := revision(h.tenantA, 1)
+	require.NoError(t, err)
+	assert.Equal(t, 1, got.Version)
+	assert.Equal(t, graphV1, got.Graph, "the pinned v1 graph is unchanged by the publish")
+
+	// A call on v2 pins it; a rollback to v1 does not unload v2.
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		return store.Rollback(ctx, tx, h.tenantA, flow.ID, 1)
+	}))
+	assert.Equal(t, 1, active().Version)
+	got, err = revision(h.tenantA, 2)
+	require.NoError(t, err)
+	assert.Equal(t, 2, got.Version)
+	assert.Equal(t, graphV2, got.Graph, "the pinned v2 graph survives the rollback")
+
+	_, err = revision(h.tenantA, 3)
+	require.ErrorIs(t, err, ports.ErrNotFound, "a version never published is not found")
+	_, err = revision(h.tenantB, 1)
+	require.ErrorIs(t, err, ports.ErrNotFound, "another tenant's revision is not found")
+}

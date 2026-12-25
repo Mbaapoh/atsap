@@ -74,6 +74,13 @@ func (s *FlowStore) FindByNumber(ctx context.Context, tx pgx.Tx, tenantID shared
 	return s.Get(ctx, tx, tenantID, id)
 }
 
+// Revision loads one published revision by its version, whether or not it
+// is active, so a call keeps the revision it started on (design D3). A
+// version never published, or another tenant's flow, is not found.
+func (s *FlowStore) Revision(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, flowID shareddomain.FlowID, version int) (domain.FlowVersion, error) {
+	return s.version(ctx, tx, tenantID, flowID, version)
+}
+
 func (s *FlowStore) List(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID) ([]ports.FlowView, error) {
 	rows, err := tx.Query(ctx, `SELECT id FROM ivr_flows WHERE tenant_id=$1 ORDER BY number`, tenantID.String())
 	if err != nil {

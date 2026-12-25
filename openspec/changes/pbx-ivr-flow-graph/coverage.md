@@ -46,6 +46,7 @@ the existing `api/internal/telephony/application/service_test.go`
 | Open hours ring the open destination | U | `api/internal/pbx/domain/schedule_test.go` *(new)* : `TestSchedule_OpenInsideARangeOnItsLocalWeekday` (table: a single range, two ranges on one weekday, the edges start inclusive and end exclusive) | 2.1 |
 | | U | `api/internal/pbx/domain/interpreter_test.go` *(new)* : `TestStep_ScheduleNodeTakesOpenBranch` | 1.2 |
 | | U | `api/internal/telephony/application/service_test.go` : `TestCallArrived_IVRScheduleOpenStepsToOpenNode` (the session steps the interpreter over the fake ARI; replaces the D-90 path) | 1.5 |
+| | U | `api/internal/pbx/application/ivr_flow_test.go` *(new)* : `TestIVRFlow_StepsTheInterpreterInTheSessionsTerms` (pbx's `telephonyports.IVRFlow` adapter steps `domain.Step` and translates events and commands; telephony may not import pbx, HLD 04 §10.1) | 1.6 |
 | | E | `api/internal/pbx/e2e/ivr_test.go` *(new)* : `TestIVR_CarrierCallInsideHoursRingsOpenExtension` (a schedule covering every day, so it is open whenever the suite runs; carrier INVITE to the flow DID rings the open extension) | 1.5 |
 | | A | `docs/uat/ivr-menu.md` step 2 (unchanged, rerun on v2) | 6.1 |
 | Weekends are closed unless a range covers them | U | `schedule_test.go` : `TestSchedule_MondayToFridayIsClosedOnLocalSaturdayAndSunday` | 2.1 |
@@ -57,6 +58,7 @@ the existing `api/internal/telephony/application/service_test.go`
 | | C | `console/src/features/schedules/schedules.test.tsx` *(new)* : it `"sets the tenant time zone and shows schedule times in it"` | 2.4 |
 | | R | `console/e2e/schedules.rig.spec.ts` *(new)* : `"schedules: an administrator sets the tenant zone and adds a weekday schedule"` | 2.4 |
 | Closed hours and holidays use the closed destination | U | `schedule_test.go` : `TestSchedule_HolidayMatchesTheLocalDate` (a holiday on the local date at 23:30 UTC the previous UTC day is a holiday) and `TestSchedule_CrossMidnightRangeOpensIntoNextWeekday` | 2.1 |
+| | U | `calendar_test.go` *(new)* : `TestFlowCalendar_V1WindowAndHolidayAnswerLikeTheV1Router` (the production calendar answers v1 synthetic ids through `EvaluateV1Schedule`, holiday first; a non-v1 id is closed until task 2) | 1.5 |
 | | U | `interpreter_test.go` : `TestStep_ScheduleNodeTakesHolidayBranchWhenSetElseClosed` | 1.2 |
 | | I | `api/internal/pbx/postgres/flow_store_integration_test.go` : `TestFlowStore_CreatePublishRollbackHolidays` (existing; stays green on v2) | 1.4 |
 | | A | `docs/uat/ivr-menu.md` step 6 | 6.1 |
@@ -64,9 +66,11 @@ the existing `api/internal/telephony/application/service_test.go`
 | | I | `api/internal/pbx/application/flows_integration_test.go` *(new)* : `TestPublishFlow_ScheduleWithoutClosedRefusedAsDeadEndAndPreviousStaysActive` | 3.1 |
 | | U | `api/internal/pbx/domain/convert_test.go` *(new)* : `TestConvertV1_ClosedWithoutDestinationHangsUpNotSilent` (a stored v1 row with no closed destination converts to a `hangup` closed branch, so it is not a dead end and still refuses the call) | 1.3 |
 | | U | `api/internal/telephony/application/service_test.go` : `TestCallArrived_IVRClosedWithoutDestinationRefuses` (v1 row converted; the call is hung up with a reason, not left silent) | 1.5 |
+| | U | `ivr_flow_test.go` : `TestIVRFlow_ClosedWithoutDestinationHangsUpUnroutable`; `api/internal/pbx/domain/calendar_test.go` *(new)* : `TestFlowCalendar_ConvertedV1WithoutClosedHangsUpUnroutable` (D3 as built: the empty closed branch hangs up `ivr_unroutable` instead of the router refusing) | 1.5 |
 | | C | `console/src/features/flows/flows.test.tsx` : describe `"tree editor"` / it `"shows a dead-end refusal on the schedule node without a closed branch"` | 3.4 |
 | A branch that cannot be routed at call time ends the call with a reason | U | `interpreter_test.go` : `TestStep_UnroutableTargetHangsUpWithReason` (a `goto` whose extension or flow lookup fails yields `Hangup(ivr_unroutable)`) | 1.2 |
 | | U | `service_test.go` : `TestCallArrived_IVRTargetGoneAfterPublishEndsWithReason` (the extension is deleted from the fake directory after publish; the fake ARI sees a hangup with the stated reason, no silent channel) and `TestCallArrived_IVRPromptFailureTerminates` (existing; stays green) | 1.5 |
+| | U | `ivr_flow_test.go` : `TestIVRFlow_RouteFailedHangsUpUnroutable` and `TestIVRFlow_ResolveTranslatesTheTargetAtCallTime` (the target is resolved at call time, not at publish) | 1.5 |
 | | I | `api/internal/pbx/application/flows_integration_test.go` *(new)* : `TestResolveFlowDestination_InactiveFlowIsUnroutable` (a `flow` target with no active revision resolves to a refusal, not an empty route) | 3.2 |
 
 ## Requirement: A flow can play a prompt and route on a digit
@@ -126,6 +130,7 @@ the existing `api/internal/telephony/application/service_test.go`
 | A reference to another tenant's object is refused as not found | I | `flows_integration_test.go` : `TestPublishFlow_OtherTenantsFlowScheduleOrExtensionIsNotFound` (table over the three kinds, under RLS; the message names the publishing tenant's node and carries no id, name or number of the other tenant's object; byte-equal to the refusal for a nonexistent id) | 3.1 |
 | | W | `handler_test.go` : `TestNotFound_IsIdenticalForForeignAndNonexistent` (existing) gains a `PublishFlow` case | 3.3 |
 | A call in progress keeps the revision it started on | U | `service_test.go` : `TestCallArrived_IVRCallKeepsItsRevisionAcrossPublish` (publish v2 between two digits on the fake; the call finishes on v1, the next call starts on v2) and `TestCallArrived_IVRFlowHopPinsEnteredFlowRevision` | 1.5, 3.2 |
+| | U | `service_test.go` : `TestCallArrived_IVRFlowHopDoesNotAnswerTwice` (D3 as built: entering a flow through a goto emits Answer again; the session skips it on an answered channel) | 1.5 |
 | | I | `flow_store_integration_test.go` : `TestFlowStore_RevisionByIDSurvivesActivationChange` (the session's pinned revision id still loads after a publish and a rollback) | 1.5 |
 
 ## Requirement: Editing a flow in the console starts from its whole active revision
@@ -236,6 +241,14 @@ Task 1.5 keeps the D-90 guards green, unchanged in meaning:
 `TestEventLoop_ChannelDtmfReceivedRoutesToSink`; and
 `flow_store_integration_test.go`
 `TestFlowStore_VersionsKeepMenuTimeoutAndFallbacks`.
+
+As written red for 1.5: the six `service_test.go` guards are rewired
+mechanically to the new seam and keep every assertion. Each built its
+decision as `IVR: &ports.IVRMenu{...}`, which the D-90 path removal
+retires; each now builds `Flow:` a scripted `ports.IVRFlow` with the same
+prompt, timeout, options and fallbacks, resolving targets through a fake
+directory. `eventloop_test.go` and `flow_store_integration_test.go` guards
+are unchanged.
 
 Task 3.4 keeps or replaces, in the same commit and never deletes to get
 green: `flows.test.tsx` describes `"flow edit keeps the whole revision"`,

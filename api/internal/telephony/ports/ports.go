@@ -141,34 +141,94 @@ type InboundDecision struct {
 	CallerPrincipalID      *shareddomain.PrincipalID
 	DestinationExtensionID *shareddomain.ExtensionID
 	DestinationPrincipalID *shareddomain.PrincipalID
-	// IVR, when set, is executed by telephony-core before any destination
-	// is rung: answer, play the prompt, collect one DTMF digit, then route.
-	IVR *IVRMenu
+	// Flow, when set, is the call-flow revision pinned for this call
+	// (pbx-ivr-flow-graph D3): telephony-core's IVR session steps it over
+	// the engine before any destination is rung, and keeps it for the
+	// call even if the flow is republished meanwhile.
+	Flow IVRFlow
 	// BypassScreening skips capacity and compliance checks. Assigned only
 	// in pbx-core's application layer from its own emergency matcher,
 	// under the same provenance rule as InitiateCallCommand's field.
 	BypassScreening bool
 }
 
-// IVRMenu is a prompt-and-digit menu from pbx-core. Destinations are
-// platform URIs/identities, never engine internals beyond the opaque URI.
-type IVRMenu struct {
+// IVRFlow is one pinned call-flow revision as telephony-core's IVR
+// session sees it (pbx-ivr-flow-graph D3). It is owned by telephony and
+// implemented by pbx-core, which wraps its pure interpreter: Step does no
+// I/O and reads no clock; Resolve looks a route target up at call time, so
+// a target removed after publish fails there and the session ends the call
+// with a stated reason.
+type IVRFlow interface {
+	// Entry is the node the call enters the revision at.
+	Entry() string
+	// Step returns the node the call is now at and the commands the
+	// session must execute, in order.
+	Step(node string, ev IVREvent, now time.Time) (string, []IVRCommand)
+	// Resolve turns a route target into a destination to ring or a flow
+	// to enter (that flow's active revision, pinned from then on).
+	Resolve(ctx context.Context, target IVRTarget) (IVRResolution, error)
+}
+
+// IVREventKind is what happened to the caller at its current node.
+type IVREventKind int
+
+// IVR events. PlaybackFinished moves a play node on; RouteFailed reports
+// that the session could not resolve a route target at call time.
+const (
+	IVREventEntered IVREventKind = iota
+	IVREventDigit
+	IVREventTimeout
+	IVREventPlaybackFinished
+	IVREventPlaybackFailed
+	IVREventRouteFailed
+)
+
+// IVREvent is one input to IVRFlow.Step. Digit is set for IVREventDigit
+// only, exactly as pressed (0-9, * or #).
+type IVREvent struct {
+	Kind  IVREventKind
+	Digit string
+}
+
+// IVRCommandKind is what the session must do next.
+type IVRCommandKind int
+
+// IVR commands. The session cancels its pending timer before executing
+// the commands of any step, so there is no stop-timer command.
+const (
+	IVRCommandAnswer IVRCommandKind = iota
+	IVRCommandPlay
+	IVRCommandStartTimer
+	IVRCommandStopPlayback
+	IVRCommandRoute
+	IVRCommandHangup
+)
+
+// IVRCommand is one instruction to the session. Only the field matching
+// Kind is set.
+type IVRCommand struct {
+	Kind    IVRCommandKind
 	Prompt  string
 	Timeout time.Duration
-	Options []IVRMenuOption
-	// NoInput and Invalid fall back to these destinations; a nil
-	// destination ends the call with a stable reason.
-	NoInput *IVRDestination
-	Invalid *IVRDestination
+	Target  IVRTarget
+	Reason  string
 }
 
-// IVRMenuOption maps one DTMF digit to a destination.
-type IVRMenuOption struct {
-	Digit       string
-	Destination IVRDestination
+// IVRTarget is a route target, opaque to telephony-core: pbx-core's
+// destination kind and reference, handed back to IVRFlow.Resolve.
+type IVRTarget struct {
+	Kind string
+	Ref  string
 }
 
-// IVRDestination is where a menu branch sends the caller.
+// IVRResolution is a resolved route target: exactly one of a destination
+// to ring or a flow to enter.
+type IVRResolution struct {
+	Destination *IVRDestination
+	Flow        IVRFlow
+}
+
+// IVRDestination is where a resolved route target sends the caller.
 type IVRDestination struct {
 	EndpointURI string
 	ExtensionID *shareddomain.ExtensionID

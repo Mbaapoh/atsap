@@ -1,0 +1,99 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"atsap-api/internal/pbx/domain"
+	telephonyports "atsap-api/internal/telephony/ports"
+)
+
+// IVRResolver looks a flow destination up at call time: an extension
+// that still exists, or a flow's active revision to enter.
+type IVRResolver func(ctx context.Context, d domain.FlowDestination) (telephonyports.IVRResolution, error)
+
+// errNoIVRResolver is returned when a flow was built without a resolver.
+var errNoIVRResolver = errors.New("flow has no destination resolver")
+
+// ivrFlow is one pinned revision behind telephony-core's IVRFlow port
+// (design D3). Telephony may not import pbx-core (HLD 04 §10.1), so pbx
+// implements telephony's port: Step runs the pure interpreter and
+// translates its events and commands; Resolve hands the target back to
+// pbx as the destination it came from.
+type ivrFlow struct {
+	graph   domain.FlowGraph
+	cal     domain.Calendar
+	resolve IVRResolver
+}
+
+var _ telephonyports.IVRFlow = (*ivrFlow)(nil)
+
+// NewIVRFlow wraps a revision's graph, the calendar its schedules are
+// answered with and a call-time resolver as a telephony IVRFlow.
+func NewIVRFlow(graph domain.FlowGraph, cal domain.Calendar, resolve IVRResolver) telephonyports.IVRFlow {
+	return &ivrFlow{graph: graph, cal: cal, resolve: resolve}
+}
+
+// Entry is the revision's entry node.
+func (f *ivrFlow) Entry() string { return string(f.graph.Entry) }
+
+// Step runs domain.Step in the session's terms.
+func (f *ivrFlow) Step(node string, ev telephonyports.IVREvent, now time.Time) (string, []telephonyports.IVRCommand) {
+	next, cmds := domain.Step(f.graph, domain.NodeID(node), domainEvent(ev), now, f.cal)
+	out := make([]telephonyports.IVRCommand, 0, len(cmds))
+	for _, c := range cmds {
+		out = append(out, sessionCommand(c))
+	}
+	return string(next), out
+}
+
+// Resolve translates the target back to a flow destination and resolves
+// it at call time.
+func (f *ivrFlow) Resolve(ctx context.Context, t telephonyports.IVRTarget) (telephonyports.IVRResolution, error) {
+	if f.resolve == nil {
+		return telephonyports.IVRResolution{}, errNoIVRResolver
+	}
+	return f.resolve(ctx, domain.FlowDestination{Kind: domain.FlowDestinationKind(t.Kind), Ref: t.Ref})
+}
+
+func domainEvent(ev telephonyports.IVREvent) domain.Event {
+	// An event this adapter does not know steps nothing: no node kind
+	// acts on it, so the caller stays where it is.
+	kind := domain.EventKind(-1)
+	switch ev.Kind {
+	case telephonyports.IVREventEntered:
+		kind = domain.EventEntered
+	case telephonyports.IVREventDigit:
+		kind = domain.EventDigit
+	case telephonyports.IVREventTimeout:
+		kind = domain.EventTimeout
+	case telephonyports.IVREventPlaybackFinished:
+		kind = domain.EventPlaybackFinished
+	case telephonyports.IVREventPlaybackFailed:
+		kind = domain.EventPlaybackFailed
+	case telephonyports.IVREventRouteFailed:
+		kind = domain.EventRouteFailed
+	}
+	return domain.Event{Kind: kind, Digit: ev.Digit}
+}
+
+func sessionCommand(c domain.Command) telephonyports.IVRCommand {
+	switch c.Kind {
+	case domain.CommandAnswer:
+		return telephonyports.IVRCommand{Kind: telephonyports.IVRCommandAnswer}
+	case domain.CommandPlay:
+		return telephonyports.IVRCommand{Kind: telephonyports.IVRCommandPlay, Prompt: c.Prompt}
+	case domain.CommandStartTimer:
+		return telephonyports.IVRCommand{Kind: telephonyports.IVRCommandStartTimer, Timeout: time.Duration(c.Seconds) * time.Second}
+	case domain.CommandStopPlayback:
+		return telephonyports.IVRCommand{Kind: telephonyports.IVRCommandStopPlayback}
+	case domain.CommandRoute:
+		return telephonyports.IVRCommand{Kind: telephonyports.IVRCommandRoute,
+			Target: telephonyports.IVRTarget{Kind: string(c.Destination.Kind), Ref: c.Destination.Ref}}
+	case domain.CommandHangup:
+		return telephonyports.IVRCommand{Kind: telephonyports.IVRCommandHangup, Reason: c.Reason}
+	}
+	// An unknown command never leaves the caller silent.
+	return telephonyports.IVRCommand{Kind: telephonyports.IVRCommandHangup, Reason: domain.ReasonIVRUnroutable}
+}

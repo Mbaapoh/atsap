@@ -510,8 +510,7 @@ func TestInboundFlow_RoutesOpenClosedAndHoliday(t *testing.T) {
 		TenantID: h.tenant, CallID: shareddomain.NewCallID(), SourceEndpoint: source, Dialled: "4420",
 	})
 	require.NoError(t, err)
-	require.NotNil(t, decision.DestinationExtensionID)
-	assert.Equal(t, open.Extension.ID, *decision.DestinationExtensionID)
+	assert.Equal(t, open.Extension.ID, routedExtension(t, h, decision), "open hours ring the open extension")
 
 	// A published menu turns the open branch into an IVR decision; no
 	// destination is rung until a digit arrives.
@@ -526,10 +525,14 @@ func TestInboundFlow_RoutesOpenClosedAndHoliday(t *testing.T) {
 		TenantID: h.tenant, CallID: shareddomain.NewCallID(), SourceEndpoint: source, Dialled: "4420",
 	})
 	require.NoError(t, err)
-	require.NotNil(t, decision.IVR)
-	assert.Equal(t, "sound:welcome", decision.IVR.Prompt)
-	require.Len(t, decision.IVR.Options, 2)
-	require.NotNil(t, decision.IVR.NoInput)
+	require.NotNil(t, decision.Flow, "a flow is a pinned revision the session steps")
+	menu, cmds := decision.Flow.Step(decision.Flow.Entry(), telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, time.Now().UTC())
+	assert.Contains(t, cmds, telephonyports.IVRCommand{Kind: telephonyports.IVRCommandPlay, Prompt: "sound:welcome"})
+	assert.Empty(t, decision.DestinationURI, "no destination is rung until a digit arrives")
+	for digit, want := range map[string]shareddomain.ExtensionID{"1": open.Extension.ID, "2": closed.Extension.ID} {
+		assert.Equal(t, want, stepRoutesTo(t, h, decision.Flow, menu, telephonyports.IVREvent{Kind: telephonyports.IVREventDigit, Digit: digit}), "option %s", digit)
+	}
+	assert.Equal(t, closed.Extension.ID, stepRoutesTo(t, h, decision.Flow, menu, telephonyports.IVREvent{Kind: telephonyports.IVREventTimeout}), "no input takes its fallback")
 
 	today := time.Now().UTC().Format("2006-01-02")
 	require.NoError(t, h.svc.AddHoliday(h.ctx, h.tenant, today, "Holiday"))
@@ -537,8 +540,7 @@ func TestInboundFlow_RoutesOpenClosedAndHoliday(t *testing.T) {
 		TenantID: h.tenant, CallID: shareddomain.NewCallID(), SourceEndpoint: source, Dialled: "4420",
 	})
 	require.NoError(t, err)
-	require.NotNil(t, decision.DestinationExtensionID)
-	assert.Equal(t, closed.Extension.ID, *decision.DestinationExtensionID)
+	assert.Equal(t, closed.Extension.ID, routedExtension(t, h, decision), "a holiday rings the closed extension")
 
 	require.NoError(t, h.svc.DeleteHoliday(h.ctx, h.tenant, today))
 	now := time.Now().UTC()
@@ -553,7 +555,34 @@ func TestInboundFlow_RoutesOpenClosedAndHoliday(t *testing.T) {
 		TenantID: h.tenant, CallID: shareddomain.NewCallID(), SourceEndpoint: source, Dialled: "4420",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, closed.Extension.ID, *decision.DestinationExtensionID, "outside business hours uses the closed destination")
+	assert.Equal(t, closed.Extension.ID, routedExtension(t, h, decision), "outside business hours uses the closed destination")
+}
+
+// routedExtension enters a flow decision's pinned revision now and returns
+// the extension it routes to with no caller input (a schedule branch).
+func routedExtension(t *testing.T, h *inboundHarness, decision telephonyports.InboundDecision) shareddomain.ExtensionID {
+	t.Helper()
+	require.NotNil(t, decision.Flow, "a flow number is a pinned revision the session steps")
+	return stepRoutesTo(t, h, decision.Flow, decision.Flow.Entry(), telephonyports.IVREvent{Kind: telephonyports.IVREventEntered})
+}
+
+// stepRoutesTo steps the flow once and resolves the route it emits, as the
+// session does at call time.
+func stepRoutesTo(t *testing.T, h *inboundHarness, flow telephonyports.IVRFlow, node string, ev telephonyports.IVREvent) shareddomain.ExtensionID {
+	t.Helper()
+	_, cmds := flow.Step(node, ev, time.Now().UTC())
+	for _, c := range cmds {
+		if c.Kind != telephonyports.IVRCommandRoute {
+			continue
+		}
+		res, err := flow.Resolve(h.ctx, c.Target)
+		require.NoError(t, err)
+		require.NotNil(t, res.Destination)
+		require.NotNil(t, res.Destination.ExtensionID)
+		return *res.Destination.ExtensionID
+	}
+	t.Fatalf("step %v routed nowhere: %+v", ev, cmds)
+	return shareddomain.ExtensionID{}
 }
 
 func mustFlowID(t *testing.T, h *inboundHarness, number string) shareddomain.FlowID {

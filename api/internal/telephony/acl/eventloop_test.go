@@ -408,3 +408,15 @@ func TestEventLoop_ChannelDtmfReceivedRoutesToSink(t *testing.T) {
 	assert.Equal(t, "chan-ivr", sink.ivrDigits[0].channelID)
 	assert.Equal(t, "7", sink.ivrDigits[0].digit)
 }
+
+// Scenario "A digit routes the caller" (keys * and #): an ARI digit of *
+// or # reaches the IVR session as pressed, never dropped or rewritten.
+func TestEventLoop_DTMFStarAndHashReachTheSession(t *testing.T) {
+	sink := &recordingSink{}
+	loop := acl.NewEventLoop(acl.NewCorrelationRegistry(), sink, discardLogger())
+	loop.Handle(context.Background(), ari.Event{Type: "ChannelDtmfReceived", Raw: []byte(`{"channel":{"id":"chan-ivr"},"digit":"*"}`)})
+	loop.Handle(context.Background(), ari.Event{Type: "ChannelDtmfReceived", Raw: []byte(`{"channel":{"id":"chan-ivr"},"digit":"#"}`)})
+	require.Len(t, sink.ivrDigits, 2)
+	assert.Equal(t, "*", sink.ivrDigits[0].digit)
+	assert.Equal(t, "#", sink.ivrDigits[1].digit)
+}
