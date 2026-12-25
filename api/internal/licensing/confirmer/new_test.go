@@ -1,4 +1,4 @@
-package main
+package confirmer_test
 
 import (
 	"testing"
@@ -16,17 +16,17 @@ import (
 // selected by configuration and an unknown one refuses to start"
 // (design D3 of licensing-daily-confirmation).
 
-// nopStore satisfies licensingports.Store; newConfirmer only wires it
+// nopStore satisfies licensingports.Store; New only wires it
 // into the confirmer and never reads it.
 type nopStore struct{ licensingports.Store }
 
-func fixedNow() time.Time { return time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC) }
+func newFixedNow() time.Time { return time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC) }
 
 // Scenario: The local confirmer is the default.
-func TestNewConfirmer_DefaultsToLocal(t *testing.T) {
+func TestNew_DefaultsToLocal(t *testing.T) {
 	for _, name := range []string{"", "local"} {
 		t.Run("name="+name, func(t *testing.T) {
-			c, err := newConfirmer(name, nopStore{}, licensingdomain.NewKeySet(), fixedNow)
+			c, err := confirmer.New(name, nopStore{}, licensingdomain.NewKeySet(), newFixedNow)
 			require.NoError(t, err)
 			assert.IsType(t, &confirmer.Local{}, c)
 		})
@@ -34,10 +34,10 @@ func TestNewConfirmer_DefaultsToLocal(t *testing.T) {
 }
 
 // Scenario: An unknown confirmer fails startup.
-func TestNewConfirmer_UnknownNameFails(t *testing.T) {
+func TestNew_UnknownNameFails(t *testing.T) {
 	for _, name := range []string{"remote", "Local", "lcoal"} {
 		t.Run("name="+name, func(t *testing.T) {
-			c, err := newConfirmer(name, nopStore{}, licensingdomain.NewKeySet(), fixedNow)
+			c, err := confirmer.New(name, nopStore{}, licensingdomain.NewKeySet(), newFixedNow)
 			require.Error(t, err)
 			assert.Nil(t, c)
 			assert.Contains(t, err.Error(), "LICENSING_CONFIRMER")

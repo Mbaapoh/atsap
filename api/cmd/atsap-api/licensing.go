@@ -10,7 +10,6 @@ import (
 	licensingapp "atsap-api/internal/licensing/application"
 	"atsap-api/internal/licensing/confirmer"
 	licensingdomain "atsap-api/internal/licensing/domain"
-	licensingports "atsap-api/internal/licensing/ports"
 	licensingpg "atsap-api/internal/licensing/postgres"
 	corepostgres "atsap-api/internal/postgres"
 	shareddomain "atsap-api/internal/shared/domain"
@@ -100,7 +99,7 @@ func (a *licenseAdapter) MaxExtensions(ctx context.Context) (int, error) {
 // the daily confirmation consults (LICENSING_CONFIRMER, design D3).
 func newLicenseManager(ctx context.Context, pool *corepostgres.Pool, keys licensingdomain.KeySet, token, confirmerName string, logger *slog.Logger) (*licenseAdapter, error) {
 	store := licensingpg.NewStore(pool.Unwrap())
-	c, err := newConfirmer(confirmerName, store, keys, func() time.Time { return time.Now().UTC() })
+	c, err := confirmer.New(confirmerName, store, keys, func() time.Time { return time.Now().UTC() })
 	if err != nil {
 		return nil, err
 	}
@@ -125,19 +124,6 @@ func newLicenseManager(ctx context.Context, pool *corepostgres.Pool, keys licens
 		"max_extensions", e.MaxExtensions, "max_tenants", e.MaxTenants)
 
 	return &licenseAdapter{inner: svc}, nil
-}
-
-// newConfirmer selects the EntitlementConfirmer named by
-// LICENSING_CONFIRMER (licensing-daily-confirmation D3). Empty means the
-// default, "local"; anything else is refused so a typo never runs
-// without confirmation.
-func newConfirmer(name string, store licensingports.Store, keys licensingdomain.KeySet, now func() time.Time) (licensingports.EntitlementConfirmer, error) {
-	switch name {
-	case "", "local":
-		return confirmer.NewLocal(store, keys, now), nil
-	default:
-		return nil, fmt.Errorf("LICENSING_CONFIRMER %q is not supported; accepted values: local", name)
-	}
 }
 
 // startLicenceConfirmation runs the daily entitlement confirmation in
