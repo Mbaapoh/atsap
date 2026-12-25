@@ -6,12 +6,12 @@ pick up exactly here. Read this
 first, then [PROGRESS.md](PROGRESS.md). When this file and PROGRESS,
 DECISIONS or `openspec/specs/` disagree, **they** win; fix this file.
 
-> **Work in flight (2026-12-25).** Before starting anything, read
-> [`openspec/changes/pbx-ivr-flow-graph/continuation.md`](../openspec/changes/pbx-ivr-flow-graph/continuation.md):
-> it lists the uncommitted tasks (3.2 fix, 3.3 red tests), the parallel
-> worktree `../atsap-wt-guards` (tasks 5.1/5.2 on the scratch DB
-> `atsapbx_test2`), the `console-a11y-scan` change, and how to finish and
-> clean each up.
+> **2026-12-25: nothing in flight.** `pbx-ivr-flow-graph`,
+> `console-review-fixes`, `licensing-daily-confirmation` and
+> `console-a11y-scan` are archived; the IVR change's working notes (how
+> tasks were run, the rig traps met) are kept in
+> [`continuation.md`](../openspec/changes/archive/2026-12-25-pbx-ivr-flow-graph/continuation.md).
+> Next: §1 below.
 
 ---
 
