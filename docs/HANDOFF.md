@@ -13,7 +13,7 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
 |---|---|---|---|
 | −1 | **Owner decisions** in `docs/lld/OPEN-DECISIONS.md` (A1–A24: dependencies, security trade-offs, legal and scope), then the **spikes** listed there | LLDs ready (D-98, verified 2026-11-10; HLD-20 §11) | Walk the list with the owner; record answers as D-numbers |
 | 0 | **`console-review-fixes`**: Call flows republish wipes the IVR menu (data loss), dialog errors hidden behind the modal, then the missing browser/real-API specs and the Medium findings (PROGRESS R5–R7) | **Proposed; at its change end** (15/18): 6.1 gate re-run pending (needs owner consent for UDP 5070/5071), 6.2 acceptance and 6.3 docs open | `/opsx:apply console-review-fixes` from task 6.1 |
-| ✓ | **`licensing-daily-confirmation`**: `EntitlementConfirmer` port, `local` confirmer, hourly `ConfirmationWorker` (D-102) | **Done** 2026-12-25 (7/7); archive pending | `/opsx:archive licensing-daily-confirmation` |
+| ✓ | **`licensing-daily-confirmation`**: `EntitlementConfirmer` port, `local` confirmer, hourly `ConfirmationWorker` (D-102) | **Done** 2026-12-25 (7/7); archived as `2026-12-25-licensing-daily-confirmation` | — |
 | 1 | **`pbx-ivr-flow-graph`**: typed destinations, multi-level menus as a node graph, weekly schedules in an IANA time zone with a manual override, re-prompt, direct dial, and an extension delete that checks flows | **Proposed** (D-91); planning artifacts in `openspec/changes/pbx-ivr-flow-graph/` | `/opsx:apply pbx-ivr-flow-graph`, one task and one commit at a time |
 | 2 | **`pbx-queues`**: ACD queues, agents and state, hot-desk (LLD-03 §3.3) | Designed | Propose after #1; it adds the `queue` destination kind |
 | 3 | **`pbx-voicemail`**, then recording governance (LLD-03 §3.4, LLD-09) | Designed | After #2 |
@@ -77,7 +77,7 @@ media over ARI) should be scheduled before R1.0. Ask the owner when.
 
 ### 2026-12-25 — daily licence confirmation (D-102)
 
-`licensing-daily-confirmation` (7/7, archive pending). Nothing called
+`licensing-daily-confirmation` (7/7, archived 2026-12-25). Nothing called
 `VerifyDailyEntitlement` before, so every installation went Degraded seven
 days after activation. Now:
 - an `EntitlementConfirmer` port with a `local` adapter re-verifies the

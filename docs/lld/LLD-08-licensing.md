@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Bounded context** | `licensing` (Tier 0 — see [`04-bounded-contexts.md` §10](../hld/04-bounded-contexts.md#10-bounded-context-build--dependency-graph)) |
-| **Status** | **Implemented & archived** — `licensing-capacity-grace`, `license-provisioning-enforcement`; licence RPCs in `console-apis-phase-a` (living specs under `openspec/specs/licensing/`). `licensing-daily-confirmation` implemented, archive pending. Pending: the `remote` confirmer, hardware fingerprinting, 3-of-5 matching, the licensing CLI |
+| **Status** | **Implemented & archived** — `licensing-capacity-grace`, `license-provisioning-enforcement`; licence RPCs in `console-apis-phase-a` (living specs under `openspec/specs/licensing/`). `licensing-daily-confirmation` implemented, archived 2026-12-25. Pending: the `remote` confirmer, hardware fingerprinting, 3-of-5 matching, the licensing CLI |
 | **Traces to** | BRD FBR-R1-08/FBR-R1-12/§10; PRD EPIC-06 (US-06.1–06.7, AC-06.1–06.10), PRD §11.2 (licence states), INV-01/INV-03; HLD [04-bounded-contexts.md](../hld/04-bounded-contexts.md) §4, [03-domain-model.md](../hld/03-domain-model.md) §5, [11-decisions.md](../hld/11-decisions.md) (T-1–T-3); DECISIONS D-11–D-14, D-24 |
 | **Why a separate LLD** | Split out of LLD-02 on 2026-09-08 — see Document history |
 
@@ -427,7 +427,7 @@ file as the design source.
 | `licensing-capacity-grace` | `VerifyToken` and the trusted key set, `ApplyLicenseKey` as a domain operation, `ATSAPBX_LICENSE_TOKEN` intake, signed-payload storage with load-time re-verification, atomic counter with burst, 7-day grace tracker, `licensing_state` migration, and the `stub_license.go` cutover | First |
 | `licensing-apply-key` | The `ApplyLicenseKey`/`GetLicenseStatus` **RPCs** and CLI, hardware fingerprint collection and 3-of-5 matching, console licence screen | After: gives the token a portal, an operator interface and machine binding. *(The RPCs landed in `console-apis-phase-a`.)* |
 | `licensing-status-conditions` | §6.1: condition, tier and capacity level on `GetLicenseStatus` | **Archived** 2026-10-12, before `console-foundation` task 2.3 |
-| `licensing-daily-confirmation` | `EntitlementConfirmer` port, `local` adapter, `LICENSING_CONFIRMER` config, confirm-before-touch in `VerifyDailyEntitlement`, `ConfirmationWorker` (D-102) | **Implemented**, archive pending |
+| `licensing-daily-confirmation` | `EntitlementConfirmer` port, `local` adapter, `LICENSING_CONFIRMER` config, confirm-before-touch in `VerifyDailyEntitlement`, `ConfirmationWorker` (D-102) | **Implemented**, archived 2026-12-25 |
 | `licensing-remote-confirmer` | `remote` adapter: an HTTP client to the vendor entitlement service (D-14) behind the same port | Not proposed; after `licensing-daily-confirmation` |
 
 **Re-sliced 2026-09-09.** Token intake moved into the first change

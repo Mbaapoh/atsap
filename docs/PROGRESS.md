@@ -229,7 +229,7 @@ that link.
 
 | Change | State | Tasks |
 |---|---|---|
-| `licensing-daily-confirmation` | Done 2026-12-25 (D-102): U I W E, lint, race (§6 container), live worker proof on the rig; archive pending | 7/7 |
+| `licensing-daily-confirmation` | Done 2026-12-25 (D-102): U I W E, lint, race (§6 container), live worker proof on the rig; archived 2026-12-25 | 7/7 |
 | `console-review-fixes` | At change end: 6.1 gate re-run pending; 6.2 acceptance and 6.3 docs open | 15/18 |
 | `pbx-ivr-flow-graph` | Proposed 2026-11-07 (D-91); not started | 0/19 |
 
