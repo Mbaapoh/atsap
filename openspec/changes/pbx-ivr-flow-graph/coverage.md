@@ -52,7 +52,7 @@ the existing `api/internal/telephony/application/service_test.go`
 | | A | `docs/uat/ivr-menu.md` step 2 (unchanged, rerun on v2) | 6.1 |
 | Weekends are closed unless a range covers them | U | `schedule_test.go` : `TestSchedule_MondayToFridayIsClosedOnLocalSaturdayAndSunday` | 2.1 |
 | | I | `api/internal/pbx/postgres/schedule_store_integration_test.go` *(new)* : `TestScheduleStore_WeekdayRangesRoundTrip` (ranges JSONB, per weekday, read back equal) | 2.2 |
-| | E | `api/internal/pbx/e2e/ivr_test.go` *(new)* : `TestIVR_CallOnAnUncoveredWeekdayTakesClosedBranch` (the schedule's ranges cover every local weekday except today's, so the test is clock-independent; slice gate 2.4) | 2.4 |
+| | E | `api/internal/pbx/e2e/ivr_test.go` *(new)* : `TestIVR_CallOnAnUncoveredWeekdayTakesClosedBranch` (the schedule's ranges cover every local weekday except today's, so the test is clock-independent; slice gate 2.4) | 2.5 |
 | The time zone decides the local time | U | `schedule_test.go` : `TestSchedule_TimeZoneDecidesLocalTime` (`Africa/Douala` 08:00–17:00, 07:30 UTC is open; plus DST rows on `Europe/Paris` for the spring gap and autumn overlap, and a range in a zone across the UTC date line) | 2.1 |
 | | I | `api/internal/pbx/application/schedules_integration_test.go` *(new)* : `TestSchedules_DefaultZoneIsTheTenantZone` (`tenants.time_zone` default `UTC`; a schedule without a zone inherits it) | 2.2 |
 | | W | `api/internal/pbx/rpc/handler_test.go` : `TestSchedules_Wire` (zone round-trips; an invalid IANA name is `InvalidArgument`) | 2.3 |
