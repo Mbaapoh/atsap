@@ -1,0 +1,183 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+import { routes } from "../../app/routes";
+import { server } from "../../test/msw";
+import { renderApp } from "../../test/session";
+
+// The tree editor's less travelled paths (pbx-ivr-flow-graph task 3.4):
+// a play step, linking to another step, removing an option, references
+// the tenant no longer lists, and refusals the editor cannot place on a
+// node. flows.test.tsx holds the contract; this file the edges.
+
+const BASE = "http://localhost:3000/atsapbx.v1.PbxService/";
+
+type Graph = { entry: string; nodes: Record<string, Record<string, unknown>> };
+type Sent = { number?: string; name?: string; graph?: Graph; config?: unknown };
+
+function setup(graph?: Graph, publish?: () => Response) {
+  const created: Sent[] = [];
+  const published: Sent[] = [];
+  server.use(
+    http.post(BASE + "ListFlows", () => HttpResponse.json({ flows: graph ? [{ flowId: "f1", number: "4420", name: "Main line", activeVersion: 1, graph }] : [] })),
+    http.post(BASE + "ListExtensions", () => HttpResponse.json({ extensions: [{ extensionId: "x1", number: "1001", displayName: "A", authUsername: "a", deviceType: "DEVICE_TYPE_SIP" }] })),
+    http.post(BASE + "ListHolidays", () => HttpResponse.json({ holidays: [] })),
+    http.post(BASE + "ListSchedules", () => HttpResponse.json({ schedules: [{ scheduleId: "s1", name: "Office hours", timeZone: "UTC", ranges: [], override: "SCHEDULE_OVERRIDE_NONE" }] })),
+    http.post(BASE + "CreateFlow", async ({ request }) => {
+      created.push((await request.json()) as Sent);
+      return HttpResponse.json({ flow: { flowId: "f9", number: "1", name: "x", activeVersion: 1 } });
+    }),
+    http.post(BASE + "PublishFlow", async ({ request }) => {
+      published.push((await request.json()) as Sent);
+      return publish ? publish() : HttpResponse.json({ flow: {} });
+    }),
+  );
+  renderApp(routes, "/flows");
+  return { user: userEvent.setup(), created, published };
+}
+
+const stepNamed = (scope: HTMLElement, id: string) => within(scope).getByRole("group", { name: new RegExp(`^Step ${id}\\b`) });
+const then = (scope: HTMLElement, name: string) => within(within(scope).getByRole("group", { name })).getByLabelText("Then");
+
+async function openAdd(user: ReturnType<typeof userEvent.setup>) {
+  await waitFor(() => expect(screen.getByRole("button", { name: "Add flow" })).toBeEnabled());
+  await user.click(screen.getByRole("button", { name: "Add flow" }));
+  return screen.getByRole("dialog", { name: "Add a call flow" });
+}
+
+async function openPublish(user: ReturnType<typeof userEvent.setup>) {
+  const row = await screen.findByRole("row", { name: /4420/ });
+  await waitFor(() => expect(within(row).getByRole("button", { name: "Publish…" })).toBeEnabled());
+  await user.click(within(row).getByRole("button", { name: "Publish…" }));
+  return screen.getByRole("dialog", { name: "Publish Main line" });
+}
+
+describe("tree editor edges", () => {
+  it("asks for the start before anything is sent", async () => {
+    const { user, created } = setup();
+    const dialogEl = await openAdd(user);
+    await user.click(within(dialogEl).getByRole("button", { name: "Create flow" }));
+    const start = then(dialogEl, "Start");
+    expect(start).toHaveFocus();
+    expect(start).toHaveAccessibleDescription("Start: choose where the call goes.");
+    expect(created).toHaveLength(0);
+  });
+
+  it("builds a play step, links an option to another step and removes an option", async () => {
+    const { user, created } = setup();
+    const dialogEl = await openAdd(user);
+    await user.type(within(dialogEl).getByLabelText("DID number"), "4425");
+    await user.type(within(dialogEl).getByLabelText("Name"), "Play line");
+    await user.selectOptions(then(dialogEl, "Start"), "Menu");
+    const menu = stepNamed(dialogEl, "menu-1");
+    await user.type(within(menu).getByLabelText("Prompt"), "sound:menu");
+    await user.click(within(menu).getByLabelText("Direct dial"));
+    await user.click(within(menu).getByRole("button", { name: "Add option" }));
+    await user.click(within(menu).getByRole("button", { name: "Add option" }));
+    await user.click(within(menu).getByRole("button", { name: "Remove option 2" }));
+    const one = within(menu).getByRole("group", { name: "Option 1" });
+    await user.type(within(one).getByLabelText("Key"), "9");
+    await user.selectOptions(within(one).getByLabelText("Then"), "Play a prompt");
+    const play = stepNamed(dialogEl, "play-1");
+    await user.type(within(play).getByLabelText("Prompt"), "sound:bye");
+    // The play goes back to the menu: Another step, then pick it.
+    await user.selectOptions(then(play, "After the prompt"), "Another step");
+    const after = within(play).getByRole("group", { name: "After the prompt" });
+    expect(within(after).getByLabelText("Step")).toHaveValue("menu-1");
+    await user.selectOptions(within(after).getByLabelText("Step"), "Step menu-1");
+    await user.selectOptions(then(menu, "When the key is not valid"), "Schedule");
+    const hours = stepNamed(dialogEl, "hours-1");
+    await user.selectOptions(within(hours).getByLabelText("Schedule"), "Office hours");
+    await user.selectOptions(then(hours, "When open"), "Hang up");
+    await user.selectOptions(then(hours, "When closed"), "Hang up");
+    await user.click(within(dialogEl).getByRole("button", { name: "Create flow" }));
+
+    await waitFor(() => expect(created).toHaveLength(1));
+    const g = created[0]!.graph!;
+    expect(created[0]).not.toHaveProperty("config");
+    expect(g.entry).toBe("menu-1");
+    expect(g.nodes["menu-1"]).toEqual({ menu: { prompt: "sound:menu", timeoutSeconds: 5, directDial: true, options: { "9": "play-1" }, invalid: "hours-1" } });
+    expect(g.nodes["play-1"]).toEqual({ play: { prompt: "sound:bye", next: "menu-1" } });
+    expect(g.nodes["hours-1"]).toMatchObject({ schedule: { scheduleId: "s1" } });
+  });
+
+  it("keeps focus on a row when options are added and removed", async () => {
+    const { user } = setup();
+    const dialogEl = await openAdd(user);
+    await user.selectOptions(then(dialogEl, "Start"), "Menu");
+    const menu = stepNamed(dialogEl, "menu-1");
+    const add = within(menu).getByRole("button", { name: "Add option" });
+    const key = (n: number) => within(within(menu).getByRole("group", { name: `Option ${n}` })).getByLabelText("Key");
+    await user.click(add);
+    expect(key(1)).toHaveFocus();
+    await user.click(add);
+    expect(key(2)).toHaveFocus();
+    await user.click(add);
+    // Removing a middle row lands on the row that took its place...
+    await user.click(within(menu).getByRole("button", { name: "Remove option 2" }));
+    expect(key(2)).toHaveFocus();
+    // ...the last row on the one before it...
+    await user.click(within(menu).getByRole("button", { name: "Remove option 2" }));
+    expect(key(1)).toHaveFocus();
+    // ...and the only row on Add option.
+    await user.click(within(menu).getByRole("button", { name: "Remove option 1" }));
+    expect(add).toHaveFocus();
+  });
+
+  it("links a server refusal on a node to its field until the field changes", async () => {
+    const graph: Graph = { entry: "t", nodes: { t: { goto: { destination: { kind: "flow", ref: "f2" } } } } };
+    const { user } = setup(graph, () => HttpResponse.json({ code: "invalid_argument", message: 'invalid input: node "t": flow has no active revision' }, { status: 400 }));
+    const dialogEl = await openPublish(user);
+    await user.click(within(dialogEl).getByRole("button", { name: "Publish version" }));
+    const field = within(dialogEl).getByLabelText("Call flow");
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveAccessibleDescription("Start: what it points to no longer exists; choose another.");
+    await user.selectOptions(field, "");
+    expect(field).not.toHaveAttribute("aria-invalid");
+    expect(field).not.toHaveAttribute("aria-describedby");
+    expect(within(dialogEl).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows a flow and a schedule the tenant no longer lists by their id", async () => {
+    const { user } = setup({
+      entry: "h",
+      nodes: {
+        h: { schedule: { scheduleId: "s-gone", open: "f", closed: "f" } },
+        f: { goto: { destination: { kind: "flow", ref: "f-gone" } } },
+      },
+    });
+    const dialogEl = await openPublish(user);
+    expect(within(stepNamed(dialogEl, "h")).getByLabelText("Schedule")).toHaveDisplayValue("s-gone (no longer listed)");
+    const open = within(stepNamed(dialogEl, "h")).getByRole("group", { name: "When open" });
+    expect(within(open).getByLabelText("Call flow")).toHaveDisplayValue("f-gone (no longer listed)");
+  });
+
+  it("names a refusal it cannot place, and reads the server's reasons", async () => {
+    let answer = { code: "invalid_argument", message: 'invalid input: node "ghost": unknown' };
+    const graph: Graph = { entry: "t", nodes: { t: { goto: { destination: { kind: "flow", ref: "f2" } } } } };
+    const { user, published } = setup(graph, () => HttpResponse.json(answer, { status: 400 }));
+    const dialogEl = await openPublish(user);
+    const publish = within(dialogEl).getByRole("button", { name: "Publish version" });
+
+    await user.click(publish);
+    const alert = await within(dialogEl).findByRole("alert");
+    expect(alert).toHaveTextContent("Some details are not valid. Check them and try again.");
+    await waitFor(() => expect(alert).toHaveFocus());
+
+    answer = { code: "invalid_argument", message: 'invalid input: node "t": flow has no active revision' };
+    await user.click(publish);
+    expect(await within(dialogEl).findByText("Start: what it points to no longer exists; choose another.")).toBeInTheDocument();
+    expect(within(dialogEl).getByLabelText("Call flow")).toHaveFocus();
+
+    answer = { code: "invalid_argument", message: 'invalid input: node "t": something new' };
+    await user.click(publish);
+    expect(await within(dialogEl).findByText("Start: this step was refused; check its fields.")).toBeInTheDocument();
+
+    answer = { code: "failed_precondition", message: 'node "t": busy' };
+    await user.click(publish);
+    expect(await within(dialogEl).findByText("This cannot be done in the current state. Reload and try again.")).toBeInTheDocument();
+    expect(published).toHaveLength(4);
+  });
+});

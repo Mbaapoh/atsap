@@ -1,12 +1,15 @@
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Locator } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { FIXTURE_PASSWORD, rigAvailable, seedUser, signIn, type RigUser } from "./support/rig";
 
-// console-review-fixes slice 1 (R5) against the real API on the rig:
-// pbx-core/call-flows "Republishing without edits keeps the menu" and
-// "A refused publish is visible in the dialog". The flow and its two
-// extensions are made through the API; the republish and the refusal go
-// through the console; ListFlowVersions is the evidence.
+// console-review-fixes slice 1 (R5) against the real API on the rig,
+// moved to the graph at pbx-ivr-flow-graph task 3.4: pbx-core/call-flows
+// "Republishing without edits keeps the menu", "Republishing a multi-level
+// flow keeps every level" and "A refused publish is visible in the
+// dialog". Fixtures are made through the API; the edits, republishes and
+// refusals go through the console's tree editor; ListFlowVersions is the
+// evidence. The UI contract is stated at the top of
+// src/features/flows/flows.test.tsx.
 
 let rig = false;
 test.beforeAll(async () => {
@@ -24,6 +27,51 @@ test.afterEach(async () => {
   user?.cleanup();
   user = undefined;
 });
+
+type Graph = { entry: string; nodes: Record<string, Record<string, unknown>> };
+
+const step = (scope: Locator, id: string) => scope.getByRole("group", { name: new RegExp(`^Step ${id}\\b`) });
+const steps = (scope: Locator) => scope.getByRole("group", { name: /^Step / });
+const branch = (scope: Locator, name: string) => scope.getByRole("group", { name, exact: true });
+const options = (stepLoc: Locator) => stepLoc.getByRole("group", { name: /^Option \d+$/ });
+
+// option finds a menu step's option row by its Key input's value.
+async function option(stepLoc: Locator, key: string): Promise<Locator> {
+  const rows = options(stepLoc);
+  const n = await rows.count();
+  for (let i = 0; i < n; i++) {
+    if ((await rows.nth(i).getByLabel("Key", { exact: true }).inputValue()) === key) return rows.nth(i);
+  }
+  throw new Error(`no option with key ${key}`);
+}
+
+async function addOption(stepLoc: Locator, key: string, then: string): Promise<Locator> {
+  const before = await options(stepLoc).count();
+  await stepLoc.getByRole("button", { name: "Add option" }).click();
+  const added = options(stepLoc).nth(before);
+  await added.getByLabel("Key", { exact: true }).fill(key);
+  await added.getByLabel("Then", { exact: true }).selectOption({ label: then });
+  return added;
+}
+
+// shapeOf reads a graph from its entry without node ids, so a graph the
+// editor built is compared by shape.
+function shapeOf(g: Graph, id = g.entry, depth = 0): unknown {
+  if (depth > 12) return `loop:${id}`;
+  const n = g.nodes[id];
+  if (!n) return `missing:${id}`;
+  const r = (to: unknown) => (typeof to === "string" && to !== "" ? shapeOf(g, to, depth + 1) : undefined);
+  if (n.menu) {
+    const m = n.menu as Record<string, unknown>;
+    return { menu: m.prompt, options: Object.fromEntries(Object.entries((m.options ?? {}) as Record<string, string>).map(([k, to]) => [k, r(to)])) };
+  }
+  if (n.hangup) return "hang up";
+  if (n.goto) {
+    const d = (n.goto as { destination: { kind: string; ref?: string } }).destination;
+    return d.kind === "hangup" ? "hang up" : { [d.kind]: d.ref };
+  }
+  return Object.keys(n)[0];
+}
 
 interface FlowConfigWire {
   openExtensionId?: string;
@@ -82,7 +130,7 @@ async function menuFlow(request: APIRequestContext, u: RigUser) {
   const versions = async () => {
     const res = await call("ListFlowVersions", { flowId });
     expect(res.status()).toBe(200);
-    return (((await res.json()) as { versions?: { version: number; config?: FlowConfigWire }[] }).versions ?? []).toSorted((x, y) => x.version - y.version);
+    return (((await res.json()) as { versions?: { version: number; config?: FlowConfigWire; graph?: Graph }[] }).versions ?? []).toSorted((x, y) => x.version - y.version);
   };
   return { did, name, config, extensions: [a, b] as const, versions };
 }
@@ -96,50 +144,135 @@ test("call flows: a flow with a menu republished unchanged has the same menu in 
   await page.goto("/flows");
   const row = page.getByRole("table", { name: "Call flows of this tenant" }).getByRole("row", { name: new RegExp(flow.did) });
   await expect(row).toContainText("v1");
-  // The extension directory has loaded, so the menu shows as numbers.
-  await expect(row).toContainText(a.number);
+  await expect(row.getByRole("button", { name: "Publish…" })).toBeEnabled();
   await row.getByRole("button", { name: "Publish…" }).click();
   const dialog = page.getByRole("dialog", { name: `Publish ${flow.name}` });
-  await expect(dialog.getByLabel("Menu (digit=extension, comma-separated)")).toHaveValue(`1=${a.number}, 2=${b.number}`);
+  // The v1-written revision opens as the tree it converts to (design D5).
+  const menu = step(dialog, "menu");
+  await expect(menu.getByLabel("Prompt", { exact: true })).toHaveValue("sound:demo-congrats");
+  await expect((await option(menu, "1")).getByLabel("Extension", { exact: true })).toHaveValue(a.number);
+  await expect((await option(menu, "2")).getByLabel("Extension", { exact: true })).toHaveValue(b.number);
+  const sent = page.waitForRequest("**/atsapbx.v1.PbxService/PublishFlow");
   await dialog.getByRole("button", { name: "Publish version" }).click();
   await expect(dialog).toBeHidden();
   await expect(row).toContainText("v2");
+  // The console sends the graph and never the deprecated config.
+  expect((await sent).postDataJSON()).not.toHaveProperty("config");
 
   const versions = await flow.versions();
   expect(versions.map((v) => v.version)).toEqual([1, 2]);
   expect(versions[0]!.config).toEqual(flow.config);
-  expect(versions[1]!.config).toEqual(versions[0]!.config);
+  expect(versions[0]!.graph).toBeDefined();
+  // A v1-written revision republished unchanged equals its converted graph.
+  expect(versions[1]!.graph).toEqual(versions[0]!.graph);
+  expect(versions[1]!.config).toBeUndefined();
 });
 
 test("call flows: the server's refusal of a menu without a prompt shows in the dialog", async ({ page, request }) => {
   user = seedUser(["Acme"]);
   const flow = await menuFlow(request, user);
-  const [a, b] = flow.extensions;
+  const [, b] = flow.extensions;
 
   await signIn(page, user.email);
   await page.goto("/flows");
   const row = page.getByRole("table", { name: "Call flows of this tenant" }).getByRole("row", { name: new RegExp(flow.did) });
-  await expect(row).toContainText(a.number);
+  await expect(row.getByRole("button", { name: "Publish…" })).toBeEnabled();
   await row.getByRole("button", { name: "Publish…" }).click();
   const dialog = page.getByRole("dialog", { name: `Publish ${flow.name}` });
-  const menu = dialog.getByLabel("Menu (digit=extension, comma-separated)");
-  await expect(menu).toHaveValue(`1=${a.number}, 2=${b.number}`);
+  const menu = step(dialog, "menu");
+  const prompt = menu.getByLabel("Prompt", { exact: true });
+  await expect(prompt).toHaveValue("sound:demo-congrats");
   // The console does not check the prompt, so the request reaches the API
-  // and the refusal is the server's.
-  await dialog.getByLabel("Prompt").fill("");
+  // and the refusal is the server's, naming the node.
+  await prompt.fill("");
   const refused = page.waitForResponse("**/atsapbx.v1.PbxService/PublishFlow");
   await dialog.getByRole("button", { name: "Publish version" }).click();
   expect((await refused).status()).toBe(400);
 
   const alert = dialog.getByRole("alert");
-  await expect(alert).toContainText("Some details are not valid. Check them and try again.");
-  await expect(alert).toBeFocused();
+  await expect(alert).toContainText("Step menu");
+  await expect(alert).not.toContainText("invalid input");
+  await expect(prompt).toBeFocused();
+  await expect(prompt).toHaveAttribute("aria-invalid", "true");
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel("Prompt")).toHaveValue("");
-  await expect(menu).toHaveValue(`1=${a.number}, 2=${b.number}`);
+  await expect(prompt).toHaveValue("");
+  await expect((await option(menu, "2")).getByLabel("Extension", { exact: true })).toHaveValue(b.number);
 
   // Nothing was published.
   expect((await flow.versions()).map((v) => v.version)).toEqual([1]);
+});
+
+// pbx-ivr-flow-graph 3.4, "Republishing a multi-level flow keeps every
+// level" (R): a two-level flow built in the tree editor (a menu whose *
+// option enters a second menu with a flow destination and a # hang-up)
+// reads back as that graph, and republished unchanged its v2 equals v1.
+test("call flows: a two-level flow published in the tree editor reads back the same graph", async ({ page, request }) => {
+  user = seedUser(["Acme"]);
+  const seeded = await menuFlow(request, user);
+  const [a] = seeded.extensions;
+  const tenantId = user.tenants[0]!.id;
+  const signedIn = await request.post("/atsapbx.v1.AuthService/SignIn", { data: { email: user.email, password: FIXTURE_PASSWORD } });
+  const token = ((await signedIn.json()) as { access: { token: string } }).access.token;
+  const call = (rpc: string, data: Record<string, unknown>) =>
+    request.post(`/atsapbx.v1.PbxService/${rpc}`, { data: { tenantId, ...data }, headers: { Authorization: `Bearer ${token}` } });
+  const seededTeardown = teardown;
+  let builtId = "";
+  teardown = async () => {
+    if (builtId) await call("DeleteFlow", { flowId: builtId });
+    await seededTeardown?.();
+  };
+  const seededId = ((await (await call("ListFlows", {})).json()) as { flows: { flowId: string; number: string }[] }).flows.find((f) => f.number === seeded.did)!.flowId;
+
+  await signIn(page, user.email);
+  await page.goto("/flows");
+  await expect(page.getByRole("button", { name: "Add flow" })).toBeEnabled();
+  await page.getByRole("button", { name: "Add flow" }).click();
+  const add = page.getByRole("dialog", { name: "Add a call flow" });
+  const did = `8${String(Date.now()).slice(-9)}`;
+  const name = `Two level ${did.slice(-4)}`;
+  await add.getByLabel("DID number").fill(did);
+  await add.getByLabel("Name").fill(name);
+  await branch(add, "Start").getByLabel("Then", { exact: true }).selectOption({ label: "Menu" });
+  const main = steps(add).nth(0);
+  await main.getByLabel("Prompt", { exact: true }).fill("sound:demo-congrats");
+  await (await addOption(main, "1", "Extension")).getByLabel("Extension", { exact: true }).fill(a.number);
+  await addOption(main, "*", "Menu");
+  const sub = steps(add).nth(1);
+  await sub.getByLabel("Prompt", { exact: true }).fill("sound:demo-thanks");
+  await (await addOption(sub, "1", "Another call flow")).getByLabel("Call flow", { exact: true }).selectOption({ label: seeded.name });
+  await addOption(sub, "#", "Hang up");
+  const created = page.waitForResponse("**/atsapbx.v1.PbxService/CreateFlow");
+  await add.getByRole("button", { name: "Create flow" }).click();
+  const createdRes = await created;
+  expect(createdRes.status(), await createdRes.text()).toBe(200);
+  builtId = ((await createdRes.json()) as { flow: { flowId: string } }).flow.flowId;
+  await expect(add).toBeHidden();
+
+  const versions = async () => {
+    const res = await call("ListFlowVersions", { flowId: builtId });
+    expect(res.status()).toBe(200);
+    return (((await res.json()) as { versions?: { version: number; graph?: Graph; config?: unknown }[] }).versions ?? []).toSorted((x, y) => x.version - y.version);
+  };
+  const [v1] = await versions();
+  expect(v1!.config).toBeUndefined();
+  expect(shapeOf(v1!.graph!)).toEqual({
+    menu: "sound:demo-congrats",
+    options: {
+      "1": { extension: a.id },
+      "*": { menu: "sound:demo-thanks", options: { "1": { flow: seededId }, "#": "hang up" } },
+    },
+  });
+
+  // Republished unchanged from the tree editor, v2 equals v1.
+  const row = page.getByRole("table", { name: "Call flows of this tenant" }).getByRole("row", { name: new RegExp(did) });
+  await row.getByRole("button", { name: "Publish…" }).click();
+  const publish = page.getByRole("dialog", { name: `Publish ${name}` });
+  await publish.getByRole("button", { name: "Publish version" }).click();
+  await expect(publish).toBeHidden();
+  await expect(row).toContainText("v2");
+  const all = await versions();
+  expect(all.map((v) => v.version)).toEqual([1, 2]);
+  expect(all[1]!.graph).toEqual(all[0]!.graph);
 });
 
 // console-review-fixes slice 2 gate (R6): pbx-core/call-flows "Call flows

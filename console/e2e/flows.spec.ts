@@ -1,143 +1,335 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { mockSession } from "./support/session";
 
-// console-review-fixes slice 1 (R5), the browser tier on mocked transport:
-// pbx-core/call-flows "Republishing without edits keeps the menu" and
-// "A refused publish is visible in the dialog". flows.rig.spec.ts proves
-// the same against the real API.
+// The Call flows tree editor on mocked transport (pbx-ivr-flow-graph task
+// 3.4; console-review-fixes slices 1 and 2 rewritten for the graph). The
+// console reads and publishes `graph` and never sends `config`; every
+// PublishFlow and CreateFlow body is intercepted and asserted.
+// flows.rig.spec.ts proves the same against the real API. The UI contract
+// (steps are groups named "Step <id>", branches are groups with a "Then"
+// picker, options are groups "Option <n>" with a "Key") is stated at the
+// top of src/features/flows/flows.test.tsx.
 
 const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
+
+type Graph = { entry: string; nodes: Record<string, Record<string, unknown>> };
 
 interface FlowWire {
   flowId: string;
   number: string;
   name: string;
   activeVersion: number;
-  config: Record<string, unknown>;
+  graph?: Graph;
 }
 
-// mockFlows answers the Call flows page's reads: two extensions, no
-// holidays, and whatever flows the test holds (a create adds one).
-async function mockFlows(page: Page, flows: FlowWire[]): Promise<void> {
+const goto = (kind: string, ref?: string) => ({ goto: { destination: ref === undefined ? { kind } : { kind, ref } } });
+
+const menuGraph: Graph = {
+  entry: "main",
+  nodes: {
+    main: { menu: { prompt: "sound:demo-congrats", timeoutSeconds: 7, retries: 2, options: { "1": "a", "2": "b" }, noInput: "b", invalid: "a" } },
+    a: goto("extension", "x1"),
+    b: goto("extension", "x2"),
+  },
+};
+
+// twoLevel: schedule → menu with *, # and direct dial → second menu with a
+// flow and an external destination; a play, a hangup, shared targets.
+const twoLevel: Graph = {
+  entry: "hours",
+  nodes: {
+    hours: { schedule: { scheduleId: "s1", open: "main", closed: "closed", holiday: "closed" } },
+    main: { menu: { prompt: "sound:demo-congrats", timeoutSeconds: 7, retries: 2, directDial: true, options: { "1": "sales", "*": "sub", "#": "bye" }, noInput: "bye", invalid: "sorry" } },
+    sub: { menu: { prompt: "sound:demo-thanks", timeoutSeconds: 5, retries: 1, options: { "1": "other-flow", "2": "out" } } },
+    sorry: { play: { prompt: "sound:demo-nogo", next: "bye" } },
+    bye: { hangup: { reason: "caller_done" } },
+    sales: goto("extension", "x1"),
+    "other-flow": goto("flow", "f2"),
+    out: goto("external", "+447700900123"),
+    closed: goto("hangup"),
+  },
+};
+
+const mainLine = (graph: Graph = twoLevel): FlowWire => ({ flowId: "f1", number: "4420", name: "Main line", activeVersion: 1, graph });
+const nightLine: FlowWire = { flowId: "f2", number: "4430", name: "Night line", activeVersion: 1, graph: { entry: "bye", nodes: { bye: { hangup: { reason: "caller_done" } } } } };
+
+type Sent = { flowId?: string; number?: string; name?: string; graph?: Graph; config?: unknown };
+
+// mockFlows answers the Call flows page's reads: two extensions, one
+// schedule, no holidays, and whatever flows the test holds. Create and
+// publish are recorded and, unless refused, change the held flows.
+async function mockFlows(page: Page, flows: FlowWire[], refuse: { publish?: unknown; create?: unknown } = {}) {
   await mockSession(page, ["TENANT_ADMIN"]);
   const ext = (extensionId: string, number: string) => ({ extensionId, number, displayName: `Desk ${number}`, authUsername: `e_${extensionId}`, deviceType: "DEVICE_TYPE_SIP" });
   await page.route("**/atsapbx.v1.PbxService/ListExtensions", (r) => r.fulfill(json({ extensions: [ext("x1", "1001"), ext("x2", "1002")] })));
   await page.route("**/atsapbx.v1.PbxService/ListHolidays", (r) => r.fulfill(json({ holidays: [] })));
+  await page.route("**/atsapbx.v1.PbxService/ListSchedules", (r) => r.fulfill(json({ schedules: [{
+    scheduleId: "s1", name: "Office hours", timeZone: "Africa/Douala",
+    ranges: [1, 2, 3, 4, 5].map((weekday) => ({ weekday, startMinute: 480, endMinute: 1020 })), override: "SCHEDULE_OVERRIDE_NONE",
+  }] })));
   await page.route("**/atsapbx.v1.PbxService/ListFlows", (r) => r.fulfill(json({ flows })));
-}
-
-const menuFlow: FlowWire = {
-  flowId: "f1",
-  number: "4420",
-  name: "Main line",
-  activeVersion: 1,
-  config: {
-    openExtensionId: "x1",
-    closedExtensionId: "x2",
-    businessStartMinute: 540,
-    businessEndMinute: 1020,
-    prompt: "sound:demo-congrats",
-    menu: { "1": "x1", "2": "x2" },
-    menuTimeoutSeconds: 7,
-    noInputExtensionId: "x2",
-    invalidExtensionId: "x1",
-  },
-};
-
-test("call flows: create a flow, then publish it unchanged and keep its menu", async ({ page }) => {
-  const flows: FlowWire[] = [];
-  await mockFlows(page, flows);
-  let created: { number: string; name: string; config: Record<string, unknown> } | undefined;
+  const published: Sent[] = [];
+  const created: Sent[] = [];
+  await page.route("**/atsapbx.v1.PbxService/PublishFlow", (r) => {
+    const body = r.request().postDataJSON() as Sent;
+    published.push(body);
+    if (refuse.publish) return r.fulfill(json(refuse.publish, 400));
+    const i = flows.findIndex((f) => f.flowId === body.flowId);
+    flows[i] = { ...flows[i]!, activeVersion: flows[i]!.activeVersion + 1, graph: body.graph };
+    return r.fulfill(json({ flow: flows[i] }));
+  });
   await page.route("**/atsapbx.v1.PbxService/CreateFlow", (r) => {
-    created = r.request().postDataJSON() as typeof created;
-    const flow = { flowId: "f1", number: created!.number, name: created!.name, activeVersion: 1, config: created!.config };
+    const body = r.request().postDataJSON() as Sent;
+    created.push(body);
+    if (refuse.create) return r.fulfill(json(refuse.create, 409));
+    const flow = { flowId: `f${flows.length + 9}`, number: body.number!, name: body.name!, activeVersion: 1, graph: body.graph };
     flows.push(flow);
     return r.fulfill(json({ flow }));
   });
-  const published: { flowId: string; config: Record<string, unknown> }[] = [];
-  await page.route("**/atsapbx.v1.PbxService/PublishFlow", (r) => {
-    const body = r.request().postDataJSON() as { flowId: string; config: Record<string, unknown> };
-    published.push(body);
-    flows[0] = { ...flows[0]!, activeVersion: 2, config: body.config };
-    return r.fulfill(json({ flow: flows[0] }));
-  });
+  return { published, created };
+}
 
+const refusal = (node: string, cause: string) => ({ code: "invalid_argument", message: `invalid input: node "${node}": ${cause}` });
+
+function row(page: Page, number: string): Locator {
+  return page.getByRole("table", { name: "Call flows of this tenant" }).getByRole("row", { name: new RegExp(number) });
+}
+
+async function openPublish(page: Page, name = "Main line", number = "4420"): Promise<Locator> {
+  const button = row(page, number).getByRole("button", { name: "Publish…" });
+  await expect(button).toBeEnabled();
+  await button.click();
+  const dialog = page.getByRole("dialog", { name: `Publish ${name}` });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+const step = (scope: Locator, id: string) => scope.getByRole("group", { name: new RegExp(`^Step ${id}\\b`) });
+const steps = (scope: Locator) => scope.getByRole("group", { name: /^Step / });
+const branch = (scope: Locator, name: string) => scope.getByRole("group", { name, exact: true });
+const options = (stepLoc: Locator) => stepLoc.getByRole("group", { name: /^Option \d+$/ });
+
+// option finds a menu step's option row by its Key input's value.
+async function option(stepLoc: Locator, key: string): Promise<Locator> {
+  const rows = options(stepLoc);
+  const n = await rows.count();
+  for (let i = 0; i < n; i++) {
+    if ((await rows.nth(i).getByLabel("Key", { exact: true }).inputValue()) === key) return rows.nth(i);
+  }
+  throw new Error(`no option with key ${key}`);
+}
+
+async function addOption(stepLoc: Locator, key: string, then: string): Promise<Locator> {
+  const before = await options(stepLoc).count();
+  await stepLoc.getByRole("button", { name: "Add option" }).click();
+  const added = options(stepLoc).nth(before);
+  await added.getByLabel("Key", { exact: true }).fill(key);
+  await added.getByLabel("Then", { exact: true }).selectOption({ label: then });
+  return added;
+}
+
+// shapeOf reads a graph from its entry without node ids, so a graph the
+// editor built (with its own new ids) is compared by shape.
+function shapeOf(g: Graph, id = g.entry, depth = 0): unknown {
+  if (depth > 12) return `↺${id}`;
+  const n = g.nodes[id];
+  if (!n) return `missing:${id}`;
+  const r = (to: unknown) => (typeof to === "string" && to !== "" ? shapeOf(g, to, depth + 1) : undefined);
+  if (n.schedule) {
+    const s = n.schedule as Record<string, string>;
+    return { schedule: s.scheduleId, open: r(s.open), closed: r(s.closed), ...(s.holiday ? { holiday: r(s.holiday) } : {}) };
+  }
+  if (n.menu) {
+    const m = n.menu as Record<string, unknown>;
+    const opts = Object.fromEntries(Object.entries((m.options ?? {}) as Record<string, string>).map(([k, to]) => [k, r(to)]));
+    return { menu: m.prompt, options: opts, ...(m.noInput ? { noInput: r(m.noInput) } : {}) };
+  }
+  if (n.play) return { play: (n.play as Record<string, string>).prompt };
+  if (n.hangup) return "hang up";
+  const d = (n.goto as { destination: { kind: string; ref?: string } }).destination;
+  return d.kind === "hangup" ? "hang up" : { [d.kind]: d.ref };
+}
+
+// pbx-core/call-flows "A menu option enters a second-level flow" (B):
+// schedule → menu → option to a second menu → extension, plus a flow and
+// an external destination; the intercepted CreateFlow carries the graph.
+test("call flows: build a two-level menu in the tree editor", async ({ page }) => {
+  const { created } = await mockFlows(page, [nightLine]);
   await page.goto("/flows");
   await expect(page.getByRole("heading", { level: 1, name: "Call flows" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add flow" })).toBeEnabled();
+  await page.getByRole("button", { name: "Add flow" }).click();
+  const add = page.getByRole("dialog", { name: "Add a call flow" });
+  await add.getByLabel("DID number").fill("4421");
+  await add.getByLabel("Name").fill("Sales line");
+
+  await branch(add, "Start").getByLabel("Then", { exact: true }).selectOption({ label: "Schedule" });
+  const hours = steps(add).nth(0);
+  await hours.getByLabel("Schedule", { exact: true }).selectOption({ label: "Office hours" });
+  await branch(hours, "When open").getByLabel("Then", { exact: true }).selectOption({ label: "Menu" });
+  await branch(hours, "When closed").getByLabel("Then", { exact: true }).selectOption({ label: "Hang up" });
+
+  const main = steps(add).nth(1);
+  await main.getByLabel("Prompt", { exact: true }).fill("sound:demo-congrats");
+  await main.getByLabel("Timeout (seconds)").fill("7");
+  await main.getByLabel("Retries").fill("1");
+  await (await addOption(main, "1", "Extension")).getByLabel("Extension", { exact: true }).fill("1001");
+  await (await addOption(main, "2", "Another call flow")).getByLabel("Call flow", { exact: true }).selectOption({ label: "Night line" });
+  await addOption(main, "3", "Menu");
+
+  const sub = steps(add).nth(2);
+  await sub.getByLabel("Prompt", { exact: true }).fill("sound:demo-thanks");
+  await (await addOption(sub, "1", "Extension")).getByLabel("Extension", { exact: true }).fill("1002");
+  await addOption(sub, "#", "Hang up");
+
+  await add.getByRole("button", { name: "Create flow" }).click();
+  await expect(add).toBeHidden();
+  expect(created).toHaveLength(1);
+  expect(created[0]).toMatchObject({ number: "4421", name: "Sales line" });
+  expect(created[0]).not.toHaveProperty("config");
+  expect(shapeOf(created[0]!.graph!)).toEqual({
+    schedule: "s1",
+    open: {
+      menu: "sound:demo-congrats",
+      options: {
+        "1": { extension: "x1" },
+        "2": { flow: "f2" },
+        "3": { menu: "sound:demo-thanks", options: { "1": { extension: "x2" }, "#": "hang up" } },
+      },
+    },
+    closed: "hang up",
+  });
+  await expect(row(page, "4421")).toContainText("Sales line");
+});
+
+// "Republishing without edits keeps the menu" (B).
+test("call flows: create a flow, then publish it unchanged and keep its menu", async ({ page }) => {
+  const flows: FlowWire[] = [];
+  const { created, published } = await mockFlows(page, flows);
+  await page.goto("/flows");
   await expect(page.getByText("No call flows yet.")).toBeVisible();
 
-  // Create a flow with a menu.
   await page.getByRole("button", { name: "Add flow" }).click();
   const add = page.getByRole("dialog", { name: "Add a call flow" });
   await add.getByLabel("DID number").fill("4420");
   await add.getByLabel("Name").fill("Main line");
-  await add.getByLabel("Open destination").selectOption({ label: "1001" });
-  await add.getByLabel("Closed destination").selectOption({ label: "1002" });
-  await add.getByLabel("Open from (UTC)").fill("09:00");
-  await add.getByLabel("Open until (UTC)").fill("17:00");
-  await add.getByLabel("Prompt").fill("sound:demo-congrats");
-  await add.getByLabel("Menu (digit=extension, comma-separated)").fill("1=1001, 2=1002");
-  await add.getByLabel("Menu timeout (seconds)").fill("7");
-  await add.getByLabel("No input destination").selectOption({ label: "1002" });
-  await add.getByLabel("Invalid input destination").selectOption({ label: "1001" });
+  await branch(add, "Start").getByLabel("Then", { exact: true }).selectOption({ label: "Menu" });
+  const main = steps(add).nth(0);
+  await main.getByLabel("Prompt", { exact: true }).fill("sound:demo-congrats");
+  await main.getByLabel("Timeout (seconds)").fill("7");
+  await main.getByLabel("Retries").fill("2");
+  await (await addOption(main, "1", "Extension")).getByLabel("Extension", { exact: true }).fill("1001");
+  await (await addOption(main, "2", "Extension")).getByLabel("Extension", { exact: true }).fill("1002");
+  await branch(main, "When no key is pressed").getByLabel("Then", { exact: true }).selectOption({ label: "Extension" });
+  await branch(main, "When no key is pressed").getByLabel("Extension", { exact: true }).fill("1002");
   await add.getByRole("button", { name: "Create flow" }).click();
   await expect(add).toBeHidden();
-  expect(created).toMatchObject({ number: "4420", name: "Main line", config: menuFlow.config });
+  expect(created).toHaveLength(1);
+  expect(created[0]).not.toHaveProperty("config");
 
   // Publish it again without touching anything.
-  const row = page.getByRole("table", { name: "Call flows of this tenant" }).getByRole("row", { name: /4420/ });
-  await expect(row).toContainText("v1");
-  await expect(row).toContainText("1001");
-  await row.getByRole("button", { name: "Publish…" }).click();
-  const publish = page.getByRole("dialog", { name: "Publish Main line" });
-  await expect(publish.getByLabel("Menu (digit=extension, comma-separated)")).toHaveValue("1=1001, 2=1002");
+  await expect(row(page, "4420")).toContainText("v1");
+  const publish = await openPublish(page);
+  await expect((await option(step(publish, created[0]!.graph!.entry), "2")).getByLabel("Extension", { exact: true })).toHaveValue("1002");
   await publish.getByRole("button", { name: "Publish version" }).click();
   await expect(publish).toBeHidden();
-  await expect(row).toContainText("v2");
+  await expect(row(page, "4420")).toContainText("v2");
 
-  // The intercepted PublishFlow carries the created revision unchanged.
+  // The intercepted PublishFlow carries the created graph unchanged.
   expect(published).toHaveLength(1);
-  expect(published[0]!.flowId).toBe("f1");
-  expect(published[0]!.config).toEqual(created!.config);
-  expect(published[0]!.config).toEqual(menuFlow.config);
+  expect(published[0]!.flowId).toBe(flows[0]!.flowId);
+  expect(published[0]).not.toHaveProperty("config");
+  expect(published[0]!.graph).toEqual(created[0]!.graph);
 });
 
-test("call flows: a refused publish is announced inside the dialog", async ({ page }) => {
-  await mockFlows(page, [menuFlow]);
-  let publishes = 0;
-  await page.route("**/atsapbx.v1.PbxService/PublishFlow", (r) => {
-    publishes += 1;
-    return r.fulfill(json({ code: "invalid_argument", message: "a flow menu needs a prompt" }, 400));
-  });
-
+// "Republishing a multi-level flow keeps every level" (B).
+test("call flows: a two-level flow republished unchanged sends the same graph", async ({ page }) => {
+  const { published } = await mockFlows(page, [mainLine(), nightLine]);
   await page.goto("/flows");
-  const row = page.getByRole("table", { name: "Call flows of this tenant" }).getByRole("row", { name: /4420/ });
-  await expect(row).toContainText("1001");
-  await row.getByRole("button", { name: "Publish…" }).click();
-  const dialog = page.getByRole("dialog", { name: "Publish Main line" });
-  const menu = dialog.getByLabel("Menu (digit=extension, comma-separated)");
-  await expect(menu).toHaveValue("1=1001, 2=1002");
-  // A menu without a prompt: the server refuses it.
-  await dialog.getByLabel("Prompt").fill("");
+  const dialog = await openPublish(page);
+  await expect(await option(step(dialog, "main"), "*")).toBeVisible();
+  await expect((await option(step(dialog, "sub"), "1")).getByLabel("Call flow", { exact: true })).toHaveValue("f2");
   await dialog.getByRole("button", { name: "Publish version" }).click();
-  await expect.poll(() => publishes).toBe(1);
+  await expect(dialog).toBeHidden();
+  expect(published).toHaveLength(1);
+  expect(published[0]!.graph).toEqual(twoLevel);
+  expect(published[0]).not.toHaveProperty("config");
+});
 
-  // The refusal is inside the open dialog (not behind its backdrop), has
-  // focus, and the administrator's input is kept.
+// "A refused publish is visible in the dialog" (B).
+test("call flows: a refused publish is announced inside the dialog", async ({ page }) => {
+  const { published } = await mockFlows(page, [mainLine(menuGraph)], { publish: refusal("main", "menu needs a prompt") });
+  await page.goto("/flows");
+  const dialog = await openPublish(page);
+  const main = step(dialog, "main");
+  // A menu without a prompt: the server refuses it.
+  await main.getByLabel("Prompt", { exact: true }).fill("");
+  await dialog.getByRole("button", { name: "Publish version" }).click();
+  await expect.poll(() => published.length).toBe(1);
+
+  // The refusal is inside the open dialog (not behind its backdrop) and
+  // names the step; the administrator's input is kept.
   const alert = dialog.getByRole("alert");
-  await expect(alert).toContainText("Some details are not valid. Check them and try again.");
-  await expect(alert).toBeFocused();
+  await expect(alert).toContainText("Step main");
+  await expect(alert).not.toContainText("invalid input");
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel("Prompt")).toHaveValue("");
-  await expect(menu).toHaveValue("1=1001, 2=1002");
-  await expect(dialog.getByLabel("Closed destination")).toHaveValue("x2");
+  await expect(main.getByLabel("Prompt", { exact: true })).toHaveValue("");
+  await expect((await option(main, "2")).getByLabel("Extension", { exact: true })).toHaveValue("1002");
 
   // Nothing was published: the flow is still on v1 once the dialog closes.
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
-  await expect(row).toContainText("v1");
-  expect(publishes).toBe(1);
+  await expect(row(page, "4420")).toContainText("v1");
+});
+
+// "A refused publish is visible in the dialog", "A bad destination is
+// refused" (B): the named node's field is marked and focused.
+test("call flows: a refused publish marks the named node", async ({ page }) => {
+  await mockFlows(page, [mainLine(), nightLine], { publish: refusal("sub", "menu needs a prompt") });
+  await page.goto("/flows");
+  const dialog = await openPublish(page);
+  const prompt = step(dialog, "sub").getByLabel("Prompt", { exact: true });
+  await prompt.fill("");
+  await dialog.getByRole("button", { name: "Publish version" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Step sub");
+  await expect(prompt).toBeFocused();
+  await expect(prompt).toHaveAttribute("aria-invalid", "true");
+  await expect(step(dialog, "main").getByLabel("Prompt", { exact: true })).not.toHaveAttribute("aria-invalid", "true");
+});
+
+// "An external destination obeys the outbound policy" (B).
+test("call flows: an external number the policy refuses is marked on its node", async ({ page }) => {
+  await mockFlows(page, [mainLine(), nightLine], { publish: refusal("out", "external number is refused by the outbound policy") });
+  await page.goto("/flows");
+  const dialog = await openPublish(page);
+  await dialog.getByRole("button", { name: "Publish version" }).click();
+  const alert = dialog.getByRole("alert");
+  await expect(alert).toContainText("Step sub");
+  await expect(alert).toContainText(/key 2/i);
+  const external = (await option(step(dialog, "sub"), "2")).getByLabel("External number", { exact: true });
+  await expect(external).toBeFocused();
+  await expect(external).toHaveAttribute("aria-invalid", "true");
+  await expect(external).toHaveValue("+447700900123");
+});
+
+// "A refused create is visible in the dialog" (B).
+test("call flows: a refused create is announced inside the Add dialog", async ({ page }) => {
+  const { created } = await mockFlows(page, [mainLine()], { create: { code: "already_exists", message: "number taken" } });
+  await page.goto("/flows");
+  await expect(row(page, "4420")).toBeVisible();
+  await page.getByRole("button", { name: "Add flow" }).click();
+  const add = page.getByRole("dialog", { name: "Add a call flow" });
+  await add.getByLabel("DID number").fill("4420");
+  await add.getByLabel("Name").fill("Second line");
+  await branch(add, "Start").getByLabel("Then", { exact: true }).selectOption({ label: "Hang up" });
+  await add.getByRole("button", { name: "Create flow" }).click();
+  await expect.poll(() => created.length).toBe(1);
+  const alert = add.getByRole("alert");
+  await expect(alert).toContainText("That already exists.");
+  await expect(alert).toBeFocused();
+  await expect(add.getByLabel("DID number")).toHaveValue("4420");
+  await expect(add.getByLabel("Name")).toHaveValue("Second line");
 });
 
 // console-review-fixes slice 2 (R7): pbx-core/call-flows "Call flows are
@@ -159,7 +351,7 @@ test("call flows: an agent at /flows is told administrator rights are needed", a
     const rpc = /PbxService\/(ListFlows|ListHolidays|ListFlowVersions)$/.exec(req.url());
     if (rpc) sent.push(rpc[1]!);
   });
-  await page.route("**/atsapbx.v1.PbxService/ListFlows", (r) => r.fulfill(json({ flows: [menuFlow] })));
+  await page.route("**/atsapbx.v1.PbxService/ListFlows", (r) => r.fulfill(json({ flows: [mainLine()] })));
   await page.route("**/atsapbx.v1.PbxService/ListHolidays", (r) => r.fulfill(json({ holidays: [] })));
 
   await page.goto("/flows");
@@ -171,40 +363,35 @@ test("call flows: an agent at /flows is told administrator rights are needed", a
   expect(sent).toEqual([]);
 });
 
+// "An unknown extension is named" and "A duplicate digit is refused" (B).
 test("call flows: a malformed menu entry is named and nothing is sent", async ({ page }) => {
-  await mockFlows(page, [menuFlow]);
-  let publishes = 0;
-  await page.route("**/atsapbx.v1.PbxService/PublishFlow", (r) => {
-    publishes += 1;
-    return r.fulfill(json({ flow: { ...menuFlow, activeVersion: 2 } }));
-  });
-
+  const { published } = await mockFlows(page, [mainLine(menuGraph)]);
   await page.goto("/flows");
-  const row = page.getByRole("table", { name: "Call flows of this tenant" }).getByRole("row", { name: /4420/ });
-  await expect(row).toContainText("1001");
-  await row.getByRole("button", { name: "Publish…" }).click();
-  const dialog = page.getByRole("dialog", { name: "Publish Main line" });
-  const menu = dialog.getByLabel("Menu (digit=extension, comma-separated)");
+  const dialog = await openPublish(page);
+  const main = step(dialog, "main");
+  const second = options(main).nth(1);
 
   // An unknown extension is named.
-  await menu.fill("1=1001, 2=9999");
+  const extension = second.getByLabel("Extension", { exact: true });
+  await extension.fill("9999");
   await dialog.getByRole("button", { name: "Publish version" }).click();
-  await expect(menu).toHaveAccessibleDescription(/Menu entry "2=9999" names no extension of this tenant\./);
-  await expect(menu).toHaveAttribute("aria-invalid", "true");
-  await expect(menu).toBeFocused();
-  await expect(menu).toHaveValue("1=1001, 2=9999");
+  await expect(extension).toHaveAccessibleDescription(/Step main, key 2: 9999 is not an extension of this tenant\./);
+  await expect(extension).toHaveAttribute("aria-invalid", "true");
+  await expect(extension).toBeFocused();
+  await expect(extension).toHaveValue("9999");
 
-  // A repeated digit is named.
-  await menu.fill("1=1001, 1=1002");
+  // A repeated key is named.
+  await extension.fill("1002");
+  const key = second.getByLabel("Key", { exact: true });
+  await key.fill("1");
   await dialog.getByRole("button", { name: "Publish version" }).click();
-  await expect(menu).toHaveAccessibleDescription(/Digit 1 is used more than once in the menu\./);
-  await expect(menu).toBeFocused();
-  await expect(menu).toHaveValue("1=1001, 1=1002");
+  await expect(key).toHaveAccessibleDescription(/Step main: key 1 is used more than once\./);
+  await expect(key).toBeFocused();
 
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
-  await expect(row).toContainText("v1");
-  expect(publishes).toBe(0);
+  await expect(row(page, "4420")).toContainText("v1");
+  expect(published).toHaveLength(0);
 });
 
 // mockVersions answers ListFlowVersions with v1 and v2 of the flow, and
@@ -213,8 +400,8 @@ async function mockVersions(page: Page, flows: FlowWire[]) {
   const rollbacks: { flowId: string; version: number }[] = [];
   await page.route("**/atsapbx.v1.PbxService/ListFlowVersions", (r) =>
     r.fulfill(json({ versions: [
-      { version: 1, config: menuFlow.config, publishedAt: "2026-12-01T10:00:00Z" },
-      { version: 2, config: menuFlow.config, publishedAt: "2026-12-02T10:00:00Z" },
+      { version: 1, graph: menuGraph, publishedAt: "2026-12-01T10:00:00Z" },
+      { version: 2, graph: twoLevel, publishedAt: "2026-12-02T10:00:00Z" },
     ] })),
   );
   await page.route("**/atsapbx.v1.PbxService/RollbackFlow", (r) => {
@@ -227,14 +414,13 @@ async function mockVersions(page: Page, flows: FlowWire[]) {
 }
 
 test("call flows: rollback asks first, and declining sends nothing", async ({ page }) => {
-  const flows: FlowWire[] = [{ ...menuFlow, activeVersion: 2 }];
+  const flows: FlowWire[] = [{ ...mainLine(), activeVersion: 2 }];
   await mockFlows(page, flows);
   const rollbacks = await mockVersions(page, flows);
 
   await page.goto("/flows");
-  const row = page.getByRole("table", { name: "Call flows of this tenant" }).getByRole("row", { name: /4420/ });
-  await expect(row).toContainText("v2");
-  await row.getByRole("button", { name: "Versions" }).click();
+  await expect(row(page, "4420")).toContainText("v2");
+  await row(page, "4420").getByRole("button", { name: "Versions" }).click();
   const dialog = page.getByRole("dialog", { name: "Versions of Main line" });
   const v1 = dialog.getByRole("row", { name: /v1/ });
 
@@ -246,19 +432,18 @@ test("call flows: rollback asks first, and declining sends nothing", async ({ pa
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close" }).click();
-  await expect(row).toContainText("v2");
+  await expect(row(page, "4420")).toContainText("v2");
   expect(rollbacks).toEqual([]);
 });
 
 test("call flows: an accepted rollback names the flow and version", async ({ page }) => {
-  const flows: FlowWire[] = [{ ...menuFlow, activeVersion: 2 }];
+  const flows: FlowWire[] = [{ ...mainLine(), activeVersion: 2 }];
   await mockFlows(page, flows);
   const rollbacks = await mockVersions(page, flows);
 
   await page.goto("/flows");
-  const row = page.getByRole("table", { name: "Call flows of this tenant" }).getByRole("row", { name: /4420/ });
-  await expect(row).toContainText("v2");
-  await row.getByRole("button", { name: "Versions" }).click();
+  await expect(row(page, "4420")).toContainText("v2");
+  await row(page, "4420").getByRole("button", { name: "Versions" }).click();
   const dialog = page.getByRole("dialog", { name: "Versions of Main line" });
 
   let asked = "";
@@ -268,5 +453,5 @@ test("call flows: an accepted rollback names the flow and version", async ({ pag
   expect(asked).toBe("Roll back Main line to v1? Calls to its DID use v1 straight away.");
   expect(rollbacks).toEqual([{ tenantId: "11111111-1111-4111-8111-111111111111", flowId: "f1", version: 1 }]);
   await expect(page.getByRole("status", { name: "Notifications" })).toContainText("Call flow Main line rolled back to v1.");
-  await expect(row).toContainText("v1");
+  await expect(row(page, "4420")).toContainText("v1");
 });

@@ -1028,6 +1028,54 @@ func TestFlows_GraphWire(t *testing.T) {
 	})
 }
 
+// Carry-over from the 3.3 review (task 3.4), scenario "A refused create is
+// visible in the dialog" and "A refused publish is visible in the dialog"
+// (W): CreateFlow and PublishFlow take a graph or the deprecated v1 config,
+// exactly one. Both set is refused as "set graph or config, not both";
+// neither is refused as "graph is required". Either refusal is
+// InvalidArgument and the service is never reached.
+func TestFlows_GraphOrConfigExactlyOne(t *testing.T) {
+	hangup := &atsapbxv1.FlowGraph{Entry: "bye", Nodes: map[string]*atsapbxv1.FlowNode{
+		"bye": {Kind: &atsapbxv1.FlowNode_Hangup{Hangup: &atsapbxv1.FlowHangupNode{Reason: "bye"}}}}}
+	extID := shareddomain.NewExtensionID().String()
+	config := &atsapbxv1.FlowConfig{OpenExtensionId: extID, BusinessStartMinute: 480, BusinessEndMinute: 1080}
+
+	cases := []struct {
+		name   string
+		graph  *atsapbxv1.FlowGraph
+		config *atsapbxv1.FlowConfig
+		want   string
+	}{
+		{name: "set graph or config, not both", graph: hangup, config: config, want: "set graph or config, not both"},
+		{name: "graph is required", want: "graph is required"},
+	}
+	for _, tc := range cases {
+		t.Run("CreateFlow: "+tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			_, err := e.h.CreateFlow(e.ctx, connect.NewRequest(&atsapbxv1.CreateFlowRequest{
+				TenantId: e.tenant.String(), Number: "4420", Name: "Main", Graph: tc.graph, Config: tc.config,
+			}))
+			require.Error(t, err)
+			assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+			assert.Contains(t, err.Error(), tc.want)
+			assert.NotContains(t, err.Error(), "extension", "the refusal is about the request's shape, not an extension")
+			assert.Equal(t, ports.CreateFlowCommand{}, e.svc.lastFlow, "the service is not reached")
+		})
+		t.Run("PublishFlow: "+tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			_, err := e.h.PublishFlow(e.ctx, connect.NewRequest(&atsapbxv1.PublishFlowRequest{
+				TenantId: e.tenant.String(), FlowId: shareddomain.NewFlowID().String(), Graph: tc.graph, Config: tc.config,
+			}))
+			require.Error(t, err)
+			assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+			assert.Contains(t, err.Error(), tc.want)
+			assert.NotContains(t, err.Error(), "extension", "the refusal is about the request's shape, not an extension")
+			assert.Nil(t, e.svc.lastPublished.Nodes, "the service is not reached")
+			assert.Nil(t, e.svc.lastPublishedV1)
+		})
+	}
+}
+
 // Scenario "Rolling back to an old revision" (revisions written before the
 // graph keep routing identically), W: the deprecated v1 request fields are
 // still accepted for one release and translated into the graph a v1 row

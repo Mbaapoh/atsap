@@ -243,3 +243,15 @@
 /* Schedules: day checkboxes and override radios (pbx-ivr-flow-graph 2.4) */
 .choice-group { border: 0; padding: 0; }
 .choice-group .choice { display: flex; gap: var(--space-2); align-items: center; }
+
+/* Call flows tree editor (pbx-ivr-flow-graph 3.4): nested lists of steps,
+   each a fieldset of its own fields and branches. */
+.modal.flow-dialog { width: min(760px, 100%); }
+.flow-steps { list-style: none; margin: var(--space-3) 0 0; padding: 0 0 0 var(--space-4); border-left: 2px solid var(--color-border); }
+.flow-step + .flow-step { margin-top: var(--space-3); }
+.flow-step-fields { border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: var(--space-3) var(--space-4); margin: 0; }
+.flow-step-fields > legend { font-weight: 600; padding: 0 var(--space-1); }
+.flow-branch { border: 0; border-top: 1px solid var(--color-border); padding: var(--space-2) 0 0; margin: var(--space-3) 0 0; display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; }
+.flow-branch > legend { font-weight: 600; padding: 0; float: left; width: 100%; }
+.flow-branch .field { margin: 0; }
+.input.input-key { width: 4rem; }

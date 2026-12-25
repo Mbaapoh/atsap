@@ -197,9 +197,13 @@ func (h *PbxHandler) CreateFlow(ctx context.Context, req *connect.Request[atsapb
 			return nil, err
 		}
 	}
-	if cmd.Graph, err = publishedGraph(req.Msg.GetGraph(), req.Msg.GetConfig()); err != nil {
+	graph, err := publishedGraph(req.Msg.GetGraph(), req.Msg.GetConfig())
+	if err != nil {
 		return nil, err
 	}
+	// publishedGraph decided graph or config, so the service takes this
+	// graph as sent, even an empty one (task 3.4).
+	cmd.Graph = &graph
 	view, err := h.svc.CreateFlow(ctx, cmd)
 	if err != nil {
 		return nil, mapErr(err)

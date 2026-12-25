@@ -397,16 +397,17 @@ type FlowVersionView struct {
 	PublishedBy shareddomain.PrincipalID
 }
 
-// CreateFlowCommand supplies the first published revision: Graph, or
-// when Graph has no nodes, the v1 Config converted to its graph (design
-// D5). A set Config (the request was v1) is stored alongside the graph
-// so it round-trips.
+// CreateFlowCommand supplies the first published revision: Graph when
+// the request carried one (even an empty one, which the graph rules
+// refuse), or when Graph is nil, the v1 Config converted to its graph
+// (design D5). A set Config (the request was v1) is stored alongside the
+// graph so it round-trips.
 type CreateFlowCommand struct {
 	TenantID shareddomain.TenantID
 	Number   string
 	Name     string
 	Config   domain.FlowConfig
-	Graph    domain.FlowGraph
+	Graph    *domain.FlowGraph
 }
 
 // FlowStore persists IVR flows, revisions and holidays.

@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
-import { toApiError } from "../../api/errors";
+import { ApiError, toApiError } from "../../api/errors";
 import { Alert } from "../../components/Alert";
 import { DataTable, type Column } from "../../components/DataTable";
 import { Modal } from "../../components/Modal";
@@ -9,17 +9,12 @@ import { TextField } from "../../components/TextField";
 import { useToast } from "../../components/Toast";
 import { usePermissions } from "../auth/permissions";
 import { useExtensionDirectory } from "../extensions/adapter";
-import { FlowInUse, useFlowChanges, useFlows, useFlowVersions, useHolidayChanges, useHolidays, type Flow, type FlowConfig, type FlowInput } from "./adapter";
-import { parseMenu } from "./menu";
+import { useSchedules } from "../schedules/adapter";
+import { FlowInUse, FlowRefusal, useFlowChanges, useFlows, useFlowVersions, useHolidayChanges, useHolidays, type Flow, type FlowInput, type GraphInit } from "./adapter";
+import { FlowEditor, type Named } from "./FlowEditor";
+import { draftFromWire, draftToWire, localProblem, serverProblem, type Draft, type Problem } from "./graph";
 
-function clock(minute: number): string {
-  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
-}
-function minutes(v: string): number {
-  const [h, m] = v.split(":").map(Number);
-  return (h || 0) * 60 + (m || 0);
-}
-const pageDescription = "A DID enters a flow; open/closed destinations follow UTC business hours and holidays.";
+const pageDescription = "A DID enters a call flow: schedules, menus and prompts that end at an extension, another flow, an external number or a hang-up.";
 
 // inUseText names the flows that still enter a flow being deleted, so the
 // administrator knows which to change first.
@@ -48,6 +43,7 @@ function FlowsAdmin() {
   const flows = useFlows();
   const holidays = useHolidays();
   const extensions = useExtensionDirectory();
+  const schedules = useSchedules();
   const { create, publish, rollback, remove } = useFlowChanges();
   const holiday = useHolidayChanges();
   const toast = useToast();
@@ -55,58 +51,47 @@ function FlowsAdmin() {
   const [editing, setEditing] = useState<Flow | null>(null);
   const [versionsFor, setVersionsFor] = useState<Flow | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  // A create or publish refusal belongs to the open dialog, not the page.
-  const [dialogError, setDialogError] = useState<string | null>(null);
   // A rollback refusal belongs to the open Versions dialog.
   const [versionsError, setVersionsError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // One failure is shown at a time: the latest one, where it happened.
   function pageFailure(err: unknown, message = toApiError(err).message) {
-    setDialogError(null);
     setVersionsError(null);
     setFailure(message);
   }
 
-  // The dialog builds its menu text from the extension directory once, when it
-  // opens; opening it before the directory has loaded would show raw ids and
-  // refuse the publish, so the dialog stays shut until the directory is here.
+  // The dialog shows extension numbers from the directory, read once when
+  // it opens; opening it before the directory has loaded would show raw ids
+  // and refuse the publish, so the dialog stays shut until it is here.
   const directoryReady = extensions.isSuccess;
 
-  const extLabel = (id: string) => extensions.data?.find((e) => e.id === id)?.number ?? "—";
   const columns: Column<Flow>[] = [
     { key: "number", header: "Number", render: (f) => f.number, numeric: true },
     { key: "name", header: "Name", render: (f) => f.name },
     { key: "version", header: "Version", render: (f) => `v${f.activeVersion}` },
-    { key: "open", header: "Open", render: (f) => extLabel(f.config.openExtensionId) },
-    { key: "closed", header: "Closed", render: (f) => extLabel(f.config.closedExtensionId) },
-    { key: "hours", header: "UTC hours", render: (f) => `${clock(f.config.businessStartMinute)}–${clock(f.config.businessEndMinute)}` },
   ];
 
+  // A create or publish refusal belongs to the open dialog: these rethrow
+  // it for the dialog to place on the step it names.
   async function onCreate(input: FlowInput) {
     setBusy(true);
     setFailure(null);
-    setDialogError(null);
     try {
       await create(input);
       setAdding(false);
       toast.show(`Call flow ${input.name} created.`);
-    } catch (err) {
-      setDialogError(toApiError(err).message);
     } finally {
       setBusy(false);
     }
   }
 
-  async function onPublish(flow: Flow, config: FlowConfig) {
+  async function onPublish(flow: Flow, graph: GraphInit) {
     setBusy(true);
     setFailure(null);
-    setDialogError(null);
     try {
-      await publish({ id: flow.id, config });
+      await publish({ id: flow.id, graph });
       setEditing(null);
       toast.show(`Call flow ${flow.name} published as v${flow.activeVersion + 1}.`);
-    } catch (err) {
-      setDialogError(toApiError(err).message);
     } finally {
       setBusy(false);
     }
@@ -125,7 +110,7 @@ function FlowsAdmin() {
       <PageHeader
         title="Call flows"
         description={pageDescription}
-        action={<button type="button" className="button button-primary" onClick={() => { setDialogError(null); setAdding(true); }} disabled={!directoryReady}>Add flow</button>}
+        action={<button type="button" className="button button-primary" onClick={() => setAdding(true)} disabled={!directoryReady}>Add flow</button>}
       />
       {failure ? <Alert tone="danger" title={failure} /> : null}
       {flows.isPending ? <p role="status">Loading call flows…</p> : null}
@@ -141,7 +126,7 @@ function FlowsAdmin() {
           rowKey={(f) => f.id}
           rowActions={(f) => (
             <div className="row-actions">
-              <button type="button" className="button" onClick={() => { setDialogError(null); setEditing(f); }} disabled={busy || !directoryReady}>Publish…</button>
+              <button type="button" className="button" onClick={() => setEditing(f)} disabled={busy || !directoryReady}>Publish…</button>
               <button type="button" className="button" onClick={() => { setVersionsError(null); setVersionsFor(f); }} disabled={busy}>Versions</button>
               <button type="button" className="button button-danger" onClick={() => void onDelete(f)} disabled={busy}>Delete</button>
             </div>
@@ -155,10 +140,10 @@ function FlowsAdmin() {
         open={adding || editing !== null}
         flow={editing}
         extensions={extensions.data ?? []}
+        flows={(flows.data ?? []).filter((f) => f.id !== editing?.id).map((f) => ({ id: f.id, name: f.name }))}
+        schedules={(schedules.data ?? []).map((s) => ({ id: s.id, name: s.name }))}
         busy={busy}
-        error={dialogError}
-        onRefused={() => setDialogError(null)}
-        onClose={() => { setAdding(false); setEditing(null); setDialogError(null); }}
+        onClose={() => { setAdding(false); setEditing(null); }}
         onCreate={onCreate}
         onPublish={onPublish}
       />
@@ -199,108 +184,71 @@ function FlowsAdmin() {
   );
 }
 
-function FlowDialog({ open, flow, extensions, busy, error, onRefused, onClose, onCreate, onPublish }: {
-  open: boolean; flow: Flow | null; extensions: { id: string; number: string }[]; busy: boolean; error: string | null;
-  // onRefused clears an earlier server refusal when the form is refused locally,
-  // so only the latest failure shows (console-review-fixes design decision 2).
-  onRefused: () => void; onClose: () => void; onCreate: (i: FlowInput) => Promise<void>; onPublish: (f: Flow, c: FlowConfig) => Promise<void>;
+function FlowDialog({ open, flow, extensions, flows, schedules, busy, onClose, onCreate, onPublish }: {
+  open: boolean; flow: Flow | null; extensions: { id: string; number: string }[]; flows: Named[]; schedules: Named[]; busy: boolean;
+  onClose: () => void; onCreate: (i: FlowInput) => Promise<void>; onPublish: (f: Flow, g: GraphInit) => Promise<void>;
 }) {
   const titleId = useId();
-  const openId = useId();
-  const closedId = useId();
+  const alertId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
   const [number, setNumber] = useState(flow?.number ?? "");
   const [name, setName] = useState(flow?.name ?? "");
-  const [openExt, setOpenExt] = useState(flow?.config.openExtensionId ?? "");
-  const [closedExt, setClosedExt] = useState(flow?.config.closedExtensionId ?? "");
-  const [start, setStart] = useState(clock(flow?.config.businessStartMinute ?? 480));
-  const [end, setEnd] = useState(clock(flow?.config.businessEndMinute ?? 1080));
-  const [prompt, setPrompt] = useState(flow?.config.prompt ?? "");
-  const [menuText, setMenuText] = useState(
-    Object.entries(flow?.config.menu ?? {}).map(([d, id]) => `${d}=${extensions.find((x) => x.id === id)?.number ?? id}`).join(", "),
-  );
-  // Menu targets the directory no longer lists (deleted extensions), shown by raw id.
-  const [retired] = useState(
-    () => new Set(Object.values(flow?.config.menu ?? {}).filter((id) => !extensions.some((x) => x.id === id))),
-  );
-  const menuRef = useRef<HTMLInputElement>(null);
-  const [timeoutSeconds, setTimeoutSeconds] = useState(String(flow?.config.menuTimeoutSeconds ?? 5));
-  const [noInput, setNoInput] = useState(flow?.config.noInputExtensionId ?? "");
-  const [invalid, setInvalid] = useState(flow?.config.invalidExtensionId ?? "");
-  const [menuError, setMenuError] = useState<string | null>(null);
-  const noInputId = useId();
-  const invalidId = useId();
+  // The draft starts from the whole active revision, read once on open;
+  // extensions the directory no longer lists show as their raw id.
+  const [initial] = useState(() => draftFromWire(flow?.graph, extensions));
+  const [draft, setDraft] = useState<Draft>(initial.draft);
+  // One refusal at a time: a field's (local or the server's, naming a
+  // node) or, when the server names no node, the dialog's alert.
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [alert, setAlert] = useState<string | null>(null);
+
+  // focusField moves focus to the field a refusal names, once it is
+  // rendered invalid (CONSOLE-DESIGN "Forms").
+  function focusField(target: string) {
+    const fields = formRef.current?.querySelectorAll<HTMLElement>("[data-field]") ?? [];
+    Array.from(fields).find((f) => f.dataset.field === target)?.focus();
+  }
+
+  function refuse(p: Problem) {
+    flushSync(() => { setAlert(null); setProblem(p); });
+    focusField(p.target);
+  }
 
   async function submit(ev: FormEvent) {
     ev.preventDefault();
-    const parsed = parseMenu(menuText, extensions, retired);
-    if ("error" in parsed) {
-      onRefused();
-      // Render the error before focusing, so the field is announced with
-      // aria-invalid and its description (CONSOLE-DESIGN "Forms").
-      flushSync(() => setMenuError(parsed.error));
-      menuRef.current?.focus();
-      return;
+    const local = localProblem(draft, extensions, initial.retired);
+    if (local) return refuse(local);
+    setProblem(null);
+    setAlert(null);
+    const graph = draftToWire(draft, extensions);
+    try {
+      if (flow) await onPublish(flow, graph);
+      else await onCreate({ number, name, graph });
+    } catch (err) {
+      const placed = err instanceof FlowRefusal ? serverProblem(draft, err.node, err.reason) : null;
+      if (placed) return refuse(placed);
+      setAlert(err instanceof FlowRefusal ? new ApiError("invalid").message : toApiError(err).message);
     }
-    setMenuError(null);
-    const { menu } = parsed;
-    const config = {
-      openExtensionId: openExt, closedExtensionId: closedExt,
-      businessStartMinute: minutes(start), businessEndMinute: minutes(end), prompt,
-      menu, menuTimeoutSeconds: Number(timeoutSeconds) || 0,
-      noInputExtensionId: noInput, invalidExtensionId: invalid,
-    };
-    if (flow) await onPublish(flow, config);
-    else await onCreate({ number, name, config });
+    return undefined;
+  }
+
+  function change(d: Draft) {
+    setDraft(d);
+    // A local refusal clears once its form changes; the server's once its
+    // field does (onFieldEdit) or on the next attempt.
+    if (problem && !problem.server) setProblem(null);
   }
 
   return (
-    <Modal open={open} onClose={() => (busy ? undefined : onClose())} labelledBy={titleId}>
+    <Modal open={open} onClose={() => (busy ? undefined : onClose())} labelledBy={titleId} className="modal flow-dialog">
       <h2 id={titleId} className="modal-title">{flow ? `Publish ${flow.name}` : "Add a call flow"}</h2>
-      <form onSubmit={(e) => void submit(e)} noValidate>
+      <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
         <div className="modal-body">
-          {error ? <Alert tone="danger" title={error} focusOnMount /> : null}
+          {alert ? <Alert tone="danger" title={alert} focusOnMount /> : null}
+          {problem?.server ? <div id={alertId}><Alert tone="danger" title={problem.message} /></div> : null}
           {!flow ? <TextField label="DID number" value={number} onChange={(e) => setNumber(e.target.value)} required /> : <p>DID: <strong>{flow.number}</strong></p>}
           {!flow ? <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} required /> : null}
-          <div className="field">
-            <label className="field-label" htmlFor={openId}>Open destination</label>
-            <select id={openId} className="input" value={openExt} onChange={(e) => setOpenExt(e.target.value)}>
-              <option value="">None</option>
-              {extensions.map((x) => <option key={x.id} value={x.id}>{x.number}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label className="field-label" htmlFor={closedId}>Closed destination</label>
-            <select id={closedId} className="input" value={closedExt} onChange={(e) => setClosedExt(e.target.value)}>
-              <option value="">None</option>
-              {extensions.map((x) => <option key={x.id} value={x.id}>{x.number}</option>)}
-            </select>
-          </div>
-          <TextField label="Open from (UTC)" type="time" value={start} onChange={(e) => setStart(e.target.value)} />
-          <TextField label="Open until (UTC)" type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
-          <TextField label="Prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} hint="Built-in Asterisk sound reference, e.g. sound:demo-congrats. Required when a menu is set." />
-          <TextField
-            label="Menu (digit=extension, comma-separated)"
-            value={menuText}
-            onChange={(e) => { setMenuText(e.target.value); setMenuError(null); }}
-            placeholder="1=1001, 2=1002"
-            error={menuError}
-            inputRef={menuRef}
-          />
-          <TextField label="Menu timeout (seconds)" inputMode="numeric" value={timeoutSeconds} onChange={(e) => setTimeoutSeconds(e.target.value)} />
-          <div className="field">
-            <label className="field-label" htmlFor={noInputId}>No input destination</label>
-            <select id={noInputId} className="input" value={noInput} onChange={(e) => setNoInput(e.target.value)}>
-              <option value="">Hang up</option>
-              {extensions.map((x) => <option key={x.id} value={x.id}>{x.number}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label className="field-label" htmlFor={invalidId}>Invalid input destination</label>
-            <select id={invalidId} className="input" value={invalid} onChange={(e) => setInvalid(e.target.value)}>
-              <option value="">Hang up</option>
-              {extensions.map((x) => <option key={x.id} value={x.id}>{x.number}</option>)}
-            </select>
-          </div>
+          <FlowEditor draft={draft} onChange={change} problem={problem} alertId={alertId} onFieldEdit={() => setProblem(null)} extensions={extensions} flows={flows} schedules={schedules} />
         </div>
         <div className="modal-actions">
           <button type="button" className="button" onClick={onClose} disabled={busy}>Cancel</button>

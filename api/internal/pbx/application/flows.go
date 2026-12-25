@@ -32,8 +32,10 @@ func (s *Service) CreateFlow(ctx context.Context, cmd ports.CreateFlowCommand) (
 	if err := flow.Validate(); err != nil {
 		return ports.FlowView{}, fmt.Errorf("%w: %v", ports.ErrInvalidInput, err)
 	}
-	graph := cmd.Graph
-	if len(graph.Nodes) == 0 {
+	var graph domain.FlowGraph
+	if cmd.Graph != nil {
+		graph = *cmd.Graph
+	} else {
 		// A v1 request (deprecated): translated into its graph (design D5).
 		if graph, err = domain.TranslateV1Request(cmd.Config); err != nil {
 			return ports.FlowView{}, fmt.Errorf("%w: %w", ports.ErrInvalidInput, err)
