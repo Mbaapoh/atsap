@@ -3840,6 +3840,17 @@ either.
   distribute their files, which we never do. D-35 governs what ships.
   `make sca` still fails any other non-allowlisted licence.
 
+**As built (2026-12-25, tasks 1.2–1.4, verified against the code):** the
+tag set is as above (WCAG 2.2 A/AA). Three details the decision leaves
+open: exclusions are applied **after** the scan by filtering the
+violations (axe still runs every rule), and an entry may also be scoped
+to one spec file (`spec`) as well as a rule and selector; the scan runs
+only on tests that passed so far and skips `about:blank`, and the `uat`
+project is not scanned. The guard is stricter than stated: it names any
+top-level `e2e/*.spec.ts` that takes `test` from anywhere but
+`./support/test` (aliased, default or namespace imports, or a helper).
+The exclusion list was empty at change end; the first run found nothing.
+
 **Alternatives:**
 - *Inject axe from a CDN at test time.* Rejected: a network dependency in
   a hermetic tier, and the same licence position.

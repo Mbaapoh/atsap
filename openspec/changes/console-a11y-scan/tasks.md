@@ -60,7 +60,7 @@ acceptance map is `acceptance.md`. Tiers: U is unit, C is component
   a label or a role), and leaves B and R green.
   - Verify per sub-task: the B and R specs for that screen are green
     with its entries removed, and console vitest and lint are green.
-- [ ] 1.4 Change end.
+- [x] 1.4 Change end.
   - No `console-a11y-scan` entry is left in `a11y-exclusions.ts`. Any
     remaining entry is out of scope, with an owner, a reason and an
     expiry, and the owner has accepted it.

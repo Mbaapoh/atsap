@@ -9,7 +9,10 @@ they win and this file is wrong.
 
 **Continuing next week? Read [HANDOFF.md](HANDOFF.md) first.**
 
-**Last updated:** 2026-12-25. `licensing-daily-confirmation` is done
+**Last updated:** 2026-12-25. `console-a11y-scan` is code complete
+(D-103): every console browser and rig test now runs an axe WCAG 2.2
+A/AA scan, with zero findings on the first run; the product-owner
+spot-check and the archive remain. `licensing-daily-confirmation` is done
 (7/7, archived 2026-12-25): the daily licence confirmation now runs, through
 an `EntitlementConfirmer` port with a `local` confirmer (D-102), so an
 installation no longer goes Degraded seven days after activation.
@@ -232,12 +235,14 @@ that link.
 | 2026-11-05 | `pbx-ivr-menu` | 5/5 | U I E A; ARI prompt/DTMF execution, timeout and no-input/invalid fallbacks, console menu editor (D-90); full integration, e2e, race, console-check; live handset UAT documented |
 | 2026-12-25 | `console-review-fixes` | 18/18 | Console C (617/617), B (51), R on the rig (36), console UAT (3); full Go I on `atsapbx_test` (with the `ListFlowVersions` fix), full Go e2e, race (§6 container), `uat-auto`, `uat-placement`, `uat-inbound`, lint, SCA, secrets, coverage ratchet (the Go unit floor re-run alone after the F4 fix, 79.9%); product-owner acceptance with findings F-A, F-B. Closes review R5, R6 and R7 except DTMF/ringtone. Not run: `docs/uat/ivr-menu.md` step 9 on a handset, live Google (owner steps). Archive pending |
 | 2026-12-25 | `licensing-daily-confirmation` | 7/7 | U I E; confirmer port, `local` confirmer, hourly `ConfirmationWorker` (D-102); full integration on `atsapbx_test`, full Go e2e, race (§6 container), live worker proof on the rig |
+| 2026-12-25 | `console-a11y-scan` | 4/5 (1.4 open) | U C B R; axe WCAG 2.0/2.1/2.2 A/AA scan on every console B and R test through `e2e/support/test.ts`, an expiring exclusion list (empty), an import guard (D-103). B 58 and R 39 green with zero findings at 1.2; at 1.4 console lint, typecheck, U/C 638/638 with coverage (console floors ratcheted), npm audit, gitleaks, OSV and govulncheck. Not re-run at 1.4: B, R (next IVR gate). Not run: console UAT, product-owner keyboard and screen-reader spot-check. Archive pending |
 
 ## Active changes
 
 | Change | State | Tasks |
 |---|---|---|
 | `pbx-ivr-flow-graph` | In progress (D-91). Plan reconciled 2026-12-25 (S1–S5, PRD X1–X8). Slice 1 done 2026-12-25: graph, interpreter, v1→v2 on read, migration 0026, the session steps the interpreter, G7 fixed (migration 0027: carrier calls now reach flows), first IVR e2e. Slice 2 done 2026-12-25: schedules in an IANA zone with override (migration 0028), schedule and tenant-zone RPCs, console Schedules screen, weekday e2e. Next: slice 3 (3.1 publish validation) | 13/23 |
+| `console-a11y-scan` | Code complete (D-103); 1.4 gates recorded in `coverage.md`. Open: product-owner acceptance, tick, archive | 4/5 |
 
 ## Open gaps
 
@@ -298,6 +303,8 @@ design; *accepted* = no fix planned.
 | "Republish keeps the menu" is not yet heard on a handset (`docs/uat/ivr-menu.md` step 9); the data path is proven at C, B, R and Go I | console-review-fixes 6.1 | Low — owner step |
 | The console's `parseMenu` could drift from the server's menu validation | console-review-fixes G5 | Low — the server stays authoritative (R spec) |
 | 13 `ORPHANED` projected extension endpoints on the rig, left by the browser-phone test teardown | console-review-fixes slice 4; recounted 2026-12-25 | Low — rig hygiene: fix the teardown, then reconcile with `--fix` |
+| The console UAT project (`e2e/uat/`) is not axe-scanned; its screens are scanned through B and R | console-a11y-scan (coverage Gaps) | Accepted (design Non-Goals) |
+| Automated axe rules cover only part of WCAG 2.2 AA; keyboard flow and screen-reader wording rely on the manual walk, which is not yet done for `console-a11y-scan` | console-a11y-scan (coverage Gaps, 1.4) | Low — product-owner spot-check pending |
 | Static fixtures 1000/1001 cannot dial (no tenant) | inbound G5 | Accepted |
 | e2e/UAT need the host firewall to admit the Docker bridge on UDP 5070–5071 and 18000–18039 | call-placement G7 | Environment |
 | No live test of a full trunk being passed over, or of a trunk failing to originate | inbound G4, call-placement G8 | Low: proven at integration |

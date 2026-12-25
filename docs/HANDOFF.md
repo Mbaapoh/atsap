@@ -25,6 +25,7 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
 | −1 | **Owner decisions** in `docs/lld/OPEN-DECISIONS.md` (A1–A24: dependencies, security trade-offs, legal and scope), then the **spikes** listed there | LLDs ready (D-98, verified 2026-11-10; HLD-20 §11) | Walk the list with the owner; record answers as D-numbers |
 | ✓ | **`console-review-fixes`**: Call flows republish no longer wipes the IVR menu, dialog refusals show in the dialog, the missing browser/real-API specs and the Medium/Low findings (PROGRESS R5–R7) | **Done** 2026-12-25 (18/18): 6.1 gate green, 6.2 accepted with findings F-A, F-B; archived 2026-12-25 | — |
 | ✓ | **`licensing-daily-confirmation`**: `EntitlementConfirmer` port, `local` confirmer, hourly `ConfirmationWorker` (D-102) | **Done** 2026-12-25 (7/7); archived as `2026-12-25-licensing-daily-confirmation` | — |
+| 0 | **`console-a11y-scan`**: every console browser (B) and rig (R) test runs an axe WCAG 2.0/2.1/2.2 A/AA scan through one shared fixture; a Vitest guard catches specs that skip it (D-103) | **Code complete** 2026-12-25 (tasks 0.1–1.3 done; 1.4 gates recorded in its `coverage.md`, the exclusion list is empty). Open: the product-owner keyboard and screen-reader spot-check, the 1.4 tick, the commit and the archive | Finish 1.4: run the acceptance walk, record verdicts in `acceptance.md`, then archive |
 | 1 | **`pbx-ivr-flow-graph`**: typed destinations, multi-level menus as a node graph, weekly schedules in an IANA time zone with a manual override, re-prompt, direct dial, and an extension delete that checks flows | **In progress** (D-91), 13/23: slices 1 and 2 done and gated 2026-12-25 (incl. defect G7, migration 0027; schedules, migration 0028); 1.5 notes for 3.2 (flow/external targets, PlaybackFinished) are in tasks.md | `/opsx:apply pbx-ivr-flow-graph` from task 3.1, one task and one commit at a time |
 | 2 | **`pbx-queues`**: ACD queues, agents and state, hot-desk (LLD-03 §3.3) | Designed | Propose after #1; it adds the `queue` destination kind |
 | 3 | **`pbx-voicemail`**, then recording governance (LLD-03 §3.4, LLD-09) | Designed | After #2 |
@@ -99,6 +100,29 @@ media over ARI) should be scheduled before R1.0. Ask the owner when.
 ---
 
 ## 2. What was done this week
+
+### 2026-12-25 — console accessibility scan (D-103)
+
+`console-a11y-scan` (tasks 0.1–1.3 done; 1.4 in progress, not archived).
+Console tests only, no product code:
+- `@axe-core/playwright` 4.14.1 (with `axe-core` 4.14.1, MPL-2.0,
+  dev-only), owner-approved, with a test-only licence override in
+  `quality/osv-scanner.toml` (D-103).
+- `console/e2e/support/test.ts`: an auto fixture scans the page at the
+  end of every passing B and R test with the WCAG 2.0/2.1/2.2 A/AA tags;
+  `expectAccessible` scans mid-test. Exclusions live in
+  `e2e/support/a11y-exclusions.ts` (empty), filtered after the scan,
+  scoped by rule, selector or spec, and fail when expired.
+- Every `e2e/*.spec.ts` and `*.rig.spec.ts` imports `test` from
+  `./support/test`; `e2e/support/imports.test.ts` enforces it.
+
+**Proof:** at 1.2, B 58 passed and R 39 passed with zero axe findings, so
+1.3 had nothing to fix. At 1.4 (same console code): console lint,
+typecheck, U/C 638/638 with coverage (console floors ratcheted to
+97.3/90.2/99/98.3), `npm audit --omit=dev` clean, gitleaks clean, OSV
+and govulncheck clean. B and R were not re-run at 1.4; they run again in
+the next `pbx-ivr-flow-graph` gate. **Not done:** the product-owner
+keyboard and screen-reader spot-check (`acceptance.md`) and the archive.
 
 ### 2026-12-25 — console review fixes (PROGRESS R5–R7)
 
@@ -420,6 +444,14 @@ Run from the repo root; `mise` pins the toolchain (`.mise.toml`, `console/mise.t
   - Their configs share `ctrl_tcp_listen 4444`, which is harmless but worth separating.
 - **The owner's trunks** in Dev Acme are `test` and `trunk2test` (host `localhost`, now "Address not allowed" by design) and `testwithsteriskhost` (host `asterisk`, Healthy).
 - **Test residue:** about 330 throwaway e2e tenants remain in the rig database. Their cleanup cannot delete a tenant that has call rows. They are harmless; making the cleanup complete is a small to-do.
+- **Console browser specs must import `test` from `./support/test`
+  (2026-12-25, D-103).** A new `e2e/*.spec.ts` or `*.rig.spec.ts` that
+  imports `test` from `@playwright/test` (or a helper) would skip the axe
+  scan, so the Vitest guard `e2e/support/imports.test.ts` fails `npm
+  test` and names the file. Take `test` and `expect` from
+  `./support/test`; types may still come from `@playwright/test`. A new
+  axe violation fails the B or R test that rendered it: fix it rather
+  than adding an entry to `e2e/support/a11y-exclusions.ts`.
 - **The machine is unstable under heavy parallel load** (2026-11-01, morning and afternoon). Prebuilt tools (OSV-Scanner, govulncheck, golangci-lint, the Go compiler) and Node and Chrome workers died on internal runtime or V8 faults, and the kernel logged `segfault` and `trap int3`. Every gate passed on rerun or with fewer workers (`npx vitest run --coverage --maxWorkers=2`, `npx playwright test --workers=1`). The owner was advised to run a memory test. **A crash inside a tool is not a test failure: rerun before debugging.**
 - **Docker can wedge after an interrupted `docker restart` (2026-11-04):**
   `docker start`/`rm` may hang and the container stays `Exited`. Restart

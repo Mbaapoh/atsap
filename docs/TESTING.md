@@ -202,3 +202,47 @@ Rules:
   the same fix commit.
 - Subagents cannot ask the owner. Any step needing the phones on UDP
   5070/5071 returns `NEEDS OWNER CONSENT`, and the main session asks.
+
+## 9. Console tiers and the accessibility scan (D-103)
+
+The console's tiers are U and C (Vitest, `npm test` / `npm run coverage`
+in `console/`, Node 24), B (Playwright project `e2e`, `*.spec.ts`, mocked
+transport, `make console-e2e`), R (Playwright project `integration`,
+`*.rig.spec.ts`, the real API, `make console-integration` after `make
+rig-restore`) and the console UAT (project `uat`, `e2e/uat/*.uat.spec.ts`).
+`make console-check` runs them all with lint, audit and secrets.
+
+**Every B and R test runs an axe scan** (`console-a11y-scan`, D-103):
+
+- **The fixture:** `console/e2e/support/test.ts` exports `test`, `expect`
+  and `expectAccessible(page, label)`. Its auto fixture runs at the end of
+  every test that has passed so far. It waits (bounded, 3 s each) for the
+  network to go quiet and for no `[aria-busy="true"]` element, then runs
+  `@axe-core/playwright` with the tags `wcag2a`, `wcag2aa`, `wcag21a`,
+  `wcag21aa` and `wcag22aa` (WCAG 2.0/2.1/2.2 A and AA, PRD §14). Any
+  violation left fails the test with each rule, its impact, up to five
+  targets and the help link. A failed or skipped test, a closed page and
+  `about:blank` (an API-only rig spec, or `page.setContent` fixtures) are
+  not scanned. Call `expectAccessible` mid-test to scan a transient state,
+  such as an open dialog.
+- **Specs must import `test` from `./support/test`**, never from
+  `@playwright/test` (named, aliased, default or namespace) or a helper.
+  Types, `expect` and `devices` may still come from `@playwright/test`.
+  The Vitest guard `e2e/support/imports.test.ts` (logic in
+  `e2e/support/imports.ts`) names any top-level `e2e/*.spec.ts` that
+  does not, and fails `npm test`.
+- **Exclusions:** `console/e2e/support/a11y-exclusions.ts`
+  (`A11Y_EXCLUSIONS`, empty at 2026-12-25). An entry names the axe
+  `rule`, optionally one `selector` (the target axe reports) and/or one
+  `spec` (file base name), plus `reason`, `owner` and an ISO `expires`.
+  It is applied **after** the scan, by filtering the violations; axe
+  still checks every rule. An entry past its expiry (or not an ISO date)
+  fails every scanned test, naming the rule, owner and expiry. Violations
+  are fixed, not suppressed: add an entry only when the fix belongs
+  outside the work at hand, and say why in the commit.
+- **Not scanned:** the `uat` project (its screens are covered through B
+  and R). Automated rules cover only part of WCAG; keyboard flow and
+  screen-reader wording stay with the manual UAT walk.
+- **Proofs:** `e2e/a11y.spec.ts` (an unlabelled field fails with rule
+  `label`, a clean page passes) and `e2e/support/a11y-exclusions.test.ts`
+  (expiry and filtering).
