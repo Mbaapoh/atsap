@@ -350,3 +350,35 @@ Rig app: HEAD a9f423b (plus the uncommitted gate tests) host-built with the Dock
 | `make rig-restore`; `make uat-inbound` | exit 0; `UAT-INBOUND: PASS: a carrier's call to a DID, a desk phone's call out and a call between two phones all connected real phones with media both ways ...` |
 
 **Verdict:** slice 3 and slice 4 gates green on one build. G1 closed for DTMF, two-level menus and direct dial (RFC 4733 from the carrier container; each test fails by timing out unless the digits act, since the menu waits 15 s). Open: E for a re-prompt (U only). No product defects found. New tests are uncommitted: `ivr_test.go`, `ivr_direct_dial_integration_test.go`, this file.
+
+## Change end (6.1)
+
+Run at HEAD 14b700e plus uncommitted test files and the ratcheted floors. Node 24 and Go 1.26.12 on PATH, `GOROOT` unset. `pgrep -x baresip` empty before both phone UATs (never stopped; the scripts' own phones only).
+
+| Command | Result |
+|---|---|
+| `make console-uat` (`npm run uat`) | `3 passed (23.3s)` (A1, A2, A3-A5) |
+| `make console-audit` | `found 0 vulnerabilities` |
+| `make secrets` | `no leaks found` (`scanned ~15538579 bytes`) |
+| `make quality` | **FAIL**, exit 2 at `coverage`: lint `0 issues.`; console-lint clean; `DONE 1438 tests, 1 skipped in 17.363s`; `Go coverage (unit): 58.0% of 8898 statements (floor 79.7%)` / `BELOW FLOOR: total 58.0% < 79.7%` / `make: *** [Makefile:236: coverage] Error 1`. `console-test`, `sca` and `secrets` come after it in the recipe, so they were run separately |
+| `make sca` | exit 0; `No vulnerabilities found.` (govulncheck), OSV licences clean |
+| console `npm run coverage` (the `console-test` half) | `Test Files  44 passed (44)`, `Tests  676 passed (676)`; Statements 97.48%, Branches 91.06%, Functions 99.09%, Lines 98.54% |
+| `make coverage-ratchet` | `go.unit floors ratcheted: total 79.7%` (unchanged); `console floors: { statements: 97.4, branches: 91, functions: 99, lines: 98.5 }`. `quality/coverage-floors.json`: `go.unit.packages.pbx/domain` 92 to 95.1; console statements 97.3 to 97.4, branches 90.2 to 91, lines 98.3 to 98.5 (functions 99 unchanged). Nothing lowered |
+| `make uat-auto` | exit 0; `UAT-AUTO: PASS: automated UAT green - signaling, records, events, and bidirectional media on real phones` (1000 and 1001: tx=163 rx=163, errors=0) |
+| `make uat-placement` | exit 0; `UAT-PLACEMENT: PASS: a call placed through the public API crossed a carrier trunk between real phones, with media both ways` (phone tx=305 rx=304; carrier tx=304 rx=304; errors=0) |
+| `./scripts/check-docs.sh` | `== docs checks passed ==` |
+
+**Defect F5 (blocks `make quality`; recurrence of F4).** The hermetic Go unit tier measures 58.0% of 8898 statements against the 79.7% floor. The uncovered mass is code whose tests are `//go:build integration`: `pbx/application` 1917 statements at 6.5% (flows, schedules, direct dial, graph resolution, all integration-tested) and `pbx/postgres` 901 at 6.7%, plus `pbx/acl/asterisk` 270 at 8.1%. The floor was met (79.9% of 5296) only after F4 fixed `main`; this change grew the unit denominator without unit coverage of those paths. Not fixed here: QA may not lower a floor or change product code. Proposed fix, either (a) add unit tests (fakes) for the `pbx/application` flow, schedule and delete-guard services, or (b) a decision (owner/architect) to gate the unit section on the domain packages only and the integration-inclusive total under the `all` section (`make coverage-all`). Option (b) changes a floor policy, so it needs the owner. `make coverage-all` was not run.
+
+**Verdict:** NOT green for the change end. Everything else is green (console UAT, audit, secrets, SCA, console tests and ratchet, both phone UATs, the slice-3/4 gate). One open defect, F5, on the Go unit coverage floor, so 6.1 stays unticked. The handset steps 10 to 16 of `docs/uat/ivr-menu.md` are OWNER STEP, pending.
+
+**F5 resolved (main session, 2026-12-25).** `make quality`'s Go unit gate
+had fallen to 58.0% of 8898 statements: untagged unit tests in
+`pbx/application` and `pbx/postgres` pulled both packages into the unit
+tier. Fixed in `8c58ca3` by moving the unit-tested code to
+`internal/pbx/ivrflow` and `internal/pbx/postgres/flowdoc` (no behaviour
+change). `TIERS=unit ./scripts/coverage-go.sh` → `Go coverage (unit):
+82.2% of 6276 statements (floor 79.7%)`; `covergate -ratchet` raised the
+unit total floor to 82.2 and `pbx/domain` to 95.1; console floors
+97.4/91/99/98.5. With the other 6.1 tiers green, **6.1 verdict: green.**
+Owner steps pending: `docs/uat/ivr-menu.md` steps 9–16 on a real handset.

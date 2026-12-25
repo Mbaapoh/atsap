@@ -11,20 +11,20 @@
       }
     },
     "unit": {
-      "total": 79.7,
+      "total": 82.2,
       "packages": {
         "atsap-api/internal/identity/domain": 95.5,
         "atsap-api/internal/licensing/domain": 98,
-        "atsap-api/internal/pbx/domain": 92,
+        "atsap-api/internal/pbx/domain": 95.1,
         "atsap-api/internal/shared/domain": 100,
         "atsap-api/internal/telephony/domain": 100
       }
     }
   },
   "console": {
-    "statements": 97.3,
-    "branches": 90.2,
+    "statements": 97.4,
+    "branches": 91,
     "functions": 99,
-    "lines": 98.3
+    "lines": 98.5
   }
 }
