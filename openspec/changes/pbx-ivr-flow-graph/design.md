@@ -60,6 +60,18 @@ session ends the call with a stated reason (`ivr_unroutable`) rather than
 leaving it silent. Publish validation (D6) makes this unreachable for a
 valid v2 revision.
 
+As built (task 1.2): two more events, PlaybackFinished (moves a play node
+on) and RouteFailed (a failed goto lookup ends the call `ivr_unroutable`).
+There is no stop-timer command: the session cancels its timer on every
+step. Answer is emitted on entry before the first prompt only. Retries is
+ignored until task 4.1, which adds attempts to the signature. A hangup
+reason is kept only if it is a short snake_case code
+(`^[a-z][a-z0-9_]{0,31}$`), otherwise `ivr_hangup`, so call records carry
+stable codes, never author free text. An empty closed branch now hangs up
+`ivr_unroutable` rather than being refused at routing (publish refuses it,
+D6); entering a flow through a goto emits Answer again, which the session
+(1.5) must skip on an answered channel.
+
 ## D4. Schedules in a time zone
 
 `ivr_schedules {id, tenant_id, name, time_zone, ranges JSONB
