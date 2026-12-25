@@ -18,7 +18,7 @@ acceptance map is `acceptance.md`. Tiers: U is unit, C is component
 
 ## 1. Slice: the axe scan in every console browser spec
 
-- [ ] 1.1 Add the dependency, the licence exception and D-103.
+- [x] 1.1 Add the dependency, the licence exception and D-103.
   - `npm install -D -E @axe-core/playwright@4.14.1` in `console/`
     (owner-approved 2026-12-25; released 2026-11-24, more than two weeks
     old). The lockfile resolves `axe-core` within ~4.14.1.

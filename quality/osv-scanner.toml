@@ -91,3 +91,21 @@ name = "tslib"
 ecosystem = "npm"
 license.ignore = true
 reason = "build-time only (optional dev dep of Vite's rolldown wasm binding), not distributed; 0BSD is more permissive than MIT"
+
+# @axe-core/playwright and its axe-core engine run the accessibility scan
+# inside the Playwright browser tiers (console-a11y-scan, D-103). They are
+# dev dependencies imported only by the e2e fixture, never by `src/`, so
+# the `npm run build` output contains none of their code. MPL-2.0 is
+# file-level copyleft that applies to distributing their own files, which
+# we never do. D-35 governs what ships (the lightningcss precedent).
+[[PackageOverrides]]
+name = "@axe-core/playwright"
+ecosystem = "npm"
+license.ignore = true
+reason = "test-only (Playwright axe scan fixture), never in the console bundle; MPL-2.0 file-level copyleft does not reach the bundle"
+
+[[PackageOverrides]]
+name = "axe-core"
+ecosystem = "npm"
+license.ignore = true
+reason = "test-only (Playwright axe scan fixture), never in the console bundle; MPL-2.0 file-level copyleft does not reach the bundle"
