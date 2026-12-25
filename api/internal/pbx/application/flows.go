@@ -32,10 +32,20 @@ func (s *Service) CreateFlow(ctx context.Context, cmd ports.CreateFlowCommand) (
 	if err := flow.Validate(); err != nil {
 		return ports.FlowView{}, fmt.Errorf("%w: %v", ports.ErrInvalidInput, err)
 	}
-	if err := cmd.Config.Validate(); err != nil {
-		return ports.FlowView{}, fmt.Errorf("%w: %v", ports.ErrInvalidInput, err)
+	graph := cmd.Graph
+	if len(graph.Nodes) == 0 {
+		// A v1 request (deprecated): translated into its graph (design D5).
+		if graph, err = domain.TranslateV1Request(cmd.Config); err != nil {
+			return ports.FlowView{}, fmt.Errorf("%w: %w", ports.ErrInvalidInput, err)
+		}
 	}
-	version := domain.FlowVersion{FlowID: flow.ID, Version: 1, Config: cmd.Config, PublishedAt: s.now(), PublishedBy: actor.PrincipalID}
+	graph.SchemaVersion = revisionSchemaGraph
+	version := domain.FlowVersion{FlowID: flow.ID, Version: 1, Graph: graph, PublishedAt: s.now(), PublishedBy: actor.PrincipalID}
+	if cmd.Config.IsSet() {
+		// A v1 request keeps its config beside the graph until the console
+		// publishes graphs (design D5, task 3.4), so it round-trips.
+		version.Config = cmd.Config
+	}
 	err = s.pool.WithTenant(ctx, cmd.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		if s.inbound.Numbers != nil {
 			if _, err := s.inbound.Numbers.FindByNumber(ctx, tx, number); err == nil {
@@ -44,7 +54,7 @@ func (s *Service) CreateFlow(ctx context.Context, cmd ports.CreateFlowCommand) (
 				return err
 			}
 		}
-		if err := s.validateFlowConfig(ctx, tx, cmd.TenantID, flow.ID, cmd.Config); err != nil {
+		if err := s.flowGraphs.Validate(ctx, s.graphRefs(tx, cmd.TenantID), flow.ID, graph); err != nil {
 			return err
 		}
 		if err := s.flows.Create(ctx, tx, cmd.TenantID, flow, version); err != nil {
@@ -105,8 +115,12 @@ func (s *Service) ListFlows(ctx context.Context, tenantID shareddomain.TenantID)
 	return out, err
 }
 
-// PublishFlow appends a revision and makes it active.
-func (s *Service) PublishFlow(ctx context.Context, tenantID shareddomain.TenantID, id shareddomain.FlowID, cfg domain.FlowConfig) (ports.FlowView, error) {
+// PublishFlow appends a revision, the graph, and makes it active. The
+// graph is validated by the same GraphValidator as create and rollback
+// (design D6); a deprecated v1 request reaches here already translated,
+// with its config as v1, which is stored beside the graph so it
+// round-trips until the console publishes graphs (design D5, task 3.4).
+func (s *Service) PublishFlow(ctx context.Context, tenantID shareddomain.TenantID, id shareddomain.FlowID, graph domain.FlowGraph, v1 *domain.FlowConfig) (ports.FlowView, error) {
 	actor, err := actorFrom(ctx)
 	if err != nil {
 		return ports.FlowView{}, err
@@ -114,12 +128,10 @@ func (s *Service) PublishFlow(ctx context.Context, tenantID shareddomain.TenantI
 	if err := s.authz.AuthorizeAction(ctx, actor.PrincipalID, actionManageFlows, tenantID.String()); err != nil {
 		return ports.FlowView{}, err
 	}
-	if err := cfg.Validate(); err != nil {
-		return ports.FlowView{}, fmt.Errorf("%w: %v", ports.ErrInvalidInput, err)
-	}
 	if s.flows == nil {
 		return ports.FlowView{}, ports.ErrNotFound
 	}
+	graph.SchemaVersion = revisionSchemaGraph
 	var f domain.Flow
 	var v domain.FlowVersion
 	err = s.pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
@@ -128,15 +140,18 @@ func (s *Service) PublishFlow(ctx context.Context, tenantID shareddomain.TenantI
 		if err != nil {
 			return err
 		}
-		if err := s.validateFlowConfig(ctx, tx, tenantID, id, cfg); err != nil {
+		if err := s.flowGraphs.Validate(ctx, s.graphRefs(tx, tenantID), id, graph); err != nil {
 			return err
 		}
-		version, err := s.flows.Publish(ctx, tx, tenantID, id, cfg, actor.PrincipalID, s.now())
+		version, err := s.flows.Publish(ctx, tx, tenantID, id, graph, v1, actor.PrincipalID, s.now())
 		if err != nil {
 			return err
 		}
 		f.ActiveVersion = version
-		v = domain.FlowVersion{FlowID: id, Version: version, Config: cfg, PublishedAt: s.now(), PublishedBy: actor.PrincipalID}
+		v = domain.FlowVersion{FlowID: id, Version: version, Graph: graph, PublishedAt: s.now(), PublishedBy: actor.PrincipalID}
+		if v1 != nil {
+			v.Config = *v1
+		}
 		return s.appendAuditEntry(ctx, tx, actor, tenantID, "flow.published", "flow", id.String(), nil, map[string]any{"version": version})
 	})
 	if err != nil {
@@ -324,15 +339,9 @@ func (s *Service) DeleteHoliday(ctx context.Context, tenantID shareddomain.Tenan
 	})
 }
 
-// validateFlowConfig validates a v1 request as the graph it is stored as
-// (design D5), so v1 and graph publishes are refused by the same rules.
-func (s *Service) validateFlowConfig(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.FlowID, cfg domain.FlowConfig) error {
-	g, err := domain.ConvertV1(cfg)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ports.ErrInvalidInput, err)
-	}
-	return s.flowGraphs.Validate(ctx, s.graphRefs(tx, tenantID), id, g)
-}
+// revisionSchemaGraph is the schema version of a published graph (design
+// D1).
+const revisionSchemaGraph = 2
 
 // graphRefs answers the validator's lookups inside tx, the publishing
 // tenant's RLS scope, through each aggregate's own store.
@@ -387,5 +396,5 @@ func (r txGraphRefs) ExternalAllowed(ctx context.Context, number string) (bool, 
 }
 
 func flowView(f domain.Flow, v domain.FlowVersion) ports.FlowView {
-	return ports.FlowView{ID: f.ID, Number: f.Number, Name: f.Name, ActiveVersion: f.ActiveVersion, Config: v.Config}
+	return ports.FlowView{ID: f.ID, Number: f.Number, Name: f.Name, ActiveVersion: f.ActiveVersion, Config: v.Config, Graph: v.Graph}
 }

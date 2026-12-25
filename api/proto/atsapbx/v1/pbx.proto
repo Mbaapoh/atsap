@@ -317,6 +317,11 @@ message ScheduleInUse {
   repeated string flow_names = 1;
 }
 
+// FlowConfig is the v1 (single-level) flow request. Deprecated: a flow is
+// a graph (FlowGraph, pbx-ivr-flow-graph design D1). A v1 config is still
+// accepted for one release and translated into the graph a stored v1
+// revision converts to (design D5); responses answer it only for
+// revisions stored with their v1 form.
 message FlowConfig {
   string open_extension_id = 1;
   string closed_extension_id = 2;
@@ -330,28 +335,119 @@ message FlowConfig {
   string invalid_extension_id = 9;
 }
 
+// FlowDestination is where a goto node hands the call off (design D2).
+// kind is one of: extension, flow, external, hangup. The reserved kinds
+// (queue, ring_group, voicemail, voicemail_main, conference, park_lot,
+// ai_agent) are refused as not yet available. ref is the extension or
+// flow id, or the E.164 number for external; empty for hangup.
+message FlowDestination {
+  string kind = 1;
+  string ref = 2;
+}
+
+// FlowScheduleNode branches on a stored schedule. holiday is optional and
+// falls back to closed.
+message FlowScheduleNode {
+  string schedule_id = 1;
+  string open = 2;
+  string closed = 3;
+  string holiday = 4;
+}
+
+// FlowMenuNode plays a prompt and branches on a key (0-9, * or #).
+// timeout_seconds is 1-60 and retries 0-5. no_input and invalid are
+// optional: without them the call ends with a stated reason.
+message FlowMenuNode {
+  string prompt = 1;
+  int32 timeout_seconds = 2;
+  int32 retries = 3;
+  // Key -> node id.
+  map<string, string> options = 4;
+  bool direct_dial = 5;
+  string no_input = 6;
+  string invalid = 7;
+}
+
+// FlowPlayNode plays a prompt, then moves to next.
+message FlowPlayNode {
+  string prompt = 1;
+  string next = 2;
+}
+
+// FlowGotoNode ends the flow by handing the call to a destination.
+message FlowGotoNode {
+  FlowDestination destination = 1;
+}
+
+// FlowHangupNode ends the call; reason is a short snake_case code.
+message FlowHangupNode {
+  string reason = 1;
+}
+
+// FlowNode is one step of a flow: exactly one of the five kinds.
+message FlowNode {
+  oneof kind {
+    FlowScheduleNode schedule = 1;
+    FlowMenuNode menu = 2;
+    FlowPlayNode play = 3;
+    FlowGotoNode goto = 4;
+    FlowHangupNode hangup = 5;
+  }
+}
+
+// FlowGraph is a flow revision: the entry node and every node by id
+// (design D1). A publish is refused, naming the node, when the graph is
+// not valid (design D6).
+message FlowGraph {
+  string entry = 1;
+  map<string, FlowNode> nodes = 2;
+}
+
 message Flow {
   string flow_id = 1;
   string number = 2;
   string name = 3;
   int32 active_version = 4;
-  FlowConfig config = 5;
+  // Deprecated: read graph. Set only for a revision stored with its v1
+  // form (a v1 row, or a revision published from a v1 config); unset for a graph revision.
+  FlowConfig config = 5 [deprecated = true];
+  // The active revision as a graph; a v1 revision is converted on read.
+  FlowGraph graph = 6;
 }
 
 message FlowResponse { Flow flow = 1; }
-message CreateFlowRequest { string tenant_id = 1; string number = 2; string name = 3; FlowConfig config = 4; }
+// CreateFlowRequest publishes the first revision: graph, or the deprecated
+// v1 config, which is translated into its graph. Exactly one is set.
+message CreateFlowRequest {
+  string tenant_id = 1;
+  string number = 2;
+  string name = 3;
+  FlowConfig config = 4 [deprecated = true];
+  FlowGraph graph = 5;
+}
 message GetFlowRequest { string tenant_id = 1; string flow_id = 2; }
 message ListFlowsRequest { string tenant_id = 1; }
 message ListFlowsResponse { repeated Flow flows = 1; }
-message PublishFlowRequest { string tenant_id = 1; string flow_id = 2; FlowConfig config = 3; }
+// PublishFlowRequest appends a revision and makes it active: graph, or
+// the deprecated v1 config, which is translated into its graph. Exactly
+// one is set.
+message PublishFlowRequest {
+  string tenant_id = 1;
+  string flow_id = 2;
+  FlowConfig config = 3 [deprecated = true];
+  FlowGraph graph = 4;
+}
 message RollbackFlowRequest { string tenant_id = 1; string flow_id = 2; int32 version = 3; }
 message DeleteFlowRequest { string tenant_id = 1; string flow_id = 2; }
 message DeleteFlowResponse {}
 message FlowVersion {
   int32 version = 1;
-  FlowConfig config = 2;
+  // Deprecated: read graph. Set only for a revision stored with its v1
+  // form (a v1 row, or a revision published from a v1 config); unset for a graph revision.
+  FlowConfig config = 2 [deprecated = true];
   google.protobuf.Timestamp published_at = 3;
   string published_by = 4;
+  FlowGraph graph = 5;
 }
 message ListFlowVersionsRequest { string tenant_id = 1; string flow_id = 2; }
 message ListFlowVersionsResponse { repeated FlowVersion versions = 1; }

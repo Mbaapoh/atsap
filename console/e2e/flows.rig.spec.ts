@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { FIXTURE_PASSWORD, rigAvailable, seedActiveGraph, seedUser, signIn, type RigUser } from "./support/rig";
+import { FIXTURE_PASSWORD, rigAvailable, seedUser, signIn, type RigUser } from "./support/rig";
 
 // console-review-fixes slice 1 (R5) against the real API on the rig:
 // pbx-core/call-flows "Republishing without edits keeps the menu" and
@@ -217,9 +217,11 @@ test("call flows: deleting a flow another flow enters is refused naming it", asy
   const targetDid = `9${String(Date.now()).slice(-9)}`;
   const target = await createFlow(targetName, targetDid);
   const referrer = await createFlow(referrerName, `8${String(Date.now()).slice(-9)}`);
-  seedActiveGraph(tenantId, referrer, {
-    schema_version: 2, entry: "hop", nodes: { hop: { kind: "goto", goto: { destination: { kind: "flow", ref: target } } } },
+  const published = await call("PublishFlow", {
+    flowId: referrer,
+    graph: { entry: "hop", nodes: { hop: { goto: { destination: { kind: "flow", ref: target } } } } },
   });
+  expect(published.status(), await published.text()).toBe(200);
 
   await signIn(page, user.email);
   await page.goto("/flows");

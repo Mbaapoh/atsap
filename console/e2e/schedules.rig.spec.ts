@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { FIXTURE_PASSWORD, rigAvailable, seedActiveGraph, seedUser, signIn, type RigUser } from "./support/rig";
+import { FIXTURE_PASSWORD, rigAvailable, seedUser, signIn, type RigUser } from "./support/rig";
 
 // pbx-ivr-flow-graph task 2.4 against the real API on the rig:
 // pbx-core/call-flows "The time zone decides the local time", "Closed
@@ -174,7 +174,6 @@ test("schedules: deleting a schedule a flow uses is refused naming the flow", as
   const user = seedUser(["Acme"]);
   users.push(user);
   const { call, list } = await api(request, user);
-  const tenantId = user.tenants[0]!.id;
   const stamp = String(Date.now()).slice(-4);
   const scheduleName = `Guarded hours ${stamp}`;
   const created = await call("PbxService", "CreateSchedule", { name: scheduleName, timeZone: "Africa/Douala", ranges: weekdays });
@@ -194,14 +193,17 @@ test("schedules: deleting a schedule a flow uses is refused naming the flow", as
     await call("PbxService", "DeleteFlow", { flowId });
     await call("PbxService", "DeleteExtension", { extensionId });
   });
-  seedActiveGraph(tenantId, flowId, {
-    schema_version: 2,
-    entry: "hours",
-    nodes: {
-      hours: { kind: "schedule", schedule: { schedule_id: scheduleId, open: "bye", closed: "bye" } },
-      bye: { kind: "hangup", hangup: { reason: "bye" } },
+  const published = await call("PbxService", "PublishFlow", {
+    flowId,
+    graph: {
+      entry: "hours",
+      nodes: {
+        hours: { schedule: { scheduleId, open: "bye", closed: "bye" } },
+        bye: { hangup: { reason: "bye" } },
+      },
     },
   });
+  expect(published.status(), await published.text()).toBe(200);
 
   await signIn(page, user.email);
   await page.goto("/schedules");

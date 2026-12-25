@@ -107,6 +107,23 @@ migration relaxing them. The v1 request fields on
 `PublishFlow` are accepted for one release and translated the same way;
 OpenAPI marks them deprecated.
 
+As built (task 3.3): `CreateFlow` and `PublishFlow` take a `graph` or the
+deprecated `config` (exactly one); the API translates a `config` into its
+graph (`domain.TranslateV1Request`) and passes the v1 config down beside
+it, so the use case validates the graph only. Migration 0029 makes
+`business_start_minute`/`business_end_minute` nullable, with a check that
+a v1 row (`schema_version = 1`) keeps them; its down migration gives a
+graph-only row the placeholder window 0-0. A revision published from a
+`graph` is graph-only (no v1 columns). A revision published from a v1
+`config` is stored with both, as task 1.4 did: schema_version 2, the
+graph, and the v1 columns, so its `config` round-trips through Get, List
+and ListFlowVersions; the current console reads and republishes `config`,
+and without them a newly published flow would show empty and a republish
+would drop its menu (console-review-fixes). Responses carry `graph`, and
+`config` whenever the revision has v1 columns. The console moves to
+`graph` in task 3.4, which should then stop sending `config`; the v1
+columns are kept for v1-origin revisions until then.
+
 ## D6. Validation at publish
 
 The publish is refused when:

@@ -1,0 +1,177 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"atsap-api/internal/pbx/domain"
+	"atsap-api/internal/pbx/ports"
+	shareddomain "atsap-api/internal/shared/domain"
+	telephonyports "atsap-api/internal/telephony/ports"
+)
+
+// errIVRDestinationNotRoutable is a flow destination kind the session
+// cannot route to (a reserved kind a stored revision should never hold,
+// design D2). The session ends such a call ivr_unroutable.
+var errIVRDestinationNotRoutable = errors.New("flow destination kind is not routable")
+
+// errIVRExternalUnconfigured is an external destination reached on a
+// service built without call placement: there is no path to dial it.
+var errIVRExternalUnconfigured = errors.New("external flow destinations need call placement")
+
+// pinIVRFlow wraps a revision as the flow a call steps, with the tenant's
+// holidays and the revision's schedules loaded now and pinned for the call
+// (design D3), and a resolver bound to the call.
+func (s *Service) pinIVRFlow(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID,
+	callID shareddomain.CallID, version domain.FlowVersion) (telephonyports.IVRFlow, error) {
+	holidays, err := s.flows.ListHolidays(ctx, tx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	schedules, err := s.pinnedSchedules(ctx, tx, tenantID, version.Graph)
+	if err != nil {
+		return nil, err
+	}
+	return NewIVRFlow(version.Graph, flowCalendar(holidays, schedules), s.ivrResolver(tenantID, callID)), nil
+}
+
+// ivrResolver resolves a flow's route targets for the tenant at call time
+// (design D2/D3): an extension that still exists rings; a flow is entered
+// at its active revision, pinned from then on; an external number is
+// placed through the placement path, screened again at dial time (D9).
+func (s *Service) ivrResolver(tenantID shareddomain.TenantID, callID shareddomain.CallID) IVRResolver {
+	return func(ctx context.Context, d domain.FlowDestination) (telephonyports.IVRResolution, error) {
+		switch d.Kind {
+		case domain.FlowDestExtension:
+			return s.resolveIVRExtension(ctx, tenantID, d.Ref)
+		case domain.FlowDestFlow:
+			return s.resolveIVRFlow(ctx, tenantID, callID, d.Ref)
+		case domain.FlowDestExternal:
+			return s.placeIVRExternal(ctx, tenantID, callID, d.Ref)
+		}
+		return telephonyports.IVRResolution{}, fmt.Errorf("%w: %q", errIVRDestinationNotRoutable, d.Kind)
+	}
+}
+
+// resolveIVRExtension rings an extension that still exists, so one deleted
+// after publish fails here rather than ringing.
+func (s *Service) resolveIVRExtension(ctx context.Context, tenantID shareddomain.TenantID, ref string) (telephonyports.IVRResolution, error) {
+	extID, err := shareddomain.ParseExtensionID(ref)
+	if err != nil {
+		return telephonyports.IVRResolution{}, fmt.Errorf("flow destination extension %q: %w", ref, err)
+	}
+	err = s.pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := s.store.Get(ctx, tx, tenantID, extID)
+		return err
+	})
+	if err != nil {
+		return telephonyports.IVRResolution{}, fmt.Errorf("resolve flow destination extension %s: %w", extID, err)
+	}
+	dest := s.ivrDestination(ctx, tenantID, extID)
+	return telephonyports.IVRResolution{Destination: &dest}, nil
+}
+
+// resolveIVRFlow loads the target flow's active revision under the
+// tenant's RLS scope. A flow that is gone (or another tenant's) is an
+// error, so the session ends the call ivr_unroutable rather than routing
+// nowhere.
+func (s *Service) resolveIVRFlow(ctx context.Context, tenantID shareddomain.TenantID, callID shareddomain.CallID, ref string) (telephonyports.IVRResolution, error) {
+	flowID, err := shareddomain.ParseFlowID(ref)
+	if err != nil {
+		return telephonyports.IVRResolution{}, fmt.Errorf("flow destination flow %q: %w", ref, err)
+	}
+	if s.flows == nil {
+		return telephonyports.IVRResolution{}, fmt.Errorf("resolve flow destination flow %s: %w", flowID, ports.ErrNotFound)
+	}
+	var flow telephonyports.IVRFlow
+	err = s.pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, version, err := s.flows.Get(ctx, tx, tenantID, flowID)
+		if err != nil {
+			return err
+		}
+		flow, err = s.pinIVRFlow(ctx, tx, tenantID, callID, version)
+		return err
+	})
+	if err != nil {
+		return telephonyports.IVRResolution{}, fmt.Errorf("resolve flow destination flow %s: %w", flowID, err)
+	}
+	return telephonyports.IVRResolution{Flow: flow}, nil
+}
+
+// placeIVRExternal places a flow's external number the way any outbound
+// call is placed (design D9, INV-09): the tenant's carrier routes select
+// the trunks, the fraud guard (blocked prefixes, suspension, spend caps,
+// anomaly) runs again now, and a channel is reserved on the first trunk
+// with room, attached to the call so it is freed when the call ends. The
+// number is never matched as an emergency number: emergency calls do not
+// pass through an inbound flow, so nothing here may bypass screening.
+//
+// A refusal by the policy or a full trunk plant is a stated outcome, not a
+// lookup failure: the resolution carries ivr_external_refused and nothing
+// is dialled. A number no route covers is unroutable.
+func (s *Service) placeIVRExternal(ctx context.Context, tenantID shareddomain.TenantID, callID shareddomain.CallID, number string) (telephonyports.IVRResolution, error) {
+	if s.placement == nil || s.inbound == nil {
+		return telephonyports.IVRResolution{}, errIVRExternalUnconfigured
+	}
+	var res domain.Resolution
+	err := s.pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		routes, err := s.routes.List(ctx, tx, ports.Page{Limit: allRoutes})
+		if err != nil {
+			return err
+		}
+		trunks, err := s.trunks.List(ctx, tx, ports.Page{Limit: allRoutes})
+		if err != nil {
+			return err
+		}
+		noExtension := func(string) (shareddomain.ExtensionID, bool) { return shareddomain.ExtensionID{}, false }
+		res, err = domain.ResolveDestination(number, nil, noExtension, routes, trunks)
+		return err
+	})
+	if err != nil {
+		return telephonyports.IVRResolution{}, fmt.Errorf("place flow external destination: %w", err)
+	}
+
+	refused := func(cause error) (telephonyports.IVRResolution, error) {
+		slog.Default().Info("pbx: flow external destination refused at dial time",
+			"tenant_id", tenantID, "call_id", callID, "cause", cause)
+		return telephonyports.IVRResolution{Refused: domain.ReasonIVRExternalRefused}, nil
+	}
+	if err := s.checkFraudGuard(ctx, tenantID, res, number); err != nil {
+		if errors.Is(err, ports.ErrOutboundBlocked) || errors.Is(err, ports.ErrOutboundSuspended) ||
+			errors.Is(err, ports.ErrSpendCapReached) {
+			return refused(err)
+		}
+		return telephonyports.IVRResolution{}, fmt.Errorf("screen flow external destination: %w", err)
+	}
+
+	for _, c := range res.Candidates {
+		trunkID, routeID := c.Trunk.ID, c.Route.ID
+		// A flow has no caller extension: the leg is the call's, named by
+		// its call id; extension_id holds the nil id.
+		leg := domain.PlacedCallLeg{
+			ID: uuid.New(), TenantID: tenantID, CallID: &callID,
+			TrunkID: &trunkID, RouteID: &routeID, Destination: number, CreatedAt: s.now(),
+		}
+		reserved, err := s.reserveTrunk(ctx, tenantID, c.Trunk, leg)
+		if err != nil {
+			return telephonyports.IVRResolution{}, err
+		}
+		if !reserved {
+			continue // at its channel limit: next candidate
+		}
+		if s.inbound.ReportHealth != nil {
+			go s.watchInboundLeg(context.WithoutCancel(ctx), tenantID, trunkID, callID)
+		}
+		// Carrier spend is the external leg's, measured from its own
+		// answer: the caller's time in the flow is not carrier time.
+		legURI := s.inbound.Addresser.TrunkAddress(trunkID, number)
+		go s.watchUsage(context.WithoutCancel(ctx), tenantID, callID, legURI, c.Route.CostPerMinute)
+		return telephonyports.IVRResolution{Destination: &telephonyports.IVRDestination{EndpointURI: legURI}}, nil
+	}
+	return refused(ports.ErrTrunkCapacity)
+}

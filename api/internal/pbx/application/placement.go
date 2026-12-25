@@ -317,7 +317,7 @@ func (s *Service) originate(ctx context.Context, leg domain.PlacedCallLeg, calle
 
 	if trunkID != nil {
 		go s.watchLeg(context.WithoutCancel(ctx), leg.TenantID, *trunkID, callID)
-		go s.watchUsage(context.WithoutCancel(ctx), leg.TenantID, callID, costPerMinute)
+		go s.watchUsage(context.WithoutCancel(ctx), leg.TenantID, callID, "", costPerMinute)
 	}
 	return ports.PlacedCall{CallID: callID}, nil
 }

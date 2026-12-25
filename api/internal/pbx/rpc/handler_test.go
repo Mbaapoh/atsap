@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +63,8 @@ type fakeService struct {
 	flowVersions    []ports.FlowVersionView
 	holidays        map[string]string
 	lastFlow        ports.CreateFlowCommand
+	lastPublished   domain.FlowGraph
+	lastPublishedV1 *domain.FlowConfig
 	schedules       scheduleFake
 }
 
@@ -74,8 +78,47 @@ func (f *fakeService) GetFlow(context.Context, shareddomain.TenantID, shareddoma
 func (f *fakeService) ListFlows(context.Context, shareddomain.TenantID) ([]ports.FlowView, error) {
 	return f.flowViews, f.err
 }
-func (f *fakeService) PublishFlow(context.Context, shareddomain.TenantID, shareddomain.FlowID, domain.FlowConfig) (ports.FlowView, error) {
-	return f.flowView, f.err
+
+// PublishFlow takes a v2 graph (task 3.3): the handler translates a v1
+// request into its graph before the service sees it. The fake applies the
+// structural rules and the destination registry the way the application's
+// GraphValidator does, so a refusal reaches the wire as the service would
+// raise it, and a publish becomes the active revision GetFlow returns. A
+// v1 request's config is kept with it, as the store keeps its v1 columns.
+func (f *fakeService) PublishFlow(_ context.Context, _ shareddomain.TenantID, _ shareddomain.FlowID, g domain.FlowGraph, v1 *domain.FlowConfig) (ports.FlowView, error) {
+	f.lastPublished, f.lastPublishedV1 = g, v1
+	if f.err != nil {
+		return ports.FlowView{}, f.err
+	}
+	if err := fakeValidateGraph(g); err != nil {
+		return ports.FlowView{}, err
+	}
+	f.flowView.ActiveVersion++
+	f.flowView.Graph = g
+	f.flowView.Config = domain.FlowConfig{}
+	if v1 != nil {
+		f.flowView.Config = *v1
+	}
+	return f.flowView, nil
+}
+
+func fakeValidateGraph(g domain.FlowGraph) error {
+	err := g.ValidateStructure()
+	if err == nil {
+		registry := domain.NewDestinationRegistry()
+		for _, id := range slices.Sorted(maps.Keys(g.Nodes)) {
+			if n := g.Nodes[id]; n.Kind == domain.NodeGoto && n.Goto != nil {
+				if cerr := registry.Check(n.Goto.Destination); cerr != nil {
+					err = domain.RefuseNode(id, cerr)
+					break
+				}
+			}
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ports.ErrInvalidInput, err)
+	}
+	return nil
 }
 func (f *fakeService) RollbackFlow(context.Context, shareddomain.TenantID, shareddomain.FlowID, int) (ports.FlowView, error) {
 	return f.flowView, f.err
@@ -351,6 +394,21 @@ func TestNotFound_IsIdenticalForForeignAndNonexistent(t *testing.T) {
 	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err1))
 	assert.Equal(t, err1.Error(), err2.Error(),
 		"a foreign extension and a nonexistent one must produce byte-identical errors")
+
+	// Scenario "A reference to another tenant's object is refused as not
+	// found" (W, task 3.3): a graph publish to a flow the caller cannot see.
+	publish := func() error {
+		_, err := e.h.PublishFlow(e.ctx, connect.NewRequest(&atsapbxv1.PublishFlowRequest{
+			TenantId: e.tenant.String(), FlowId: shareddomain.NewFlowID().String(),
+			Graph: &atsapbxv1.FlowGraph{Entry: "bye", Nodes: map[string]*atsapbxv1.FlowNode{
+				"bye": {Kind: &atsapbxv1.FlowNode_Hangup{Hangup: &atsapbxv1.FlowHangupNode{Reason: "bye"}}}}},
+		}))
+		return err
+	}
+	pub1, pub2 := publish(), publish()
+	require.Error(t, pub1)
+	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(pub1))
+	assert.Equal(t, pub1.Error(), pub2.Error(), "a foreign flow and a nonexistent one publish to byte-identical errors")
 }
 
 func TestErrorMapping(t *testing.T) {
@@ -835,6 +893,240 @@ func TestFlows_Wire(t *testing.T) {
 	_, err = e.h.CreateFlow(e.ctx, connect.NewRequest(&atsapbxv1.CreateFlowRequest{TenantId: e.tenant.String(), Config: &atsapbxv1.FlowConfig{
 		OpenExtensionId: extID.String(), InvalidExtensionId: "bad"}}))
 	require.Error(t, err)
+
+	// Scenario "A bad destination is refused" (W, task 3.3): a refusal is
+	// InvalidArgument and its message names the node, in the form
+	// `invalid input: node "<id>": <cause>`. A v1 menu without a prompt
+	// converts to the "menu" node, which the structural rules refuse.
+	_, err = e.h.PublishFlow(e.ctx, connect.NewRequest(&atsapbxv1.PublishFlowRequest{
+		TenantId: e.tenant.String(), FlowId: flowID.String(), Config: &atsapbxv1.FlowConfig{
+			OpenExtensionId: extID.String(), Menu: map[string]string{"1": extID.String()},
+		},
+	}))
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	assert.Contains(t, err.Error(), `node "menu": menu needs a prompt`)
+}
+
+// --- pbx-ivr-flow-graph 3.3: the graph on the wire ---------------------
+
+// twoLevelGraph is a v2 graph using every node kind and every in-scope
+// destination kind: a schedule over a stored schedule, a top menu with
+// star and hash options and direct dial, a second-level menu, a play, a
+// hangup, and gotos to an extension, another flow, an external number and
+// hang-up.
+func twoLevelGraph(scheduleID, extID, otherFlowID string) *atsapbxv1.FlowGraph {
+	gotoNode := func(kind, ref string) *atsapbxv1.FlowNode {
+		return &atsapbxv1.FlowNode{Kind: &atsapbxv1.FlowNode_Goto{Goto: &atsapbxv1.FlowGotoNode{
+			Destination: &atsapbxv1.FlowDestination{Kind: kind, Ref: ref}}}}
+	}
+	return &atsapbxv1.FlowGraph{
+		Entry: "hours",
+		Nodes: map[string]*atsapbxv1.FlowNode{
+			"hours": {Kind: &atsapbxv1.FlowNode_Schedule{Schedule: &atsapbxv1.FlowScheduleNode{
+				ScheduleId: scheduleID, Open: "main", Closed: "closed", Holiday: "closed"}}},
+			"main": {Kind: &atsapbxv1.FlowNode_Menu{Menu: &atsapbxv1.FlowMenuNode{
+				Prompt: "sound:welcome", TimeoutSeconds: 7, Retries: 2, DirectDial: true,
+				Options: map[string]string{"1": "sales", "*": "sub", "#": "bye"},
+				NoInput: "bye", Invalid: "sorry"}}},
+			"sub": {Kind: &atsapbxv1.FlowNode_Menu{Menu: &atsapbxv1.FlowMenuNode{
+				Prompt: "sound:sub", TimeoutSeconds: 5, Retries: 1,
+				Options: map[string]string{"1": "other-flow", "2": "out"}}}},
+			"sorry":      {Kind: &atsapbxv1.FlowNode_Play{Play: &atsapbxv1.FlowPlayNode{Prompt: "sound:sorry", Next: "bye"}}},
+			"bye":        {Kind: &atsapbxv1.FlowNode_Hangup{Hangup: &atsapbxv1.FlowHangupNode{Reason: "caller_done"}}},
+			"sales":      gotoNode("extension", extID),
+			"other-flow": gotoNode("flow", otherFlowID),
+			"out":        gotoNode("external", "+237699000000"),
+			"closed":     gotoNode("hangup", ""),
+		},
+	}
+}
+
+// Scenarios "Republishing a multi-level flow keeps every level" and "A
+// menu option enters a second-level flow" (W); "A reserved destination
+// kind is refused" and "An unreachable node is refused" (W).
+func TestFlows_GraphWire(t *testing.T) {
+	t.Run("a two-level graph round-trips Publish and Get", func(t *testing.T) {
+		e := newEnv(t)
+		flowID, extID, otherFlowID := shareddomain.NewFlowID(), shareddomain.NewExtensionID(), shareddomain.NewFlowID()
+		e.svc.flowView = ports.FlowView{ID: flowID, Number: "4420", Name: "Main", ActiveVersion: 1}
+		sent := twoLevelGraph(uuid.NewString(), extID.String(), otherFlowID.String())
+
+		published, err := e.h.PublishFlow(e.ctx, connect.NewRequest(&atsapbxv1.PublishFlowRequest{
+			TenantId: e.tenant.String(), FlowId: flowID.String(), Graph: sent,
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, int32(2), published.Msg.GetFlow().GetActiveVersion())
+		assert.True(t, proto.Equal(sent, published.Msg.GetFlow().GetGraph()),
+			"publish answers with the graph it stored: got %v", published.Msg.GetFlow().GetGraph())
+
+		got, err := e.h.GetFlow(e.ctx, connect.NewRequest(&atsapbxv1.GetFlowRequest{TenantId: e.tenant.String(), FlowId: flowID.String()}))
+		require.NoError(t, err)
+		assert.True(t, proto.Equal(sent, got.Msg.GetFlow().GetGraph()),
+			"get reads back the same graph: got %v", got.Msg.GetFlow().GetGraph())
+
+		// The service saw the graph itself, not a v1 config.
+		stored := e.svc.lastPublished
+		assert.Equal(t, 2, stored.SchemaVersion)
+		assert.Equal(t, domain.NodeID("hours"), stored.Entry)
+		require.Len(t, stored.Nodes, 9)
+		assert.Equal(t, domain.NodeID("sub"), stored.Nodes["main"].Menu.Options["*"])
+		assert.Equal(t, domain.NodeID("bye"), stored.Nodes["main"].Menu.Options["#"])
+		assert.True(t, stored.Nodes["main"].Menu.DirectDial)
+		assert.Equal(t, 2, stored.Nodes["main"].Menu.Retries)
+		assert.Equal(t, domain.FlowDestination{Kind: domain.FlowDestFlow, Ref: otherFlowID.String()},
+			stored.Nodes["other-flow"].Goto.Destination)
+		assert.Equal(t, domain.FlowDestination{Kind: domain.FlowDestExternal, Ref: "+237699000000"},
+			stored.Nodes["out"].Goto.Destination)
+		assert.Equal(t, domain.FlowDestination{Kind: domain.FlowDestHangup}, stored.Nodes["closed"].Goto.Destination)
+	})
+
+	refused := func(t *testing.T, g *atsapbxv1.FlowGraph, want string) {
+		t.Helper()
+		e := newEnv(t)
+		_, err := e.h.PublishFlow(e.ctx, connect.NewRequest(&atsapbxv1.PublishFlowRequest{
+			TenantId: e.tenant.String(), FlowId: shareddomain.NewFlowID().String(), Graph: g,
+		}))
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		assert.Contains(t, err.Error(), want)
+	}
+	single := func(id string, n *atsapbxv1.FlowNode) *atsapbxv1.FlowGraph {
+		return &atsapbxv1.FlowGraph{Entry: id, Nodes: map[string]*atsapbxv1.FlowNode{id: n}}
+	}
+	gotoKind := func(kind, ref string) *atsapbxv1.FlowNode {
+		return &atsapbxv1.FlowNode{Kind: &atsapbxv1.FlowNode_Goto{Goto: &atsapbxv1.FlowGotoNode{
+			Destination: &atsapbxv1.FlowDestination{Kind: kind, Ref: ref}}}}
+	}
+
+	t.Run("queue destination is InvalidArgument", func(t *testing.T) {
+		refused(t, single("q", gotoKind("queue", "sales-queue")),
+			`invalid input: node "q": destination kind is not yet available: "queue"`)
+	})
+
+	t.Run("unknown destination kind is InvalidArgument", func(t *testing.T) {
+		refused(t, single("f", gotoKind("fax", "x")),
+			`invalid input: node "f": destination kind is unknown: "fax"`)
+	})
+
+	t.Run("unreachable node is InvalidArgument naming the node", func(t *testing.T) {
+		bye := &atsapbxv1.FlowNode{Kind: &atsapbxv1.FlowNode_Hangup{Hangup: &atsapbxv1.FlowHangupNode{Reason: "bye"}}}
+		refused(t, &atsapbxv1.FlowGraph{Entry: "start", Nodes: map[string]*atsapbxv1.FlowNode{"start": bye, "orphan": bye}},
+			`invalid input: node "orphan": node is unreachable from the entry`)
+	})
+
+	t.Run("a node with no kind is InvalidArgument naming the node", func(t *testing.T) {
+		refused(t, single("blank", &atsapbxv1.FlowNode{}), `node "blank"`)
+	})
+
+	t.Run("neither a graph nor a config is InvalidArgument", func(t *testing.T) {
+		e := newEnv(t)
+		_, err := e.h.PublishFlow(e.ctx, connect.NewRequest(&atsapbxv1.PublishFlowRequest{
+			TenantId: e.tenant.String(), FlowId: shareddomain.NewFlowID().String(),
+		}))
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	})
+}
+
+// Scenario "Rolling back to an old revision" (revisions written before the
+// graph keep routing identically), W: the deprecated v1 request fields are
+// still accepted for one release and translated into the graph a v1 row
+// converts to (design D5), and Get answers a v1 row with its converted
+// graph alongside the deprecated config.
+func TestFlows_V1RequestTranslatedToGraph(t *testing.T) {
+	flowID, openID, closedID := shareddomain.NewFlowID(), shareddomain.NewExtensionID(), shareddomain.NewExtensionID()
+	v1 := domain.FlowConfig{OpenExtensionID: &openID, ClosedExtensionID: &closedID,
+		BusinessStartMinute: 480, BusinessEndMinute: 1080, Prompt: "sound:welcome",
+		Menu: map[string]shareddomain.ExtensionID{"1": openID}, MenuTimeoutSeconds: 7, NoInputExtensionID: &closedID}
+	want, err := domain.ConvertV1(v1)
+	require.NoError(t, err)
+
+	t.Run("a v1 publish reaches the service as its converted graph", func(t *testing.T) {
+		e := newEnv(t)
+		e.svc.flowView = ports.FlowView{ID: flowID, Number: "4420", Name: "Main", ActiveVersion: 1}
+		_, err := e.h.PublishFlow(e.ctx, connect.NewRequest(&atsapbxv1.PublishFlowRequest{
+			TenantId: e.tenant.String(), FlowId: flowID.String(), Config: &atsapbxv1.FlowConfig{
+				OpenExtensionId: openID.String(), ClosedExtensionId: closedID.String(),
+				BusinessStartMinute: 480, BusinessEndMinute: 1080, Prompt: "sound:welcome",
+				Menu: map[string]string{"1": openID.String()}, MenuTimeoutSeconds: 7,
+				NoInputExtensionId: closedID.String(),
+			},
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, want, e.svc.lastPublished, "the v1 fields translate exactly as a v1 row converts")
+	})
+
+	// Until the console publishes graphs (task 3.4), a v1 publish keeps its
+	// config: it is passed down with the graph, stored, and answered, so
+	// the console's republish keeps the menu.
+	t.Run("a v1 publish answers its config", func(t *testing.T) {
+		e := newEnv(t)
+		e.svc.flowView = ports.FlowView{ID: flowID, Number: "4420", Name: "Main", ActiveVersion: 1}
+		got, err := e.h.PublishFlow(e.ctx, connect.NewRequest(&atsapbxv1.PublishFlowRequest{
+			TenantId: e.tenant.String(), FlowId: flowID.String(), Config: &atsapbxv1.FlowConfig{
+				OpenExtensionId: openID.String(), ClosedExtensionId: closedID.String(),
+				BusinessStartMinute: 480, BusinessEndMinute: 1080, Prompt: "sound:welcome",
+				Menu: map[string]string{"1": openID.String()}, MenuTimeoutSeconds: 7,
+				NoInputExtensionId: closedID.String(),
+			},
+		}))
+		require.NoError(t, err)
+		require.NotNil(t, e.svc.lastPublishedV1, "the v1 config is passed down with its graph")
+		assert.Equal(t, v1, *e.svc.lastPublishedV1)
+		cfg := got.Msg.GetFlow().GetConfig()
+		require.NotNil(t, cfg, "a v1 publish answers its config")
+		assert.Equal(t, openID.String(), cfg.GetOpenExtensionId())
+		assert.Equal(t, closedID.String(), cfg.GetClosedExtensionId())
+		assert.Equal(t, int32(480), cfg.GetBusinessStartMinute())
+		assert.Equal(t, int32(1080), cfg.GetBusinessEndMinute())
+		assert.Equal(t, "sound:welcome", cfg.GetPrompt())
+		assert.Equal(t, map[string]string{"1": openID.String()}, cfg.GetMenu())
+		assert.Equal(t, int32(7), cfg.GetMenuTimeoutSeconds())
+		assert.Equal(t, closedID.String(), cfg.GetNoInputExtensionId())
+		assert.NotNil(t, got.Msg.GetFlow().GetGraph(), "and its graph")
+	})
+
+	t.Run("a graph publish answers no config", func(t *testing.T) {
+		e := newEnv(t)
+		e.svc.flowView = ports.FlowView{ID: flowID, Number: "4420", Name: "Main", ActiveVersion: 1, Config: v1}
+		got, err := e.h.PublishFlow(e.ctx, connect.NewRequest(&atsapbxv1.PublishFlowRequest{
+			TenantId: e.tenant.String(), FlowId: flowID.String(),
+			Graph: &atsapbxv1.FlowGraph{Entry: "bye", Nodes: map[string]*atsapbxv1.FlowNode{
+				"bye": {Kind: &atsapbxv1.FlowNode_Hangup{Hangup: &atsapbxv1.FlowHangupNode{Reason: "bye"}}}}},
+		}))
+		require.NoError(t, err)
+		assert.Nil(t, e.svc.lastPublishedV1)
+		assert.Nil(t, got.Msg.GetFlow().GetConfig())
+	})
+
+	t.Run("get returns the converted graph for a v1 row", func(t *testing.T) {
+		e := newEnv(t)
+		// As the store answers a v1 row: the 0025 columns and the graph
+		// converted on read.
+		e.svc.flowView = ports.FlowView{ID: flowID, Number: "4420", Name: "Main", ActiveVersion: 1, Config: v1, Graph: want}
+		got, err := e.h.GetFlow(e.ctx, connect.NewRequest(&atsapbxv1.GetFlowRequest{TenantId: e.tenant.String(), FlowId: flowID.String()}))
+		require.NoError(t, err)
+		g := got.Msg.GetFlow().GetGraph()
+		require.NotNil(t, g, "a v1 row is answered with its graph")
+		assert.Equal(t, "hours", g.GetEntry())
+		require.Len(t, g.GetNodes(), len(want.Nodes))
+		hours := g.GetNodes()["hours"].GetSchedule()
+		require.NotNil(t, hours)
+		assert.Equal(t, domain.V1ScheduleID(480, 1080), hours.GetScheduleId())
+		assert.Equal(t, "menu", hours.GetOpen())
+		assert.Equal(t, "ext-"+closedID.String(), hours.GetClosed())
+		menu := g.GetNodes()["menu"].GetMenu()
+		require.NotNil(t, menu)
+		assert.Equal(t, "sound:welcome", menu.GetPrompt())
+		assert.Equal(t, int32(7), menu.GetTimeoutSeconds())
+		assert.Equal(t, "ext-"+openID.String(), menu.GetOptions()["1"])
+		assert.Equal(t, "ext-"+closedID.String(), menu.GetNoInput())
+		dest := g.GetNodes()["ext-"+openID.String()].GetGoto().GetDestination()
+		assert.Equal(t, "extension", dest.GetKind())
+		assert.Equal(t, openID.String(), dest.GetRef())
+		// The deprecated config is still answered for one release.
+		assert.Equal(t, openID.String(), got.Msg.GetFlow().GetConfig().GetOpenExtensionId())
+	})
 }
 
 // scheduleKey keys the fake's schedules by tenant, as RLS does.

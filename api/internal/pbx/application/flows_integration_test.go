@@ -18,19 +18,17 @@ import (
 	identityapp "atsap-api/internal/identity/application"
 	identitydomain "atsap-api/internal/identity/domain"
 	identityports "atsap-api/internal/identity/ports"
+	"atsap-api/internal/pbx/application"
 	"atsap-api/internal/pbx/domain"
 	"atsap-api/internal/pbx/ports"
 	pbxpg "atsap-api/internal/pbx/postgres"
 	shareddomain "atsap-api/internal/shared/domain"
+	telephonyports "atsap-api/internal/telephony/ports"
 )
 
 // Publish/activate validation across aggregates (task 3.1, design D6).
-//
-// PublishFlow still takes the v1 request until task 3.3 puts graphs on
-// the wire, so a v2 candidate is published here by publishCandidate: it is
-// written as a new, inactive revision and then made active through
-// RollbackFlow, which runs the same validator as PublishFlow on the graph
-// being activated. Task 3.3 switches publishCandidate to PublishFlow.
+// A v2 candidate is published through PublishFlow (task 3.3), which runs
+// the same validator as CreateFlow and RollbackFlow.
 
 // flowHarness adds schedules and the fraud guard (the outbound policy an
 // external destination is screened against) to the inbound harness.
@@ -56,21 +54,24 @@ func (h *flowHarness) createFlow(t *testing.T, number string) ports.FlowView {
 	return f
 }
 
-// publishCandidate publishes a v2 graph document as the flow's next
-// revision (see the file comment) and returns the publish error.
+// publishCandidate publishes a graph, written as its stored document,
+// through PublishFlow and returns the publish error.
 func (h *flowHarness) publishCandidate(t *testing.T, flowID shareddomain.FlowID, graph string) error {
 	t.Helper()
-	var version int
-	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(version), 0) + 1 FROM ivr_flow_versions WHERE flow_id=$1`, flowID.String()).Scan(&version); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions (tenant_id, flow_id, version, business_start_minute, business_end_minute, schema_version, graph, published_by)
-			VALUES ($1, $2, $3, 0, 0, 2, $4::jsonb, $5)`, h.tenant.String(), flowID.String(), version, graph, uuid.New())
-		return err
-	}))
-	_, err := h.svc.RollbackFlow(h.ctx, h.tenant, flowID, version)
+	g, err := pbxpg.DecodeFlowGraph([]byte(graph))
+	require.NoError(t, err)
+	_, err = h.svc.PublishFlow(h.ctx, h.tenant, flowID, g, nil)
 	return err
+}
+
+// publishV1 publishes a deprecated v1 request the way the API does
+// (design D5): translated into its graph, with the v1 config passed
+// alongside so it is stored and round-trips.
+func publishV1(ctx context.Context, t *testing.T, svc *application.Service, tenant shareddomain.TenantID, id shareddomain.FlowID, c domain.FlowConfig) (ports.FlowView, error) {
+	t.Helper()
+	g, err := domain.TranslateV1Request(c)
+	require.NoError(t, err)
+	return svc.PublishFlow(ctx, tenant, id, g, &c)
 }
 
 // requireRefusedKeepingPrevious asserts a refusal naming node and that the
@@ -155,7 +156,7 @@ func TestPublishFlow_MissingExtensionRefusedNamingNodeAndPreviousStaysActive(t *
 	h := newFlowHarness(t)
 	f := h.createFlow(t, "4503")
 	ghost := shareddomain.NewExtensionID()
-	_, err := h.svc.PublishFlow(h.ctx, h.tenant, f.ID, domain.FlowConfig{OpenExtensionID: &ghost})
+	_, err := publishV1(h.ctx, t, h.svc, h.tenant, f.ID, domain.FlowConfig{OpenExtensionID: &ghost})
 	h.requireRefusedKeepingPrevious(t, err, domain.ErrGraphExtensionNotFound, "ext-"+ghost.String(), f.ID, 1)
 
 	err = h.publishCandidate(t, f.ID, graphDoc("hours", map[string]string{
@@ -179,7 +180,7 @@ func TestActivateFlow_RollbackRerunsValidation(t *testing.T) {
 	f, err := h.svc.CreateFlow(h.ctx, ports.CreateFlowCommand{TenantID: h.tenant, Number: "4504", Name: "Rollback",
 		Config: domain.FlowConfig{OpenExtensionID: &first.Extension.ID}})
 	require.NoError(t, err)
-	_, err = h.svc.PublishFlow(h.ctx, h.tenant, f.ID, domain.FlowConfig{OpenExtensionID: &second.Extension.ID})
+	_, err = publishV1(h.ctx, t, h.svc, h.tenant, f.ID, domain.FlowConfig{OpenExtensionID: &second.Extension.ID})
 	require.NoError(t, err)
 	require.NoError(t, h.svc.DeleteExtension(h.ctx, h.tenant, first.Extension.ID))
 
@@ -187,7 +188,7 @@ func TestActivateFlow_RollbackRerunsValidation(t *testing.T) {
 	h.requireRefusedKeepingPrevious(t, err, domain.ErrGraphExtensionNotFound, "ext-"+first.Extension.ID.String(), f.ID, 2)
 
 	third := h.createExtension(t, "1603")
-	_, err = h.svc.PublishFlow(h.ctx, h.tenant, f.ID, domain.FlowConfig{OpenExtensionID: &third.Extension.ID})
+	_, err = publishV1(h.ctx, t, h.svc, h.tenant, f.ID, domain.FlowConfig{OpenExtensionID: &third.Extension.ID})
 	require.NoError(t, err)
 	got, err := h.svc.RollbackFlow(h.ctx, h.tenant, f.ID, 2)
 	require.NoError(t, err, "a revision whose targets exist rolls back")
@@ -509,4 +510,144 @@ func TestPublishFlow_MutualEntriesDoNotDeadlock(t *testing.T) {
 	got, err := h.svc.GetFlow(h.ctx, h.tenant, b.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 2, got.ActiveVersion)
+}
+
+// --- Call-time routing to flow destinations (task 3.2) ----------------------
+
+// arriveAt routes a carrier call to number and steps the pinned flow's
+// entry, returning the flow and the route target its entry node emits.
+func (h *flowHarness) arriveAt(t *testing.T, number string, callID shareddomain.CallID) (telephonyports.IVRFlow, telephonyports.IVRTarget) {
+	t.Helper()
+	decision, err := h.svc.ResolveInbound(h.ctx, telephonyports.InboundRequest{
+		TenantID: h.tenant, CallID: callID,
+		SourceEndpoint: domain.TrunkEndpointIdentifier(shareddomain.NewTrunkID()), Dialled: number,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, decision.Flow, "the number enters a flow")
+	_, cmds := decision.Flow.Step(decision.Flow.Entry(), telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, time.Now().UTC())
+	for _, c := range cmds {
+		if c.Kind == telephonyports.IVRCommandRoute {
+			return decision.Flow, c.Target
+		}
+	}
+	t.Fatalf("the entry routes nowhere: %+v", cmds)
+	return nil, telephonyports.IVRTarget{}
+}
+
+// enteredHangupReason enters a resolved flow and returns the hang-up
+// reason its entry node states.
+func enteredHangupReason(t *testing.T, f telephonyports.IVRFlow) string {
+	t.Helper()
+	_, cmds := f.Step(f.Entry(), telephonyports.IVREvent{Kind: telephonyports.IVREventEntered}, time.Now().UTC())
+	for _, c := range cmds {
+		if c.Kind == telephonyports.IVRCommandHangup {
+			return c.Reason
+		}
+	}
+	t.Fatalf("no hangup in %+v", cmds)
+	return ""
+}
+
+// Scenario "A menu option enters a second-level flow": a flow destination
+// resolves, at call time, to the target flow's ACTIVE revision — not its
+// latest — and that revision is entered at its own entry node.
+func TestResolveFlowDestination_UsesActiveRevision(t *testing.T) {
+	h := newFlowHarness(t)
+	second := h.createFlow(t, "4521")
+	require.NoError(t, h.publishCandidate(t, second.ID, graphDoc("bye", map[string]string{"bye": `{"kind":"hangup","hangup":{"reason":"second_v2"}}`})))
+	require.NoError(t, h.publishCandidate(t, second.ID, graphDoc("bye", map[string]string{"bye": `{"kind":"hangup","hangup":{"reason":"second_v3"}}`})))
+	_, err := h.svc.RollbackFlow(h.ctx, h.tenant, second.ID, 2)
+	require.NoError(t, err, "v2 is active again; v3 is the latest")
+
+	main := h.createFlow(t, "4520")
+	require.NoError(t, h.publishCandidate(t, main.ID, graphDoc("go", map[string]string{"go": gotoNode("flow", second.ID.String())})))
+
+	flow, target := h.arriveAt(t, "4520", shareddomain.NewCallID())
+	assert.Equal(t, telephonyports.IVRTarget{Kind: "flow", Ref: second.ID.String()}, target)
+	res, err := flow.Resolve(h.ctx, target)
+	require.NoError(t, err)
+	require.NotNil(t, res.Flow, "a flow destination resolves to a flow to enter")
+	assert.Nil(t, res.Destination)
+	assert.Empty(t, res.Refused)
+	assert.Equal(t, "second_v2", enteredHangupReason(t, res.Flow), "the active revision is entered, not the latest")
+}
+
+// A flow target with no active revision at call time (removed after
+// publish despite D7) resolves to a refusal, never an empty route, so the
+// session ends the call ivr_unroutable.
+func TestResolveFlowDestination_InactiveFlowIsUnroutable(t *testing.T) {
+	h := newFlowHarness(t)
+	main := h.createFlow(t, "4522")
+	gone := shareddomain.NewFlowID()
+	// Publish validation refuses a missing flow, so the revision is written
+	// the way a later deletion would leave it: active, naming a flow that
+	// no longer exists.
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions (tenant_id, flow_id, version, business_start_minute, business_end_minute, schema_version, graph, published_by)
+			VALUES ($1, $2, 2, 0, 0, 2, $3::jsonb, $4)`, h.tenant.String(), main.ID.String(),
+			graphDoc("go", map[string]string{"go": gotoNode("flow", gone.String())}), uuid.New()); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE ivr_flows SET active_version=2 WHERE id=$1`, main.ID.String())
+		return err
+	}))
+
+	flow, target := h.arriveAt(t, "4522", shareddomain.NewCallID())
+	res, err := flow.Resolve(h.ctx, target)
+	require.Error(t, err, "a flow with no active revision is unroutable")
+	assert.Nil(t, res.Flow)
+	assert.Nil(t, res.Destination)
+}
+
+// Until the console publishes graphs (task 3.4), a revision published from
+// a deprecated v1 config keeps its v1 columns beside the graph (design D5
+// as built), so Get, List and ListFlowVersions answer the config it was
+// published with and the console's republish keeps the menu.
+func TestPublishFlow_V1ConfigRoundTripsThroughGetAndVersions(t *testing.T) {
+	h := newFlowHarness(t)
+	open := h.createExtension(t, "1701")
+	closed := h.createExtension(t, "1702")
+	sales := h.createExtension(t, "1703")
+	first := domain.FlowConfig{OpenExtensionID: &open.Extension.ID, ClosedExtensionID: &closed.Extension.ID,
+		BusinessStartMinute: 480, BusinessEndMinute: 1080, Menu: map[string]shareddomain.ExtensionID{}}
+	created, err := h.svc.CreateFlow(h.ctx, ports.CreateFlowCommand{TenantID: h.tenant, Number: "4510", Name: "Round trip", Config: first})
+	require.NoError(t, err)
+	assert.Equal(t, first, created.Config, "create answers its config")
+
+	second := domain.FlowConfig{OpenExtensionID: &open.Extension.ID, ClosedExtensionID: &closed.Extension.ID,
+		BusinessStartMinute: 540, BusinessEndMinute: 1020, Prompt: "sound:welcome",
+		Menu:               map[string]shareddomain.ExtensionID{"1": sales.Extension.ID, "2": open.Extension.ID},
+		MenuTimeoutSeconds: 7, NoInputExtensionID: &closed.Extension.ID, InvalidExtensionID: &sales.Extension.ID}
+	published, err := publishV1(h.ctx, t, h.svc, h.tenant, created.ID, second)
+	require.NoError(t, err)
+	assert.Equal(t, second, published.Config, "publish answers its config")
+
+	got, err := h.svc.GetFlow(h.ctx, h.tenant, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 2, got.ActiveVersion)
+	assert.Equal(t, second, got.Config, "get answers the menu prompt, options, fallbacks, hours and closed extension")
+	want, err := domain.ConvertV1(second)
+	require.NoError(t, err)
+	assert.Equal(t, want, got.Graph, "and the graph it was translated into")
+
+	listed, err := h.svc.ListFlows(h.ctx, h.tenant)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Equal(t, second, listed[0].Config)
+
+	versions, err := h.svc.ListFlowVersions(h.ctx, h.tenant, created.ID)
+	require.NoError(t, err)
+	require.Len(t, versions, 2)
+	byVersion := map[int]domain.FlowConfig{}
+	for _, v := range versions {
+		byVersion[v.Version] = v.Config
+	}
+	assert.Equal(t, first, byVersion[1])
+	assert.Equal(t, second, byVersion[2])
+
+	// A graph publish still stores no v1 columns and answers no config.
+	require.NoError(t, h.publishCandidate(t, created.ID, graphDoc("bye", map[string]string{"bye": hangupNode})))
+	got, err = h.svc.GetFlow(h.ctx, h.tenant, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.FlowConfig{}, got.Config)
 }

@@ -87,6 +87,10 @@ type Service struct {
 	// timer or a prompt), keyed by the caller channel id (D-90; D3 of
 	// pbx-ivr-flow-graph).
 	ivr map[string]*ivrSession
+	// ivrPlaying holds, per caller channel, the playback finishes that
+	// arrived while its session was out of ivr between starting a prompt
+	// and waiting again; awaitIVR replays them (no finish is lost).
+	ivrPlaying map[string]*ivrPlaying
 }
 
 // orderedCall is the per-call state for an ordered (caller-first)
@@ -133,6 +137,7 @@ func NewService(
 		arrived:        make(map[string]*arrivedCall),
 		ordered:        make(map[string]*orderedCall),
 		ivr:            make(map[string]*ivrSession),
+		ivrPlaying:     make(map[string]*ivrPlaying),
 	}
 }
 
@@ -1050,6 +1055,11 @@ func (s *Service) finalizeTermination(ctx context.Context, call *domain.Call, re
 				session.timer.Stop()
 			}
 			delete(s.ivr, channelID)
+		}
+	}
+	for channelID, p := range s.ivrPlaying {
+		if p.callID == call.ID {
+			delete(s.ivrPlaying, channelID)
 		}
 	}
 	bridgeID, hasBridge := s.bridges[call.ID.String()]

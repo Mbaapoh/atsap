@@ -304,31 +304,22 @@ func scheduleZoneAwayFromMidnight(t *testing.T) (string, time.Weekday) {
 	return "", 0
 }
 
-// activateScheduleGraph stores a v2 revision 2 whose schedule node names
-// scheduleID, open to p.open and closed to p.closed, and makes it active.
-// Graph publishes through the API arrive with task 3.3; until then the
-// test writes the row the store would, as schedules_integration_test.go's
-// publishGraph does.
+// activateScheduleGraph publishes, through the API, a graph whose schedule
+// node names scheduleID, open to p.open and closed to p.closed; the
+// publish makes it the active revision.
 func (p *flowRig) activateScheduleGraph(t *testing.T, flowID, scheduleID string) {
 	t.Helper()
-	graph := fmt.Sprintf(`{"schema_version":2,"entry":"hours","nodes":{
-		"hours":{"kind":"schedule","schedule":{"schedule_id":%q,"open":"open","closed":"closed"}},
-		"open":{"kind":"goto","goto":{"destination":{"kind":"extension","ref":%q}}},
-		"closed":{"kind":"goto","goto":{"destination":{"kind":"extension","ref":%q}}}}}`,
-		scheduleID, p.open.ExtensionID, p.closed.ExtensionID)
-	require.NoError(t, p.pool.WithTenant(context.Background(), p.tenant, func(ctx context.Context, tx pgx.Tx) error {
-		var principal string
-		if err := tx.QueryRow(ctx, `SELECT id FROM principals WHERE tenant_id = $1 LIMIT 1`, p.tenant.String()).Scan(&principal); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions
-			(tenant_id, flow_id, version, business_start_minute, business_end_minute, schema_version, graph, published_at, published_by)
-			VALUES ($1, $2, 2, 0, 0, 2, $3::jsonb, now(), $4)`, p.tenant.String(), flowID, graph, principal); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `UPDATE ivr_flows SET active_version = 2 WHERE id = $1`, flowID)
-		return err
-	}))
+	gotoExtension := func(id string) map[string]any {
+		return map[string]any{"goto": map[string]any{"destination": map[string]any{"kind": "extension", "ref": id}}}
+	}
+	p.call(t, "PbxService/PublishFlow", p.token, map[string]any{
+		"tenantId": p.tenant.String(), "flowId": flowID,
+		"graph": map[string]any{"entry": "hours", "nodes": map[string]any{
+			"hours":  map[string]any{"schedule": map[string]any{"scheduleId": scheduleID, "open": "open", "closed": "closed"}},
+			"open":   gotoExtension(p.open.ExtensionID),
+			"closed": gotoExtension(p.closed.ExtensionID),
+		}},
+	}, nil, http.StatusOK)
 }
 
 // Scenario (pbx-core/call-flows): "Weekends are closed unless a range

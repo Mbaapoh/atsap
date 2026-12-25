@@ -222,10 +222,15 @@ type IVRTarget struct {
 }
 
 // IVRResolution is a resolved route target: exactly one of a destination
-// to ring or a flow to enter.
+// to ring, a flow to enter, or a refusal.
 type IVRResolution struct {
 	Destination *IVRDestination
 	Flow        IVRFlow
+	// Refused, when set, is the stated reason the target was refused at
+	// call time: an external number the placement path screened out
+	// (pbx-ivr-flow-graph D9). The session dials nothing and ends the call
+	// with this reason, a short snake_case code.
+	Refused string
 }
 
 // IVRDestination is where a resolved route target sends the caller.

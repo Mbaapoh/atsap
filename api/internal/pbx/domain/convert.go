@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -152,4 +153,24 @@ func (g FlowGraph) v1Goto(ext *shareddomain.ExtensionID) NodeID {
 	g.Nodes[id] = Node{Kind: NodeGoto, Goto: &GotoNode{
 		Destination: FlowDestination{Kind: FlowDestExtension, Ref: ext.String()}}}
 	return id
+}
+
+// TranslateV1Request translates a deprecated v1 publish request into the
+// graph a stored v1 revision converts to (design D5), so a v1 request and
+// a graph are published and refused by the same rules. A structural
+// refusal is the *GraphError naming the node; the v1 field rules
+// (FlowConfig.Validate) then apply.
+func TranslateV1Request(c FlowConfig) (FlowGraph, error) {
+	g, err := ConvertV1(c)
+	if err != nil {
+		var ge *GraphError
+		if errors.As(err, &ge) {
+			return FlowGraph{}, ge
+		}
+		return FlowGraph{}, err
+	}
+	if err := c.Validate(); err != nil {
+		return FlowGraph{}, err
+	}
+	return g, nil
 }

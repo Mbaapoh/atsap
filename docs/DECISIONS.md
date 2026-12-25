@@ -2335,6 +2335,11 @@ which is why it works where typescript-eslint cannot. Exact versions, the
 newest at least two weeks old; `npm audit --omit=dev` is unaffected
 because neither ships in the bundle.
 
+**Amendment (2026-12-25, D-103):** `@axe-core/playwright` 4.14.1 (with
+`axe-core` 4.14.1, both MPL-2.0, dev-only) is added for the axe
+accessibility scan in the browser tiers, approved by the owner. D-103
+records the test-only licence exception.
+
 **Related Decisions:** D-35 (permissive FOSS, supply-chain scanning), D-36
 (React + TypeScript), D-43 (public APIs only), D-60 (mise owns pins)
 **Traceability:** `console/package.json`, `console/package-lock.json`,
@@ -3799,6 +3804,54 @@ the grace period meaningless.
 **Related Decisions:** D-12, D-14, D-52, D-58
 **Traceability:** LLD-08 §6, §11.2; PRD AC-06.3–06.5; OpenSpec
 `licensing-daily-confirmation`
+
+---
+
+**D-103 · Every console browser spec runs an axe WCAG 2.2 A/AA scan;
+violations are fixed, not suppressed (2026-12-25).**
+
+**Context:** PRD §14 and HLD-19 §7 require keyboard operation,
+screen-reader labels, no meaning carried by colour alone and WCAG 2.2 AA.
+Nothing checked this automatically: no JSX accessibility linter runs
+(D-71), and jsdom cannot compute contrast, so component tests cannot
+either.
+
+**Decision:**
+- **The dependency:** `@axe-core/playwright` 4.14.1, which resolves
+  `axe-core` 4.14.1. Exact pin, dev-only, released 2026-11-24 (more than
+  two weeks old). Approved by the owner on 2026-12-25. It amends the D-68
+  package table.
+- **The scan:** one shared Playwright fixture (`console/e2e/support/`)
+  scans the page at the end of every test in the browser (`e2e`) and rig
+  (`integration`) projects, with the tags `wcag2a`, `wcag2aa`, `wcag21a`,
+  `wcag21aa` and `wcag22aa` (PRD §14). A violation fails the test. A
+  Vitest guard fails any spec that imports `test` straight from
+  `@playwright/test`.
+- **Violations are fixed, not suppressed.** An exclusion lives in one
+  file, names its rule (and selector, if any), a reason, an owner and an
+  expiry. An expired entry fails the run. First-run findings are
+  temporary entries removed screen by screen within the change.
+- **Licence:** `@axe-core/playwright` and `axe-core` are MPL-2.0, outside
+  the D-35 allowlist (as clarified by D-71). They are a named, test-only
+  exception in `quality/osv-scanner.toml`, on the `lightningcss`
+  precedent: they run only inside the Playwright test browser, `src/`
+  never imports them, and the `npm run build` output contains none of
+  their code. MPL-2.0 is file-level copyleft that applies only when we
+  distribute their files, which we never do. D-35 governs what ships.
+  `make sca` still fails any other non-allowlisted licence.
+
+**Alternatives:**
+- *Inject axe from a CDN at test time.* Rejected: a network dependency in
+  a hermetic tier, and the same licence position.
+- *A global `afterEach` per spec.* Rejected: it can be forgotten and is
+  not checked.
+- *Component-level axe in Vitest.* Rejected: jsdom cannot compute
+  contrast.
+
+**Related Decisions:** D-35, D-36, D-68, D-71, D-93
+**Traceability:** PRD §14; HLD-19 §7; `console/package.json`,
+`console/package-lock.json`, `quality/osv-scanner.toml`; OpenSpec
+`console-a11y-scan`
 
 ---
 

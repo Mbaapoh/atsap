@@ -25,7 +25,8 @@ func TestFlowStore_CreatePublishRollbackHolidays(t *testing.T) {
 	principal := shareddomain.NewPrincipalID()
 	now := time.Now().UTC()
 	flow := pbxdomain.Flow{ID: shareddomain.NewFlowID(), TenantID: h.tenantA, Number: "4420", Name: "Main", ActiveVersion: 1, CreatedAt: now, UpdatedAt: now}
-	v1 := pbxdomain.FlowVersion{FlowID: flow.ID, Version: 1, Config: pbxdomain.FlowConfig{OpenExtensionID: &open, BusinessStartMinute: 480, BusinessEndMinute: 1080}, PublishedAt: now, PublishedBy: principal}
+	first := mustGraph(t, pbxdomain.FlowConfig{OpenExtensionID: &open, BusinessStartMinute: 480, BusinessEndMinute: 1080})
+	v1 := pbxdomain.FlowVersion{FlowID: flow.ID, Version: 1, Graph: first, PublishedAt: now, PublishedBy: principal}
 
 	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
 		return store.Create(ctx, tx, h.tenantA, flow, v1)
@@ -39,10 +40,10 @@ func TestFlowStore_CreatePublishRollbackHolidays(t *testing.T) {
 		return err
 	}))
 	assert.Equal(t, "Main", got.Name)
-	assert.Equal(t, open, *gotV.Config.OpenExtensionID)
+	assert.Equal(t, first, gotV.Graph)
 
 	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
-		version, err := store.Publish(ctx, tx, h.tenantA, flow.ID, pbxdomain.FlowConfig{OpenExtensionID: &open, ClosedExtensionID: &closed, BusinessStartMinute: 480, BusinessEndMinute: 1080}, principal, now)
+		version, err := store.Publish(ctx, tx, h.tenantA, flow.ID, mustGraph(t, pbxdomain.FlowConfig{OpenExtensionID: &open, ClosedExtensionID: &closed, BusinessStartMinute: 480, BusinessEndMinute: 1080}), nil, principal, now)
 		assert.Equal(t, 2, version)
 		return err
 	}))
@@ -52,25 +53,26 @@ func TestFlowStore_CreatePublishRollbackHolidays(t *testing.T) {
 	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
 		f, v, err := store.Get(ctx, tx, h.tenantA, flow.ID)
 		assert.Equal(t, 1, f.ActiveVersion)
-		assert.Nil(t, v.Config.ClosedExtensionID)
+		assert.Equal(t, first, v.Graph)
 		return err
 	}))
 
 	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
-		version, err := store.Publish(ctx, tx, h.tenantA, flow.ID, pbxdomain.FlowConfig{
+		version, err := store.Publish(ctx, tx, h.tenantA, flow.ID, mustGraph(t, pbxdomain.FlowConfig{
 			OpenExtensionID: &open, Prompt: "sound:welcome", Menu: map[string]shareddomain.ExtensionID{"1": open},
 			MenuTimeoutSeconds: 7, NoInputExtensionID: &closed,
-		}, principal, now)
+		}), nil, principal, now)
 		assert.Equal(t, 3, version)
 		return err
 	}))
 	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
 		_, v, err := store.Get(ctx, tx, h.tenantA, flow.ID)
-		assert.Equal(t, "sound:welcome", v.Config.Prompt)
-		assert.Equal(t, 7, v.Config.MenuTimeoutSeconds)
-		assert.Equal(t, open, v.Config.Menu["1"])
-		require.NotNil(t, v.Config.NoInputExtensionID)
-		assert.Equal(t, closed, *v.Config.NoInputExtensionID)
+		menu := v.Graph.Nodes["menu"].Menu
+		require.NotNil(t, menu)
+		assert.Equal(t, "sound:welcome", menu.Prompt)
+		assert.Equal(t, 7, menu.TimeoutSeconds)
+		assert.Equal(t, pbxdomain.NodeID("ext-"+open.String()), menu.Options["1"])
+		assert.Equal(t, pbxdomain.NodeID("ext-"+closed.String()), menu.NoInput)
 		return err
 	}))
 
@@ -87,7 +89,8 @@ func TestFlowStore_CreatePublishRollbackHolidays(t *testing.T) {
 
 // Scenario (pbx-core/call-flows): "Republishing without edits keeps the menu".
 // Versions must return every revision with its prompt, menu, timeout and
-// fallback destinations, so ListFlowVersions can show v1 and v2 side by side.
+// fallback destinations, so ListFlowVersions can show v1 and v2 side by
+// side. A revision is stored as its graph (task 3.3).
 func TestFlowStore_VersionsKeepMenuTimeoutAndFallbacks(t *testing.T) {
 	h := newStore(t)
 	ctx := context.Background()
@@ -104,13 +107,14 @@ func TestFlowStore_VersionsKeepMenuTimeoutAndFallbacks(t *testing.T) {
 		MenuTimeoutSeconds: 7, NoInputExtensionID: &noInput, InvalidExtensionID: &invalid,
 	}
 	flow := pbxdomain.Flow{ID: shareddomain.NewFlowID(), TenantID: h.tenantA, Number: "4421", Name: "Menu", ActiveVersion: 1, CreatedAt: now, UpdatedAt: now}
-	v1 := pbxdomain.FlowVersion{FlowID: flow.ID, Version: 1, Config: config, PublishedAt: now, PublishedBy: principal}
+	graph := mustGraph(t, config)
+	v1 := pbxdomain.FlowVersion{FlowID: flow.ID, Version: 1, Graph: graph, PublishedAt: now, PublishedBy: principal}
 
 	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
 		return store.Create(ctx, tx, h.tenantA, flow, v1)
 	}))
 	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
-		version, err := store.Publish(ctx, tx, h.tenantA, flow.ID, config, principal, now)
+		version, err := store.Publish(ctx, tx, h.tenantA, flow.ID, graph, nil, principal, now)
 		assert.Equal(t, 2, version)
 		return err
 	}))
@@ -125,7 +129,7 @@ func TestFlowStore_VersionsKeepMenuTimeoutAndFallbacks(t *testing.T) {
 	assert.Equal(t, 2, versions[0].Version)
 	assert.Equal(t, 1, versions[1].Version)
 	for _, v := range versions {
-		assert.Equal(t, config, v.Config, "version %d config", v.Version)
+		assert.Equal(t, graph, v.Graph, "version %d graph", v.Version)
 		assert.Equal(t, principal, v.PublishedBy, "version %d published by", v.Version)
 	}
 }
@@ -214,7 +218,7 @@ func TestFlowStore_V1RowsLoadAsV2AndAreNotRewritten(t *testing.T) {
 	assert.True(t, null, "loading does not write a graph")
 
 	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := store.Publish(ctx, tx, h.tenantA, flowID, pbxdomain.FlowConfig{OpenExtensionID: &closed}, principal, now)
+		_, err := store.Publish(ctx, tx, h.tenantA, flowID, mustGraph(t, pbxdomain.FlowConfig{OpenExtensionID: &closed}), nil, principal, now)
 		return err
 	}))
 	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
@@ -259,10 +263,10 @@ func TestFlowStore_PublishStoresSchemaVersion2Graph(t *testing.T) {
 	require.NoError(t, err)
 	flow := pbxdomain.Flow{ID: shareddomain.NewFlowID(), TenantID: h.tenantA, Number: "4431", Name: "Graph", ActiveVersion: 1, CreatedAt: now, UpdatedAt: now}
 	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
-		return store.Create(ctx, tx, h.tenantA, flow, pbxdomain.FlowVersion{FlowID: flow.ID, Version: 1, Config: config, PublishedAt: now, PublishedBy: principal})
+		return store.Create(ctx, tx, h.tenantA, flow, pbxdomain.FlowVersion{FlowID: flow.ID, Version: 1, Graph: want, PublishedAt: now, PublishedBy: principal})
 	}))
 	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := store.Publish(ctx, tx, h.tenantA, flow.ID, config, principal, now)
+		_, err := store.Publish(ctx, tx, h.tenantA, flow.ID, want, nil, principal, now)
 		return err
 	}))
 
@@ -288,7 +292,7 @@ func TestFlowStore_PublishStoresSchemaVersion2Graph(t *testing.T) {
 	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
 		_, v, err := store.Get(ctx, tx, h.tenantA, flow.ID)
 		assert.Equal(t, want, v.Graph, "the stored graph reads back unchanged")
-		assert.Equal(t, config, v.Config)
+		assert.Equal(t, pbxdomain.FlowConfig{}, v.Config, "a graph revision has no v1 form")
 		return err
 	}))
 }
@@ -348,7 +352,7 @@ func TestFlowStore_RevisionByIDSurvivesActivationChange(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
-		return store.Create(ctx, tx, h.tenantA, flow, pbxdomain.FlowVersion{FlowID: flow.ID, Version: 1, Config: cfgV1, PublishedAt: now, PublishedBy: principal})
+		return store.Create(ctx, tx, h.tenantA, flow, pbxdomain.FlowVersion{FlowID: flow.ID, Version: 1, Graph: graphV1, PublishedAt: now, PublishedBy: principal})
 	}))
 
 	revision := func(tenant shareddomain.TenantID, version int) (pbxdomain.FlowVersion, error) {
@@ -376,7 +380,7 @@ func TestFlowStore_RevisionByIDSurvivesActivationChange(t *testing.T) {
 
 	// Publish v2: the flow moves on, the pinned v1 still loads unchanged.
 	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := store.Publish(ctx, tx, h.tenantA, flow.ID, cfgV2, principal, now)
+		_, err := store.Publish(ctx, tx, h.tenantA, flow.ID, graphV2, nil, principal, now)
 		return err
 	}))
 	assert.Equal(t, 2, active().Version, "the next call reads the newly active revision")
@@ -399,4 +403,73 @@ func TestFlowStore_RevisionByIDSurvivesActivationChange(t *testing.T) {
 	require.ErrorIs(t, err, ports.ErrNotFound, "a version never published is not found")
 	_, err = revision(h.tenantB, 1)
 	require.ErrorIs(t, err, ports.ErrNotFound, "another tenant's revision is not found")
+}
+
+// mustGraph is the graph a v1 config converts to, published as a graph.
+func mustGraph(t *testing.T, c pbxdomain.FlowConfig) pbxdomain.FlowGraph {
+	t.Helper()
+	g, err := pbxdomain.ConvertV1(c)
+	require.NoError(t, err)
+	return g
+}
+
+// Graph-only revisions (task 3.3, migration 0029): a publish stores the
+// graph and no v1 columns (the hours are NULL), and reads back with an
+// empty v1 form. A graph no v1 row could express (a play node, a hangup
+// with a reason, a star key) round-trips whole. The database still refuses
+// a v1 row without its hours.
+func TestFlowStore_GraphOnlyRevisionStoresNoV1Columns(t *testing.T) {
+	h := newStore(t)
+	ctx := context.Background()
+	store := pbxpostgres.NewFlowStore()
+	principal := shareddomain.NewPrincipalID()
+	now := time.Now().UTC()
+	graph := pbxdomain.FlowGraph{SchemaVersion: 2, Entry: "main", Nodes: map[pbxdomain.NodeID]pbxdomain.Node{
+		"main": {Kind: pbxdomain.NodeMenu, Menu: &pbxdomain.MenuNode{Prompt: "sound:main", TimeoutSeconds: 9, Retries: 3,
+			Options: map[string]pbxdomain.NodeID{"*": "intro", "#": "bye"}, DirectDial: true, NoInput: "bye"}},
+		"intro": {Kind: pbxdomain.NodePlay, Play: &pbxdomain.PlayNode{Prompt: "sound:intro", Next: "out"}},
+		"out":   {Kind: pbxdomain.NodeGoto, Goto: &pbxdomain.GotoNode{Destination: pbxdomain.FlowDestination{Kind: pbxdomain.FlowDestExternal, Ref: "+237699000000"}}},
+		"bye":   {Kind: pbxdomain.NodeHangup, Hangup: &pbxdomain.HangupNode{Reason: "caller_done"}},
+	}}
+	flow := pbxdomain.Flow{ID: shareddomain.NewFlowID(), TenantID: h.tenantA, Number: "4433", Name: "Graph only", ActiveVersion: 1, CreatedAt: now, UpdatedAt: now}
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		return store.Create(ctx, tx, h.tenantA, flow, pbxdomain.FlowVersion{FlowID: flow.ID, Version: 1, Graph: graph, PublishedAt: now, PublishedBy: principal})
+	}))
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := store.Publish(ctx, tx, h.tenantA, flow.ID, graph, nil, principal, now)
+		return err
+	}))
+
+	for _, version := range []int{1, 2} {
+		var startNull, endNull, openNull bool
+		require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT business_start_minute IS NULL, business_end_minute IS NULL, open_extension_id IS NULL
+				FROM ivr_flow_versions WHERE tenant_id=$1 AND flow_id=$2 AND version=$3`, h.tenantA.String(), flow.ID.String(), version).
+				Scan(&startNull, &endNull, &openNull)
+		}))
+		assert.True(t, startNull && endNull && openNull, "version %d stores no v1 columns", version)
+	}
+	var versions []ports.FlowVersionView
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		_, v, err := store.Get(ctx, tx, h.tenantA, flow.ID)
+		if err != nil {
+			return err
+		}
+		assert.Equal(t, graph, v.Graph, "the graph reads back whole")
+		assert.Equal(t, pbxdomain.FlowConfig{}, v.Config, "a graph revision has no v1 form")
+		versions, err = store.Versions(ctx, tx, h.tenantA, flow.ID)
+		return err
+	}))
+	require.Len(t, versions, 2)
+	for _, v := range versions {
+		assert.Equal(t, graph, v.Graph, "version %d", v.Version)
+	}
+
+	err := h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO ivr_flow_versions (tenant_id, flow_id, version, published_by)
+			VALUES ($1,$2,3,$3)`, h.tenantA.String(), flow.ID.String(), principal.String())
+		return err
+	})
+	require.Error(t, err, "a v1 row keeps its hours")
+	assert.Contains(t, err.Error(), "ivr_flow_versions_v1_hours_check")
 }

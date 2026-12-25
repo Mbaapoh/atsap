@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	shareddomain "atsap-api/internal/shared/domain"
@@ -42,6 +43,17 @@ type ivrSession struct {
 	gen uint64
 }
 
+// ivrPlaying marks a session that started a prompt and is not yet waiting
+// in Service.ivr again. A PlaybackFinished for its channel in that window
+// (Asterisk sends one near-instantly for a short or missing file, possibly
+// before the play request even returns its id) is buffered here and
+// replayed by awaitIVR, instead of being dropped and leaving the caller in
+// silence.
+type ivrPlaying struct {
+	callID   shareddomain.CallID
+	finished []string
+}
+
 // enterIVR enters the revision the router pinned for the call at its
 // entry node. The caller already hears ringing; the flow decides whether
 // it is answered.
@@ -65,6 +77,47 @@ func (s *Service) IVRDigit(ctx context.Context, channelID, digit string) error {
 	}
 	session.hops = 0
 	return s.stepIVR(ctx, session, ports.IVREvent{Kind: ports.IVREventDigit, Digit: digit})
+}
+
+// IVRPlaybackFinished steps the session waiting on channelID when its own
+// prompt finished, so a play node moves on. Another playback's finish, or
+// one on a channel with no waiting session, steps nothing.
+func (s *Service) IVRPlaybackFinished(ctx context.Context, channelID, playbackID string) error {
+	session, node, cmds := s.claimIVRPlayback(channelID, playbackID)
+	if session == nil {
+		return nil
+	}
+	return s.runIVR(ctx, session, node, cmds)
+}
+
+// claimIVRPlayback steps the session waiting on channelID with
+// PlaybackFinished when playbackID is the prompt it started. A node that
+// does not act on it (a menu still waiting for a key) is left waiting
+// with its timer running: claiming would cancel the no-input timer.
+func (s *Service) claimIVRPlayback(channelID, playbackID string) (*ivrSession, string, []ports.IVRCommand) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, ok := s.ivr[channelID]
+	if !ok {
+		if p, playing := s.ivrPlaying[channelID]; playing && playbackID != "" {
+			p.finished = append(p.finished, playbackID) // replayed by awaitIVR
+		}
+		return nil, "", nil
+	}
+	if playbackID == "" || session.playbackID != playbackID {
+		return nil, "", nil
+	}
+	session.playbackID = ""
+	node, cmds := session.flow.Step(session.node, ports.IVREvent{Kind: ports.IVREventPlaybackFinished}, time.Now().UTC())
+	if len(cmds) == 0 && node == session.node {
+		return nil, "", nil
+	}
+	delete(s.ivr, channelID)
+	if session.timer != nil {
+		session.timer.Stop()
+		session.timer = nil
+	}
+	return session, node, cmds
 }
 
 func (s *Service) ivrTimeout(ctx context.Context, channelID string, gen uint64) {
@@ -101,17 +154,26 @@ func (s *Service) claimIVR(channelID string, gen uint64, fromTimer bool) *ivrSes
 // next key, timer or playback event.
 func (s *Service) stepIVR(ctx context.Context, session *ivrSession, ev ports.IVREvent) error {
 	node, cmds := session.flow.Step(session.node, ev, time.Now().UTC())
+	return s.runIVR(ctx, session, node, cmds)
+}
+
+// runIVR moves the session to node and executes a step's commands.
+func (s *Service) runIVR(ctx context.Context, session *ivrSession, node string, cmds []ports.IVRCommand) error {
 	session.node = node
 	var timeout time.Duration
 	for _, cmd := range cmds {
 		switch cmd.Kind {
 		case ports.IVRCommandAnswer:
 			if err := s.answerIVRCaller(ctx, session); err != nil {
+				s.forgetIVRPlaying(session)
 				return err
 			}
 		case ports.IVRCommandPlay:
+			// Marked before the request: the finish may overtake its reply.
+			s.markIVRPlaying(session)
 			playbackID, err := s.mediaGateway.StartPlayback(ctx, session.callerRef, cmd.Prompt)
 			if err != nil {
+				s.forgetIVRPlaying(session)
 				if serr := s.stepIVR(context.WithoutCancel(ctx), session, ports.IVREvent{Kind: ports.IVREventPlaybackFailed}); serr != nil {
 					s.logger.Error("end IVR call after prompt failure", "error", serr, "call_id", session.callID)
 				}
@@ -124,15 +186,40 @@ func (s *Service) stepIVR(ctx context.Context, session *ivrSession, ev ports.IVR
 				timeout = defaultIVRTimeout
 			}
 		case ports.IVRCommandStopPlayback:
-			_ = s.mediaGateway.StopPlayback(ctx, session.callerRef, session.playbackID)
+			if session.playbackID != "" { // a finished prompt has nothing to stop
+				_ = s.mediaGateway.StopPlayback(ctx, session.callerRef, session.playbackID)
+			}
+			// A stopped prompt's late PlaybackFinished must not step the flow.
+			session.playbackID = ""
 		case ports.IVRCommandRoute:
+			s.forgetIVRPlaying(session)
 			return s.routeIVRTarget(ctx, session, cmd.Target)
 		case ports.IVRCommandHangup:
+			s.forgetIVRPlaying(session)
 			return s.hangupIVR(ctx, session, cmd.Reason)
 		}
 	}
-	s.awaitIVR(ctx, session, timeout)
+	if next, nextCmds, finished := s.awaitIVR(ctx, session, timeout); finished {
+		return s.runIVR(ctx, session, next, nextCmds)
+	}
 	return nil
+}
+
+// markIVRPlaying starts buffering playback finishes for the session's
+// channel until awaitIVR registers it (or the session ends).
+func (s *Service) markIVRPlaying(session *ivrSession) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.ivrPlaying[string(session.callerRef)]; !ok {
+		s.ivrPlaying[string(session.callerRef)] = &ivrPlaying{callID: session.callID}
+	}
+}
+
+// forgetIVRPlaying drops the buffer of a session that will not wait again.
+func (s *Service) forgetIVRPlaying(session *ivrSession) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.ivrPlaying, string(session.callerRef))
 }
 
 // answerIVRCaller answers the caller and joins it to the call's bridge,
@@ -174,20 +261,38 @@ func (s *Service) answerIVRCaller(ctx context.Context, session *ivrSession) erro
 
 // awaitIVR registers the session to wait for the caller, with a timer
 // when the step started one. A call that ended meanwhile is not waited on.
-func (s *Service) awaitIVR(ctx context.Context, session *ivrSession, timeout time.Duration) {
+//
+// A finish of the session's own prompt that arrived while it was out of
+// the registry is replayed first, under the same lock, so none is lost:
+// when the node acts on it (a play node moves on) the session is not
+// registered and the caller steps it with the returned node and commands;
+// when it does not (a menu keeps waiting for a key) the prompt is simply
+// over and the session waits as usual, its timer included.
+func (s *Service) awaitIVR(ctx context.Context, session *ivrSession, timeout time.Duration) (string, []ports.IVRCommand, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	channelID := string(session.callerRef)
+	playing := s.ivrPlaying[channelID]
+	delete(s.ivrPlaying, channelID)
 	if _, live := s.calls[session.callID.String()]; !live {
-		return
+		return "", nil, false
+	}
+	if playing != nil && session.playbackID != "" && slices.Contains(playing.finished, session.playbackID) {
+		session.playbackID = ""
+		node, cmds := session.flow.Step(session.node, ports.IVREvent{Kind: ports.IVREventPlaybackFinished}, time.Now().UTC())
+		if len(cmds) > 0 || node != session.node {
+			return node, cmds, true
+		}
 	}
 	session.gen++
-	gen, channelID := session.gen, string(session.callerRef)
+	gen := session.gen
 	s.ivr[channelID] = session
 	if timeout > 0 {
 		session.timer = time.AfterFunc(timeout, func() {
 			s.ivrTimeout(context.WithoutCancel(ctx), channelID, gen)
 		})
 	}
+	return "", nil, false
 }
 
 // routeIVRTarget resolves a route target at call time: a destination is
@@ -203,6 +308,12 @@ func (s *Service) routeIVRTarget(ctx context.Context, session *ivrSession, targe
 		return s.stepIVR(ctx, session, ports.IVREvent{Kind: ports.IVREventEntered})
 	case err == nil && res.Flow != nil:
 		err = errIVRTooManyHops
+	case err == nil && res.Refused != "":
+		// Screened out at dial time (D9): nothing is dialled and the call
+		// ends with the reason the placement path stated.
+		s.logger.Info("IVR route target refused at call time; ending the call",
+			"call_id", session.callID, "target_kind", target.Kind, "reason", res.Refused)
+		return s.hangupIVR(ctx, session, res.Refused)
 	case err == nil && res.Destination != nil:
 		return s.routeIVR(ctx, session, *res.Destination)
 	case err == nil:
@@ -213,6 +324,15 @@ func (s *Service) routeIVRTarget(ctx context.Context, session *ivrSession, targe
 	return s.stepIVR(ctx, session, ports.IVREvent{Kind: ports.IVREventRouteFailed})
 }
 
+// routeIVR rings a resolved destination as the call's next leg. The call
+// keeps the direction it arrived with: an inbound call stays inbound even
+// when a flow sends it to an external number. Direction is recorded on the
+// call only; there is no per-leg direction in telephony-core or in pbx's
+// placed_call_legs. The external trunk leg is recorded the way placement
+// records every carrier leg: pbx reserved a placed_call_legs row (trunk,
+// route, destination) for this call when it resolved the number (D9), and
+// the leg joins the call as a participant on that trunk address, so its
+// carrier spend is rated from that participant's answer.
 func (s *Service) routeIVR(ctx context.Context, session *ivrSession, dest ports.IVRDestination) error {
 	call := s.loadCallOrNil(session.callID)
 	if call == nil {

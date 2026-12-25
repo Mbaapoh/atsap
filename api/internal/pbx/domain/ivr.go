@@ -63,6 +63,13 @@ var (
 	ErrFlowHoursInvalid       = errors.New("flow business hours must be minutes between 0 and 1439")
 )
 
+// IsSet reports whether c is a v1 config at all: every valid one names
+// an open or a closed extension, so a revision with neither has no v1
+// form (a graph-only revision, design D5).
+func (c FlowConfig) IsSet() bool {
+	return c.OpenExtensionID != nil || c.ClosedExtensionID != nil
+}
+
 // ValidateFlowConfig checks a revision.
 func (c FlowConfig) Validate() error {
 	if c.OpenExtensionID == nil && c.ClosedExtensionID == nil {

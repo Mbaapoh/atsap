@@ -125,6 +125,11 @@ func encodeFlowGraph(g domain.FlowGraph) ([]byte, error) {
 	return json.Marshal(doc)
 }
 
+// DecodeFlowGraph reads a graph written in the stored v2 document format,
+// with the same refusals as a stored row. Integration tests use it to
+// publish a graph written as its document.
+func DecodeFlowGraph(raw []byte) (domain.FlowGraph, error) { return decodeFlowGraph(raw) }
+
 // decodeFlowGraph reads a v2 graph document. It refuses an unknown field,
 // a document of another version and a node whose payload does not match
 // its kind, so the interpreter never meets a half-read node.

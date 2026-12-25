@@ -37,6 +37,10 @@ type EventSink interface {
 	CallArrived(ctx context.Context, tenantID, sourceEndpoint, sourceAddress, dialled, callerNumber, channelID string) error
 	// IVRDigit delivers one DTMF digit from an IVR channel (D-90).
 	IVRDigit(ctx context.Context, channelID, digit string) error
+	// IVRPlaybackFinished reports that playbackID finished on channelID,
+	// so a flow's play node moves on (pbx-ivr-flow-graph D3). The sink
+	// decides whether the playback is the one its session waits for.
+	IVRPlaybackFinished(ctx context.Context, channelID, playbackID string) error
 }
 
 // ChannelVariableReader reads a variable off a live engine channel. It
@@ -101,6 +105,8 @@ func (l *EventLoop) Handle(ctx context.Context, ev ari.Event) {
 		l.handleChannelGone(ctx, ev)
 	case "ChannelDtmfReceived":
 		l.handleIVRDigit(ctx, ev)
+	case "PlaybackFinished":
+		l.handlePlaybackFinished(ctx, ev)
 	}
 }
 
@@ -225,5 +231,29 @@ func (l *EventLoop) handleIVRDigit(ctx context.Context, ev ari.Event) {
 	}
 	if err := l.sink.IVRDigit(ctx, payload.Channel.ID, payload.Digit); err != nil {
 		l.logger.Error("acl: IVR digit handler failed", "channel_id", payload.Channel.ID, "error", err)
+	}
+}
+
+type playbackPayload struct {
+	Playback struct {
+		ID        string `json:"id"`
+		TargetURI string `json:"target_uri"`
+	} `json:"playback"`
+}
+
+// handlePlaybackFinished forwards a prompt that finished on a channel. A
+// playback on a bridge, or one without ids, is not an IVR prompt.
+func (l *EventLoop) handlePlaybackFinished(ctx context.Context, ev ari.Event) {
+	var payload playbackPayload
+	if err := json.Unmarshal(ev.Raw, &payload); err != nil {
+		l.logger.Warn("acl: failed to decode PlaybackFinished", "error", err)
+		return
+	}
+	channelID, ok := strings.CutPrefix(payload.Playback.TargetURI, "channel:")
+	if !ok || channelID == "" || payload.Playback.ID == "" {
+		return
+	}
+	if err := l.sink.IVRPlaybackFinished(ctx, channelID, payload.Playback.ID); err != nil {
+		l.logger.Error("acl: IVR playback handler failed", "channel_id", channelID, "error", err)
 	}
 }

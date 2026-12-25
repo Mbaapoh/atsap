@@ -133,7 +133,13 @@ func (s *Service) notifySpend(parent context.Context, tenantID shareddomain.Tena
 // watchUsage records the rated cost of an answered trunk call when it
 // ends. It never touches a call in progress; a missing end after the cap
 // simply stops observing.
-func (s *Service) watchUsage(ctx context.Context, tenantID shareddomain.TenantID, callID shareddomain.CallID, costPerMinute int64) {
+//
+// legURI, when set, names the one leg that is carrier time: an IVR's
+// external leg, rung on that trunk address inside an inbound call. Its
+// cost runs from when that leg answered to when it left, not from when
+// the caller was answered into the flow (pbx-ivr-flow-graph D9). Empty
+// rates the call as a whole, as a placed call is.
+func (s *Service) watchUsage(ctx context.Context, tenantID shareddomain.TenantID, callID shareddomain.CallID, legURI string, costPerMinute int64) {
 	if s.spend == nil || costPerMinute <= 0 {
 		return
 	}
@@ -142,14 +148,14 @@ func (s *Service) watchUsage(ctx context.Context, tenantID shareddomain.TenantID
 	for time.Now().Before(deadline) {
 		out, err := p.Status.Status(ctx, tenantID, callID)
 		if err == nil && out.Ended {
-			if out.AnsweredAt == nil {
+			answered, ended := ratedSpan(out, legURI)
+			if answered == nil {
 				return
 			}
-			ended := s.now()
-			if out.EndedAt != nil {
-				ended = *out.EndedAt
+			if ended.IsZero() {
+				ended = s.now()
 			}
-			seconds := int64(ended.Sub(*out.AnsweredAt) / time.Second)
+			seconds := int64(ended.Sub(*answered) / time.Second)
 			if seconds < 1 {
 				seconds = 1
 			}
@@ -166,6 +172,29 @@ func (s *Service) watchUsage(ctx context.Context, tenantID shareddomain.TenantID
 		}
 		time.Sleep(p.WatchInterval)
 	}
+}
+
+// ratedSpan is when the carrier time of an ended call began and ended: the
+// whole call, or only legURI's leg when one is named. A nil start means
+// nothing was answered and nothing is rated; a zero end means "now".
+func ratedSpan(out ports.CallOutcome, legURI string) (*time.Time, time.Time) {
+	var ended time.Time
+	if out.EndedAt != nil {
+		ended = *out.EndedAt
+	}
+	if legURI == "" {
+		return out.AnsweredAt, ended
+	}
+	for _, l := range out.Legs {
+		if l.EndpointURI != legURI {
+			continue
+		}
+		if l.LeftAt != nil {
+			ended = *l.LeftAt
+		}
+		return l.AnsweredAt, ended
+	}
+	return nil, ended // the leg never joined the call: nothing to rate
 }
 
 // GetOutboundPolicy returns the tenant's fraud guard configuration.
