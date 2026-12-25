@@ -26,12 +26,18 @@ style), because the builder and the API would have to reassemble a graph.
 
 ## D2. Destination is a value type shared with future contexts
 
-`Destination {kind, ref}` with kinds `extension`, `flow`, `external`,
-`hangup`, plus reserved kinds that later changes register (LLD-03
-§3.2.1): `queue`, `ring_group`, `voicemail`, `voicemail_main`,
-`conference` and `park_lot` (and `ai_agent`, R2, D-96). A kind is
-enabled by a registry the application layer fills at start-up: `pbx-queues`
-registers `queue` and its resolver, with no migration. A `flow` destination
+`Destination {kind, ref}`. This section is the single list of kinds.
+
+- **In scope (this change):** `extension`, `flow`, `external` and `hangup`.
+  `extension` is today's only kind and stays; the other three are new.
+- **Reserved, out of scope:** `queue`, `ring_group`, `voicemail`,
+  `voicemail_main`, `conference` and `park_lot` (LLD-03 §3.2.1), and
+  `ai_agent` (R2, D-96). The domain knows these names so a revision that
+  uses one is refused at publish as "not yet available" rather than as
+  unknown. Each is enabled by the change that ships it.
+
+A kind is enabled by a registry the application layer fills at start-up:
+`pbx-queues` registers `queue` and its resolver, with no migration. A `flow` destination
 enters another flow's **active** revision at that flow's entry node; it
 counts toward the depth limit and must not form a cycle.
 
@@ -42,7 +48,17 @@ events are Entered, Digit(k), Timeout and PlaybackFailed. The commands are
 Answer, Play(prompt), StartTimer(s), StopPlayback, Route(Destination) and
 Hangup(reason). The interpreter does no I/O. Telephony's IVR session holds
 `(revision, node, attempts)` per channel and executes the commands over ARI,
-as D-90 does today. Unit tests cover the interpreter with no Asterisk.
+as D-90 does today. The revision is loaded once when the call enters the
+flow (and once per `flow` hop) and pinned for the call: a publish or
+rollback during the call does not change it, and the next call reads the
+newly active revision (AC-03.8). Unit tests cover the interpreter with no
+Asterisk.
+
+Defence in depth: if a step cannot be routed at call time (a target
+removed after publish despite D7, or a v1 row with an empty branch), the
+session ends the call with a stated reason (`ivr_unroutable`) rather than
+leaving it silent. Publish validation (D6) makes this unreachable for a
+valid v2 revision.
 
 ## D4. Schedules in a time zone
 
@@ -77,26 +93,41 @@ OpenAPI marks them deprecated.
 
 The publish is refused when:
 - the entry is missing;
+- a menu has no prompt (kept from D-90);
 - a node is unreachable from the entry;
+- a node is a dead end: it has no next step and is not a `goto` or
+  `hangup` (a `schedule` without `open` or `closed`, a `play` without
+  `next`, a menu option with no node). A schedule's `holiday` branch is
+  optional because it falls back to `closed`; a menu's `no_input` and
+  `invalid` are optional because they end with a stated reason (D8);
 - an option points to a missing node;
 - a cycle can be taken without caller input (a menu with a digit option
   back to itself or an ancestor is allowed, since it needs input);
 - menu nesting is deeper than 5, counting `flow` hops;
-- a destination kind is unknown or reserved;
+- a destination kind is unknown or reserved (D2);
 - an extension is missing;
 - a `flow` reference is missing or has no active revision;
 - an `external` number the tenant's outbound policy refuses;
-- a schedule is missing.
+- a schedule is missing;
+- a `flow`, schedule or `extension` reference belongs to another tenant.
 
-Each refusal names the node.
+Every lookup runs inside the publishing tenant's RLS scope, so another
+tenant's object is indistinguishable from a missing one and is refused as
+"not found"; the refusal names the publishing tenant's node, never the
+other tenant's object (INV-10). Each refusal names the node. The
+structural rules are pure domain checks (task 1.1); the cross-aggregate
+rules run in the application (task 3.1).
 
-## D7. Extension deletion guard
+## D7. Deletion guards: extensions, flows and schedules
 
 `DeleteExtension` queries the **active** revisions of the tenant's flows
 for a `goto extension` (or a menu default) naming the id. If any match, it
-refuses with `FailedPrecondition` and lists the flow names. Inactive
-revisions do not block; rolling back to one later is refused at
-activation, because activation re-runs validation.
+refuses with `FailedPrecondition` and lists the flow names. `DeleteFlow`
+does the same for a `goto flow` naming the flow, and the schedule delete
+does the same for a `schedule` node naming the schedule. A flow's own
+active revision does not block its deletion. Inactive revisions do not
+block; rolling back to one later is refused at activation, because
+activation re-runs validation.
 
 ## D8. Direct dial and re-prompt
 
@@ -108,12 +139,23 @@ input or a timeout replays the prompt while `attempts < retries`, then
 takes the fallback; a missing fallback hangs up with `ivr_no_input` or
 `ivr_invalid_input`.
 
+## D9. External destinations are screened again at dial time
+
+Publish screens an `external` number against the tenant's outbound class
+and fraud guard (D6), but the policy, spend cap or tenant suspension can
+change after publish. Telephony therefore places an `external` route
+through the same placement path as any outbound call, which re-runs the
+compliance and fraud checks on every dial (INV-09). A refusal there does
+not dial; the call ends with a stated reason (`ivr_external_refused`).
+Emergency calls (INV-01) are unaffected: they never pass through an
+inbound flow.
+
 ## Live proof
 
 - **Interpreter and validator:** table-driven unit tests, including DST
   transitions, cross-midnight ranges and conversion of every v1 row shape.
-- **Integration:** publish, rollback, the delete guard, schedule RLS and
-  v1 rows read as v2.
+- **Integration:** publish, rollback, the delete guards, schedule RLS,
+  cross-tenant references refused as not found, and v1 rows read as v2.
 - **E2e:** an inbound carrier call through a two-level flow on the rig.
 - **UAT:** a real handset walks the two levels, direct-dials an extension
   and hits the re-prompt (`docs/uat/ivr-menu.md`, extended).

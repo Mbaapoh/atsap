@@ -26,8 +26,12 @@ local date. A DID SHALL NOT be both a flow and a direct inbound number.
 - **THEN** the call follows the closed branch, or the holiday branch for a holiday when one is set
 
 #### Scenario: A closed flow with no destination refuses
-- **WHEN** the branch taken ends without a destination
-- **THEN** the call is refused rather than left silent
+- **WHEN** an administrator publishes a revision whose schedule node has no closed branch
+- **THEN** the publish is refused as a dead end naming the node, and the previous revision remains active
+
+#### Scenario: A branch that cannot be routed at call time ends the call with a reason
+- **WHEN** a branch taken at call time cannot be routed (defence in depth, for example a target that disappeared after publish)
+- **THEN** the call is ended with a stated reason rather than left silent
 
 ### Requirement: A flow can play a prompt and route on a digit
 
@@ -61,13 +65,16 @@ retries are used, then follow the fallback branch.
 ### Requirement: Menu revisions are validated before publish
 
 The system SHALL refuse to publish or activate a revision that has a
-missing entry, an unreachable node, a reference to a missing node, a
-cycle that can be taken without caller input, menu nesting deeper than
-five (counting flow hops), an unknown or not-yet-available destination
-kind, a missing extension, flow or schedule, or an external number the
-tenant's outbound policy refuses. Each refusal SHALL name the node. A
-published revision SHALL be immutable and a live call SHALL keep the
-revision it started on.
+missing entry, a menu without a prompt, an unreachable node, a dead end
+(a node with no next step that is not a destination or a hang-up), a
+reference to a missing node, a cycle that can be taken without caller
+input, menu nesting deeper than five (counting flow hops), an unknown
+destination kind or one reserved for a later change, a missing extension,
+flow or schedule, a reference to another tenant's object (refused as not
+found, revealing nothing of it), or an external number the tenant's
+outbound policy refuses. Each refusal SHALL name the node. A published
+revision SHALL be immutable, a publish SHALL apply to the next call, and
+a call in progress SHALL keep the revision it started on.
 
 #### Scenario: A bad destination is refused
 - **WHEN** an administrator publishes an option to a missing extension
@@ -81,15 +88,90 @@ revision it started on.
 - **WHEN** menus nest six levels deep
 - **THEN** the publish is refused
 
+#### Scenario: A menu without a prompt is refused
+- **WHEN** an administrator publishes a revision with a menu node that has no prompt
+- **THEN** the publish is refused naming the node, and the previous revision remains active
+
+#### Scenario: An unreachable node is refused
+- **WHEN** an administrator publishes a revision with a node that no path from the entry reaches
+- **THEN** the publish is refused naming the unreachable node, and the previous revision remains active
+
+#### Scenario: A dead end is refused
+- **WHEN** an administrator publishes a revision in which a node has no next step and is not a destination or a hang-up (for example a play node with no next, or a menu option with no node)
+- **THEN** the publish is refused naming the node, and the previous revision remains active
+
+#### Scenario: A cycle without caller input is refused
+- **WHEN** an administrator publishes a revision in which a play or goto path returns to an earlier node without passing a menu that waits for a key
+- **THEN** the publish is refused naming a node on the cycle, and the previous revision remains active
+
+#### Scenario: A reference to another tenant's object is refused as not found
+- **WHEN** a revision's `flow`, schedule or `extension` reference names an object that belongs to another tenant
+- **THEN** the publish is refused as "not found" naming the node, and the refusal does not reveal the other tenant's object
+
+#### Scenario: A call in progress keeps the revision it started on
+- **WHEN** a revision is published or rolled back while a call is inside the flow
+- **THEN** that call continues on the revision it started on, and the next call uses the newly active revision
+
+### Requirement: Editing a flow in the console starts from its whole active revision
+
+The console SHALL open an existing flow's editor with the whole graph of
+its active revision: the entry, every schedule, menu, play, goto and
+hangup node, and for each menu its prompt, options for every key
+(0–9, `*`, `#`), timeout, retries, direct dial and the no-input and
+invalid branches, at every menu level. Publishing without edits SHALL
+produce a revision whose graph equals the active one, including a
+revision written before the graph and read as one. A create or publish
+refusal SHALL be shown inside the open editor, and the editor SHALL stay
+open with the administrator's input.
+
+#### Scenario: Republishing without edits keeps the menu
+- **WHEN** an administrator opens Publish on a flow whose active revision has a menu, and publishes without changing anything
+- **THEN** the new revision has the same graph as the previous one: every menu's prompt, options, timeout, retries, direct dial and fallback branches
+
+#### Scenario: Republishing a multi-level flow keeps every level
+- **WHEN** an administrator republishes unchanged a flow whose menu option leads to a second menu with `*` and `#` options
+- **THEN** both menus, their `*` and `#` options and every destination are unchanged in the new revision
+
+#### Scenario: A refused publish is visible in the dialog
+- **WHEN** the server refuses a publish (for example, a menu without a prompt)
+- **THEN** the refusal is announced inside the open editor, naming the node, and the entered values are kept
+
+#### Scenario: A refused create is visible in the dialog
+- **WHEN** the server refuses a new flow (for example, a DID already in use)
+- **THEN** the refusal is announced inside the open Add dialog and the entered values are kept
+
+### Requirement: Malformed menu entries are refused, never dropped
+
+The console SHALL refuse to send a revision in which a menu option has a
+key outside 0–9, `*` and `#`, a key repeated within the same menu, no
+destination, or an `extension` destination that is not one of the
+tenant's extensions. It SHALL name the menu node and the offending key,
+and send nothing.
+
+#### Scenario: An unknown extension is named
+- **WHEN** an administrator sets option 2 of a menu to extension 9999 and 9999 is not an extension
+- **THEN** the editor shows an error naming that menu and key 2, and no publish request is sent
+
+#### Scenario: A duplicate digit is refused
+- **WHEN** an administrator gives key 1 two options in the same menu
+- **THEN** the editor shows an error naming that menu and key 1, and no publish request is sent
+
+#### Scenario: Star and hash are accepted keys
+- **WHEN** an administrator sets options on `*` and `#`
+- **THEN** the editor accepts them and the published revision routes those keys
+
 ## ADDED Requirements
 
 ### Requirement: Flow nodes route to typed destinations
 
 The system SHALL route a `goto` node to a typed destination: an
 extension, another flow (entering its active revision), an external
-number (placed under the tenant's outbound class and fraud guard), or
-hang-up. Queue, ring group and voicemail kinds SHALL be refused until
-their capability exists.
+number, or hang-up. An external number SHALL be screened against the
+tenant's outbound class and fraud guard both at publish and again at dial
+time, through call placement. The reserved kinds `queue`, `ring_group`,
+`voicemail`, `voicemail_main`, `conference`, `park_lot` and `ai_agent`
+SHALL be refused as not yet available until the change that provides each
+ships, and any other kind SHALL be refused as unknown.
 
 #### Scenario: A menu option enters a second-level flow
 - **WHEN** a caller selects an option whose destination is another flow
@@ -99,11 +181,19 @@ their capability exists.
 - **WHEN** a destination is an international number and the tenant may not dial it
 - **THEN** the publish is refused
 
+#### Scenario: An external destination refused at dial time ends the call with a stated reason
+- **WHEN** a caller reaches a published `external` destination after the tenant's outbound policy, spend cap or suspension has changed so the number may no longer be dialled
+- **THEN** the number is not dialled and the call ends with a stated reason
+
 ### Requirement: Schedules can be overridden by hand
 
 The system SHALL let an administrator force a schedule open or closed,
 either until cleared or until the next scheduled transition, and SHALL
 audit every change.
+
+#### Scenario: Schedules are isolated per tenant
+- **WHEN** a person of one tenant lists, reads, updates or deletes schedules
+- **THEN** only that tenant's schedules are visible or changed, and another tenant's schedule id is answered as not found
 
 #### Scenario: Closed until the next transition
 - **WHEN** an administrator sets "closed until next" during open hours
@@ -119,11 +209,20 @@ and rolling back to it is unchanged.
 - **WHEN** an administrator activates a revision published with a single UTC window
 - **THEN** calls route on that window on every day, exactly as before
 
-### Requirement: An extension used by a flow cannot be deleted silently
+### Requirement: An object used by a flow cannot be deleted silently
 
-The system SHALL refuse to delete an extension that an active flow
-revision routes to, naming the flows.
+The system SHALL refuse to delete an extension, a flow or a schedule that
+an active flow revision of the same tenant routes to or uses, naming the
+referring flows.
 
 #### Scenario: Deleting an extension a flow uses
 - **WHEN** an administrator deletes an extension that a published menu option rings
 - **THEN** the deletion is refused and the response names the flow
+
+#### Scenario: Deleting a flow another flow enters
+- **WHEN** an administrator deletes a flow that another flow's active revision routes to with a `flow` destination
+- **THEN** the deletion is refused, the response names the referring flow, and the flow remains
+
+#### Scenario: Deleting a schedule a flow uses
+- **WHEN** an administrator deletes a schedule that a schedule node of an active revision uses
+- **THEN** the deletion is refused, the response names the referring flow, and the schedule remains

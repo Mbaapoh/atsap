@@ -11,40 +11,46 @@ The **slice gate** after each section runs full integration on
 `atsapbx_test`, that slice's e2e and its browser specs. The test plan is
 `coverage.md`.
 
+Tiers: U is Go unit, I is Go integration (on `atsapbx_test`), W is the
+RPC/wire layer, E is Go e2e on the rig, C is console component (vitest),
+B is browser (Playwright `e2e`, mocked transport), R is browser on the rig
+(Playwright `*.rig.spec.ts`, the real API) and A is UAT.
+
 ## 0. Test plan
 
-- [ ] 0.1 `coverage.md`: every delta-spec scenario mapped to tiers (U/I/W/E/C/B/A) and named tests; gaps with reasons (qa-engineer)
+- [ ] 0.1 `coverage.md`: every delta-spec scenario mapped to tiers (U/I/W/E/C/B/R/A) and named tests; gaps with reasons (qa-engineer)
 
 ## 1. Slice: the graph runs today's flows unchanged (no behaviour change)
 
-- [ ] 1.1 Domain: `Destination` value type and kind registry; revision graph types; graph validation of structure (D1, D2, D6 structural rules) — U
+- [ ] 1.1 Domain: `Destination` value type and kind registry; revision graph types; graph validation of structure (D1, D2, D6 structural rules: missing entry, unreachable node, dead end including a schedule with no closed branch, missing node reference, input-free cycle, depth) — U
 - [ ] 1.2 Domain: pure interpreter `Step` for schedule/menu/play/goto/hangup with today's semantics (D3) — U
 - [ ] 1.3 Domain: v1 → v2 conversion on read, a test per v1 shape proving identical routing (D5) — U
 - [ ] 1.4 Migration 0026 (`schema_version`, `graph`) and store read/write of v2; v1 rows load as v2 — I
-- [ ] 1.5 Telephony IVR session steps the interpreter over ARI, replacing the D-90 path; existing IVR e2e stays green — U (media fake), I, **slice gate: E existing IVR tests, full I**
+- [ ] 1.5 Telephony IVR session steps the interpreter over ARI, replacing the D-90 path. No IVR e2e exists today; the D-90 path is guarded by the unit tests `TestCallArrived_IVRDigitRoutesToDestination`, `TestCallArrived_IVRInvalidDigitUsesFallback`, `TestCallArrived_IVRNoInputTimeoutUsesFallback`, `TestCallArrived_IVRInvalidWithoutFallbackHangsUp`, `TestCallArrived_IVRPromptFailureTerminates`, `TestIVRDigit_UnknownChannelIsIgnored` (`api/internal/telephony/application/service_test.go`) and `TestEventLoop_ChannelDtmfReceivedRoutesToSink` (`telephony/acl/eventloop_test.go`), and the integration test `TestFlowStore_VersionsKeepMenuTimeoutAndFallbacks` (`pbx/postgres/flow_store_integration_test.go`); all stay green unchanged in meaning. The session pins the revision for the call (scenario "A call in progress keeps the revision it started on", D3) and ends an unroutable step with a stated reason (scenario "A branch that cannot be routed at call time ends the call with a reason") — U (media fake), I, **slice gate: full I; E inbound carrier call through a converted v1 flow (new, the first IVR e2e)**
 
 ## 2. Slice: schedules in a time zone (weekends closed)
 
 - [ ] 2.1 Domain: `Schedule` with IANA zone, weekday ranges, cross-midnight, local-date holidays, override states — U including DST cases
-- [ ] 2.2 Migration: `ivr_schedules` with RLS, `tenants.time_zone`; schedule CRUD and audited override in the application — I
+- [ ] 2.2 Migration: `ivr_schedules` with RLS, `tenants.time_zone`; schedule CRUD and audited override in the application (scenario "Schedules are isolated per tenant": RLS proven on `ivr_schedules`) — I
 - [ ] 2.3 API: schedule and override RPCs, tenant time zone; proto/OpenAPI/TS; `docs/API.md` — W
-- [ ] 2.4 Console: tenant time zone and Schedules screen with override — C, B on the real API, **slice gate: E a weekend call takes the closed branch; full I**
+- [ ] 2.4 Console: tenant time zone and Schedules screen with override — C, R, **slice gate: E a weekend call takes the closed branch; full I**
 
 ## 3. Slice: typed destinations and multi-level menus
 
-- [ ] 3.1 Application: publish/activate validation across aggregates (extensions, flows, outbound policy, schedules; depth ≤ 5; names the node) — U, I
-- [ ] 3.2 Telephony routing to `flow`, `external` (through placement policy) and `hangup` destinations — U, I
+- [ ] 3.1 Application: publish/activate validation across aggregates (extensions, flows, outbound policy, schedules; depth ≤ 5 across flow hops; names the node), refusing through publish the structural cases from 1.1 (scenarios "An unreachable node is refused", "A dead end is refused", "A cycle without caller input is refused", "A closed flow with no destination refuses" (now a publish-time dead-end refusal)) and another tenant's flow, schedule or extension as not found (scenario "A reference to another tenant's object is refused as not found", D6) — U, I
+- [ ] 3.2 Telephony routing to `flow`, `external` and `hangup` destinations; `external` placed through the placement path so the outbound class and fraud guard are re-checked at dial time (scenario "An external destination refused at dial time ends the call with a stated reason", D9); a `flow` hop pins the entered flow's active revision for the call ("A call in progress keeps the revision it started on") — U, I
 - [ ] 3.3 API: graph/destination messages on publish/get; v1 fields deprecated and translated — W
-- [ ] 3.4 Console: Call flows tree editor (menu → option → node, destination picker by kind, validation errors per node) — C, B, **slice gate: E carrier call through a two-level flow; full I**
+- [ ] 3.4 Console: Call flows tree editor (menu → option → node, destination picker by kind, validation errors per node; republish unchanged keeps the whole graph) — C, B, R (`flows.rig.spec.ts` republish and refusal specs moved to the graph), **slice gate: E carrier call through a two-level flow; full I**
 
 ## 4. Slice: menu behaviour
 
 - [ ] 4.1 Re-prompt with retries, then fallback; `ivr_no_input`/`ivr_invalid_input` — U, I
-- [ ] 4.2 Direct dial and `*`/`#` keys (D8), console fields — U, C, **slice gate: E where DTMF can be driven, else recorded gap; full I**
+- [ ] 4.2 Direct dial and `*`/`#` keys (D8), console fields — U, C, B, **slice gate: E where DTMF can be driven, else recorded gap; full I**
 
 ## 5. Slice: integrity
 
-- [ ] 5.1 `DeleteExtension` refuses while an active revision targets it, naming flows; console shows the refusal — I, W, C, **slice gate: full I**
+- [ ] 5.1 `DeleteExtension` refuses while an active revision targets it, naming flows; console shows the refusal (scenario "Deleting an extension a flow uses") — I, W, C, R
+- [ ] 5.2 `DeleteFlow` and the schedule delete refuse while another flow's active revision enters the flow, or any active revision uses the schedule, naming the referring flows (D7); console shows the refusal (scenarios "Deleting a flow another flow enters", "Deleting a schedule a flow uses") — I, W, C, R, **slice gate: full I**
 
 ## 6. Change end
 
