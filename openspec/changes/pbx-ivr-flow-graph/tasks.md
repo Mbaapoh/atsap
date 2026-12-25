@@ -22,7 +22,7 @@ B is browser (Playwright `e2e`, mocked transport), R is browser on the rig
 
 ## 1. Slice: the graph runs today's flows unchanged (no behaviour change)
 
-- [ ] 1.1 Domain: `Destination` value type and kind registry; revision graph types; graph validation of structure (D1, D2, D6 structural rules: missing entry, unreachable node, dead end including a schedule with no closed branch, missing node reference, input-free cycle, depth) — U
+- [x] 1.1 Domain: `Destination` value type and kind registry; revision graph types; graph validation of structure (D1, D2, D6 structural rules: missing entry, unreachable node, dead end including a schedule with no closed branch, missing node reference, input-free cycle, depth) — U
 - [ ] 1.2 Domain: pure interpreter `Step` for schedule/menu/play/goto/hangup with today's semantics (D3) — U
 - [ ] 1.3 Domain: v1 → v2 conversion on read, a test per v1 shape proving identical routing (D5) — U
 - [ ] 1.4 Migration 0026 (`schema_version`, `graph`) and store read/write of v2; v1 rows load as v2 — I
@@ -37,7 +37,7 @@ B is browser (Playwright `e2e`, mocked transport), R is browser on the rig
 
 ## 3. Slice: typed destinations and multi-level menus
 
-- [ ] 3.1 Application: publish/activate validation across aggregates (extensions, flows, outbound policy, schedules; depth ≤ 5 across flow hops; names the node), refusing through publish the structural cases from 1.1 (scenarios "An unreachable node is refused", "A dead end is refused", "A cycle without caller input is refused", "A closed flow with no destination refuses" (now a publish-time dead-end refusal)) and another tenant's flow, schedule or extension as not found (scenario "A reference to another tenant's object is refused as not found", D6) — U, I
+- [ ] 3.1 Application: publish/activate validation across aggregates (extensions, flows, outbound policy, schedules; depth ≤ 5 across flow hops; menu timeout 1–60 s and retries 0–5 per design D1; names the node), refusing through publish the structural cases from 1.1 (scenarios "An unreachable node is refused", "A dead end is refused", "A cycle without caller input is refused", "A closed flow with no destination refuses" (now a publish-time dead-end refusal)) and another tenant's flow, schedule or extension as not found (scenario "A reference to another tenant's object is refused as not found", D6) — U, I
 - [ ] 3.2 Telephony routing to `flow`, `external` and `hangup` destinations; `external` placed through the placement path so the outbound class and fraud guard are re-checked at dial time (scenario "An external destination refused at dial time ends the call with a stated reason", D9); a `flow` hop pins the entered flow's active revision for the call ("A call in progress keeps the revision it started on") — U, I
 - [ ] 3.3 API: graph/destination messages on publish/get; v1 fields deprecated and translated — W
 - [ ] 3.4 Console: Call flows tree editor (menu → option → node, destination picker by kind, validation errors per node; republish unchanged keeps the whole graph) — C, B, R (`flows.rig.spec.ts` republish and refusal specs moved to the graph), **slice gate: E carrier call through a two-level flow; full I**

@@ -1,0 +1,311 @@
+package domain
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+)
+
+// NodeID names a node, unique within one revision (design D1).
+type NodeID string
+
+// NodeKind is one of the five node kinds (design D1).
+type NodeKind string
+
+// The five node kinds. A new behaviour is a new kind, never a script node.
+const (
+	NodeSchedule NodeKind = "schedule"
+	NodeMenu     NodeKind = "menu"
+	NodePlay     NodeKind = "play"
+	NodeGoto     NodeKind = "goto"
+	NodeHangup   NodeKind = "hangup"
+)
+
+// MaxMenuDepth bounds menu nesting along any path (design D6).
+const MaxMenuDepth = 5
+
+// ScheduleNode branches on a schedule. Holiday is optional: it falls back
+// to Closed.
+type ScheduleNode struct {
+	ScheduleID string
+	Open       NodeID
+	Closed     NodeID
+	Holiday    NodeID
+}
+
+// MenuNode plays a prompt and branches on a key. NoInput and Invalid are
+// optional: without them the call ends with a stated reason.
+type MenuNode struct {
+	Prompt         string
+	TimeoutSeconds int
+	Retries        int
+	Options        map[string]NodeID
+	DirectDial     bool
+	NoInput        NodeID
+	Invalid        NodeID
+}
+
+// PlayNode plays a prompt then moves on.
+type PlayNode struct {
+	Prompt string
+	Next   NodeID
+}
+
+// GotoNode hands the call to a destination; it ends the flow.
+type GotoNode struct {
+	Destination FlowDestination
+}
+
+// HangupNode ends the call with a stated reason.
+type HangupNode struct {
+	Reason string
+}
+
+// Node is one step of a flow. Exactly the payload matching Kind is set.
+type Node struct {
+	Kind     NodeKind
+	Schedule *ScheduleNode
+	Menu     *MenuNode
+	Play     *PlayNode
+	Goto     *GotoNode
+	Hangup   *HangupNode
+}
+
+// FlowGraph is a v2 revision: an entry and its nodes (design D1).
+type FlowGraph struct {
+	SchemaVersion int
+	Entry         NodeID
+	Nodes         map[NodeID]Node
+}
+
+// Graph structure errors (design D6). Each refusal is a *GraphError naming
+// the node.
+var (
+	ErrGraphEntryMissing      = errors.New("flow entry is missing")
+	ErrGraphNodeInvalid       = errors.New("node kind and payload do not match")
+	ErrGraphMenuPromptMissing = errors.New("menu needs a prompt")
+	ErrGraphDeadEnd           = errors.New("node is a dead end")
+	ErrGraphNodeMissing       = errors.New("node points to a missing node")
+	ErrGraphNodeUnreachable   = errors.New("node is unreachable from the entry")
+	ErrGraphInputFreeCycle    = errors.New("cycle can be taken without caller input")
+	ErrGraphTooDeep           = errors.New("menus are nested too deep")
+)
+
+// GraphError is a structural refusal naming the node at fault.
+type GraphError struct {
+	Node NodeID
+	Err  error
+}
+
+func (e *GraphError) Error() string { return fmt.Sprintf("node %q: %v", e.Node, e.Err) }
+
+func (e *GraphError) Unwrap() error { return e.Err }
+
+func refuse(id NodeID, err error) error { return &GraphError{Node: id, Err: err} }
+
+// edge is a step from one node to another. input is true when taking it
+// needs the caller to press a digit.
+type edge struct {
+	to    NodeID
+	input bool
+}
+
+// ValidateStructure applies the pure structural rules of design D6. The
+// cross-aggregate rules (destinations, schedules, flow hops) are the
+// application's. Nodes are visited in sorted order so the refusal is stable.
+func (g FlowGraph) ValidateStructure() error {
+	if _, ok := g.Nodes[g.Entry]; g.Entry == "" || !ok {
+		return refuse(g.Entry, ErrGraphEntryMissing)
+	}
+	ids := g.sortedIDs()
+	for _, id := range ids {
+		if err := g.checkNode(id); err != nil {
+			return err
+		}
+	}
+	order := g.walk()
+	for _, id := range ids {
+		if _, ok := order.seen[id]; !ok {
+			return refuse(id, ErrGraphNodeUnreachable)
+		}
+	}
+	if err := g.checkInputFreeCycles(ids); err != nil {
+		return err
+	}
+	return g.checkDepth(order)
+}
+
+func (g FlowGraph) sortedIDs() []NodeID {
+	ids := make([]NodeID, 0, len(g.Nodes))
+	for id := range g.Nodes {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// checkNode refuses a malformed node, a menu without a prompt, a dead end
+// and a step to a missing node.
+func (g FlowGraph) checkNode(id NodeID) error {
+	n := g.Nodes[id]
+	var required []NodeID
+	switch {
+	case n.Kind == NodeSchedule && n.Schedule != nil:
+		required = []NodeID{n.Schedule.Open, n.Schedule.Closed}
+	case n.Kind == NodeMenu && n.Menu != nil:
+		if n.Menu.Prompt == "" {
+			return refuse(id, ErrGraphMenuPromptMissing)
+		}
+		for _, key := range sortedKeys(n.Menu.Options) {
+			required = append(required, n.Menu.Options[key])
+		}
+	case n.Kind == NodePlay && n.Play != nil:
+		required = []NodeID{n.Play.Next}
+	case n.Kind == NodeGoto && n.Goto != nil, n.Kind == NodeHangup && n.Hangup != nil:
+		return nil
+	default:
+		return refuse(id, ErrGraphNodeInvalid)
+	}
+	if slices.Contains(required, "") {
+		return refuse(id, ErrGraphDeadEnd)
+	}
+	for _, e := range g.edges(id) {
+		if _, ok := g.Nodes[e.to]; !ok {
+			return refuse(id, ErrGraphNodeMissing)
+		}
+	}
+	return nil
+}
+
+// edges lists a node's outgoing steps in a fixed order, skipping optional
+// branches that are unset. Only a menu's digit options and its invalid
+// branch need caller input; no_input is taken on a timeout.
+func (g FlowGraph) edges(id NodeID) []edge {
+	n := g.Nodes[id]
+	var out []edge
+	add := func(to NodeID, input bool) {
+		if to != "" {
+			out = append(out, edge{to: to, input: input})
+		}
+	}
+	switch n.Kind {
+	case NodeSchedule:
+		add(n.Schedule.Open, false)
+		add(n.Schedule.Closed, false)
+		add(n.Schedule.Holiday, false)
+	case NodeMenu:
+		for _, key := range sortedKeys(n.Menu.Options) {
+			add(n.Menu.Options[key], true)
+		}
+		add(n.Menu.NoInput, false)
+		add(n.Menu.Invalid, true)
+	case NodePlay:
+		add(n.Play.Next, false)
+	case NodeGoto, NodeHangup:
+	}
+	return out
+}
+
+// walkOrder is the result of a depth-first walk from the entry: the nodes
+// reached, in reverse post-order, and the back edges (steps to a node still
+// on the path).
+type walkOrder struct {
+	seen map[NodeID]struct{}
+	topo []NodeID
+	back map[[2]NodeID]bool
+}
+
+// walk does a depth-first walk from the entry over every step.
+func (g FlowGraph) walk() walkOrder {
+	w := walkOrder{seen: map[NodeID]struct{}{}, back: map[[2]NodeID]bool{}}
+	onPath := map[NodeID]bool{}
+	var post []NodeID
+	var visit func(id NodeID)
+	visit = func(id NodeID) {
+		w.seen[id] = struct{}{}
+		onPath[id] = true
+		for _, e := range g.edges(id) {
+			if onPath[e.to] {
+				w.back[[2]NodeID{id, e.to}] = true
+				continue
+			}
+			if _, ok := w.seen[e.to]; !ok {
+				visit(e.to)
+			}
+		}
+		delete(onPath, id)
+		post = append(post, id)
+	}
+	visit(g.Entry)
+	slices.Reverse(post)
+	w.topo = post
+	return w
+}
+
+// checkInputFreeCycles refuses a cycle made only of steps that need no
+// caller input, naming the node the cycle closes on.
+func (g FlowGraph) checkInputFreeCycles(ids []NodeID) error {
+	const (
+		unvisited = iota
+		active
+		done
+	)
+	state := map[NodeID]int{}
+	var visit func(id NodeID) error
+	visit = func(id NodeID) error {
+		state[id] = active
+		for _, e := range g.edges(id) {
+			if e.input {
+				continue
+			}
+			switch state[e.to] {
+			case active:
+				return refuse(e.to, ErrGraphInputFreeCycle)
+			case unvisited:
+				if err := visit(e.to); err != nil {
+					return err
+				}
+			}
+		}
+		state[id] = done
+		return nil
+	}
+	for _, id := range ids {
+		if state[id] == unvisited {
+			if err := visit(id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// checkDepth counts menus along every path from the entry, ignoring back
+// edges (a digit option back to an ancestor is not deeper nesting), and
+// refuses the first menu past MaxMenuDepth.
+func (g FlowGraph) checkDepth(w walkOrder) error {
+	depth := map[NodeID]int{}
+	for _, id := range w.topo {
+		if g.Nodes[id].Kind == NodeMenu {
+			depth[id]++
+			if depth[id] > MaxMenuDepth {
+				return refuse(id, ErrGraphTooDeep)
+			}
+		}
+		for _, e := range g.edges(id) {
+			if !w.back[[2]NodeID{id, e.to}] && depth[id] > depth[e.to] {
+				depth[e.to] = depth[id]
+			}
+		}
+	}
+	return nil
+}
+
+func sortedKeys(m map[string]NodeID) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
