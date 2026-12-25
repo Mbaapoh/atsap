@@ -1,7 +1,11 @@
 # console/accessibility Specification
 
 ## Purpose
-TBD - created by archiving change console-a11y-scan. Update Purpose after archive.
+Keeps every console screen usable by keyboard and assistive-technology
+users by holding it to WCAG 2.2 A and AA (PRD §14, HLD-19 §7) on every
+change: each browser test scans the screen it ends on, a violation fails
+the build, and an exception is only ever named, reasoned and expiring
+(D-103).
 
 ## Requirements
 
