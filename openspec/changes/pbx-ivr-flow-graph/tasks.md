@@ -35,7 +35,7 @@ B is browser (Playwright `e2e`, mocked transport), R is browser on the rig
 - [x] 2.1 Domain: `Schedule` with IANA zone, weekday ranges, cross-midnight, local-date holidays, override states — U including DST cases
 - [x] 2.2 Migration: `ivr_schedules` with RLS, `tenants.time_zone`; schedule CRUD and audited override in the application (scenario "Schedules are isolated per tenant": RLS proven on `ivr_schedules`) — I From the 2.1 review: a constructor that restores a stored override and its end time with validation; `ActiveOverride(now)` so an expired "until next" override is never reported (AC-10.9); unit tests for the zero `Schedule` and for `closed_until_next` set inside a range that crossed midnight from the previous day. `FlowCalendar` evaluates real schedule ids through the store here (its `IsHoliday` takes an instant; holidays are local dates).
 - [x] 2.3 API: schedule and override RPCs, tenant time zone; proto/OpenAPI/TS; `docs/API.md` — W
-- [ ] 2.4 Console: tenant time zone and Schedules screen with override — C, B, R
+- [x] 2.4 Console: tenant time zone and Schedules screen with override — C, B, R
 - [ ] 2.5 Slice-2 gate: E a call on an uncovered weekday takes the closed branch (clock-independent); full I on `atsapbx_test`; lint, unit, race; console C/B/R green — E
 
 ## 3. Slice: typed destinations and multi-level menus

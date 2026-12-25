@@ -47,6 +47,10 @@ export const EMERGENCY_URL = api("PbxService/GetEmergencyProfile");
 export const OUTBOUND_POLICY_URL = api("PbxService/GetOutboundPolicy");
 export const UPDATE_OUTBOUND_POLICY_URL = api("PbxService/UpdateOutboundPolicy");
 export const RESUME_OUTBOUND_URL = api("PbxService/ResumeOutbound");
+// The Schedules page's reads (pbx-ivr-flow-graph 2.4) default to a tenant on
+// UTC with no schedules.
+export const LIST_SCHEDULES_URL = api("PbxService/ListSchedules");
+export const TENANT_TIME_ZONE_URL = api("IdentityService/GetTenantTimeZone");
 
 export const server = setupServer(
   http.post(LICENCE_STATUS_URL, () => HttpResponse.json({ status: validLicence })),
@@ -61,4 +65,6 @@ export const server = setupServer(
   http.post(OUTBOUND_POLICY_URL, () => HttpResponse.json({ policy: { dailySpendCapMicros: "0", monthlySpendCapMicros: "0", blockedPrefixes: [], anomalyCallThreshold: 20, anomalyWindowSeconds: 600, businessStartMinute: 480, businessEndMinute: 1080, suspended: false } })),
   http.post(REGISTRAR_URL, () => HttpResponse.json({ configured: true, host: "localhost", port: 5060, transport: "udp", webrtcUrl: "ws://localhost:8088/ws", iceServers: [] })),
   http.post(SIGN_IN_OPTIONS_URL, () => HttpResponse.json({ googleEnabled: false })),
+  http.post(LIST_SCHEDULES_URL, () => HttpResponse.json({})),
+  http.post(TENANT_TIME_ZONE_URL, () => HttpResponse.json({ timeZone: "UTC" })),
 );

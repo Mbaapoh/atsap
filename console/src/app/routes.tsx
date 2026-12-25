@@ -14,6 +14,7 @@ import { RequireLicence } from "../features/licence/RequireLicence";
 import { OverviewPage } from "../features/overview/OverviewPage";
 import { ReportsPage } from "../features/reports/ReportsPage";
 import { FlowsPage } from "../features/flows/FlowsPage";
+import { SchedulesPage } from "../features/schedules/SchedulesPage";
 import { UsersPage } from "../features/users/UsersPage";
 import { ExtensionsPage } from "../features/extensions/ExtensionsPage";
 import { CallsPage } from "../features/calls/CallsPage";
@@ -83,6 +84,14 @@ const appRoutes: RouteObject[] = [
         element: (
           <RequireLicence area="Call flows">
             <FlowsPage />
+          </RequireLicence>
+        ),
+      },
+      {
+        path: "schedules",
+        element: (
+          <RequireLicence area="Schedules">
+            <SchedulesPage />
           </RequireLicence>
         ),
       },

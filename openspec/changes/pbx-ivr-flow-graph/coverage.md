@@ -58,6 +58,8 @@ the existing `api/internal/telephony/application/service_test.go`
 | | W | `api/internal/pbx/rpc/handler_test.go` : `TestSchedules_Wire` (zone round-trips; an invalid IANA name is `InvalidArgument`) | 2.3 |
 | | C | `console/src/features/schedules/schedules.test.tsx` *(new)* : it `"sets the tenant time zone and shows schedule times in it"` | 2.4 |
 | | R | `console/e2e/schedules.rig.spec.ts` *(new)* : `"schedules: an administrator sets the tenant zone and adds a weekday schedule"` | 2.4 |
+| | B | `console/e2e/schedules.spec.ts` *(new)* : `"schedules: set the tenant zone and add a weekday schedule shown in that zone"` (mocked transport; the zone reloads unchanged) | 2.4 |
+| | C | `console/src/app/routes.test.tsx` : `"/schedules renders its page heading"` and the navigation labels list (Schedules after Call flows) | 2.4 |
 | Closed hours and holidays use the closed destination | U | `schedule_test.go` : `TestSchedule_HolidayMatchesTheLocalDate` (a holiday on the local date at 23:30 UTC the previous UTC day is a holiday) and `TestSchedule_CrossMidnightRangeOpensIntoNextWeekday` | 2.1 |
 | | U | `calendar_test.go` *(new)* : `TestFlowCalendar_V1WindowAndHolidayAnswerLikeTheV1Router` (the production calendar answers v1 synthetic ids through `EvaluateV1Schedule`, holiday first; a non-v1 id is closed until task 2) | 1.5 |
 | | U | `interpreter_test.go` : `TestStep_ScheduleNodeTakesHolidayBranchWhenSetElseClosed` | 1.2 |
@@ -197,6 +199,8 @@ the existing `api/internal/telephony/application/service_test.go`
 | | W | `handler_test.go` : `TestSchedules_Wire` (override set and clear; a non-admin is `PermissionDenied`) | 2.3 |
 | | C | `console/src/features/schedules/schedules.test.tsx` *(new)* : it `"sets closed until next and shows when it ends"` | 2.4 |
 | | R | `console/e2e/schedules.rig.spec.ts` *(new)* : `"schedules: an administrator forces closed until next and clears it"` | 2.4 |
+| | C | `schedules.test.tsx` : it `"a refused override is shown in the dialog and the schedule is unchanged"` (AC-10.9) | 2.4 |
+| | B | `console/e2e/schedules.spec.ts` *(new)* : `"schedules: force closed until next, see when it ends, then clear it"` and `"schedules: a refused new schedule is announced inside the dialog"`; `"schedules: an agent is not offered Schedules"` traces to the living scenario "Call flows are offered to administrators only" (AC-10.8; a guard, green before 2.4) | 2.4 |
 | | A | `docs/uat/ivr-menu.md` new step "Set closed until next during open hours; the closed destination rings" | 6.1 |
 
 ## Requirement: Revisions written before the graph keep routing identically
