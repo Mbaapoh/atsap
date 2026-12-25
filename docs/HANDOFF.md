@@ -4,7 +4,18 @@
 review, so that anyone (a person, Claude, DeepSeek or another model) can
 pick up exactly here. Read this
 first, then [PROGRESS.md](PROGRESS.md). When this file and PROGRESS,
-DECISIONS or `openspec/specs/` disagree, **t## 1. The next work, in order (revised 2026-12-25)
+DECISIONS or `openspec/specs/` disagree, **they** win; fix this file.
+
+> **Work in flight (2026-12-25).** Before starting anything, read
+> [`openspec/changes/pbx-ivr-flow-graph/continuation.md`](../openspec/changes/pbx-ivr-flow-graph/continuation.md):
+> it lists the uncommitted tasks (3.2 fix, 3.3 red tests), the parallel
+> worktree `../atsap-wt-guards` (tasks 5.1/5.2 on the scratch DB
+> `atsapbx_test2`), the `console-a11y-scan` change, and how to finish and
+> clean each up.
+
+---
+
+## 1. The next work, in order (revised 2026-12-25)
 
 Phase A is **done** and pilot-ready (every A1–A5 flow and every
 before-pilot item is closed; see PROGRESS). Phase B is in progress.
