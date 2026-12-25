@@ -175,7 +175,9 @@ TOKEN="$(api IdentityService/AuthenticateUser "{\"tenantId\":\"$TENANT\",\"usern
 
 # --- 2. an extension, a carrier trunk and a route — all through the API --
 NUMBER="87$(printf '%04d' $((RANDOM % 10000)))"
-EXT_JSON="$(api PbxService/CreateExtension "{\"tenantId\":\"$TENANT\",\"number\":\"$NUMBER\",\"displayName\":\"UAT phone\",\"deviceType\":\"DEVICE_TYPE_SIP\"}")" ||
+# DEST has a leading "+", so it is INTERNATIONAL; a new extension is
+# NATIONAL unless it asks for more (D-82), and would be refused.
+EXT_JSON="$(api PbxService/CreateExtension "{\"tenantId\":\"$TENANT\",\"number\":\"$NUMBER\",\"displayName\":\"UAT phone\",\"deviceType\":\"DEVICE_TYPE_SIP\",\"outboundClass\":\"OUTBOUND_CLASS_INTERNATIONAL\"}")" ||
 	fail "CreateExtension: $EXT_JSON"
 EXT_ID="$(echo "$EXT_JSON" | field extension.extensionId)"
 AUTH_USER="$(echo "$EXT_JSON" | field extension.authUsername)"

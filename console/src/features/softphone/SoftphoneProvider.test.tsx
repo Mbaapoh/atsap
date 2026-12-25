@@ -17,7 +17,8 @@ import { SoftphoneProvider, useSoftphone } from "./SoftphoneProvider";
 // to it, in order, next to the server's SignOut (logged by its handler).
 // hold, when set, keeps a disconnect pending: the unregister still in
 // flight. connectHold does the same for a connect: the registration still
-// in flight.
+// in flight. failDisconnect makes the unregister reject (the WebSocket is
+// already gone); failAfterHold makes a held connect fail once released.
 type Delegate = { onRegistration(state: string, error?: string): void; onCall(state: string, remote?: string, error?: string): void };
 interface Recorded {
   delegate: Delegate;
@@ -30,6 +31,8 @@ const phones = vi.hoisted(() => ({
   log: [] as string[],
   hold: null as Promise<void> | null,
   connectHold: null as Promise<void> | null,
+  failDisconnect: false,
+  failAfterHold: false,
 }));
 
 // The dynamic import is mocked so the provider's lazy SIP.js loading and
@@ -47,6 +50,7 @@ vi.mock("./client", () => {
     async connect(c: { password: string; number?: string }) {
       if (c.password === "fail") throw new Error("sip failed");
       if (phones.connectHold) await phones.connectHold;
+      if (phones.failAfterHold) throw new Error("sip failed while registering");
       this.connects++;
       this.connection = c;
       phones.log.push("connect");
@@ -57,6 +61,7 @@ vi.mock("./client", () => {
       phones.log.push("disconnect");
       if (phones.hold) await phones.hold;
       this.connection = null;
+      if (phones.failDisconnect) throw new Error("unregister failed");
       this.delegate.onRegistration("idle");
       this.delegate.onCall("idle");
     }
@@ -74,6 +79,8 @@ beforeEach(() => {
   phones.log.length = 0;
   phones.hold = null;
   phones.connectHold = null;
+  phones.failDisconnect = false;
+  phones.failAfterHold = false;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -234,6 +241,43 @@ describe("softphone connect races a scope change", () => {
     expect(phone.connection).toBeNull();
     expect(phone.disconnects).toBeGreaterThanOrEqual(1);
     expect(phones.log.at(-1)).toBe("disconnect");
+  });
+
+  // identity/sessions: Switching tenant disconnects the phone. The
+  // registration fails after the tenant changed, and ending the stale
+  // client fails too: the old tenant's failure is not shown in the new one.
+  it("shows no error when a connect whose tenant changed fails and its unregister fails", async () => {
+    const user = userEvent.setup();
+    const store = new SessionStore(signedIn({ memberships: [tenantA, tenantB] }));
+    let registered!: () => void;
+    phones.connectHold = new Promise<void>((r) => {
+      registered = r;
+    });
+    render(
+      withSession(
+        <SoftphoneProvider>
+          <Probe />
+        </SoftphoneProvider>,
+        store,
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "connect" }));
+    await settle();
+    const phone = phones.instances.at(-1);
+    if (!phone) throw new Error("no SIP client was created");
+
+    act(() => store.set(inTenantB()));
+    phones.failAfterHold = true;
+    phones.failDisconnect = true;
+    await act(async () => {
+      registered();
+    });
+    await settle();
+
+    expect(phone.connects).toBe(0);
+    expect(phone.disconnects).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("idle")).toBeInTheDocument();
+    expect(screen.getByText("no-error")).toBeInTheDocument();
   });
 });
 
@@ -489,5 +533,68 @@ describe("softphone follows the session", () => {
     await waitFor(() => expect(phone.disconnects).toBe(1));
     expect(phone.connection).toBeNull();
     expect(confirm).not.toHaveBeenCalled();
+  });
+});
+
+// The unregister can fail (the SIP WebSocket is already closed). Each way
+// out of the session still completes, the client still forgets its
+// password, and the failure is not left unhandled.
+describe("softphone follows the session when the unregister fails", () => {
+  // identity/sessions: Signing out unregisters the phone.
+  it("signs out when the unregister fails", async () => {
+    rigHandlers();
+    const user = userEvent.setup();
+    const { router, store } = renderApp(routes, "/phone");
+    const phone = await connect1001(user);
+    phones.failDisconnect = true;
+
+    await act(() => router.navigate("/account"));
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(await screen.findByText("You have signed out")).toBeInTheDocument();
+    expect(phones.log).toEqual(["connect", "disconnect", "SignOut"]);
+    expect(phone.connection).toBeNull();
+    expect(store.get().status).not.toBe("signed-in");
+  });
+
+  // identity/sessions: Switching tenant disconnects the phone; Leaving
+  // during a call is confirmed (accepted here, so the switch ends the call).
+  it("switches tenant from a call when the old tenant's unregister fails", async () => {
+    rigHandlers();
+    const user = userEvent.setup();
+    const { router, store } = renderApp(routes, "/phone", signedIn({ memberships: [tenantA, tenantB] }));
+    const phone = await connect1001(user);
+    act(() => phone.delegate.onCall("in-call", "1002"));
+    expect(await screen.findByText("In call with 1002")).toBeInTheDocument();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    phones.failDisconnect = true;
+
+    await user.click(screen.getByRole("link", { name: "Switch tenant" }));
+    expect(confirm).toHaveBeenCalledWith(ENDS_CALL);
+    await user.click(await screen.findByRole("button", { name: /Globex/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
+    expect(store.get().access?.tenantId).toBe(tenantB.tenantId);
+    await waitFor(() => expect(phone.disconnects).toBe(1));
+    expect(phone.connection).toBeNull();
+
+    await act(() => router.navigate("/phone"));
+    await within(await screen.findByLabelText("WEBRTC extension")).findByRole("option", { name: "3001 · Globex desk" });
+    expect(screen.queryByText(/Registered as/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/could not/i)).not.toBeInTheDocument();
+  });
+
+  // identity/sessions: An expired session ends the phone.
+  it("ends the phone when the session expires and the unregister fails", async () => {
+    rigHandlers();
+    const user = userEvent.setup();
+    const { controller, router } = renderApp(routes, "/phone");
+    const phone = await connect1001(user);
+    phones.failDisconnect = true;
+
+    await act(async () => {
+      await controller.refresh();
+    });
+    await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
+    await waitFor(() => expect(phone.disconnects).toBe(1));
+    expect(phone.connection).toBeNull();
   });
 });

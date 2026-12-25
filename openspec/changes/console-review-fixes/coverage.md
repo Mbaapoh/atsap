@@ -99,10 +99,13 @@ UI-visible and has a C row.
 | | C | same file : it `"awaits the disconnect before the server sign-out, and signs out anyway after 2 s"` (fake timers; order of `disconnect` then `SignOut`) | 4.1 |
 | | C | `console/src/features/softphone/PhonePage.test.tsx` : it `"shows a disconnected phone with no extension to the next person"` | 4.1 |
 | | R | `console/e2e/browser-phone.rig.spec.ts` : `"browser phone: signing out unregisters, and the engine holds no contact"` (connect, sign out, poll `ps_contacts` for the endpoint until empty; needs a new read-only helper `engineContacts(endpointId)` in `e2e/support/rig.ts`) | 4.2 |
+| | C | same file : describe `"softphone follows the session when the unregister fails"` / it `"signs out when the unregister fails"` (added at 6.1; Account's Sign out swallows the rejected unregister and still calls `SignOut`) | 6.1 |
 | Switching tenant disconnects the phone | C | `console/src/features/softphone/SoftphoneProvider.test.tsx` : it `"disconnects when the tenant changes and shows no extension from the old tenant"` | 4.1 |
 | | R | `console/e2e/browser-phone.rig.spec.ts` : `"browser phone: switching tenant disconnects, and the engine holds no contact"` (`seedUser(["Acme", "Globex"])`, connect in Acme, switch through the tenant indicator, poll `ps_contacts`). Planned addition to 4.2's rig extension | 4.2 |
+| | C | same file : it `"switches tenant from a call when the old tenant's unregister fails"` (added at 6.1; the switch is confirmed, the rejected unregister is swallowed, tenant B shows no error) and, in describe `"softphone connect races a scope change"`, it `"shows no error when a connect whose tenant changed fails and its unregister fails"` | 6.1 |
 | Leaving during a call is confirmed | C | `console/src/features/softphone/SoftphoneProvider.test.tsx` : it `"asks before Sign out or Switch tenant ends a call; declining keeps the call and session"` (fake client in a call; `window.confirm` spied) | 4.1 |
 | An expired session ends the phone | C | same file : it `"disconnects without asking when the session expires"` | 4.1 |
+| | C | same file : it `"ends the phone when the session expires and the unregister fails"` (added at 6.1) | 6.1 |
 
 ## reporting/call-records
 
@@ -233,10 +236,79 @@ Run 2026-12-07.
 
 ### Slice 5 gate (tasks 5.1–5.3): Reports, ownership and Google proof
 
-_Not run yet._
+Run 2026-12-07 (qa-engineer, task 6.1), after `mise exec -- make
+rig-restore`.
+- B: `npx playwright test --project=e2e e2e/reports.spec.ts
+  e2e/ownership.spec.ts e2e/google.spec.ts --workers=1 --output=<private>`
+  → 8 passed (google 6, ownership 1, reports 1).
+- R: `ATSAPBX_RIG_REQUIRED=1 npx playwright test --project=integration
+  e2e/reports.rig.spec.ts e2e/ownership.rig.spec.ts --workers=1` → 2
+  passed.
+- C: the whole console vitest run, 617/617 (see change end).
+- Full I (task 5.2 changed Go): `DATABASE_URL=…/atsapbx_test
+  ENGINE_DATABASE_URL=…/atsapbx_test mise exec -- go test -tags
+  integration -count=1 -p 1 ./...` → exit 0, 40 packages ok, 0 FAIL.
 
 ### Change end (task 6.1)
 
-_Not run yet._ (`make console-check`, `make quality`, `make coverage-ratchet`,
-full Go e2e and the phone UATs with owner consent for UDP 5070/5071,
-`docs/uat/ivr-menu.md` republish step.)
+Run 2026-12-07 (qa-engineer). Before every rig tier: `mise exec -- make
+rig-restore`. The owner's baresip phones were not running and UDP
+5070/5071 were free at each check, so no phone was stopped.
+
+**Verdict: not green.** Three gates fail. None of the failures is in this
+change's code, and none is a tool crash. Details are under F1 to F3
+below.
+
+| Tier | Command | Result |
+|---|---|---|
+| Console lint | `make console-lint` (inside console-check and quality) | PASS |
+| C | `make console-test`, first run | **FAIL**: 613/613 tests passed, but `ERROR: Coverage for lines (98.18%) does not meet global threshold (98.2%)` and `ERROR: Coverage for functions (98.55%) does not meet global threshold (98.7%)`. The cause is in this change: four `.catch(() => undefined)` / stale-catch paths on a rejected unregister had no test (AccountPage.tsx:47, TenantIndicator.tsx:36, SoftphoneProvider.tsx:136-137 and :173). Four C tests were added (identity/sessions rows above) |
+| C | `make console-test`, rerun | PASS: 617/617; statements 97.18%, branches 90.14%, functions 98.94%, lines 98.33% |
+| B | `make console-e2e` (in console-check) | PASS: 51 passed |
+| R | `make console-integration` (in console-check) | **FAIL** (F1): 34 passed, 2 failed, `licence.rig.spec.ts:32` (`Licence: Valid · 16 channels` not found) and `licence.rig.spec.ts:56` (`Expected: "Valid" Received: "Degraded"`). Every spec this change added passed: flows ×3, outbound protection, reports, ownership, browser phone ×3 |
+| UAT (console) | `make console-uat` | **FAIL** (F1): 2 passed, 1 failed, `a1-first-login.uat.spec.ts:29` (`Expected: "Valid" Received: "Degraded"`) |
+| Audit | `make console-audit` | **FAIL** (F2): `react-router 8.0.0 - 8.5.0 Severity: high` (GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj); pinned 8.4.0 |
+| Secrets | `make secrets` | PASS: `no leaks found` |
+| Go e2e | `cd api && mise exec -- go test -tags e2e -count=1 -p 1 ./...` | **FAIL** (F1): every package ok except `atsap-api/internal/pbx/e2e`, with `--- FAIL: TestConsoleAPIs_Licence`, `expected: "LICENSE_STATE_VALID" actual: "LICENSE_STATE_DEGRADED"` |
+| Phone UAT | `make uat-auto` | PASS: `phone 1000 media: tx=163 rx=162 packets, errors=0`, `phone 1001 media: tx=162 rx=163 packets, errors=0`, `PASS: automated UAT green` |
+| Phone UAT | `make uat-placement`, first run | **FAIL** (F3): `PlaceCall refused: {"code":"permission_denied","message":"this extension's outbound class does not permit that destination"}` |
+| Phone UAT | `make uat-placement`, rerun with the fixture fixed | PASS: `phone media: tx=305 rx=304 packets, errors=0`, `carrier media: tx=305 rx=304`, `PASS: a call placed through the public API crossed a carrier trunk` |
+| Phone UAT | `make uat-inbound` | PASS: carrier→DID, desk phone out and phone-to-phone, media both ways, `PASS` |
+| Race | the HANDOFF §6 container recipe, `go test ./... -race -cover -count=1` | PASS: exit 0, 30 packages ok, no `DATA RACE` |
+| Quality | `make quality` | **FAIL** (F2) at `sca`. lint `0 issues`; Go unit coverage `79.8% of 5240 statements (floor 79.7%)`; console-test 617/617 at the floors; OSV: `4 known vulnerabilities (0 Critical, 2 High …)`, which are GO-2026-6940 gobwas/ws 1.3.2 (fixed 1.5.0), GO-2026-6278 gorilla/websocket 1.5.3, and the two react-router advisories. The OSV ignore `GO-2026-5932` is now unused |
+| govulncheck | `go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...` (skipped by make after the OSV failure, then run alone) | **FAIL** (F2): 3 reachable: GO-2026-6940 (gobwas/ws via sipgo, `cmd/sip-ua`), GO-2026-6278 (gorilla/websocket, ARI events), GO-2026-6859 (`net/http@go1.26.10`, fixed in go1.26.11) |
+| Floors | `make coverage-ratchet` | PASS. Console floors raised: statements 96.9→97.1, branches 89.6→90.1, functions 98.7→98.9, lines 98.2→98.3. The Go unit floor stays 79.7 |
+| A | `docs/uat/ivr-menu.md` step 9, "Republish without edits; the menu still routes digit 1", with the Versions dialog listing both versions | **OWNER STEP, pending.** It needs a real handset; nothing was faked |
+
+**F1. The rig licence is Degraded, and the daily confirmation never
+runs (product finding, outside this change).** `licensing_state.last_confirmed_at` is
+2026-11-05 23:22 UTC, so the 7-day grace (`GracePeriod`) elapsed around
+2026-11-12. `Entitlement` re-evaluates the grace on every read, so the
+state is Degraded, at the floor of 4 channels. The app's logs show the
+boot state change at its first restart after a month (2026-12-06 21:07 UTC). Nothing in `api/` calls
+`VerifyDailyEntitlement`: LLD-08 §6 calls it "a scheduled worker's job",
+and no worker exists. So every installation degrades 7 days after its
+key is applied. `make dev-licence` cannot reset the rig, because the
+existing seed and fixed claims give an identical token, which
+`ApplyLicenseKey` treats as a no-op by design. The missing lower tier is
+an application or wiring test showing that the running app schedules a
+confirmation and that `last_confirmed_at` advances. The proposed fix is
+a daily worker in the app's wiring that calls `VerifyDailyEntitlement`
+(a follow-up change). To unblock the rig, someone must decide whether
+to rotate the dev seed (`.dev-licence/ed25519.seed`, then `make
+dev-licence`) or touch `last_confirmed_at`; not done here.
+
+**F2. New advisories (date-driven, outside this change).** react-router
+8.4.0→8.5.1+, gobwas/ws 1.3.2→1.5.0 (via sipgo), gorilla/websocket
+1.5.3→a fixed pseudo-version, and Go 1.26.10→1.26.11. Each is a
+dependency or toolchain bump and needs the owner's approval
+(AGENTS.md). The stale `GO-2026-5932` ignore in
+`quality/osv-scanner.toml` can be removed.
+
+**F3. A stale UAT fixture, fixed.** `scripts/uat-placement.sh` dialled
+`+442071234567` from an extension created without `outboundClass`, which
+is NATIONAL since D-82. The refusal is correct product behaviour (Go
+e2e `placement_test.go` proves it). The script now creates the UAT
+extension as `OUTBOUND_CLASS_INTERNATIONAL`, and the rerun passes. No
+lower-tier test is missing: the classifier and the refusal are already
+proven by U, W and E tests.

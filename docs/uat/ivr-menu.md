@@ -14,3 +14,18 @@
    keeps its menu, the next call uses the old revision.
 8. A playback failure (remove the sound file) ends the call with a stable
    reason and never rings a random extension.
+9. Republish without edits (console-review-fixes, R5). In the console,
+   open Call flows, choose **Publish…** on the flow from step 1 and
+   submit it without changing a field. Expect:
+   - the Versions dialog lists both versions, the new one active, and
+     both show the same prompt, menu, timeout and no-input and invalid
+     destinations;
+   - calling the DID again plays the prompt, and pressing `1` rings the
+     first extension with audio both ways (the menu still routes digit
+     1).
+
+## Executed record
+
+| Step | Date | Who | Result |
+|---|---|---|---|
+| 9. Republish without edits; the menu still routes digit 1 | | Owner, on a real handset | **OWNER STEP, pending.** The automated tiers prove the data path: the C test "republishes a flow with a menu unchanged", the B and R specs in `console/e2e/flows*.spec.ts`, and the Go integration test `TestFlowStore_VersionsKeepMenuTimeoutAndFallbacks`. Pressing `1` on a handset has not been run |
