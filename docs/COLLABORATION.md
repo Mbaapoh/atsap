@@ -11,12 +11,14 @@ you start. Never commit straight to `develop` or `main`.**
 
 ## 1. Branches and pull requests
 
-| Branch | Purpose | Who writes to it |
-|---|---|---|
-| `main` | Release line | Only the owner, by merging a release PR from `develop` |
-| `develop` | Integration: every finished change lands here | Only through a merged PR |
-| `change/<openspec-change-name>` | One OpenSpec change, start to archive | The agent that claimed the change |
-| `fix/<short-name>` | A small fix with no OpenSpec change (test, tooling, docs) | Whoever claimed it on the workboard |
+| Branch | Purpose | Base / PR target | Who writes to it |
+|---|---|---|---|
+| `main` | Release line (tagged `vX.Y.Z`) | — | Only the owner, by merging `release/*`, `hotfix/*`, or `develop` PRs |
+| `develop` | Integration: every finished change lands here | `main` | Only through a merged PR (`--merge`, never squash) |
+| `change/<openspec-change-name>` / `feature/<name>` | One OpenSpec change or feature, start to archive | From `develop` → PR into `develop` (helpers `change/<name>-<slice>` → `change/<name>`) | The agent that claimed the change |
+| `fix/<short-name>` / `bugfix/<short-name>` | A small fix with no OpenSpec change (test, tooling, docs) | From `develop` → PR into `develop` | Whoever claimed it on the workboard |
+| `release/<version>` | Release stabilization (bugfixes, docs, version bump only) | From `develop` → PR into `main` **and** back-merge into `develop` | Owner / release steward |
+| `hotfix/<name>` | Urgent production fix | From `main` → PR into `main` **and** back-merge into `develop` | Owner / assigned agent |
 
 Rules:
 

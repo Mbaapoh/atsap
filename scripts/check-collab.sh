@@ -3,7 +3,8 @@
 #
 #   1. No direct commits to `main` or `develop` unless the ONLY changed file
 #      is `docs/WORKBOARD.md` (the optimistic task-lock file, COLLABORATION.md §2a).
-#   2. Feature branches follow `change/<name>` or `fix/<name>`.
+#   2. Feature branches follow Gitflow: `change/<name>`, `feature/<name>`,
+#      `fix/<name>`, `bugfix/<name>`, `release/<version>`, or `hotfix/<name>`.
 #   3. `docs/WORKBOARD.md` has no duplicate migration reservations across active
 #      claims and no duplicate task locks.
 #   4. On a `change/<name>` or `fix/<name>` branch, the branch is claimed in
@@ -75,9 +76,9 @@ Switch to a feature branch: git switch -c change/<name> origin/develop (or fix/<
     fi
 elif [ "$branch" != "DETACHED" ]; then
     case "$branch" in
-        change/*|fix/*) ;;
+        change/*|feature/*|fix/*|bugfix/*|release/*|hotfix/*) ;;
         *)
-            note_fail "branch '$branch' does not match change/<name> or fix/<name> (docs/COLLABORATION.md §1)."
+            note_fail "branch '$branch' does not match Gitflow naming: change/<name>, feature/<name>, fix/<name>, bugfix/<name>, release/<version>, or hotfix/<name> (docs/COLLABORATION.md §1)."
             ;;
     esac
 fi
@@ -158,20 +159,20 @@ PY
     # If on a feature branch and --require-claim is set, check that this branch
     # (or its parent change/<name> claim for helper branches change/<name>-<slice>)
     # is claimed in local WORKBOARD.md, origin/develop:docs/WORKBOARD.md, or develop:docs/WORKBOARD.md.
-    if [ "$REQUIRE_CLAIM" -eq 1 ] && { [ "${branch#change/}" != "$branch" ] || [ "${branch#fix/}" != "$branch" ]; }; then
+    if [ "$REQUIRE_CLAIM" -eq 1 ] && [ "$branch" != "main" ] && [ "$branch" != "develop" ] && [ "$branch" != "DETACHED" ]; then
         is_branch_claimed() {
             local target="$1"
             local claims_text="$2"
             local claimed_branches
-            claimed_branches="$(printf '%s\n' "$claims_text" | awk -F'|' '{print $4}' | grep -oE '`(change|fix)/[^`]+`' | tr -d '`' || true)"
+            claimed_branches="$(printf '%s\n' "$claims_text" | awk -F'|' '{print $4}' | grep -oE '`(change|feature|fix|bugfix|release|hotfix)/[^`]+`' | tr -d '`' || true)"
             local cb
             for cb in $claimed_branches; do
                 if [ "$target" = "$cb" ]; then
                     return 0
                 fi
-                # Allow helper branch change/<name>-<slice> when parent change/<name> is claimed
+                # Allow helper branch change/<name>-<slice> or feature/<name>-<slice> when parent is claimed
                 case "$cb" in
-                    change/*)
+                    change/*|feature/*)
                         case "$target" in
                             "${cb}-"*) return 0 ;;
                         esac
