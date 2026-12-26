@@ -239,6 +239,7 @@ These hold in every release, every configuration and every failure mode. A featu
 - AC-03.15 *(forwarding, follow-me, do not disturb)* A user sets unconditional, busy and no-answer forwarding, a follow-me sequence (desk, browser, external number) and do not disturb. Each takes effect on the next call. External forwarding obeys the user's calling permissions.
 - AC-03.16 *(caller ID)* Every outbound call presents only a number the tenant owns or is authorised to present; any other requested number is refused, never sent.
 - AC-03.17 *(queue callback)* A caller waiting in a queue can choose a callback, keeps their place, and is called back when an agent is reserved for them; a failed callback is retried by rule and reported.
+- AC-03.18 A caller hears music, and within 15 s of joining and at the configured interval hears their position and the expected wait when it can be estimated. The caller is connected to a ready agent by the queue's strategy. After the maximum wait, or when no agent is logged in, the caller reaches the configured destination. *(Adopted per D-104 from LLD-03 OD-7.)*
 
 ---
 

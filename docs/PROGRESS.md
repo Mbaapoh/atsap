@@ -9,7 +9,7 @@ they win and this file is wrong.
 
 **Continuing next week? Read [HANDOFF.md](HANDOFF.md) first.**
 
-**Last updated:** 2026-12-25. `pbx-ivr-flow-graph` is implemented (25/25,
+**Last updated:** 2026-12-26 (D-104 settles the open product questions). Earlier: 2026-12-25. `pbx-ivr-flow-graph` is implemented (25/25,
 D-91, archived 2026-12-25): typed destinations, multi-level node graphs,
 schedules in an IANA zone with override, re-prompt, direct dial and delete
 guards; accepted with findings. `console-a11y-scan` is code complete
@@ -32,9 +32,9 @@ re-prompt, a play step without a prompt is refused, a refused prompt is
 marked on its field, and the IVR re-prompt now has carrier e2e. Closes
 F1, the re-prompt e2e gap and the F-A publish half. Task 1.5 fixed the no-input
 timer, which ran from the start of the prompt (now from its end). Owner questions
-still open: Q1 (a named repeat/back choice, F2), Q2 (an allow list for
-direct dial, F4), Q3 (whether a no-input re-prompt should also announce;
-built as: it does not).
+decided 2026-12-26 (D-104): Q1 repeat/back shortcuts (F2) and Q2 a direct-dial
+allow list (F4), both planned as `ivr-menu-shortcuts`; Q3 no-input re-prompt
+stays silent (as built).
 
 2026-12-26: `flow-number-refusal` is done (3/3, archived 2026-12-26): a taken
 number is named on its field (F-A, create half closed).
@@ -284,8 +284,8 @@ design; *accepted* = no fix planned.
 | ~~IVR destinations are extensions only; one menu level; one UTC window for every day; no re-prompt, direct dial or manual override; deleting an extension does not check flows~~ | review 2026-11-07 | Closed: `pbx-ivr-flow-graph` (D-91), archived 2026-12-25 |
 | Prompts are free-text engine sound names (`sound:...`); no prompt library or friendly picker (AC-10.6, acceptance F3) | pbx-ivr-flow-graph acceptance 2026-12-25 | Medium: before prompt upload ships |
 | ~~No "not a valid option" announcement before the re-prompt (F1)~~ | pbx-ivr-flow-graph acceptance | Closed 2026-12-26 by `ivr-caller-feedback` (carrier e2e proves it; hearing it on a handset is an owner step, `docs/uat/ivr-menu.md` step 21) |
-| No named "repeat menu" or "back" choice in the editor (F2; a `goto` can do it) | pbx-ivr-flow-graph acceptance | Low |
-| Direct dial reaches every extension of the tenant; no allow list (F4) | pbx-ivr-flow-graph acceptance | Low: acceptable for R1.0 |
+| No named "repeat menu" or "back" choice in the editor (F2; a `goto` can do it) | pbx-ivr-flow-graph acceptance | Low: decided D-104, planned `ivr-menu-shortcuts` |
+| Direct dial reaches every extension of the tenant; no allow list (F4) | pbx-ivr-flow-graph acceptance | Low: decided D-104, planned `ivr-menu-shortcuts` |
 | ~~No e2e for the IVR re-prompt after a timeout (unit and integration only)~~ | pbx-ivr-flow-graph coverage G1 | Closed 2026-12-26: `TestIVR_CarrierNoDigitRepromptsThenFallback` and `TestIVR_CarrierWrongDigitHearsAnnouncementThenFallback` |
 | ~~The IVR no-input timer starts when a prompt starts, not when it ends~~ | `ivr-caller-feedback` 1.3 | Closed 2026-12-26 by 1.5: timer armed when the prompt ends (120 s bound); wrong-digit e2e green at the default 5 s |
 | S14 / AC-03.6: a non-engineer building a two-level IVR unaided in under 30 minutes has not been timed or compared with 3CX/VitalPBX | pbx-ivr-flow-graph acceptance | Medium: owner step |

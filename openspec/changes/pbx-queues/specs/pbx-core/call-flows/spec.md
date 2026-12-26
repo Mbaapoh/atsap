@@ -63,6 +63,14 @@ SHALL keep the revision it started on.
 - **WHEN** an administrator publishes a revision with a menu node that has no prompt
 - **THEN** the publish is refused naming the node, and the previous revision remains active
 
+#### Scenario: A play step without a prompt is refused
+- **WHEN** an administrator publishes a `play` step with no prompt
+- **THEN** the publish is refused naming the node, and the previous revision remains active
+
+#### Scenario: A refused prompt is shown on the node's field
+- **WHEN** the console publishes a menu with no prompt and the server refuses it naming that node
+- **THEN** the step's Prompt field is focused, marked invalid and described by the refusal, the dialog stays open and the input is kept
+
 #### Scenario: An unreachable node is refused
 - **WHEN** an administrator publishes a revision with a node that no path from the entry reaches
 - **THEN** the publish is refused naming the unreachable node, and the previous revision remains active

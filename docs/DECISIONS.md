@@ -3866,6 +3866,54 @@ The exclusion list was empty at change end; the first run found nothing.
 
 ---
 
+**D-104 · Open questions settled with the recommended options (owner instruction 2026-12-26).**
+
+**Context:** `pbx-queues`, `calls-role-scoping` and the IVR acceptance left
+product questions open, each with a recommended option. On 2026-12-26 the
+owner instructed: pick the industry and recommended approaches for a
+modern PBX.
+
+**Decision:**
+- **pbx-queues OQ-1 (a):** agents and queues in one change. Agents log in
+  from the console only until the feature codes (`*45`/`*46`) exist.
+  Hot-desk is a separate change. "Already on a call" reads telephony's
+  live calls. Reason: the smallest slice a call centre can use.
+- **pbx-queues OQ-2 (a):** build only the queue media needed (design D4);
+  `telephony-call-control` later moves it onto its model. Reason: no
+  dependency on an unordered change.
+- **pbx-queues OQ-3 (a):** composite FK `(tenant_id, principal_id)` per
+  LLD-03 and A24. The migration adds `UNIQUE (tenant_id, id)` on
+  `principals` idempotently (next free migration number at
+  implementation, currently 0032). Reason: INV-10, tenant integrity in
+  the schema.
+- **pbx-queues OQ-4 (a):** LLD-03 OD-7's text becomes AC-03.18 in the PRD.
+  Reason: US-03.9 needs a testable criterion.
+- **calls-role-scoping Q1:** an agent sees their own in-flight calls in
+  call history; Reports stays terminated-only. Reason: agents expect to
+  see a live call, and Reports is a record of finished calls (D-88).
+- **IVR F2:** editor shortcuts "Repeat this menu" and "Back to previous
+  menu" that compile to `goto` nodes; no new destination kind. Reason:
+  3CX and FreePBX practice, and no change to the graph model.
+- **IVR F4:** an optional direct-dial allow list per menu (extensions
+  and ranges); the default is all tenant extensions. Reason: restricts
+  without breaking existing menus.
+- **IVR no-input announcement:** none. A timeout re-prompts silently; the
+  invalid-option announcement stays for an invalid key or failed dial
+  only. Reason: industry norm.
+- **Confirms the unattended choices already built:** `rtp_timeout` 30 s
+  and hold 300 s; `pagehide` ends browser calls (including bfcache); no
+  keypad key tones; ringtone on by default with a mute, ringing while the
+  tab is hidden.
+
+**Alternatives:** the other options in each proposal, rejected by the
+owner's instruction to take the recommended ones.
+
+**Related Decisions:** D-88, D-91, D-92
+**Traceability:** OpenSpec `pbx-queues`, `calls-role-scoping`; LLD-03
+OD-7, A17, A24; PRD AC-03.18; planned change `ivr-menu-shortcuts`
+
+---
+
 ## Known and accepted limitations
 
 - A call already in progress on a failed carrier route cannot be moved. External

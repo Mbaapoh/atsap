@@ -34,10 +34,10 @@ Tiers:
 | R | Playwright on the rig API (`*.rig.spec.ts`) |
 | A | UAT |
 
-**Blocking owner questions (proposal).** Nothing from 1.1 onward starts
-until OQ-1 is answered. 1.2 waits for OQ-3. 3.3 onward waits for OQ-2.
-6.2's verdict waits for OQ-4. If an answer changes the scope, revise
-this file with `/opsx:update` before applying.
+**Owner questions: decided (D-104, 2026-12-26), option (a) of each.** No
+task is blocked. 1.2 adds `UNIQUE (tenant_id, id)` on `principals`
+idempotently (OQ-3); 6.2 judges AC-03.18, now in the PRD (OQ-4). Starts
+after `calls-role-scoping`.
 
 ## 0. Test plan and spikes
 
@@ -91,7 +91,7 @@ this file with `/opsx:update` before applying.
 ## 6. Change end
 
 - [ ] 6.1 Full Go e2e; `make console-check`; the phone UATs `uat-auto`, `uat-placement` and `uat-inbound` (owner consent); `docs/uat/queues.md` written and run with handsets (owner steps); `make quality`; `make coverage-ratchet` (qa-engineer).
-- [ ] 6.2 Product-owner acceptance as the PRD personas: a verdict per row of `acceptance.md`. AC-03.18 is judged only if OQ-4 adopted it.
+- [ ] 6.2 Product-owner acceptance as the PRD personas: a verdict per row of `acceptance.md`. AC-03.18 is judged (adopted, D-104).
 - [ ] 6.3 Docs:
   - mark LLD-03 §3.1.1 and §3.3 as implemented;
   - replace the provisional 0045–0048 with 0030–0033 (D-100) and record the design departures in the LLD;

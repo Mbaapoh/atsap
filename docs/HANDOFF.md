@@ -13,29 +13,9 @@ DECISIONS or `openspec/specs/` disagree, **they** win; fix this file.
 > [`continuation.md`](../openspec/changes/archive/2026-12-25-pbx-ivr-flow-graph/continuation.md).
 > Next: §1 below.
 >
-> **Owner decisions needed for `pbx-queues`** (proposed 2026-12-25, not
-> started): four blocking questions OQ-1..OQ-4 in
-> [`openspec/changes/pbx-queues/proposal.md`](../openspec/changes/pbx-queues/proposal.md)
-> ("Open owner questions"): scope and order (agents+queues together vs
-> split vs presence/hot-desk/voicemail first), the telephony call-control
-> prerequisite, composite foreign keys to identity's `principals` (A24),
-> and the AC for US-03.9 (A17). Each has a recommended option; nothing is
-> built until they are answered.
->
-> **To confirm (taken unattended 2026-12-26):** `softphone-call-presence`
-> uses `rtp_timeout` 30 s / `rtp_timeout_hold` 300 s on WEBRTC endpoints,
-> and ends a browser call on any `pagehide` (incl. bfcache). See its
-> proposal, "Decisions taken while the owner was away".
-> `softphone-keypad-ringtone` likewise adopts: no key-press tones, the
-> ringtone on by default with a mute preference, and ringing while the
-> tab is hidden.
->
-> **IVR product questions** (from the pbx-ivr-flow-graph acceptance; in
-> [`openspec/changes/archive/2026-12-26-ivr-caller-feedback/proposal.md`](../openspec/changes/archive/2026-12-26-ivr-caller-feedback/proposal.md)):
-> a named repeat/back choice in menus (F2), an allow list for direct dial
-> (F4: today it reaches every extension of the tenant), and whether a
-> no-input re-prompt should also play the "invalid option" announcement
-> (built as: it does not).
+> **Open questions settled 2026-12-26:** the `pbx-queues`, `calls-role-scoping`,
+> IVR (F2, F4, no-input) and unattended-choice questions are all decided in
+> [D-104](DECISIONS.md).
 
 ---
 
@@ -51,11 +31,12 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
 | ✓ | **`licensing-daily-confirmation`**: `EntitlementConfirmer` port, `local` confirmer, hourly `ConfirmationWorker` (D-102) | **Done** 2026-12-25 (7/7); archived as `2026-12-25-licensing-daily-confirmation` | — |
 | 0 | **`console-a11y-scan`**: every console browser (B) and rig (R) test runs an axe WCAG 2.0/2.1/2.2 A/AA scan through one shared fixture; a Vitest guard catches specs that skip it (D-103) | **Code complete** 2026-12-25 (tasks 0.1–1.3 done; 1.4 gates recorded in its `coverage.md`, the exclusion list is empty). Open: the product-owner keyboard and screen-reader spot-check, the 1.4 tick, the commit and the archive | Finish 1.4: run the acceptance walk, record verdicts in `acceptance.md`, then archive |
 | ✓ | **`pbx-ivr-flow-graph`**: typed destinations, multi-level node graphs, IANA-zone schedules with override, re-prompt, direct dial, delete guards | **Done** 2026-12-25 (25/25, D-91), accepted with findings; archived 2026-12-25. Owner steps: `docs/uat/ivr-menu.md` 9-16 on a handset, the timed AC-03.6 walk | `/opsx:archive pbx-ivr-flow-graph` |
-| 1 | **`pbx-queues`**: ACD queues, agents and state, hot-desk (LLD-03 §3.3) | Designed | Propose first; it adds the `queue` destination kind |
+| 1 | **`pbx-queues`**: ACD queues, agents and state, hot-desk (LLD-03 §3.3) | Designed; **unblocked** (OQ-1..4 decided, D-104), after #5 | Apply `pbx-queues` once `calls-role-scoping` lands; it adds the `queue` destination kind |
 | 2 | **`pbx-voicemail`**, then recording governance (LLD-03 §3.4, LLD-09) | Designed | After #1 |
 | 3 | **`reporting-cdr-ledger`**: an event-fed, INSERT-only CDR replaces the read over telephony tables | Flagged (D-92) | Before the R1.0 gate |
 | 4 | **Call control**: hold, transfer, park, conference (FBR-R1-01); `HoldParticipant` and `TransferParticipant` are stubs | Not ordered by the owner yet | Ask the owner where it goes |
-| 5 | **`ListCalls`/`GetCall` role scoping**, as Reports does | Open gap (Medium) | Small change, any time |
+| 5 | **`ListCalls`/`GetCall` role scoping**, as Reports does | Open gap (Medium); Q1 decided (D-104) | Proposed as `calls-role-scoping`; apply it before #1 |
+| 5b | **`ivr-menu-shortcuts`**: "Repeat this menu" and "Back to previous menu" editor shortcuts compiling to `goto` nodes (F2), and an optional per-menu direct-dial allow list (F4); D-104 | Decided, not yet proposed | Small change, any time; propose first |
 | 6 | **MFA and company-domain SSO** (LLD-02 revision 4) | Designed | Before GA |
 
 **Follow-ups found 2026-12-25** (none is proposed yet):

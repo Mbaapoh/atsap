@@ -43,7 +43,7 @@ it adds no role, action or semantics.
   not made a gate here, D-88 does not gate on it).
 - In-flight calls stay in the call history (D-88's "terminated only" is a
   property of Reports' records, not of the role rule). See design D4 and
-  owner question Q1.
+  owner question Q1, decided in D-104 (2026-12-26).
 - No change to `TerminateCall`/`PlaceCall` authorization, to Reports'
   output, or to the CDR ledger (D-92).
 

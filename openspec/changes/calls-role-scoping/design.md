@@ -101,7 +101,7 @@ This is D-88's behaviour for Reports today; recorded, not changed.
 
 ## Owner questions
 
-- **Q1.** Should the agent-scoped call history still include in-flight
+- **Q1 (DECIDED, D-104, 2026-12-26: yes, in-flight calls stay; Reports stays terminated-only).** Should the agent-scoped call history still include in-flight
   calls (recommended: yes, D4; Reports remains terminated-only), or
   become terminated-only like Reports?
 - No other ambiguity: D-88 names the audience ("a membership without an

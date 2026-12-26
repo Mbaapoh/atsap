@@ -9,7 +9,7 @@ component, B Playwright mocked, R real API (rig), A UAT. Test plan:
 
 ## 0. Test plan
 
-- [ ] 0.1 `coverage.md` and `acceptance.md` reviewed against the final delta spec; every scenario mapped to tiers and named tests; owner question Q1 (design) answered or the recommended reading recorded (qa-engineer, product-owner)
+- [ ] 0.1 `coverage.md` and `acceptance.md` reviewed against the final delta spec; every scenario mapped to tiers and named tests; owner question Q1 (design) decided in D-104 (qa-engineer, product-owner)
 
 ## 1. Slice: the rule, server side
 

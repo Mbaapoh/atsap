@@ -76,13 +76,13 @@ telephony media.
   - `pbx.queue.write` and `pbx.agent.manage` for TENANT_ADMIN, through
     its wildcard.
 
-## Open owner questions (blocking; not decided here)
+## Owner questions (decided: D-104, 2026-12-26)
 
-Each blocks the tasks named. The recommended option is the LLD's default,
-which `docs/lld/OPEN-DECISIONS.md` says is assumed until the owner rules.
-Nothing is built against a blocked task until the owner answers.
+**All four are decided: option (a) of each, per
+[D-104](../../../docs/DECISIONS.md) (owner instruction 2026-12-26). No task
+is blocked.** The options are kept below as the record.
 
-- **OQ-1: change scope and order (HANDOFF §1 against LLD-03 §12).**
+- **OQ-1 (DECIDED, option (a), D-104): change scope and order (HANDOFF §1 against LLD-03 §12).**
   HANDOFF says `pbx-queues` brings ACD queues, agents and hot-desk.
   LLD-03 §12 and §3.3.6 split the work into `pbx-agents` and then
   `pbx-queues`. Both come after `pbx-presence` and `pbx-hot-desk`, and
@@ -99,7 +99,7 @@ Nothing is built against a blocked task until the owner answers.
     come first, and queues later.
 
   Blocks: every task from 1.1.
-- **OQ-2: telephony prerequisite (LLD-01 §24 handoff item 8).** LLD-01
+- **OQ-2 (DECIDED, option (a), D-104): telephony prerequisite (LLD-01 §24 handoff item 8).** LLD-01
   delivers queue media after `telephony-call-control` items 1–2, which
   bring the Participant `OnHold(queue)` state, the
   `hold_origin` column (LLD-01's provisional 0030), `InboundRouter.Continue` and the Program runner. HANDOFF
@@ -112,7 +112,7 @@ Nothing is built against a blocked task until the owner answers.
   - (b) Order and deliver `telephony-call-control` items 1–2 first.
 
   Blocks: tasks 3.3 onward.
-- **OQ-3: composite foreign keys to identity's `principals` (A24).**
+- **OQ-3 (DECIDED, option (a), D-104): composite foreign keys to identity's `principals` (A24).**
   `agents` should reference `(tenant_id, principal_id)` (INV-10). That
   needs `UNIQUE (tenant_id, id)` on identity's table, which is a
   cross-context schema change. Options:
@@ -126,7 +126,7 @@ Nothing is built against a blocked task until the owner answers.
     deleted (that hook is still undesigned, OPEN-DECISIONS §4).
 
   Blocks: task 1.2.
-- **OQ-4: PRD acceptance criterion for US-03.9 (A17 / LLD-03 OD-7).**
+- **OQ-4 (DECIDED, option (a), D-104): PRD acceptance criterion for US-03.9 (A17 / LLD-03 OD-7).**
   US-03.9 has no AC. Options:
   - **(a, recommended)** add LLD-03 OD-7's text as AC-03.18;
   - (b) the owner words it differently;
@@ -156,7 +156,7 @@ they are tasks 0.2 and 0.3, and design D4 states the fallback for each.
   - 0033 `queue_events`.
 
   All have RLS and composite foreign keys. LLD-03's provisional labels
-  0045–0048 are updated in the same change. Under OQ-3 option (b), every
+  0045–0048 are updated in the same change. Under OQ-3 option (b), not taken, every
   number moves up by one.
 - **Code:**
   - `pbx/domain` (pure): agent state machine, strategies, dispatch plan,
