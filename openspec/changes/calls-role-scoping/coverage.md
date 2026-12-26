@@ -30,3 +30,8 @@ added detail requirement.
   check) rather than measured; no timing test is proposed.
 - API keys follow their principal's roles (design D6); one I row with an
   agent-role key proves it, no separate E.
+
+**Commit note (main session).** Tasks 1.2, 1.3 and 1.4 landed together
+in `eab1bd3` (its message names only 1.4): the 1.2 integration test
+already exercised the 1.3 query service and the 1.4 handler signature,
+so the per-task commits would not build on their own. 1.1 is `45cf3f8`.
