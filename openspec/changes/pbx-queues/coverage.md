@@ -418,7 +418,7 @@ commit. Verified on a freshly recreated atsapbx_test (an agent had run
 on the shared scratch DB and left it dirty at version 11): unit 35,
 lint 0, integration pbx/... and postgres/... all ok.
 
-## Slice-3 gate (task 3.7), 2026-12-26, HEAD f218a28 plus test-only edits: IN PROGRESS, E NOT RUN
+## Slice-3 gate (task 3.7), 2026-12-26, rig at HEAD d9bf5b7 (schema 35) plus test-only edits: E RUN, 1 FAIL (product defect), NOT GREEN
 
 The E tests are written in `api/internal/pbx/e2e/queues_test.go` (one per
 3.7 scenario, names as in the rows above, plus `TestQueues_CallerHearsMOHInHoldingBridge`).
@@ -435,9 +435,62 @@ tests also need `E2E_DISRUPTIVE=1`.
 | `go test -count=1 ./...` | rc=0, 35 `ok` |
 | `go test -tags integration -count=1 -p 1 ./...` on `atsapbx_test_claude` | rc=0, 45 `ok` |
 | race (HANDOFF §6 container) `go test ./... -race -cover -count=1` | rc=0, 35 `ok`, no FAIL or DATA RACE |
-| Go e2e | **not run**: the rig app is the slice-2 build (schema 33). A deploy of HEAD (0034/0035 on the live DB, which freezes them) and the owner's consent for 1001/1002 come first |
+| Go e2e | see "E run, 2026-12-26" below: 1 FAIL |
 
-## Slice-4 gate (task 4.4): PARTIAL, E written, not run, pending deploy + owner consent for 1001/1002
+### E run, 2026-12-26 (rig at d9bf5b7, schema 35; owner decisions 2026-12-27: spare ports only, disruptive approved)
+
+Agents bind spare ports, never 5070/5071, and never register 1001/1002.
+The owner's baresip phones were not running. The host firewall admits the
+Docker bridge only on UDP 5070/5071, so `startAgent` now sends an RFC 5626
+CRLF keep-alive from the agent's own socket to the engine's 5060 every 10 s
+(`keepFirewallOpen`, `placement_test.go`); no firewall rule was changed.
+Other test-only fixes: a spare unregistered extension serves the flow's legacy
+open/closed targets; `awaitEntry` reports the last entry after the wait; a nil
+caller step list is sent as `[]`; the announcement observer uses its own Stasis
+application subscribed to the caller's channel (connecting as `voip-app` took
+the application from the app: ApplicationReplaced).
+
+Command (from `api/`, under the rig lock, after `make -C .. rig-restore` rc=0):
+`E2E_PHONE_PORT=5090 E2E_CARRIER_PORT=5091 E2E_AGENT_A_PORT=5092 E2E_AGENT_B_PORT=5093 E2E_DISRUPTIVE=1 E2E_DATABASE_URL=postgres://atsapbx_app:…@localhost:15432/atsapbx go test -tags e2e -count=1 -p 1 -timeout 45m -v ./...`
+Result: rc=1, 37 `ok`, `FAIL atsap-api/internal/pbx/e2e 774.000s`. 583 PASS, 1 SKIP (`TestTrustedKeys_InjectedBuildTrustsTwo`), 1 FAIL.
+Slice-3 lines, verbatim:
+
+```
+--- PASS: TestAgents_LoginReadyNotReadyLogoutOverAPI (0.26s)
+--- PASS: TestAgents_UnregisteredSixtySecondsIsNotReadyOffline (69.29s)
+--- PASS: TestQueues_CarrierCallThroughFlowOptionJoinsQueueWithPriority (18.20s)
+--- PASS: TestQueues_CallerHearsMOHInHoldingBridge (15.53s)
+--- PASS: TestQueues_LongestIdleDistributesToLongerIdleAgentFirst (39.64s)
+--- PASS: TestQueues_RingAllSiblingStopsWithoutMiss (16.46s)
+--- PASS: TestQueues_TwoMissesPauseAgentAndCallGoesToOther (41.34s)
+--- PASS: TestQueues_CallerHangsUpWhileRingingIsAbandoned (21.38s)
+--- PASS: TestQueues_LogoutDuringQueueCallIsPendingAndCallContinues (16.36s)
+--- FAIL: TestQueues_AppRestartClosesEntriesLostNoAcdoChannelLeft (47.99s)
+    queues_test.go:899: Condition never satisfied / no acdo- offer leg is left in the engine
+    queues_test.go:256: cleanup left 1 calls up for tenant c4e03dfb-38ee-4e77-8ca0-c46d173bca25
+--- PASS: TestQueues_PostgresStoppedTwentySecondsKeepsMOHThenOffers (91.37s)
+```
+
+The same failure happened in an earlier targeted run (`-run 'TestQueues_|TestAgents_'`, 52.12s).
+After the disruptive tests: app, asterisk and postgres Up (healthy), `schema_migrations` 35 / not dirty,
+licence `state: Valid`, `/healthz` 200. Lint (`golangci-lint run --build-tags integration,e2e ./...`): `0 issues.`;
+`go vet -tags e2e ./...`: clean. Full I and race were not rerun in this pass (last green in the table above).
+
+**Verdict: slice-3 E NOT GREEN, because of a product defect (the test is correct).** The entry closes `lost` and A
+is released, but the offer leg is never hung up after an app restart. Evidence (first run): the app restarted
+at 20:27:37; recovery logged `"pbx: queue recovered" … "entries_lost":1,"stray_offers":0`; AMI `Hangup` of the
+caller `PJSIP/carrier-ingress-00000014` came at 20:28:08 (the caller script's own 30 s hold) and of the offer leg
+`PJSIP/e_9a53…-00000015` at 20:28:37 (its 60 s ring timeout). The app hung up neither. Causes:
+`api/internal/telephony/application/queue.go:670-679`: `Cancel` returns nil when the offer is not in the in-memory
+`s.offers` map, which is always the case after a restart. `api/internal/pbx/application/dispatch_recovery.go:120-160`:
+`strayOffers` relies on `LiveCalls.List`, which has no participants after a restart. Also, no startup sweep of
+`atsa-`/`acdo-` channels exists (the LLD-01 §9 restart table "if not re-adopted: hang up every `atsa-` channel"),
+so design D5's premise "FL-04: calls end on an app restart" does not hold on the rig. The caller is left in dead
+air while its entry is already closed. Proposed fix: at startup, before the dispatchers acquire, list the engine's
+channels over ARI and hang up `acdo-`/`atsa-` channels (and destroy `atsa-` bridges). Alternatively, recovery
+could destroy `acdo-<offer>-*` channels by id for the offers it cancels, instead of using the in-memory `Cancel`.
+
+## Slice-4 gate (task 4.4): E GREEN on the rig at d9bf5b7 (2026-12-26); gate not ticked (slice-3 restart defect open)
 
 The E tests are in `api/internal/pbx/e2e/queues_test.go` (harness of the
 slice-3 gate: carrier container `callerScript`, agents on
@@ -455,7 +508,20 @@ applies). None was run: the rig app is not deployed at HEAD.
 |---|---|
 | `go vet -tags e2e ./internal/pbx/e2e/` | clean |
 | `golangci-lint run --build-tags integration,e2e ./internal/pbx/e2e/...` | `0 issues.` |
-| Go e2e, full I, race | not run in this pass (full-tier run happens with E) |
+| Go e2e (the slice-3 full command above, the same run) | 4/4 slice-4 tests PASS, verbatim below |
+| `golangci-lint run --build-tags integration,e2e ./...` | `0 issues.` |
+| `go vet -tags e2e ./...` | clean |
+| full I, race | not rerun in this pass |
+
+```
+--- PASS: TestQueues_MaxWaitThirtySecondsReachesOverflowExtension (51.49s)
+--- PASS: TestQueues_AllAgentsLogOutCallerReachesNoAgentsAfterGrace (61.47s)
+--- PASS: TestQueues_MaxWaitingOneSecondCallGets486AtCarrier (31.52s)
+--- PASS: TestQueues_PositionAnnouncementPlaysOnCallerChannel (41.71s)
+```
+
+Verdict: slice-4 E green. The risks below were resolved. The 486 reaches the carrier. The announcement is
+observed under a separate Stasis application subscribed to the caller's channel, not under `voip-app`.
 
 Risks to check on first run: the 486 test assumes the engine refuses before
 answering when a direct-queue flow joins (if the call was answered first,

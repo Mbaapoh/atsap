@@ -25,6 +25,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -144,11 +145,54 @@ func startAgent(t *testing.T, host string, port int, user string) *agent {
 		_ = tx.Respond(sip.NewResponseFromRequest(req, 200, "OK", nil))
 	})
 
-	ctx, cancel := context.WithCancel(context.Background())
-	go func() { _ = srv.ListenAndServe(ctx, "udp", fmt.Sprintf("0.0.0.0:%d", port)) }()
-	t.Cleanup(func() { cancel(); _ = srv.Close(); _ = ua.Close() })
-	time.Sleep(100 * time.Millisecond) // let the socket bind before anything dials it
+	conn, err := net.ListenPacket("udp", fmt.Sprintf("0.0.0.0:%d", port))
+	require.NoError(t, err, "bind the agent's SIP port %d", port)
+	go func() { _ = srv.ServeUDP(conn) }()
+	stop := make(chan struct{})
+	go keepFirewallOpen(conn, engineSIPAddr(t), stop)
+	t.Cleanup(func() { close(stop); _ = srv.Close(); _ = conn.Close(); _ = ua.Close() })
 	return a
+}
+
+// keepFirewallOpen sends a SIP keep-alive (RFC 5626 double CRLF) from the
+// agent's own socket to the engine every 10 s, as a phone behind a
+// stateful firewall does. A host firewall that admits the Docker bridge on
+// 5070/5071 only (placement_test.go header) then still lets the engine's
+// INVITEs reach an agent on a spare port (E2E_*_PORT): they come from the
+// engine's 5060 and match the flow the keep-alive opened. No firewall
+// rule is changed.
+func keepFirewallOpen(conn net.PacketConn, engine *net.UDPAddr, stop <-chan struct{}) {
+	tick := time.NewTicker(10 * time.Second)
+	defer tick.Stop()
+	for {
+		_, _ = conn.WriteTo([]byte("\r\n\r\n"), engine)
+		select {
+		case <-stop:
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// engineSIPAddr is the engine's SIP address on the Docker network, where
+// its INVITEs to the host's agents come from (E2E_ENGINE_SIP_ADDR
+// overrides).
+func engineSIPAddr(t *testing.T) *net.UDPAddr {
+	t.Helper()
+	addr := os.Getenv("E2E_ENGINE_SIP_ADDR")
+	if addr == "" {
+		container := os.Getenv("ASTERISK_CONTAINER")
+		if container == "" {
+			container = "deploy-asterisk-1"
+		}
+		out, err := exec.Command("docker", "inspect", container, // #nosec G204 -- fixed test command
+			"--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}").Output()
+		require.NoError(t, err, "cannot resolve the engine's address; set E2E_ENGINE_SIP_ADDR")
+		addr = net.JoinHostPort(strings.TrimSpace(string(out)), "5060")
+	}
+	udp, err := net.ResolveUDPAddr("udp", addr)
+	require.NoError(t, err, "the engine's SIP address %q", addr)
+	return udp
 }
 
 func envPort(t *testing.T, name string, def int) int {

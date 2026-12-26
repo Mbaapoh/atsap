@@ -282,6 +282,15 @@ func newQueueRig(t *testing.T, strategy string, overrides map[string]any) *queue
 	p.a = p.addAgent(t, host, envPort(t, "E2E_AGENT_A_PORT", 5070), "a", "")
 	p.b = p.addAgent(t, host, envPort(t, "E2E_AGENT_B_PORT", 5071), "b", p.a.ext.Number)
 	agents = append(agents, p.a, p.b)
+	// CreateFlow requires the legacy open/closed extensions; the published
+	// graph replaces them, so one unregistered extension serves both and
+	// no agent's phone can be rung through them.
+	spare := uniqueNumber()
+	for spare == p.a.ext.Number || spare == p.b.ext.Number {
+		spare = uniqueNumber()
+	}
+	p.open, _ = r.createExtension(t, spare)
+	p.closed = p.open
 
 	var created struct {
 		Queue struct {
@@ -427,14 +436,15 @@ func (p *queueRig) latestEntry(t *testing.T) (queueEntryRow, bool) {
 func (p *queueRig) awaitEntry(t *testing.T, skip map[string]bool, within time.Duration, msg string, want func(queueEntryRow) bool) queueEntryRow {
 	t.Helper()
 	var last queueEntryRow
-	require.Eventually(t, func() bool {
+	ok := assert.Eventually(t, func() bool {
 		e, ok := p.latestEntry(t)
 		if !ok || skip[e.id] {
 			return false
 		}
 		last = e
 		return want(e)
-	}, within, 200*time.Millisecond, "%s (last entry: %+v)", msg, last)
+	}, within, 200*time.Millisecond, msg)
+	require.True(t, ok, "%s (last entry: %+v)", msg, last) // last read after the wait, not before it
 	return last
 }
 
@@ -516,6 +526,9 @@ type callerRun struct {
 // time per container: the script binds the container's 5060.
 func (p *queueRig) startCaller(steps [][2]any, hold time.Duration) *callerRun {
 	c := &callerRun{started: time.Now(), done: make(chan struct{})}
+	if steps == nil {
+		steps = [][2]any{} // the script sorts the list: JSON null would crash it
+	}
 	enc, _ := json.Marshal(steps)
 	go func() {
 		defer close(c.done)
@@ -1061,9 +1074,11 @@ func TestQueues_MaxWaitingOneSecondCallGets486AtCarrier(t *testing.T) {
 
 // Scenario (queues): "The first announcement comes after the configured
 // delay" (the E row). The queue announces the position 10 s after joining;
-// a second ARI events connection to the Stasis application (the app's own
-// is not touched) sees PlaybackStarted of sound:queue-thereare on the
-// caller's channel, which is in the entry's holding bridge.
+// an ARI events connection under its own Stasis application, subscribed to
+// the caller's channel, sees PlaybackStarted of sound:queue-thereare on
+// that channel, which is in the entry's holding bridge. It must not connect
+// as the app's application: the engine would hand the application to the
+// test and the app stops receiving call events (ApplicationReplaced).
 func TestQueues_PositionAnnouncementPlaysOnCallerChannel(t *testing.T) {
 	p := newQueueRig(t, "QUEUE_STRATEGY_LONGEST_IDLE", map[string]any{
 		"announceMode": "QUEUE_ANNOUNCE_MODE_POSITION", "announceFirstSeconds": 10,
@@ -1071,13 +1086,10 @@ func TestQueues_PositionAnnouncementPlaysOnCallerChannel(t *testing.T) {
 	p.login(t, p.a, false)
 	p.enterQueueFlow(t, 0)
 
-	app := os.Getenv("ARI_APP_NAME")
-	if app == "" {
-		app = "voip-app"
-	}
+	observer := fmt.Sprintf("e2e-observer-%d", time.Now().UnixNano())
 	user, pass := ariCreds()
-	conn, resp, err := websocket.DefaultDialer.Dial("ws://localhost:8088/ari/events?app="+app+"&api_key="+user+":"+pass, nil)
-	require.NoError(t, err, "observe the engine's ARI events")
+	conn, resp, err := websocket.DefaultDialer.Dial("ws://localhost:8088/ari/events?app="+observer+"&api_key="+user+":"+pass, nil)
+	require.NoError(t, err, "observe the engine's ARI events under a separate application")
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
 	}
@@ -1107,6 +1119,12 @@ func TestQueues_PositionAnnouncementPlaysOnCallerChannel(t *testing.T) {
 
 	caller := p.startCaller(nil, 40*time.Second)
 	e := p.awaitEntry(t, nil, 15*time.Second, "the caller waits", func(e queueEntryRow) bool { return e.status == "waiting" })
+	held, ok := holdingBridgeChannels(t, e.id)
+	require.True(t, ok && len(held) > 0, "the caller is in the holding bridge")
+	for _, ch := range held { // before the 10 s announcement is due
+		require.Equal(t, http.StatusOK, ariPost(t, "/applications/"+observer+"/subscription?eventSource=channel:"+ch),
+			"subscribe the observer to the caller's channel")
+	}
 	var got *playback
 	deadline := time.After(35 * time.Second)
 	for got == nil {
@@ -1142,4 +1160,16 @@ func (p *queueRig) updateQueue(t *testing.T, overrides map[string]any) {
 		"tenantId": p.tenant.String(), "queueId": p.queueID, "etag": got.Queue.Etag,
 		"settings": queueSettings("E2E queue "+uniqueNumber(), "QUEUE_STRATEGY_LONGEST_IDLE", overrides),
 	}, nil, http.StatusOK)
+}
+
+// ariPost sends an ARI POST with no body and returns the status.
+func ariPost(t *testing.T, path string) int {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, ariBase+path, nil)
+	require.NoError(t, err)
+	req.SetBasicAuth(ariCreds())
+	resp, err := e2eHTTP.Do(req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	return resp.StatusCode
 }
