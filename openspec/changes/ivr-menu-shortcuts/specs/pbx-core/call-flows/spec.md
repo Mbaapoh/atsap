@@ -111,9 +111,13 @@ including a revision written before the graph and read as one. A create
 or publish refusal SHALL be shown inside the open editor, and the editor
 SHALL stay open with the administrator's input.
 
-#### Scenario: Republishing without edits keeps the menu and its allow list
+#### Scenario: Republishing without edits keeps the menu
+- **WHEN** an administrator opens Publish on a flow whose active revision has a menu, and publishes without changing anything
+- **THEN** the new revision has the same graph as the previous one: every menu's prompt, options, timeout, retries, direct dial and fallback branches
+
+#### Scenario: Republishing without edits keeps the direct-dial allow list
 - **WHEN** an administrator opens Publish on a flow whose active revision has a menu with `direct_dial_allow`, and publishes without changing anything
-- **THEN** the new revision has the same graph as the previous one: every menu's prompt, options, timeout, retries, direct dial, `direct_dial_allow` and fallback branches
+- **THEN** the new revision keeps the same `direct_dial_allow` entries on that menu
 
 #### Scenario: Republishing a multi-level flow keeps every level
 - **WHEN** an administrator republishes unchanged a flow whose menu option leads to a second menu with `*` and `#` options

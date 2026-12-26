@@ -18,6 +18,6 @@
 - [ ] 3.4 **Slice-3 gate:** console lint, typecheck, coverage floors, and browser mocked E2E (`console-e2e`).
 
 ## Slice 4 · Docs, verification, and archive
-- [ ] 4.1 Update `docs/lld/03-pbx-core.md` (allow-list format, prefix intersection no-oracle rule, `omitempty` rollback behavior) and `docs/API.md`; write `openspec/changes/ivr-menu-shortcuts/coverage.md` and `acceptance.md`.
+- [ ] 4.1 Amend `docs/DECISIONS.md` D-104 (F2 compiles to option edges, not `goto` nodes), update `docs/lld/03-pbx-core.md` (allow-list format, prefix intersection no-oracle rule, `omitempty` rollback behavior) and `docs/API.md`; write `openspec/changes/ivr-menu-shortcuts/coverage.md` and `acceptance.md`.
 - [ ] 4.2 Run all applicable tiers (lint, unit + coverage floors, integration on `atsapbx_test_antigravity`, race, console lint/typecheck/coverage/E2E, `make quality`, `make secrets`, `make docs`, `make check-collab --require-claim`).
 - [ ] 4.3 Archive `ivr-menu-shortcuts`, validate `openspec validate --specs --strict`, rebase on `develop` (after PR #7 merges), regenerate protos if needed, and mark PR #9 ready for cross-agent review.
