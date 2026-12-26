@@ -91,7 +91,7 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
   default is 26, and `mise exec` can hang. Kill it after 60 s and run the
   underlying command.
 - **Go toolchain is 1.26.12** (`.mise.toml`), but the race recipe's cached
-  `golang:1.26-bookworm` image is 1.26.9 (§6). Pull a fresh image.
+  image is now pinned to `golang:1.26.12-bookworm` (fixed 2026-12-26; the Dockerfiles pin it too).
 - ~~13 `ORPHANED` projected extension endpoints~~ **Closed 2026-12-25.**
   The browser-phone teardown ignored the delete's status and reused a
   token from a session the test had signed out. It now signs in afresh
@@ -574,7 +574,7 @@ Run from the repo root; `mise` pins the toolchain (`.mise.toml`, `console/mise.t
   `pkill -f baresip` from a shell whose own command line contains it:
   it kills that shell too.
 - **Host toolchain corruption (2026-11-02):** `/usr/lib/gcc/x86_64-pc-linux-gnu/16/libgcc.a` and `liblto_plugin.so` return `Input/output error` on `stat`, so the host's `go test -race` fails for **every** package with `relocation target __popcountdi2 not defined` — even an empty program. This is the filesystem, not the change. Until it is repaired (fsck / reinstall the toolchain), run the race tier in the local Go image:
-  `docker run --rm -v /home/mbaapoh/atsap:/src -v /home/mbaapoh/go/pkg/mod:/gomod:ro -e GOMODCACHE=/gomod -e GOCACHE=/tmp/gocache -e GOPATH=/tmp/gopath -e GOFLAGS=-mod=mod -w /src/api golang:1.26-bookworm go test ./... -race -cover -count=1`
+  `docker run --rm -v /home/mbaapoh/atsap:/src -v /home/mbaapoh/go/pkg/mod:/gomod:ro -e GOMODCACHE=/gomod -e GOCACHE=/tmp/gocache -e GOPATH=/tmp/gopath -e GOFLAGS=-mod=mod -e GOTOOLCHAIN=local -w /src/api golang:1.26.12-bookworm go test ./... -race -cover -count=1`
   Non-race `go test`, `make lint`, integration and e2e are unaffected. Ask the owner before running fsck on a mounted filesystem.
 
 ---

@@ -9,7 +9,7 @@
 # (default: ./cmd/atsap-api). The Tiltfile passes the matching in-container
 # `go build` command per service — keep the two in sync.
 
-FROM golang:1.26-bookworm
+FROM golang:1.26.12-bookworm
 WORKDIR /src
 
 COPY go.mod go.sum ./
