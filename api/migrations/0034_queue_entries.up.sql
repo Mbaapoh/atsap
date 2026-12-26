@@ -75,6 +75,12 @@ CREATE INDEX IF NOT EXISTS queue_entries_offer ON queue_entries (tenant_id, offe
 -- The agent foreign key's ON DELETE action.
 CREATE INDEX IF NOT EXISTS queue_entries_agent ON queue_entries (tenant_id, agent_principal_id)
     WHERE agent_principal_id IS NOT NULL;
+-- pbx-queues task 4.3: the expected-wait samples, the queue's last 20
+-- completed entries of the last hour, read on the dispatcher's tick
+-- (design D6). Added before 0034 was first deployed (the rig is at
+-- schema 33).
+CREATE INDEX IF NOT EXISTS queue_entries_completed ON queue_entries (tenant_id, queue_id, ended_at DESC)
+    WHERE status = 'completed';
 ALTER TABLE queue_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE queue_entries FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation_queue_entries ON queue_entries

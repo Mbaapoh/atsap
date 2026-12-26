@@ -5,6 +5,7 @@ package application_test
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,6 +38,8 @@ type dispatchMedia struct {
 	cancelled []string
 	err       error
 	onOffer   func(telephonyports.QueueOffer)
+	announced map[uuid.UUID][][]string
+	left      map[uuid.UUID][]telephonyports.IVRResolution
 }
 
 func (f *dispatchMedia) Hold(context.Context, telephonyports.QueueEntryID, shareddomain.CallID, telephonyports.QueueHold) error {
@@ -68,6 +71,44 @@ func (f *dispatchMedia) cancels() []string {
 }
 func (f *dispatchMedia) Connect(context.Context, telephonyports.OfferID, shareddomain.PrincipalID) error {
 	return nil
+}
+
+// Announce records the prompts played to the entry's caller.
+func (f *dispatchMedia) Announce(_ context.Context, entry telephonyports.QueueEntryID, prompts []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.announced == nil {
+		f.announced = map[uuid.UUID][][]string{}
+	}
+	f.announced[uuid.UUID(entry)] = append(f.announced[uuid.UUID(entry)], prompts)
+	return nil
+}
+
+// Leave records where the entry's caller was sent.
+func (f *dispatchMedia) Leave(_ context.Context, entry telephonyports.QueueEntryID, next telephonyports.IVRResolution) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.left == nil {
+		f.left = map[uuid.UUID][]telephonyports.IVRResolution{}
+	}
+	f.left[uuid.UUID(entry)] = append(f.left[uuid.UUID(entry)], next)
+	return nil
+}
+
+func (f *dispatchMedia) Refuse(context.Context, telephonyports.QueueEntryID, string) error {
+	return nil
+}
+
+func (f *dispatchMedia) announcements(entry uuid.UUID) [][]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([][]string(nil), f.announced[entry]...)
+}
+
+func (f *dispatchMedia) leaves(entry uuid.UUID) []telephonyports.IVRResolution {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]telephonyports.IVRResolution(nil), f.left[entry]...)
 }
 
 func (f *dispatchMedia) all() []telephonyports.QueueOffer {
@@ -104,16 +145,25 @@ func (f *fakeLiveCalls) add(c telephonyports.LiveCall) {
 	f.calls = append(f.calls, c)
 }
 
+// offsetClock is the dispatcher's clock: real time plus an offset a test
+// moves forward, so a timer is reached without waiting for it.
+type offsetClock struct{ offset atomic.Int64 }
+
+func (c *offsetClock) now() time.Time { return time.Now().UTC().Add(time.Duration(c.offset.Load())) }
+
+func (c *offsetClock) advance(d time.Duration) { c.offset.Add(int64(d)) }
+
 type dispatchHarness struct {
 	*outcomeHarness
 	sessions *pbxpg.DispatchSessions
 	live     *fakeLiveCalls
+	clock    *offsetClock
 }
 
 func newDispatchHarness(t *testing.T, configure func(*domain.QueueConfig)) *dispatchHarness {
 	t.Helper()
 	oh := newOutcomeHarness(t, configure)
-	return &dispatchHarness{outcomeHarness: oh, sessions: pbxpg.NewDispatchSessions(oh.pool), live: &fakeLiveCalls{}}
+	return &dispatchHarness{outcomeHarness: oh, sessions: pbxpg.NewDispatchSessions(oh.pool), live: &fakeLiveCalls{}, clock: &offsetClock{}}
 }
 
 // join joins a caller whose call is live in telephony (LiveCalls), as
@@ -145,7 +195,7 @@ func (h *dispatchHarness) deps(media telephonyports.QueueMedia, acquire time.Dur
 		Locks: h.sessions, Candidates: h.sessions, Wakes: h.sessions,
 		Queues: pbxpg.NewQueueStore(), Entries: h.entries, Events: pbxpg.NewQueueEventStore(), Outbox: pbxpg.NewOutboxStore(),
 		Agents: h.agentStore, Dispatch: pbxpg.NewDispatchStore(), Registrations: h.regs, Addresser: asterisk.Addresser{},
-		LiveCalls: h.live, Media: media, Outcomes: h.outcomes,
+		LiveCalls: h.live, Media: media, Outcomes: h.outcomes, Overflow: h.svc, Now: h.clock.now,
 		AcquireEvery: acquire, Tick: time.Second,
 	}
 }

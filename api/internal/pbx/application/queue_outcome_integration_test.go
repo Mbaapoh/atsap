@@ -51,6 +51,16 @@ func (f *fakeQueueMedia) Connect(context.Context, telephonyports.OfferID, shared
 	return nil
 }
 
+func (f *fakeQueueMedia) Announce(context.Context, telephonyports.QueueEntryID, []string) error {
+	return nil
+}
+func (f *fakeQueueMedia) Leave(context.Context, telephonyports.QueueEntryID, telephonyports.IVRResolution) error {
+	return nil
+}
+func (f *fakeQueueMedia) Refuse(context.Context, telephonyports.QueueEntryID, string) error {
+	return nil
+}
+
 func (f *fakeQueueMedia) cancels() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -84,7 +94,8 @@ func newOutcomeHarness(t *testing.T, configure func(*domain.QueueConfig)) *outco
 		Registrations: regs, Principals: qh.identity, Authz: roles, Audit: qh.identity,
 		Memberships: pbxpg.NewQueueStore(), Events: events,
 	})
-	qh.svc = qh.svc.WithQueueEntries(application.QueueEntryDeps{Entries: entries, Events: events, Outbox: outbox, Waker: agentStore})
+	qh.svc = qh.svc.WithQueueEntries(application.QueueEntryDeps{Entries: entries, Events: events, Outbox: outbox, Waker: agentStore,
+		Members: pbxpg.NewDispatchStore()})
 	media := &fakeQueueMedia{}
 	outcomes := application.NewQueueOutcomes(qh.pool, application.QueueOutcomeDeps{
 		Agents: agents, Entries: entries, Events: events, Queues: pbxpg.NewQueueStore(), Outbox: outbox,
@@ -93,6 +104,10 @@ func newOutcomeHarness(t *testing.T, configure func(*domain.QueueConfig)) *outco
 	outcomes.SetMedia(media)
 	cfg := newQueueConfig("Support")
 	cfg.JoinPrompt = "sound:queue-welcome"
+	// The slice-3 scenarios join callers before any agent logs in, so the
+	// fixture queue admits them whoever is staffed (the join rules are
+	// task 4.3's, tested in overflow_integration_test.go).
+	cfg.JoinWhen = domain.JoinAlways
 	if configure != nil {
 		configure(&cfg)
 	}

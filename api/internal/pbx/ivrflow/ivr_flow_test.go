@@ -291,3 +291,16 @@ func TestIVRFlow_ResolveQueueJoinsAndReturnsQueueBranch(t *testing.T) {
 	_, err = ivrflow.ResolveQueue(context.Background(), d, nil, resolve)
 	require.Error(t, err, "a service without queues cannot join")
 }
+
+// Scenario "A full queue with no full destination gives busy" (task 4.3):
+// the join's busy refusal resolves to Refused queue_full with Busy, so the
+// session refuses SIP 486 before answer (task 4.2, design D6).
+func TestIVRFlow_ResolveQueueFullRefusalIsBusy(t *testing.T) {
+	d := domain.FlowDestination{Kind: domain.FlowDestQueue, Ref: domain.QueueRef{QueueID: uuid.New()}.String()}
+	join := func(context.Context, domain.QueueRef) (ports.QueueJoinResult, error) {
+		return ports.QueueJoinResult{Refused: ports.RefusedQueueFull, Busy: true}, nil
+	}
+	got, err := ivrflow.ResolveQueue(context.Background(), d, join, nil)
+	require.NoError(t, err)
+	assert.Equal(t, telephonyports.IVRResolution{Refused: "queue_full", Busy: true}, got)
+}

@@ -34,6 +34,17 @@ var (
 // guard (design D5).
 const RefusedQueueLoop = "queue_loop"
 
+// RefusedQueueFull is the busy refusal of a join to a full queue with no
+// full destination (LLD-03 §3.3.2 row 2, design D6).
+const RefusedQueueFull = "queue_full"
+
+// The expected-wait samples (LLD-03 §3.3.1 EWT, design D6): the last
+// AHTSampleLimit completed entries that ended within AHTSampleWindow.
+const (
+	AHTSampleLimit  = 20
+	AHTSampleWindow = 60 * time.Minute
+)
+
 // DefaultMOHClass is the music-on-hold class every queue uses until
 // pbx-moh-classes adds a per-queue one (design D3).
 const DefaultMOHClass = "default"
@@ -60,11 +71,13 @@ type QueueJoined struct {
 
 // QueueJoinResult is exactly one of: Joined (the caller waits), Next (the
 // join is sent to a destination instead, resolved like any flow goto) or
-// Refused (the call ends with that reason).
+// Refused (the call ends with that reason; Busy refuses busy, SIP 486
+// before answer).
 type QueueJoinResult struct {
 	Joined  *QueueJoined
 	Next    *domain.FlowDestination
 	Refused string
+	Busy    bool
 }
 
 // QueueEntry is one queue_entries row: the domain's view (status, offer,
@@ -133,6 +146,21 @@ type QueueEntryStore interface {
 	// OpenEntries lists the queue's non-terminal entries by priority, then
 	// age (the dispatch order).
 	OpenEntries(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, queueID uuid.UUID) ([]QueueEntry, error)
+	// LockJoins serialises the joins of one queue until tx ends, so the
+	// full rule's count cannot be raced by a concurrent join. Only joins
+	// take it.
+	LockJoins(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, queueID uuid.UUID) error
+	// CountHolding counts the queue's callers still holding: waiting or
+	// ringing (the full rule, LLD-03 §3.3.2 row 2).
+	CountHolding(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, queueID uuid.UUID) (int, error)
+	// MarkAnnounced records that a waiting entry's announcement of kind
+	// started at at (last_announced_at or last_periodic_at):
+	// ErrQueueEntryMoved when it is no longer waiting.
+	MarkAnnounced(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, entryID uuid.UUID, kind domain.AnnouncementKind, at time.Time) error
+	// RecentTalkTimes returns the talk times (connected to ended) of the
+	// queue's last limit completed entries that ended after since, newest
+	// first.
+	RecentTalkTimes(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, queueID uuid.UUID, since time.Time, limit int) ([]time.Duration, error)
 }
 
 // QueueEntryLocator finds the tenant of an entry, or of an offer still

@@ -17,18 +17,21 @@ import (
 // pbx.queue_entry_offered is the dispatcher's (task 3.5) and
 // pbx.queue_entry_overflowed the overflow's (task 4.3).
 const (
-	OutboxQueueEntryJoined    = "pbx.queue_entry_joined"
-	OutboxQueueEntryConnected = "pbx.queue_entry_connected"
-	OutboxQueueEntryAbandoned = "pbx.queue_entry_abandoned"
-	OutboxQueueEntryCompleted = "pbx.queue_entry_completed"
+	OutboxQueueEntryJoined     = "pbx.queue_entry_joined"
+	OutboxQueueEntryConnected  = "pbx.queue_entry_connected"
+	OutboxQueueEntryAbandoned  = "pbx.queue_entry_abandoned"
+	OutboxQueueEntryCompleted  = "pbx.queue_entry_completed"
+	OutboxQueueEntryOverflowed = "pbx.queue_entry_overflowed"
 )
 
-// QueueEntryDeps are the ports a join writes through.
+// QueueEntryDeps are the ports a join writes through. Members reads the
+// queue's members for the join-empty rule.
 type QueueEntryDeps struct {
 	Entries ports.QueueEntryStore
 	Events  ports.QueueEventStore
 	Outbox  ports.OutboxWriter
 	Waker   ports.AcdWaker
+	Members ports.DispatchStore
 }
 
 // WithQueueEntries wires queue entries, so a goto queue joins the caller
@@ -49,7 +52,11 @@ func (s *Service) WithQueueEntries(d QueueEntryDeps) *Service {
 // missing, disabled or other tenant's queue is an error. It authorizes
 // nothing: only the call path calls it.
 //
-// The join rules (full, join-empty; LLD-03 §3.3.2) are task 4.3's.
+// The join rules come first (LLD-03 §3.3.2 rows 2-3, JoinAllowed): a full
+// queue sends the call to its full destination, or refuses it busy
+// (queue_full); a queue nobody can answer (join_when) sends it to the
+// no-agents destination, else the overflow. Either appends FULL or
+// JOINEMPTY naming the queue and the call; no entry is made.
 func (s *Service) JoinQueue(ctx context.Context, cmd ports.QueueJoinCommand) (ports.QueueJoinResult, error) {
 	d := s.queueEntries
 	if d == nil || s.queues == nil {
@@ -66,6 +73,12 @@ func (s *Service) JoinQueue(ctx context.Context, cmd ports.QueueJoinCommand) (po
 		}
 		if !q.Config.Enabled {
 			return ports.ErrQueueDisabled
+		}
+		if refused, err := s.refuseJoin(ctx, tx, cmd, q); err != nil || refused != nil {
+			if refused != nil {
+				out = *refused
+			}
+			return err
 		}
 		view, effects, err := domain.NextEntryState(domain.EntryView{ID: uuid.New()},
 			domain.EntryEvent{Kind: domain.EvEntryJoin, Priority: cmd.Queue.Priority}, q.Config, s.now())
@@ -110,6 +123,45 @@ func (s *Service) JoinQueue(ctx context.Context, cmd ports.QueueJoinCommand) (po
 	return out, nil
 }
 
+// refuseJoin applies JoinAllowed to q's holding callers and members: nil
+// when the caller may join, else the refusal, with its FULL or JOINEMPTY
+// event appended. The queue's join lock is taken first, so concurrent
+// joins count the holding callers one at a time and cannot pass
+// max_waiting together.
+func (s *Service) refuseJoin(ctx context.Context, tx pgx.Tx, cmd ports.QueueJoinCommand, q ports.QueueRecord) (*ports.QueueJoinResult, error) {
+	d := s.queueEntries
+	if err := d.Entries.LockJoins(ctx, tx, cmd.TenantID, q.ID); err != nil {
+		return nil, err
+	}
+	holding, err := d.Entries.CountHolding(ctx, tx, cmd.TenantID, q.ID)
+	if err != nil {
+		return nil, err
+	}
+	var members []domain.MemberSnapshot
+	if q.Config.JoinWhen != domain.JoinAlways && holding < q.Config.MaxWaiting {
+		if members, err = d.Members.DispatchMembers(ctx, tx, cmd.TenantID, q.ID, q.Config.Weight); err != nil {
+			return nil, err
+		}
+	}
+	ok, exit := domain.JoinAllowed(q.Config, holding, members)
+	if ok {
+		return nil, nil
+	}
+	if err := d.Events.AppendEvent(ctx, tx, cmd.TenantID, ports.QueueEvent{
+		Kind: ports.QueueEventKind(exit.Event), QueueID: q.ID, CallID: uuid.UUID(cmd.CallID),
+	}); err != nil {
+		return nil, err
+	}
+	if exit.Destination != nil {
+		return &ports.QueueJoinResult{Next: exit.Destination}, nil
+	}
+	if exit.Reason == domain.EndReasonFull {
+		return &ports.QueueJoinResult{Refused: ports.RefusedQueueFull, Busy: true}, nil
+	}
+	// An overflow destination is required, so this is not reached.
+	return &ports.QueueJoinResult{Refused: domain.EndReasonJoinEmpty}, nil
+}
+
 // The outbox payloads (LLD-03 §3.3.1 events). Ids only, no engine
 // identifier.
 type queueEntryJoinedFact struct {
@@ -128,6 +180,13 @@ type queueEntryConnectedFact struct {
 type queueEntryAbandonedFact struct {
 	EntryID  string `json:"entry_id"`
 	WaitedMS int64  `json:"waited_ms"`
+}
+
+type queueEntryOverflowedFact struct {
+	EntryID         string `json:"entry_id"`
+	Reason          string `json:"reason"`
+	DestinationKind string `json:"destination_kind"`
+	WaitedMS        int64  `json:"waited_ms"`
 }
 
 type queueEntryCompletedFact struct {

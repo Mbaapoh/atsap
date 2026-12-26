@@ -448,6 +448,58 @@ func (o *QueueOutcomes) abandonAs(ctx context.Context, tx pgx.Tx, tenant sharedd
 	return cancels, o.d.Waker.NotifyAcdWake(ctx, tx, tenant, []string{closed.QueueID.String()})
 }
 
+// overflow closes e (waiting, or offered for a reason other than max
+// wait) as overflowed for exit (LLD-03 §3.3.2): the exit's event with the
+// wait, the outbox pbx.queue_entry_overflowed fact, and a ringing offer's
+// agents released without a miss. The caller holds e's lock, so agents
+// are locked after the entry. Telephony's Leave sends the caller on and
+// sends no CallerLeft afterwards.
+func (o *QueueOutcomes) overflow(ctx context.Context, tx pgx.Tx, tenant shareddomain.TenantID, e ports.QueueEntry, cfg domain.QueueConfig, exit domain.QueueExit) (ports.QueueEntry, error) {
+	_, effects, err := domain.NextEntryState(e.EntryView, domain.EntryEvent{Kind: domain.EvEntryOverflow, Reason: exit.Reason}, cfg, o.d.Now())
+	if err != nil {
+		return ports.QueueEntry{}, err
+	}
+	closed, err := o.d.Entries.CloseEntry(ctx, tx, tenant, e.ID, ports.QueueEntryClose{
+		Status: domain.EntryOverflowed, EndReason: exit.Reason, Overflow: exit.Destination,
+	})
+	if err != nil {
+		return ports.QueueEntry{}, err
+	}
+	waited := sinceMS(closed.EnteredAt, closed.EndedAt)
+	released := false
+	for _, eff := range effects {
+		if eff.CancelOffer == uuid.Nil {
+			continue
+		}
+		for _, p := range e.LastOfferedTo {
+			if err := o.cancelAgent(ctx, tx, tenant, p, eff.CancelOffer); err != nil {
+				return ports.QueueEntry{}, err
+			}
+			released = true
+		}
+	}
+	data := ports.QueueEventData{WaitedMS: waited}
+	if e.Status == domain.EntryOffered {
+		data.OfferID = e.OfferID.String()
+	}
+	if err := o.appendEntryEvents(ctx, tx, tenant, closed, shareddomain.PrincipalID{}, effects, data); err != nil {
+		return ports.QueueEntry{}, err
+	}
+	kind := ""
+	if exit.Destination != nil {
+		kind = string(exit.Destination.Kind)
+	}
+	if err := o.d.Outbox.AppendOutbox(ctx, tx, tenant, OutboxQueueEntryOverflowed, closed.ID.String(), queueEntryOverflowedFact{
+		EntryID: closed.ID.String(), Reason: exit.Reason, DestinationKind: kind, WaitedMS: waited,
+	}); err != nil {
+		return ports.QueueEntry{}, err
+	}
+	if released {
+		return closed, o.d.Waker.NotifyAcdWake(ctx, tx, tenant, []string{closed.QueueID.String()})
+	}
+	return closed, nil
+}
+
 // cancelAgent releases p from the offer without a miss (OfferCancelled)
 // if p is still reserved under it; otherwise it changes nothing.
 func (o *QueueOutcomes) cancelAgent(ctx context.Context, tx pgx.Tx, tenant shareddomain.TenantID, p shareddomain.PrincipalID, offerID uuid.UUID) error {

@@ -304,6 +304,8 @@ func run() int {
 		Events:  pbxpostgres.NewQueueEventStore(),
 		Outbox:  pbxpostgres.NewOutboxStore(),
 		Waker:   pbxpostgres.NewAgentStore(),
+		// The join-empty rule reads the queue's members (task 4.3).
+		Members: pbxpostgres.NewDispatchStore(),
 	})
 	// Stored IVR schedules (pbx-ivr-flow-graph D4); the tenant zone is
 	// identity's, read through pbx's TenantZones port (D-20).
@@ -408,7 +410,10 @@ func run() int {
 		LiveCalls:     callService,
 		Media:         callService,
 		Outcomes:      queueOutcomes,
-		Logger:        logger,
+		// An exiting caller's destination resolves through the flow
+		// resolver (max wait, leave-empty; task 4.3).
+		Overflow: pbxSvc,
+		Logger:   logger,
 	})
 	logger.Info("agent sweeper started", "interval", agentSweepInterval.String())
 	go pbxapp.NewAgentSweeper(agentSvc, pbxpostgres.NewAgentSweepStore(appPool), logger).WithQueueOutcomes(queueOutcomes).Run(ctx, agentSweepInterval)

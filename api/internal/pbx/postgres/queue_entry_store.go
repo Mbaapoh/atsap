@@ -175,6 +175,70 @@ func (s *QueueEntryStore) OpenEntries(ctx context.Context, tx pgx.Tx, tenantID s
 	return out, nil
 }
 
+// LockJoins takes the queue's join lock, a transaction-scoped advisory
+// lock keyed on the tenant and queue, so concurrent joins count the
+// holding callers one at a time and max_waiting cannot be passed (pbx-queues
+// task 4.3). Only joins take it; it is released when tx ends.
+func (s *QueueEntryStore) LockJoins(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, queueID uuid.UUID) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('pbx.queue.join:' || $1::text || ':' || $2::text, 0))`,
+		tenantID.String(), queueID.String()); err != nil {
+		return fmt.Errorf("lock queue joins: %w", err)
+	}
+	return nil
+}
+
+// CountHolding counts the queue's waiting and offered entries.
+func (s *QueueEntryStore) CountHolding(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, queueID uuid.UUID) (int, error) {
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM queue_entries
+		WHERE tenant_id = $1 AND queue_id = $2 AND status IN ('waiting', 'offered')`, tenantID.String(), queueID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count holding queue entries: %w", err)
+	}
+	return n, nil
+}
+
+// MarkAnnounced stores when a waiting entry's announcement started. It
+// does not bump the version: the timers are the dispatcher's.
+func (s *QueueEntryStore) MarkAnnounced(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, entryID uuid.UUID, kind domain.AnnouncementKind, at time.Time) error {
+	column := "last_announced_at"
+	if kind == domain.AnnouncementPeriodic {
+		column = "last_periodic_at"
+	}
+	tag, err := tx.Exec(ctx, `UPDATE queue_entries SET `+column+` = $3
+		WHERE tenant_id = $1 AND id = $2 AND status = 'waiting'`, tenantID.String(), entryID, at)
+	if err != nil {
+		return fmt.Errorf("mark queue entry announced: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ports.ErrQueueEntryMoved
+	}
+	return nil
+}
+
+// RecentTalkTimes reads the talk times of the queue's latest completed
+// entries.
+func (s *QueueEntryStore) RecentTalkTimes(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, queueID uuid.UUID, since time.Time, limit int) ([]time.Duration, error) {
+	rows, err := tx.Query(ctx, `SELECT (EXTRACT(EPOCH FROM ended_at - connected_at) * 1000)::bigint FROM queue_entries
+		WHERE tenant_id = $1 AND queue_id = $2 AND status = 'completed' AND ended_at > $3
+		ORDER BY ended_at DESC LIMIT $4`, tenantID.String(), queueID, since, limit)
+	if err != nil {
+		return nil, fmt.Errorf("recent queue talk times: %w", err)
+	}
+	defer rows.Close()
+	var out []time.Duration
+	for rows.Next() {
+		var ms int64
+		if err := rows.Scan(&ms); err != nil {
+			return nil, fmt.Errorf("scan queue talk time: %w", err)
+		}
+		out = append(out, time.Duration(ms)*time.Millisecond)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("recent queue talk times: %w", err)
+	}
+	return out, nil
+}
+
 func moveEntry(ctx context.Context, tx pgx.Tx, what, query string, args ...any) (ports.QueueEntry, error) {
 	out, err := scanEntry(tx.QueryRow(ctx, query, args...))
 	if errors.Is(err, pgx.ErrNoRows) {

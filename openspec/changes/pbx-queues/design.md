@@ -861,3 +861,67 @@ brief clip); a late MOH start on the destroyed holding bridge logs a
 misleading error. If a connect fails while a play request is out, MOH
 restarts while that prompt plays (a short overlap). Neither loses a call
 or leaks a resource; revisit if the slice-4 E tests or the UAT hear it.
+
+## As built (task 4.3): timers, join refusals, exits and the loop cut
+
+- **Join refusals** (`JoinQueue`, before the insert, in the join's
+  transaction): `JoinAllowed` over `CountHolding` (waiting **and offered**
+  entries: a ringing caller still holds a place, so `max_waiting = 1`
+  refuses a second caller while the first rings) and the members
+  (`DispatchStore.DispatchMembers`, read only when `join_when` is not
+  `always`; `QueueEntryDeps.Members`). A refusal appends `FULL` or
+  `JOINEMPTY` naming the queue and the call with **no entry id** (no entry
+  is made) and no outbox fact. Full with no `full_destination` returns
+  `QueueJoinResult{Refused: "queue_full", Busy: true}`, which
+  `ivrflow.ResolveQueue` maps to `IVRResolution{Refused, Busy}` (task 4.2).
+  Joins to one queue are **serialised**: before `CountHolding` the join
+  takes `QueueEntryStore.LockJoins`, a transaction-scoped
+  `pg_advisory_xact_lock(hashtextextended('pbx.queue.join:' || tenant ||
+  ':' || queue_id, 0))` that only joins take, so concurrent joins cannot
+  pass `max_waiting` together (integration test: eight concurrent joins on
+  `max_waiting = 1` leave one waiting, seven refused `FULL`).
+- **Staffed counts unregistered phones.** Join-empty (`join_when =
+  staffed`) and leave-empty count a member who is logged in as staffed
+  even when the phone at their extension is unregistered. A recorded
+  choice that differs from Asterisk's `joinempty=unavailable`; revisit with
+  `pbx-presence`.
+- **routing_hops.** The flow resolver carries the call's hops
+  (`ivrCall.hops`): whatever a queue sends the caller to instead (full,
+  no-agents, a second join's overflow), and any flow entered from there,
+  is resolved one hop further; an exit from entry `e` resolves at
+  `e.routing_hops + 1`. A queue → flow → same queue bounce is refused
+  `queue_loop` at the fifth join (direct queue cycles are already refused
+  at save).
+- **Dispatcher tick.** The plan no longer stops at "no members". Offers
+  run first (order-table row 1; a claimed entry is marked offered in the
+  plan), then the pure `PlanWaitTimers(q, entries, members, samples, now)`
+  (new, `pbx/domain/queue_timers.go`): `DueExit` per waiting entry, then
+  `DueAnnouncements` for the rest with the position among callers still
+  holding (waiting or offered, exiting ones left out) and
+  `EstimateWait` over `HandlingTimes(talk, wrapup_seconds)` and
+  `StaffedMembers` (logged in, not NotReady). The samples
+  (`RecentTalkTimes`: the last 20 completed entries that ended in the last
+  60 min, `connected_at` to `ended_at`) are read only when a position/EWT
+  announcement is due and the mode speaks the wait; index
+  `queue_entries_completed (tenant_id, queue_id, ended_at DESC) WHERE
+  status = 'completed'` **added to migration 0034 before its first
+  deploy** (rig at schema 33). Leave-empty uses the logged-out members'
+  `state_since`, already in `DispatchMembers`.
+- **Announcements.** `MarkAnnounced` stores the dispatcher's `now` in
+  `last_announced_at` or `last_periodic_at` (conditional on `waiting`, no
+  version bump), commits, then `QueueMedia.Announce`; a failure is logged
+  and never retried for that slot. No column was added.
+- **Exits.** One transaction locks the entry, re-checks `DueExit` and runs
+  `QueueOutcomes.overflow` (entry `overflowed` with the destination, the
+  exit's event with `waited_ms`, outbox `pbx.queue_entry_overflowed
+  {entry_id, reason, destination_kind, waited_ms}`, a ringing offer's
+  agents released without a miss, entry locked before agents). After
+  commit the destination resolves through `Service.ResolveQueueExit`
+  (`DispatcherDeps.Overflow`; a `hangup` destination is `Refused` with its
+  reason) and goes to `QueueMedia.Leave`. A destination that cannot be
+  resolved, or a Leave that fails for another reason than the caller being
+  gone, ends the call `overflow_failed` (a second `Leave`); a queue entry
+  the resolution made for a caller who never reached it is abandoned
+  through `CallerLeft`.
+- **Test fixture.** The slice-3 outcome harness queue now uses `join_when
+  = always`, since those scenarios join callers before any agent logs in.

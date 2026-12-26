@@ -46,6 +46,16 @@ const OfferFailedCause = "offer_failed"
 // moved on, or no planned agent could be reserved.
 var errNoOffer = errors.New("nothing to offer")
 
+// QueueOverflowFailed ends the call of a caller who left a queue when its
+// destination could not be resolved or reached (LLD-03 §3.3.2 item 9).
+const QueueOverflowFailed = "overflow_failed"
+
+// QueueExitResolver resolves where a caller leaving entry e goes, through
+// the flow resolver, for QueueMedia.Leave (Service.ResolveQueueExit).
+type QueueExitResolver interface {
+	ResolveQueueExit(ctx context.Context, tenantID shareddomain.TenantID, e ports.QueueEntry, dest domain.FlowDestination) (telephonyports.IVRResolution, error)
+}
+
 // DispatcherDeps are the ports the dispatcher orchestrates. Outcomes is
 // pbx-core's QueueOutcome implementation, whose abandon and release the
 // dispatcher reuses inside its own transactions.
@@ -64,8 +74,11 @@ type DispatcherDeps struct {
 	LiveCalls     telephonyports.LiveCalls
 	Media         telephonyports.QueueMedia
 	Outcomes      *QueueOutcomes
-	Logger        *slog.Logger
-	Now           func() time.Time
+	// Overflow resolves an exiting caller's destination through the flow
+	// resolver (Service.ResolveQueueExit, design D4 item 2).
+	Overflow QueueExitResolver
+	Logger   *slog.Logger
+	Now      func() time.Time
 	// AcquireEvery and Tick default to DispatchAcquireEvery and
 	// DispatchTick.
 	AcquireEvery time.Duration
@@ -321,9 +334,22 @@ func (d *Dispatcher) dispatch(ctx context.Context, q ports.DispatchQueue, sessio
 	if err != nil {
 		return err
 	}
-	if !p.queue.Config.Enabled || len(p.members) == 0 || !anyWaiting(p.entries) {
+	if !p.queue.Config.Enabled || !anyWaiting(p.entries) {
 		return nil
 	}
+	if len(p.members) > 0 {
+		if err := d.offerAll(ctx, q, session, &p); err != nil {
+			return err
+		}
+	}
+	// The order table offers first (LLD-03 §3.3.2 row 1); the timers then
+	// apply to the callers still waiting.
+	return d.timers(ctx, q, session, p)
+}
+
+// offerAll makes the plan's offers, marking each claimed entry offered in
+// p so the timers see it ringing.
+func (d *Dispatcher) offerAll(ctx context.Context, q ports.DispatchQueue, session ports.DispatchSession, p *plan) error {
 	if err := d.observe(ctx, q.TenantID, p.members); err != nil {
 		return err
 	}
@@ -334,8 +360,16 @@ func (d *Dispatcher) dispatch(ctx context.Context, q ports.DispatchQueue, sessio
 	}
 	offers := domain.PlanDispatch(p.queue.Config, p.rrLast, views, p.members, now, uint64(now.UnixNano()))
 	for _, o := range offers {
-		if err := d.offer(ctx, q, session, p, o); err != nil {
+		claimed, err := d.offer(ctx, q, session, *p, o)
+		if err != nil {
 			return err
+		}
+		if claimed {
+			for i := range p.entries {
+				if p.entries[i].ID == o.EntryID {
+					p.entries[i].Status = domain.EntryOffered
+				}
+			}
 		}
 	}
 	return nil
@@ -401,24 +435,25 @@ func (d *Dispatcher) observe(ctx context.Context, tenant shareddomain.TenantID, 
 // ring_all; zero rows moves to the next candidate), marks the entry
 // offered with its OFFER event and outbox fact, and moves the round-robin
 // cursor. After commit, telephony rings the agents.
-func (d *Dispatcher) offer(ctx context.Context, q ports.DispatchQueue, session ports.DispatchSession, p plan, o domain.QueueOffer) error {
+// claimed reports that the entry was offered.
+func (d *Dispatcher) offer(ctx context.Context, q ports.DispatchQueue, session ports.DispatchSession, p plan, o domain.QueueOffer) (claimed bool, err error) {
 	offerID := uuid.New()
 	var (
 		entry    ports.QueueEntry
 		reserved []shareddomain.PrincipalID
 	)
-	err := session.InTenant(ctx, func(ctx context.Context, tx pgx.Tx) error {
+	err = session.InTenant(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
 		entry, reserved, err = d.claim(ctx, tx, q, p, o, offerID)
 		return err
 	})
 	if errors.Is(err, errNoOffer) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return fmt.Errorf("offer entry %s: %w", o.EntryID, err)
+		return false, fmt.Errorf("offer entry %s: %w", o.EntryID, err)
 	}
-	return d.ring(ctx, q, session, p, entry, offerID, reserved)
+	return true, d.ring(ctx, q, session, p, entry, offerID, reserved)
 }
 
 // claim is offer's transaction; errNoOffer rolls it back quietly.

@@ -26,12 +26,20 @@ var errIVRDestinationNotRoutable = errors.New("flow destination kind is not rout
 var errIVRExternalUnconfigured = errors.New("external flow destinations need call placement")
 
 // ivrCall is the call a flow's resolver is bound to: its tenant and id,
-// and the numbers a queue entry records (pbx-queues task 3.4).
+// the numbers a queue entry records (pbx-queues task 3.4), and the queues
+// the call has passed through (routing_hops, the design D5 loop guard).
 type ivrCall struct {
 	tenantID shareddomain.TenantID
 	callID   shareddomain.CallID
 	caller   string
 	dialled  string
+	hops     int
+}
+
+// nextHop is the call once it has passed through one more queue.
+func (c ivrCall) nextHop() ivrCall {
+	c.hops++
+	return c
 }
 
 // pinIVRFlow wraps a revision as the flow a call steps, with the tenant's
@@ -76,8 +84,7 @@ func hasDirectDial(g domain.FlowGraph) bool {
 // queue joins the caller (pbx-queues design D4 item 1, D5).
 func (s *Service) ivrResolver(call ivrCall) ivrflow.IVRResolver {
 	tenantID, callID := call.tenantID, call.callID
-	var resolve ivrflow.IVRResolver
-	resolve = func(ctx context.Context, d domain.FlowDestination) (telephonyports.IVRResolution, error) {
+	return func(ctx context.Context, d domain.FlowDestination) (telephonyports.IVRResolution, error) {
 		switch d.Kind {
 		case domain.FlowDestExtension:
 			return s.resolveIVRExtension(ctx, tenantID, d.Ref)
@@ -88,11 +95,28 @@ func (s *Service) ivrResolver(call ivrCall) ivrflow.IVRResolver {
 		case domain.FlowDestExtensionNumber:
 			return s.resolveIVRExtensionNumber(ctx, tenantID, d.Ref)
 		case domain.FlowDestQueue:
-			return ivrflow.ResolveQueue(ctx, d, s.queueJoiner(call), resolve)
+			// Wherever the queue sends the caller instead (its full or
+			// no-agents destination, an overflow on a second join), and
+			// any flow entered from there, counts one more hop.
+			return ivrflow.ResolveQueue(ctx, d, s.queueJoiner(call), s.ivrResolver(call.nextHop()))
 		}
 		return telephonyports.IVRResolution{}, fmt.Errorf("%w: %q", errIVRDestinationNotRoutable, d.Kind)
 	}
-	return resolve
+}
+
+// ResolveQueueExit resolves where a caller leaving entry e goes (the
+// overflow of LLD-03 §3.3.2, design D4 item 2), through the flow
+// resolver at call time, for telephony's QueueMedia.Leave. The call has
+// passed through e's queue, so a queue or flow reached from here counts
+// one more routing hop. A hangup destination ends the call with its
+// reason.
+func (s *Service) ResolveQueueExit(ctx context.Context, tenantID shareddomain.TenantID, e ports.QueueEntry, dest domain.FlowDestination) (telephonyports.IVRResolution, error) {
+	if dest.Kind == domain.FlowDestHangup {
+		return telephonyports.IVRResolution{Refused: domain.HangupReason(dest.Ref)}, nil
+	}
+	call := ivrCall{tenantID: tenantID, callID: shareddomain.CallID(e.CallID), caller: e.CallerNumber,
+		dialled: e.DialledNumber, hops: e.RoutingHops + 1}
+	return s.ivrResolver(call)(ctx, dest)
 }
 
 // queueJoiner binds QueueService.Join to the call; nil without queue
@@ -104,7 +128,7 @@ func (s *Service) queueJoiner(call ivrCall) ivrflow.QueueJoiner {
 	return func(ctx context.Context, ref domain.QueueRef) (ports.QueueJoinResult, error) {
 		return s.JoinQueue(ctx, ports.QueueJoinCommand{
 			TenantID: call.tenantID, CallID: call.callID, Queue: ref,
-			CallerNumber: call.caller, DialledNumber: call.dialled,
+			CallerNumber: call.caller, DialledNumber: call.dialled, RoutingHops: call.hops,
 		})
 	}
 }

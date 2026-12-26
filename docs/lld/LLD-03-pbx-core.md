@@ -823,7 +823,7 @@ transfer target). Actors: the caller (no permission), the dispatcher
 |---|---|
 | Queue exists and `enabled` | `Continue` follows `no_agents_destination` (else overflow); a disabled queue named by a published flow is refused at publish (D-91) |
 | Join rule (`join_when`) holds | §3.3.2 |
-| `waiting` count < `max_waiting` | §3.3.2 |
+| `waiting` + `offered` count < `max_waiting` (pbx-queues 4.3) | §3.3.2 |
 | The call is not already a live entry (one live entry per call) | Second entry refused by the partial unique index; `Continue` treats it as overflow (loop guard, §3.6.5 hop counter also applies) |
 | Licence: the inbound call already holds its capacity (LLD-08); agent legs are internal legs of the same call | Not re-checked per offer |
 
@@ -1125,7 +1125,7 @@ that applies wins:
 | Order | Rule | When | Outcome |
 |---|---|---|---|
 | 1 | Offer | an agent is eligible and reserved | `offered` (§3.3.1) |
-| 2 | **Full** (at join only) | `waiting` count ≥ `max_waiting` | `full_destination` if set, else refuse: before answer SIP **486 Busy Here** (Q.850 cause 17); after answer (from an IVR) busy tone 3 s and hang up (§3.5.2 `Refuse`); `queue_events` `FULL` |
+| 2 | **Full** (at join only) | `waiting` + `offered` count ≥ `max_waiting` (a ringing caller still holds a place; joins to one queue are serialised; pbx-queues 4.3) | `full_destination` if set, else refuse: before answer SIP **486 Busy Here** (Q.850 cause 17); after answer (from an IVR) busy tone 3 s and hang up (§3.5.2 `Refuse`); `queue_events` `FULL` |
 | 3 | **Join empty** (at join only) | `join_when = staffed` and no member logged in (all `LoggedOut`); `join_when = ready` and no member `Ready`/`Reserved`/`Busy`/`WrapUp`; `always` never refuses | `no_agents_destination` (else overflow); `JOINEMPTY` |
 | 4 | **Max wait** | `now − entered_at ≥ max_wait_seconds` and status `waiting` (an `offered` entry finishes its offer first) | `overflowed` → `overflow_destination`; `EXITWITHTIMEOUT` |
 | 5 | **Leave empty** | `leave_when = unstaffed` and no member logged in for `leave_grace_seconds` (30 s) | `overflowed` → `no_agents_destination` (else overflow); `EXITEMPTY` |
