@@ -370,17 +370,7 @@ func (p *Projector) ListProjected(ctx context.Context) (ports.ProjectionInventor
 func (p *Projector) DiffExtension(ctx context.Context, ext domain.Extension) ([]string, error) {
 	id := domain.EndpointIdentifier(ext.ID)
 
-	var (
-		transport, aors, auth, dialplanContext, allow string
-		authType, username, digest, realm             string
-		setVar                                        *string
-		maxContactsGot                                int
-		webrtc, mediaEncryption, dtlsAuto             *string
-		ice, avpf, rtcpMux                            *string
-		fromDomain                                    *string
-		rtpTimeout, rtpTimeoutHold                    *int
-	)
-
+	var row projectedRow
 	err := p.pool.Unwrap().QueryRow(ctx, `
 		SELECT e.transport, e.aors, e.auth, e.context, e.allow, e.set_var,
 		       a.auth_type, a.username, a.md5_cred, a.realm,
@@ -392,17 +382,36 @@ func (p *Projector) DiffExtension(ctx context.Context, ext domain.Extension) ([]
 		JOIN ps_auths a ON a.id = e.id
 		JOIN ps_aors  r ON r.id = e.id
 		WHERE e.id = $1
-	`, id).Scan(&transport, &aors, &auth, &dialplanContext, &allow, &setVar,
-		&authType, &username, &digest, &realm, &maxContactsGot,
-		&webrtc, &mediaEncryption, &dtlsAuto, &ice, &avpf, &rtcpMux, &fromDomain,
-		&rtpTimeout, &rtpTimeoutHold)
+	`, id).Scan(&row.transport, &row.aors, &row.auth, &row.dialplanContext, &row.allow, &row.setVar,
+		&row.authType, &row.username, &row.digest, &row.realm, &row.maxContacts,
+		&row.webrtc, &row.mediaEncryption, &row.dtlsAuto, &row.ice, &row.avpf, &row.rtcpMux, &row.fromDomain,
+		&row.rtpTimeout, &row.rtpTimeoutHold)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return []string{"missing"}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read projected extension: %w", err)
 	}
+	return p.endpointDrift(ext, row), nil
+}
 
+// projectedRow is what the engine tables hold for one extension, scanned
+// as-is: nullable columns stay pointers so NULL and empty stay distinct.
+type projectedRow struct {
+	transport, aors, auth, dialplanContext, allow string
+	authType, username, digest, realm             string
+	setVar                                        *string
+	maxContacts                                   int
+	webrtc, mediaEncryption, dtlsAuto             *string
+	ice, avpf, rtcpMux                            *string
+	fromDomain                                    *string
+	rtpTimeout, rtpTimeoutHold                    *int
+}
+
+// endpointDrift names every field of row that disagrees with what ext and
+// cfg say it should be, in a stable order. Pure, so it is unit-tested.
+func (p *Projector) endpointDrift(ext domain.Extension, row projectedRow) []string {
+	id := domain.EndpointIdentifier(ext.ID)
 	strOrEmpty := func(s *string) string {
 		if s == nil {
 			return ""
@@ -424,33 +433,40 @@ func (p *Projector) DiffExtension(ctx context.Context, ext domain.Extension) ([]
 	// An unset timeout (nil) and a NULL column agree; any other mismatch,
 	// including a value where none is wanted, is drift.
 	expectInt := func(field string, want any, got *int) {
-		w, wantSet := want.(int)
-		if wantSet != (got != nil) || (wantSet && w != *got) {
+		if intDrifts(want, got) {
 			drift = append(drift, field)
 		}
 	}
-	expect("transport", p.transportFor(ext.DeviceType), transport)
-	expect("aors", id, aors)
-	expect("auth", id, auth)
-	expect("context", stasisContext, dialplanContext)
+	expect("transport", p.transportFor(ext.DeviceType), row.transport)
+	expect("aors", id, row.aors)
+	expect("auth", id, row.auth)
+	expect("context", stasisContext, row.dialplanContext)
 	media := mediaFor(ext.DeviceType)
-	expect("allow", media.allow, allow)
-	expect("webrtc", anyString(media.webrtc), strOrEmpty(webrtc))
-	expect("media_encryption", anyString(media.mediaEncryption), strOrEmpty(mediaEncryption))
-	expect("dtls_auto_generate_cert", anyString(media.dtlsAutoGenerate), strOrEmpty(dtlsAuto))
-	expect("ice_support", anyString(media.ice), strOrEmpty(ice))
-	expect("use_avpf", anyString(media.avpf), strOrEmpty(avpf))
-	expect("rtcp_mux", anyString(media.rtcpMux), strOrEmpty(rtcpMux))
-	expectInt("rtp_timeout", media.rtpTimeout, rtpTimeout)
-	expectInt("rtp_timeout_hold", media.rtpTimeoutHold, rtpTimeoutHold)
-	expect("from_domain", p.cfg.Domain, strOrEmpty(fromDomain))
-	expect("auth_type", "md5", authType)
-	expect("username", id, username)
-	expect("md5_cred", ext.SecretDigest, digest)
-	expect("realm", p.cfg.Realm, realm)
-	expect("set_var", setVarFor(ext.TenantID), strOrEmpty(setVar))
-	if maxContactsGot != maxContacts {
+	expect("allow", media.allow, row.allow)
+	expect("webrtc", anyString(media.webrtc), strOrEmpty(row.webrtc))
+	expect("media_encryption", anyString(media.mediaEncryption), strOrEmpty(row.mediaEncryption))
+	expect("dtls_auto_generate_cert", anyString(media.dtlsAutoGenerate), strOrEmpty(row.dtlsAuto))
+	expect("ice_support", anyString(media.ice), strOrEmpty(row.ice))
+	expect("use_avpf", anyString(media.avpf), strOrEmpty(row.avpf))
+	expect("rtcp_mux", anyString(media.rtcpMux), strOrEmpty(row.rtcpMux))
+	expectInt("rtp_timeout", media.rtpTimeout, row.rtpTimeout)
+	expectInt("rtp_timeout_hold", media.rtpTimeoutHold, row.rtpTimeoutHold)
+	expect("from_domain", p.cfg.Domain, strOrEmpty(row.fromDomain))
+	expect("auth_type", "md5", row.authType)
+	expect("username", id, row.username)
+	expect("md5_cred", ext.SecretDigest, row.digest)
+	expect("realm", p.cfg.Realm, row.realm)
+	expect("set_var", setVarFor(ext.TenantID), strOrEmpty(row.setVar))
+	if row.maxContacts != maxContacts {
 		drift = append(drift, "max_contacts")
 	}
-	return drift, nil
+	return drift
+}
+
+// intDrifts reports whether a nullable integer column differs from the
+// projected value: want is an int when the column should be set and nil
+// when it should be NULL.
+func intDrifts(want any, got *int) bool {
+	w, wantSet := want.(int)
+	return wantSet != (got != nil) || (wantSet && w != *got)
 }

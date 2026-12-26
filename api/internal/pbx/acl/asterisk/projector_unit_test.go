@@ -52,3 +52,95 @@ func TestContactFor(t *testing.T) {
 	assert.True(t, isIPv6("2001:db8::1"))
 	assert.False(t, isIPv6("sip.example.test"))
 }
+
+func TestIntDrifts(t *testing.T) {
+	thirty, five := 30, 5
+	cases := []struct {
+		name  string
+		want  any
+		got   *int
+		drift bool
+	}{
+		{"set and equal", 30, &thirty, false},
+		{"set and different", 30, &five, true},
+		{"set but NULL", 30, nil, true},
+		{"NULL wanted, NULL", nil, nil, false},
+		{"NULL wanted, set", nil, &thirty, true},
+	}
+	for _, c := range cases {
+		if got := intDrifts(c.want, c.got); got != c.drift {
+			t.Errorf("%s: intDrifts = %v, want %v", c.name, got, c.drift)
+		}
+	}
+}
+
+func TestEndpointDrift(t *testing.T) {
+	p := &Projector{cfg: Config{
+		Realm: "atsa", Domain: "pbx.test",
+		SIPTransport: "transport-udp", WebRTCTransport: "transport-ws",
+	}}
+	tenant := shareddomain.NewTenantID()
+	ext := func(dt domain.DeviceType) domain.Extension {
+		return domain.Extension{
+			ID: shareddomain.NewExtensionID(), TenantID: tenant,
+			SecretDigest: "digest", DeviceType: dt,
+		}
+	}
+	s := func(v string) *string { return &v }
+	n := func(v int) *int { return &v }
+	good := func(e domain.Extension) projectedRow {
+		id := domain.EndpointIdentifier(e.ID)
+		m := mediaFor(e.DeviceType)
+		r := projectedRow{
+			transport: p.transportFor(e.DeviceType), aors: id, auth: id,
+			dialplanContext: stasisContext, allow: m.allow,
+			authType: "md5", username: id, digest: "digest", realm: "atsa",
+			setVar: s(setVarFor(tenant)), maxContacts: maxContacts,
+			fromDomain: s("pbx.test"),
+		}
+		str := func(v any) *string {
+			if x, ok := v.(string); ok {
+				return &x
+			}
+			return nil
+		}
+		r.webrtc, r.mediaEncryption, r.dtlsAuto = str(m.webrtc), str(m.mediaEncryption), str(m.dtlsAutoGenerate)
+		r.ice, r.avpf, r.rtcpMux = str(m.ice), str(m.avpf), str(m.rtcpMux)
+		if v, ok := m.rtpTimeout.(int); ok {
+			r.rtpTimeout = n(v)
+		}
+		if v, ok := m.rtpTimeoutHold.(int); ok {
+			r.rtpTimeoutHold = n(v)
+		}
+		return r
+	}
+
+	web, sip := ext(domain.DeviceWebRTC), ext(domain.DeviceSIP)
+	assert.Empty(t, p.endpointDrift(web, good(web)))
+	assert.Empty(t, p.endpointDrift(sip, good(sip)))
+
+	cases := []struct {
+		name   string
+		e      domain.Extension
+		mutate func(*projectedRow)
+		want   []string
+	}{
+		{"transport", web, func(r *projectedRow) { r.transport = "transport-udp" }, []string{"transport"}},
+		{"allow", web, func(r *projectedRow) { r.allow = "g722" }, []string{"allow"}},
+		{"webrtc", web, func(r *projectedRow) { r.webrtc = nil }, []string{"webrtc"}},
+		{"media_encryption", web, func(r *projectedRow) { r.mediaEncryption = s("sdes") }, []string{"media_encryption"}},
+		{"rtp_timeout", web, func(r *projectedRow) { r.rtpTimeout = n(31) }, []string{"rtp_timeout"}},
+		{"rtp_timeout_hold", web, func(r *projectedRow) { r.rtpTimeoutHold = n(1) }, []string{"rtp_timeout_hold"}},
+		{"max_contacts", web, func(r *projectedRow) { r.maxContacts = 5 }, []string{"max_contacts"}},
+		{"md5_cred", web, func(r *projectedRow) { r.digest = "other" }, []string{"md5_cred"}},
+		{"web null timeouts", web, func(r *projectedRow) { r.rtpTimeout, r.rtpTimeoutHold = nil, nil }, []string{"rtp_timeout", "rtp_timeout_hold"}},
+		{"sip with timeouts", sip, func(r *projectedRow) { r.rtpTimeout, r.rtpTimeoutHold = n(30), n(300) }, []string{"rtp_timeout", "rtp_timeout_hold"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := good(c.e)
+			c.mutate(&r)
+			assert.Equal(t, c.want, p.endpointDrift(c.e, r))
+		})
+	}
+}
