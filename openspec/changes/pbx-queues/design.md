@@ -167,7 +167,11 @@ because `telephony-call-control` items 1–2 are not built:
    with cause 26 ("answered elsewhere"; SPIKE-CC-4 has not run, so this
    falls back to `normal`).
 5. **`MediaGateway`** gains `StartBridgeMOH(bridge, class)`,
-   `StopBridgeMOH(bridge)` and `OriginateWithID`.
+   `StopBridgeMOH(bridge)` and `OriginateWithID`. Spike results (below)
+   fix how they are used: `Announce` plays on the caller's **channel**
+   (`POST /channels/{id}/play`), never on the holding bridge, and
+   `OriginateWithID` maps HTTP 409 to `ErrOfferExists`, which `Offer`
+   treats as "already offered".
 
 **Spike fallbacks.**
 
@@ -175,6 +179,13 @@ because `telephony-call-control` items 1–2 are not built:
 |---|---|
 | SPIKE-Q2: the announcement gap is over 300 ms, or DTMF is not seen during MOH | Announcements still ship. The gap is recorded as a known limitation in `docs/uat/queues.md`. DTMF is not used in this change |
 | SPIKE-Q3: a reused channel id does not return 409 | Before an offer is retried after a restart, `Offer` first checks for live channels with the offer's id prefix (`LiveCalls`) |
+
+**Spike outcomes (details under "Spike results").** SPIKE-Q2 passed: the
+gap is well under 300 ms and DTMF is seen in every state, so no fallback
+row applies, but two rules are fixed (play on the channel, not the
+bridge; stop bridge MOH before playing). SPIKE-Q3 passed: a reused id
+returns 409, so the `LiveCalls` pre-check fallback is not needed. What
+changed in this design: item 5 above (the `Announce` and `OriginateWithID` rules).
 
 ## D5. Join, dispatch, outcome: LLD-03 §3.3.1 with three narrowings
 
@@ -325,3 +336,129 @@ state change is not audited (D-65). Its history is in `queue_events`.
 - **No presence hub.** `LiveCalls.List` is in memory. One instance owns
   each call today, so a multi-instance deployment would see only its own
   calls. This is recorded as a limitation until `pbx-presence`.
+
+## Spike results
+
+Run 2026-12-26 on the rig (Asterisk 22.11.0, ARI `localhost:8088`), with
+a throwaway Stasis app `spikeq`, throwaway scripts outside the repo, and
+no use of the owner's phones or real extensions. A temporary dialplan
+context `spikeq-ctx` (`s,1,Stasis(spikeq,peer)`) was added at runtime
+for the Local channels and removed afterwards. Every channel and bridge
+created was deleted. Asterisk was not restarted.
+
+### SPIKE-Q2: stop MOH, two prompts, restart MOH
+
+Two harnesses, because neither one alone shows both the audio and DTMF.
+
+**Run 1, audio timing.** An `externalMedia` channel
+(`POST /channels/externalMedia?app=spikeq&external_host=172.18.0.1:<port>&format=ulaw&channelId=spike-q2-ch`,
+200) whose RTP was received on a UDP socket and timed per packet. Holding
+bridge `POST /bridges/spike-q2-br?type=holding` (200), then
+`POST /bridges/spike-q2-br/addChannel?channel=spike-q2-ch&role=participant` (204).
+
+| Step | Request | Response |
+|---|---|---|
+| MOH on | `POST /bridges/spike-q2-br/moh?mohClass=default` | 204. Audio RTP flowed from the first packets, no gap over 40 ms |
+| MOH off | `DELETE /bridges/spike-q2-br/moh` | 204 |
+| Prompt 1 | `POST /channels/spike-q2-ch/play/spk-p1?media=sound:hello-world` | 201 `state: queued`, then `PlaybackStarted`, then `PlaybackFinished state:done` 1.42 s later |
+| Prompt 2, sent on `PlaybackFinished` | `POST /channels/spike-q2-ch/play/spk-p2?media=sound:vm-goodbye` | 201, `PlaybackStarted` 3 ms after the POST, `PlaybackFinished state:done` after 0.88 s |
+| MOH on again | `POST /bridges/spike-q2-br/moh?mohClass=default` | 204, audio RTP resumed within 3 packets |
+
+Timeline of the RTP stream by 20 ms packet, from the DELETE of MOH to the
+end of prompt 2 (times in ms from script start; "silence" is mean
+absolute sample under 30):
+`AUDIO[5020-5100, 5] silence[5113-5152, 3] AUDIO[5172-6452, 65]
+silence[6472-6576, 6] AUDIO[6596-7356, 39] silence[7376-7442, 3]
+AUDIO[7461-7602, 8]`.
+
+- MOH stop to first prompt audio: about 60 ms (3 silent packets). The
+  prompt's own leading silence is included.
+- Prompt 1 to prompt 2: about 120 ms (6 packets), of which part is the
+  recordings' own trailing and leading silence. The ARI round trip was
+  3 ms.
+- Prompt 2 to MOH: about 60 ms, MOH restarted at once.
+- The RTP stream never stopped: no inter-packet gap over 40 ms in any
+  step except when channel MOH was stopped and started in the K step
+  (one 528 ms gap, see below). The target of under 300 ms is met by a
+  wide margin.
+
+Events seen for the channel: `ChannelEnteredBridge`, `PlaybackStarted`,
+`PlaybackFinished`; nothing for MOH start or stop (no `ChannelMohStart`
+type exists in this ARI). No clicks were measurable at RTP level; this
+was not judged by ear.
+
+Variants, same run:
+
+- `POST /bridges/spike-q2-br/play/spk-p3?media=sound:hello-world` on the
+  holding bridge: 201, then `PlaybackStarted` and, in the same
+  millisecond, `PlaybackFinished state:failed`. Bridge play does not work
+  on a holding bridge. Use channel play.
+- `POST /channels/spike-q2-ch/play/spk-p4` while bridge MOH was still on:
+  201 and `PlaybackFinished state:done`, so a channel play does work with
+  MOH running. Whether MOH is mixed under the prompt was not measured. The
+  design still stops MOH first.
+- Channel MOH (`POST /channels/{id}/moh`, 204, `DELETE .../moh`, 204)
+  worked after bridge MOH was removed, with one 528 ms RTP gap at the
+  switch. Bridge MOH is the one to use.
+
+**Run 2, DTMF.** An `externalMedia` channel does not negotiate
+telephone-event: RFC 2833 packets sent at payload types 101, 96, 97, 100,
+126 and 127 produced no `ChannelDtmfReceived`. This is a harness limit,
+not a result about queues. DTMF was therefore delivered as a frame on
+a Local channel pair: `POST /channels?endpoint=Local/s@spikeq-ctx&app=spikeq&channelId=spk-dt-a&otherChannelId=spk-dt-b`
+(200), the peer `spk-dt-b` answered (`POST /channels/spk-dt-b/answer`,
+204), `spk-dt-a` put in the holding bridge, and the digit sent with
+`POST /channels/spk-dt-b/dtmf?dtmf=<d>&duration=120` (204). Each digit
+arrived at `spk-dt-a` as `ChannelDtmfReceived` with `duration_ms: 120`:
+
+| State of `spk-dt-a` when the digit was sent | Event |
+|---|---|
+| Bridge MOH playing | digit 5 received |
+| Prompt 1 playing | digit 6 received |
+| Prompt 2 playing | digit 7 received |
+| Bridge MOH restarted | digit 8 received |
+
+DTMF delivery was therefore not blocked by MOH or by playback. What this
+did not prove is the RTP-to-DTMF decode on a real SIP leg; that is
+Asterisk's own path, and `pbx-queue-callback` (the first user of DTMF)
+should include it in its rig proof.
+
+### SPIKE-Q3: duplicate channel id on originate
+
+With the Stasis app registered (websocket connected):
+
+```
+POST /channels/spk-dup?endpoint=Local/s@spikeq-ctx&app=spikeq&otherChannelId=spk-dup-peer
+-> 200 {"id":"spk-dup","name":"Local/s@spikeq-ctx-0000000c;1","state":"Down",...}
+
+POST /channels/spk-dup?endpoint=Local/s@spikeq-ctx&app=spikeq&otherChannelId=spk-dup-peer2     (first still live, Ring)
+-> 409 Conflict {"message":"Channel with given unique ID already exists"}
+
+POST /channels/spk-dup-peer/answer -> 204        (both legs Up)
+POST /channels/spk-dup?endpoint=...&otherChannelId=spk-dup-peer3
+-> 409 Conflict {"message":"Channel with given unique ID already exists"}
+
+POST /channels?channelId=spk-dup&endpoint=...&app=spikeq        (query form)
+-> 409 Conflict {"message":"Channel with given unique ID already exists"}
+```
+
+`GET /channels` after the refusals listed only the first pair
+(`spk-dup`, `spk-dup-peer`); no duplicate or `peer2`/`peer3` channel was
+created. After `DELETE /channels/spk-dup` (204) the same id was accepted
+again (200). The `StasisStart` events were one pair per accepted
+originate.
+
+Caveat for the retest in the product: when the Stasis app has no
+websocket connected, the originate returns 200 each time but the channel
+is gone within a second, so a 409 only proves anything while the app is
+registered. `Offer` runs inside the registered app, so this holds.
+
+### What changed in this design
+
+1. D4 item 5: `Announce` plays on the caller's channel, never the holding
+   bridge, and stops bridge MOH first. `OriginateWithID` returns
+   `ErrOfferExists` on 409 and `Offer` treats it as already offered.
+2. D4 fallbacks: neither fallback row is taken. The `LiveCalls` pre-check
+   for SPIKE-Q3 is dropped from the design.
+3. DTMF is not used in this change, as before. The RTP decode on a real
+   SIP leg is left to `pbx-queue-callback`.

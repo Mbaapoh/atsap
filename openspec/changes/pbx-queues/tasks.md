@@ -46,8 +46,8 @@ after `calls-role-scoping`.
 > 0032-0035.
 
 - [x] 0.1 `coverage.md` and `acceptance.md` reviewed against the final delta specs. Every scenario is mapped to tiers and named tests, and gaps carry reasons (qa-engineer, product-owner).
-- [ ] 0.2 SPIKE-Q2, on the rig, throwaway code. A channel in a holding bridge with bridge MOH: stop MOH, play two prompts, restart MOH. Measure the gap (target < 300 ms) and confirm that DTMF arrives during MOH and during playback. Record the result and the fallback taken (design D4) in `design.md`. No product commit beyond the note.
-- [ ] 0.3 SPIKE-Q3, on the rig. Send `POST /channels/{channelId}` twice with the same id on Asterisk 22. Record whether the second call returns 409 and creates nothing, and the fallback taken (design D4).
+- [x] 0.2 SPIKE-Q2, on the rig, throwaway code. A channel in a holding bridge with bridge MOH: stop MOH, play two prompts, restart MOH. Measure the gap (target < 300 ms) and confirm that DTMF arrives during MOH and during playback. Record the result and the fallback taken (design D4) in `design.md`. No product commit beyond the note.
+- [x] 0.3 SPIKE-Q3, on the rig. Send `POST /channels/{channelId}` twice with the same id on Asterisk 22. Record whether the second call returns 409 and creates nothing, and the fallback taken (design D4).
 
 ## 1. Slice: agents log in and set their state (console only)
 
