@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -42,6 +43,10 @@ func ParseQueueEntryID(s string) (QueueEntryID, error) {
 // String returns the canonical UUID string form.
 func (id QueueEntryID) String() string { return uuid.UUID(id).String() }
 
+// LogValue logs the ID as its canonical string (slog's JSON handler
+// would print the array otherwise).
+func (id QueueEntryID) LogValue() slog.Value { return slog.StringValue(id.String()) }
+
 // IsZero reports whether id is the zero value.
 func (id QueueEntryID) IsZero() bool { return id == QueueEntryID{} }
 
@@ -62,6 +67,10 @@ func ParseOfferID(s string) (OfferID, error) {
 
 // String returns the canonical UUID string form.
 func (id OfferID) String() string { return uuid.UUID(id).String() }
+
+// LogValue logs the ID as its canonical string (slog's JSON handler
+// would print the array otherwise).
+func (id OfferID) LogValue() slog.Value { return slog.StringValue(id.String()) }
 
 // IsZero reports whether id is the zero value.
 func (id OfferID) IsZero() bool { return id == OfferID{} }

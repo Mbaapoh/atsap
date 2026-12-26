@@ -273,6 +273,9 @@ design; *accepted* = no fix planned.
 | ~~AC-08.2 anomaly detection and spend caps~~ | pbx-outbound-classes G1 | Closed: `pbx-fraud-guard` (D-85) adds rated caps, blocked prefixes and anomaly suspension |
 | The fraud anomaly rule is blunt: volume of international-form attempts outside 08:00–18:00 UTC, default 20 in 10 minutes | pbx-fraud-guard G1 | Accepted: a false positive needs an explicit resume; thresholds are per tenant |
 | Spend is rated from route cost and answered duration; calls longer than six hours are not observed | pbx-fraud-guard G2 | Accepted in Phase A; LLD-04 rating replaces it |
+| After an app restart, telephony `calls` rows stay open (LLD-01 "App restarted, engine alive" says close them `app_restart`); closing them needs a cross-tenant read nobody designed yet | pbx-queues 3.7 gate (startup sweep) | **Low** — *pilot*: the channels are hung up, only the history rows linger |
+| The main call bridge is created with an Asterisk id, not `atsa-m-<call>` (LLD-01 §5), so a restart leaves an empty bridge behind | pbx-queues 3.7 gate | **Low** — *hardening*: a call-control naming fix |
+| The startup sweep treats every channel in the `voip-app` Stasis app as ours, so `cmd/ari-playground` channels on the same app name are hung up too, and a second instance would end the other's calls | pbx-queues 3.7 gate review | Accepted: single instance (D-73); the playground is a dev tool |
 | ~~No TURN relay for browser media~~ | console-browser-phone G1 | Closed: `pbx-turn-media` configures STUN/TURN and dev coturn (D-84); the browser passes it to SIP.js |
 | TURN credentials are static in Phase A and readable by signed-in tenants | pbx-turn-media G1 | Accepted: required for browser allocation; rotate from the secret store |
 | The browser phone needs the SIP password per session; no user↔extension ownership | console-browser-phone G2 | Accepted: Phase B `pbx-extension-assignment` |

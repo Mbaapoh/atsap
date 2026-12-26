@@ -1029,3 +1029,44 @@ or leaks a resource; revisit if the slice-4 E tests or the UAT hear it.
   checks the panel against the API's snapshot and skips the waiting-caller
   assertions with the reason; the slice-5 gate (5.3) must hold a caller in
   the spec's tenant (or extend the spec) for that half to run.
+
+## Corrected during apply (task 3.7 gate): the startup sweep and ID logging
+
+The slice-3 E run (`TestQueues_AppRestartClosesEntriesLostNoAcdoChannelLeft`)
+found that after an app restart the offer leg rang to its 60 s timeout and
+the caller stayed in `atsa-q-…` until their own limit: LLD-01 §22 "App
+restarted, engine alive" (no FL-04 re-adoption) asks for a startup sweep
+and nothing did it. Recovery's `Cancel` no-ops for offers the new process
+never made, and its stray-leg check reads the (empty) in-memory live calls.
+
+- **The sweep is telephony's.** `application.SweepEngineAtStartup` over a
+  new port `ports.EngineSweepGateway` (ARI adapter
+  `acl.EngineSweepAdapter`: `GET /channels`, `GET /bridges`, hang up,
+  destroy; 404 counts as swept). `main` runs it synchronously **before**
+  the ARI event stream starts and before the queue dispatcher (so before
+  its recovery). Listing is retried 5 times 2 s apart inside a 30 s bound;
+  each failed step is logged and counted; it never fails startup. One info
+  log gives `channels_hung_up`, `bridges_destroyed`, `failures`,
+  `reason=app_restart`.
+- **What is the app's.** Channels prefixed `atsa-` (participant and snoop
+  legs) or `acdo-` (offer legs), **and any channel in the app's own Stasis
+  application** (the inbound caller, whose id is Asterisk's; read from the
+  channel's `dialplan.app_name=Stasis`, `app_data=<app>[,…]`); bridges
+  prefixed `atsa-`. LLD-10's `aitap-`/`aixm-`/`aitapbr-` are never touched;
+  nor is any other app's channel. Channels go before bridges.
+- **Rows.** With the calls gone, the queue dispatcher's recovery closes
+  every open entry `abandoned`/`lost` and releases its agents (unchanged).
+  Telephony's `calls` rows are **not** closed with `app_restart`: nothing
+  closes them on any loss today (`engine_lost` is not built either), and a
+  cross-tenant read of open calls needs a role and query no design names.
+  Left to FL-04 / LLD-01 §22's own change.
+- **Known gap.** The main bridge `M` is still created anonymously
+  (`CreateBridge`, Asterisk's id), not `atsa-m-<call>` as LLD-01 §5 names
+  it, so a restart leaves an empty `M` in the engine (its channels are
+  swept). Naming it is a separate call-control change.
+- **ID logging.** slog's JSON handler marshals a `[16]byte`-based ID as a
+  byte array (`"tenant_id":[189,85,…]`); it does not call `String`. Every
+  UUID-based ID type (shared `TenantID` … `FlowID`, telephony
+  `QueueEntryID`/`OfferID`, identity `UserID`/`SessionID`/
+  `IdentityProviderID`) now implements `slog.LogValuer`, so every existing
+  and future log site prints the canonical string.

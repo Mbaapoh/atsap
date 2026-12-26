@@ -59,6 +59,15 @@ const outboxPollInterval = 2 * time.Second
 // item 8: 5 s, installation scope; not yet configurable).
 const agentSweepInterval = 5 * time.Second
 
+// The startup sweep's bounds (LLD-01 §22): it lists the engine up to
+// startupSweepAttempts times, startupSweepBackoff apart, and gives up
+// after startupSweepTimeout in all, so startup is never held for long.
+const (
+	startupSweepAttempts = 5
+	startupSweepBackoff  = 2 * time.Second
+	startupSweepTimeout  = 30 * time.Second
+)
+
 func main() {
 	os.Exit(run())
 }
@@ -172,6 +181,17 @@ func run() int {
 			}
 		}
 	}()
+
+	// The startup sweep (LLD-01 §22 "App restarted, engine alive", no
+	// FL-04 re-adoption): before the app takes any ARI event, and before
+	// the queue dispatcher's recovery, hang up every channel the app owns
+	// and destroy every bridge it named. Bounded, so an unreachable engine
+	// never holds startup.
+	sweepCtx, cancelSweep := context.WithTimeout(ctx, startupSweepTimeout)
+	application.SweepEngineAtStartup(sweepCtx, acl.NewEngineSweepAdapter(ariClient), application.StartupSweepConfig{
+		AppName: cfg.ARIAppName, Attempts: startupSweepAttempts, Backoff: startupSweepBackoff,
+	}, logger)
+	cancelSweep()
 
 	go func() {
 		err := ariClient.StreamEvents(ctx, func(ev ari.Event) {
