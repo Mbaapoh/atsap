@@ -157,6 +157,27 @@ func TestIVRFlow_StepThreadsTheAttemptsCount(t *testing.T) {
 	}, cmds, "the last retry used, no input takes its fallback")
 }
 
+// ivr-caller-feedback 1.1, design D1: an invalid-key re-prompt reaches the
+// session as one Play carrying the announcement, so the session plays it
+// before the prompt in the same playback.
+func TestIVRFlow_InvalidKeyRepromptCarriesTheAnnouncement(t *testing.T) {
+	g := domain.FlowGraph{SchemaVersion: 2, Entry: "main", Nodes: map[domain.NodeID]domain.Node{
+		"main": {Kind: domain.NodeMenu, Menu: &domain.MenuNode{
+			Prompt: "sound:welcome", TimeoutSeconds: 4, Retries: 1, Options: map[string]domain.NodeID{"1": "op"}}},
+		"op": {Kind: domain.NodeGoto, Goto: &domain.GotoNode{
+			Destination: domain.FlowDestination{Kind: domain.FlowDestExtension, Ref: "e-op"}}},
+	}}
+	flow := ivrflow.NewIVRFlow(g, domain.FlowLookups{Calendar: domain.FlowCalendar{}}, nil)
+
+	_, attempts, cmds := flow.Step("main", 0, telephonyports.IVREvent{Kind: telephonyports.IVREventDigit, Digit: "9"}, ivrNow)
+	assert.Equal(t, 1, attempts)
+	assert.Equal(t, []telephonyports.IVRCommand{
+		{Kind: telephonyports.IVRCommandStopPlayback},
+		{Kind: telephonyports.IVRCommandPlay, Announce: domain.AnnounceInvalidOption, Prompt: "sound:welcome"},
+		{Kind: telephonyports.IVRCommandStartTimer, Timeout: 4 * time.Second},
+	}, cmds)
+}
+
 // Task 4.2, design D8: the adapter steps a direct-dial menu against the
 // tenant's numbers it was built with, hands the collected digits to
 // domain.Step and back out as a collect with its inter-digit timer, and

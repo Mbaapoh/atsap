@@ -92,7 +92,7 @@ func sessionCommand(c domain.Command) telephonyports.IVRCommand {
 	case domain.CommandAnswer:
 		return telephonyports.IVRCommand{Kind: telephonyports.IVRCommandAnswer}
 	case domain.CommandPlay:
-		return telephonyports.IVRCommand{Kind: telephonyports.IVRCommandPlay, Prompt: c.Prompt}
+		return telephonyports.IVRCommand{Kind: telephonyports.IVRCommandPlay, Announce: c.Announce, Prompt: c.Prompt}
 	case domain.CommandStartTimer:
 		return telephonyports.IVRCommand{Kind: telephonyports.IVRCommandStartTimer, Timeout: time.Duration(c.Seconds) * time.Second}
 	case domain.CommandStopPlayback:

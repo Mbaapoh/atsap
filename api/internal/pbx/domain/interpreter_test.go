@@ -361,6 +361,14 @@ func retryMenu(retries int, noInput, invalid domain.NodeID) domain.FlowGraph {
 // start and restart the menu's timer.
 var replay = []domain.Command{stopCmd, playCmd("press"), timerCmd(4)}
 
+// announced is the re-prompt after invalid input (ivr-caller-feedback D1):
+// the stock invalid-option announcement then the prompt, as one Play.
+var announced = []domain.Command{stopCmd, announcedPlayCmd("press"), timerCmd(4)}
+
+func announcedPlayCmd(prompt string) domain.Command {
+	return domain.Command{Kind: domain.CommandPlay, Announce: domain.AnnounceInvalidOption, Prompt: prompt}
+}
+
 // Spec scenario "The menu re-prompts before falling back".
 func TestStep_MenuTimeoutReplaysPromptWhileAttemptsRemain(t *testing.T) {
 	for _, retries := range []int{0, 1, 2, domain.MaxMenuRetries} {
@@ -424,11 +432,12 @@ func TestStep_MenuFallbacksAfterRetries(t *testing.T) {
 		ev               domain.Event
 		next             domain.NodeID
 		final            domain.Command
+		reprompt         []domain.Command
 	}{
-		{"no input with no-input set", "op", "bad", timeoutEv, "op", routeExt("e-op")},
-		{"no input with no-input unset", "", "bad", timeoutEv, "main", hangupCmd(domain.ReasonIVRNoInput)},
-		{"invalid with invalid set", "op", "bad", digit("9"), "bad", routeExt("e-bad")},
-		{"invalid with invalid unset", "op", "", digit("9"), "main", hangupCmd(domain.ReasonIVRInvalidInput)},
+		{"no input with no-input set", "op", "bad", timeoutEv, "op", routeExt("e-op"), replay},
+		{"no input with no-input unset", "", "bad", timeoutEv, "main", hangupCmd(domain.ReasonIVRNoInput), replay},
+		{"invalid with invalid set", "op", "bad", digit("9"), "bad", routeExt("e-bad"), announced},
+		{"invalid with invalid unset", "op", "", digit("9"), "main", hangupCmd(domain.ReasonIVRInvalidInput), announced},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -439,7 +448,7 @@ func TestStep_MenuFallbacksAfterRetries(t *testing.T) {
 				var cmds []domain.Command
 				next, attempts, cmds = domain.Step(g, "main", attempts, tc.ev, stepNow, &fakeCalendar{})
 				require.Equal(t, domain.NodeID("main"), next, "event %d re-prompts", i+1)
-				require.Equal(t, replay, cmds, "event %d re-prompts", i+1)
+				require.Equal(t, tc.reprompt, cmds, "event %d re-prompts", i+1)
 			}
 			next, after, cmds := domain.Step(g, "main", attempts, tc.ev, stepNow, &fakeCalendar{})
 			assert.Equal(t, tc.next, next)
@@ -468,7 +477,7 @@ func TestStep_MenuNoInputAndInvalidShareOneAttemptCount(t *testing.T) {
 	require.Equal(t, replay, cmds)
 	_, attempts, cmds = domain.Step(g, "main", attempts, digit("9"), stepNow, &fakeCalendar{})
 	require.Equal(t, 2, attempts, "an invalid key uses the same count as a timeout")
-	require.Equal(t, replay, cmds)
+	require.Equal(t, announced, cmds)
 
 	t.Run("a timeout exhausts it", func(t *testing.T) {
 		next, after, cmds := domain.Step(g, "main", attempts, timeoutEv, stepNow, &fakeCalendar{})
@@ -524,4 +533,93 @@ func TestStep_MenuAttemptsResetOnEnteringAnotherMenu(t *testing.T) {
 		assert.Equal(t, 0, attempts, "a flow hop never carries the last menu's count")
 		assert.Equal(t, []domain.Command{answerCmd, playCmd("press"), timerCmd(5)}, cmds)
 	})
+}
+
+// ivr-caller-feedback D2: the invalid-option announcement plays before a
+// re-prompt that follows invalid input only. Spec scenario "A wrong key is
+// announced before the re-prompt", including a dialled number no extension
+// has (a RouteFailed at a direct-dial menu).
+func TestStepMenu_InvalidKeyRepromptAnnounces(t *testing.T) {
+	t.Run("a key with no option", func(t *testing.T) {
+		next, attempts, cmds := domain.Step(retryMenu(2, "op", "bad"), "main", 0, digit("9"), stepNow, &fakeCalendar{})
+		assert.Equal(t, domain.NodeID("main"), next)
+		assert.Equal(t, 1, attempts)
+		assert.Equal(t, announced, cmds)
+	})
+	t.Run("a dialled number no extension has", func(t *testing.T) {
+		g := retryMenu(2, "op", "bad")
+		g.Nodes["main"].Menu.DirectDial = true
+		next, attempts, cmds := domain.Step(g, "main", 1, domain.Event{Kind: domain.EventRouteFailed}, stepNow, &fakeCalendar{})
+		assert.Equal(t, domain.NodeID("main"), next)
+		assert.Equal(t, 2, attempts)
+		assert.Equal(t, announced, cmds)
+	})
+	t.Run("the announcement is the stock invalid-option sound", func(t *testing.T) {
+		assert.Equal(t, "sound:pm-invalid-option", domain.AnnounceInvalidOption)
+	})
+}
+
+// Spec scenario "A timeout re-prompts without the announcement".
+func TestStepMenu_TimeoutRepromptIsSilent(t *testing.T) {
+	next, attempts, cmds := domain.Step(retryMenu(2, "op", "bad"), "main", 0, timeoutEv, stepNow, &fakeCalendar{})
+	assert.Equal(t, domain.NodeID("main"), next)
+	assert.Equal(t, 1, attempts)
+	assert.Equal(t, replay, cmds)
+	for _, c := range cmds {
+		assert.Empty(t, c.Announce, "no announcement on a timeout re-prompt")
+	}
+}
+
+// Spec scenario "The last miss falls back without the announcement", and a
+// matched key never announces.
+func TestStepMenu_LastMissNoAnnouncement(t *testing.T) {
+	cases := []struct {
+		name    string
+		invalid domain.NodeID
+		ev      domain.Event
+		want    []domain.Command
+	}{
+		{"invalid key to the invalid branch", "bad", digit("9"), []domain.Command{stopCmd, routeExt("e-bad")}},
+		{"invalid key with no branch", "", digit("9"), []domain.Command{stopCmd, hangupCmd(domain.ReasonIVRInvalidInput)}},
+		{"unknown dialled number", "bad", domain.Event{Kind: domain.EventRouteFailed}, []domain.Command{stopCmd, routeExt("e-bad")}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := retryMenu(2, "op", tc.invalid)
+			_, attempts, cmds := domain.Step(g, "main", 2, tc.ev, stepNow, &fakeCalendar{})
+			assert.Equal(t, 0, attempts)
+			assert.Equal(t, tc.want, cmds)
+		})
+	}
+	t.Run("a matched key after a re-prompt", func(t *testing.T) {
+		next, _, cmds := domain.Step(retryMenu(2, "op", "bad"), "main", 1, digit("1"), stepNow, &fakeCalendar{})
+		assert.Equal(t, domain.NodeID("sales"), next)
+		assert.Equal(t, []domain.Command{stopCmd, routeExt("e-sales")}, cmds)
+	})
+	t.Run("a matched key into another menu plays its prompt only", func(t *testing.T) {
+		main := menu(map[string]domain.NodeID{"2": "sub"})
+		main.Menu.Retries = 2
+		sub := menu(map[string]domain.NodeID{"1": "ext"})
+		sub.Menu.Prompt, sub.Menu.TimeoutSeconds = "sub", 7
+		g := graph("main", nodes{"main": main, "sub": sub, "ext": gotoExt("e1")})
+		_, _, cmds := domain.Step(g, "main", 1, digit("2"), stepNow, &fakeCalendar{})
+		assert.Equal(t, []domain.Command{stopCmd, playCmd("sub"), timerCmd(7)}, cmds)
+	})
+}
+
+// Spec scenario "A converted v1 menu is unchanged": Retries 0 never
+// re-prompts, so it never announces.
+func TestStepMenu_RetriesZeroNoAnnouncement(t *testing.T) {
+	for _, invalid := range []domain.NodeID{"bad", ""} {
+		t.Run(fmt.Sprintf("invalid %q", invalid), func(t *testing.T) {
+			next, attempts, cmds := domain.Step(retryMenu(0, "op", invalid), "main", 0, digit("9"), stepNow, &fakeCalendar{})
+			assert.Equal(t, 0, attempts)
+			want := []domain.Command{stopCmd, routeExt("e-bad")}
+			if invalid == "" {
+				assert.Equal(t, domain.NodeID("main"), next)
+				want = []domain.Command{stopCmd, hangupCmd(domain.ReasonIVRInvalidInput)}
+			}
+			assert.Equal(t, want, cmds)
+		})
+	}
 }

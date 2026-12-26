@@ -118,10 +118,12 @@ const (
 	CommandCollect
 )
 
-// Command is one instruction to the session. Only the field matching Kind
-// is set.
+// Command is one instruction to the session. Only the fields matching Kind
+// are set. A Play may carry Announce, media the session plays before Prompt
+// in the same playback (ivr-caller-feedback D1).
 type Command struct {
 	Kind        CommandKind
+	Announce    string
 	Prompt      string
 	Seconds     int
 	Destination FlowDestination
@@ -140,6 +142,11 @@ const (
 	// placement path refused at dial time (design D9).
 	ReasonIVRExternalRefused = "ivr_external_refused"
 )
+
+// AnnounceInvalidOption is the stock Asterisk core sound a menu plays
+// before re-prompting after invalid input (ivr-caller-feedback D1, D2). It
+// is engine-side only, never flow data.
+const AnnounceInvalidOption = "sound:pm-invalid-option"
 
 // DefaultMenuTimeoutSeconds is the wait for a key when a menu sets none.
 const DefaultMenuTimeoutSeconds = 5
@@ -162,9 +169,10 @@ const FlowDestExtensionNumber FlowDestinationKind = "extension_number"
 // A menu plays its prompt and starts its timer together; the first key or
 // timeout stops the prompt and decides. An unmatched key or a timeout
 // replays the prompt and restarts the timer while attempts < Retries (one
-// count shared by both, D8); the event that exhausts the retries takes its
-// own branch (invalid or no-input), or ends the call with its stated
-// reason. Retries 0 is today's behaviour (D-90). The count is zero whenever
+// count shared by both, D8), the replay after invalid input preceded by
+// the invalid-option announcement (ivr-caller-feedback D2); the event
+// that exhausts the retries takes its own branch (invalid or no-input),
+// with no announcement, or ends the call with its stated reason. Retries 0 is today's behaviour (D-90). The count is zero whenever
 // the call enters or leaves a node. A branch that cannot be followed ends
 // the call with ivr_unroutable rather than leaving it silent.
 //
@@ -226,7 +234,12 @@ func stepMenu(rev FlowGraph, node NodeID, m MenuNode, attempts int, ev Event, no
 	}
 	cmds := []Command{{Kind: CommandStopPlayback}}
 	if !matched && attempts < m.Retries {
-		return node, attempts + 1, append(cmds, menuPrompt(m)...)
+		prompt := menuPrompt(m)
+		if reason == ReasonIVRInvalidInput {
+			// A wrong choice is announced before the prompt (D2); silence is not.
+			prompt[0].Announce = AnnounceInvalidOption
+		}
+		return node, attempts + 1, append(cmds, prompt...)
 	}
 	if target == "" {
 		return node, 0, append(cmds, hangup(reason))

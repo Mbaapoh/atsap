@@ -173,14 +173,14 @@ func TestStep_DirectDialCollectsExtensionNumber(t *testing.T) {
 		node, attempts, cmds := domain.Step(g, "main", 0, digit("9"), stepNow, tenantNumbers("150", "201"))
 		assert.Equal(t, domain.NodeID("main"), node)
 		assert.Equal(t, 1, attempts)
-		assert.Equal(t, replay, cmds)
+		assert.Equal(t, announced, cmds)
 	})
 
 	t.Run("a collected number no extension starts with is invalid input at once", func(t *testing.T) {
 		node, attempts, cmds := domain.Step(g, "main", 0, digitAfter("2", "9"), stepNow, tenantNumbers("201"))
 		assert.Equal(t, domain.NodeID("main"), node)
 		assert.Equal(t, 1, attempts)
-		assert.Equal(t, replay, cmds)
+		assert.Equal(t, announced, cmds)
 	})
 }
 
@@ -192,7 +192,7 @@ func TestStep_DirectDialUnknownNumberIsInvalidInput(t *testing.T) {
 		node, attempts, cmds := domain.Step(ddGraph(true, 2, "bad"), "main", 1, routeFailed, stepNow, tenantNumbers("201"))
 		assert.Equal(t, domain.NodeID("main"), node)
 		assert.Equal(t, 2, attempts)
-		assert.Equal(t, replay, cmds)
+		assert.Equal(t, announced, cmds)
 	})
 	t.Run("then takes the invalid branch", func(t *testing.T) {
 		node, attempts, cmds := domain.Step(ddGraph(true, 2, "bad"), "main", 2, routeFailed, stepNow, tenantNumbers("201"))
@@ -230,7 +230,7 @@ func TestStep_DirectDialStarAndHashAreOptions(t *testing.T) {
 		node, attempts, cmds := domain.Step(g, "main", 0, digit("*"), stepNow, dir)
 		assert.Equal(t, domain.NodeID("main"), node)
 		assert.Equal(t, 1, attempts)
-		assert.Equal(t, replay, cmds)
+		assert.Equal(t, announced, cmds)
 	})
 }
 
@@ -247,7 +247,7 @@ func TestStep_DirectDialOffKeysAreOptionsOnly(t *testing.T) {
 	node, attempts, cmds := domain.Step(g, "main", 0, digit("2"), stepNow, dir)
 	assert.Equal(t, domain.NodeID("main"), node, "an extension's first digit is invalid input")
 	assert.Equal(t, 1, attempts)
-	assert.Equal(t, replay, cmds)
+	assert.Equal(t, announced, cmds)
 
 	assert.Zero(t, dir.asked, "the directory is never asked when direct dial is off")
 }
