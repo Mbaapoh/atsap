@@ -356,10 +356,10 @@ func run() int {
 	// login ("not in any queue"), the acd_wake payload and the sweeper's
 	// logout of an agent left in no queue.
 	// The queue event log's monthly partitions, two months ahead (design
-	// D7). Idempotent and serialized across instances; a failure is logged
-	// and the app goes on, since events then land in the DEFAULT
-	// partition. The daily re-run is the sweeper's (tasks 3.4/3.5).
-	_ = pbxapp.EnsureQueueEventPartitions(ctx, appPool, pbxpostgres.NewQueueEventStore(), time.Now().UTC(), logger)
+	// D7): at start-up and then daily. Idempotent and serialized across
+	// instances; a failure is logged and the app goes on, since events
+	// then land in the DEFAULT partition.
+	go pbxapp.KeepQueueEventPartitions(ctx, appPool, pbxpostgres.NewQueueEventStore(), pbxapp.QueueEventPartitionsEvery, nil, logger)
 	agentSvc := pbxapp.NewAgentService(appPool, pbxapp.AgentDeps{
 		Agents:        pbxpostgres.NewAgentStore(),
 		Extensions:    pbxpostgres.NewStore(),
@@ -387,6 +387,29 @@ func run() int {
 	})
 	queueOutcomes.SetMedia(callService)
 	callService.SetQueueOutcome(queueOutcomes)
+	// The queue dispatcher (design D5): this instance tries every enabled
+	// queue's lock every 5 s, plans on acd_wake and a 1 s tick, and rings
+	// agents through telephony's QueueMedia after each offer commits. The
+	// in-use test reads telephony's live calls. On shutdown it stops and
+	// releases its locks before the process exits.
+	dispatchSessions := pbxpostgres.NewDispatchSessions(appPool)
+	stopDispatcher := startQueueDispatcher(ctx, pbxapp.DispatcherDeps{
+		Locks:         dispatchSessions,
+		Candidates:    dispatchSessions,
+		Wakes:         dispatchSessions,
+		Queues:        pbxpostgres.NewQueueStore(),
+		Entries:       pbxpostgres.NewQueueEntryStore(),
+		Events:        pbxpostgres.NewQueueEventStore(),
+		Outbox:        pbxpostgres.NewOutboxStore(),
+		Agents:        pbxpostgres.NewAgentStore(),
+		Dispatch:      pbxpostgres.NewDispatchStore(),
+		Registrations: projector,
+		Addresser:     pbxasterisk.Addresser{},
+		LiveCalls:     callService,
+		Media:         callService,
+		Outcomes:      queueOutcomes,
+		Logger:        logger,
+	})
 	logger.Info("agent sweeper started", "interval", agentSweepInterval.String())
 	go pbxapp.NewAgentSweeper(agentSvc, pbxpostgres.NewAgentSweepStore(appPool), logger).Run(ctx, agentSweepInterval)
 	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc).WithQueues(pbxSvc),
@@ -424,8 +447,27 @@ func run() int {
 	<-ctx.Done()
 	logger.Info("shutting down")
 	_ = server.Shutdown(context.Background(), httpSrv, 10*time.Second)
+	stopDispatcher(10 * time.Second)
 	_ = amiClient.Close()
 	return 0
+}
+
+// startQueueDispatcher runs the queue dispatcher until ctx ends. The
+// returned wait blocks until it has stopped and released its locks, or
+// until timeout (the locks then go with the process's connections).
+func startQueueDispatcher(ctx context.Context, deps pbxapp.DispatcherDeps) (wait func(timeout time.Duration)) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		pbxapp.NewDispatcher(deps).Run(ctx)
+	}()
+	return func(timeout time.Duration) {
+		select {
+		case <-done:
+		case <-time.After(timeout):
+			deps.Logger.Warn("queue dispatcher did not stop in time; its locks go with the connections")
+		}
+	}
 }
 
 // runSubcommand runs an operator subcommand named by the first argument,

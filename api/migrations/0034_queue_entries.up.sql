@@ -117,3 +117,31 @@ END
 $$;
 
 REVOKE ALL ON FUNCTION queue_entry_tenant(UUID, UUID) FROM PUBLIC;
+
+-- pbx-queues task 3.5: the dispatcher manager tries every enabled queue's
+-- lock every 5 s on every instance (design D5), so it lists the enabled
+-- queues of every tenant through one flag-gated read (D-101, the 0016
+-- pattern): a SELECT-only policy on queues that applies only while
+-- app.queue_dispatch is 'on', set by this function alone for its one query
+-- and cleared before it returns. It returns tenant and queue ids and
+-- nothing else; each dispatcher then works under its tenant's RLS. Added
+-- before 0034 was first deployed, as queue_entry_tenant was.
+CREATE POLICY queue_dispatch_list ON queues
+    FOR SELECT USING (current_setting('app.queue_dispatch', true) = 'on');
+
+CREATE FUNCTION queue_dispatch_candidates()
+RETURNS TABLE (tenant_id UUID, queue_id UUID)
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    PERFORM set_config('app.queue_dispatch', 'on', true);
+    RETURN QUERY
+        SELECT q.tenant_id, q.id FROM queues q
+         WHERE q.enabled
+         ORDER BY q.tenant_id, q.id;
+    PERFORM set_config('app.queue_dispatch', '', true);
+END
+$$;
+
+REVOKE ALL ON FUNCTION queue_dispatch_candidates() FROM PUBLIC;

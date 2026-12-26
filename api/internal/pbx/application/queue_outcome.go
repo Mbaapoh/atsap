@@ -455,11 +455,15 @@ func (o *QueueOutcomes) cancelAgent(ctx context.Context, tx pgx.Tx, tenant share
 // appendEntryEvents appends the queue_events rows of an entry transition,
 // naming the queue, entry and call (design D7).
 func (o *QueueOutcomes) appendEntryEvents(ctx context.Context, tx pgx.Tx, tenant shareddomain.TenantID, e ports.QueueEntry, who shareddomain.PrincipalID, effects []domain.EntryEffect, data ports.QueueEventData) error {
+	return appendEntryEvents(ctx, o.d.Events, tx, tenant, e, who, effects, data)
+}
+
+func appendEntryEvents(ctx context.Context, events ports.QueueEventStore, tx pgx.Tx, tenant shareddomain.TenantID, e ports.QueueEntry, who shareddomain.PrincipalID, effects []domain.EntryEffect, data ports.QueueEventData) error {
 	for _, eff := range effects {
 		if eff.Event == "" {
 			continue
 		}
-		if err := o.d.Events.AppendEvent(ctx, tx, tenant, ports.QueueEvent{
+		if err := events.AppendEvent(ctx, tx, tenant, ports.QueueEvent{
 			Kind: ports.QueueEventKind(eff.Event), QueueID: e.QueueID, EntryID: e.ID, CallID: e.CallID, PrincipalID: who, Data: data,
 		}); err != nil {
 			return err

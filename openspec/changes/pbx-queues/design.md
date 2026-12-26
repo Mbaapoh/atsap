@@ -338,6 +338,15 @@ state change is not audited (D-65). Its history is in `queue_events`.
 
 ## Risks
 
+- **Dispatcher connections against `max_connections` (task 3.5).** Each
+  held queue lock keeps one dedicated connection, outside the pool and
+  uncapped; each instance also opens and closes a connection every 5 s
+  per queue whose lock it does not hold. With many queues and several
+  instances this grows as queues x instances. Acceptable at the current
+  scale (200 queues per tenant at most, one or two instances); revisit
+  with a shared lock connection or a per-instance cap before multi-tenant
+  scale-out.
+
 - **Size.** This change has 30 tasks. The slices are vertical, and each
   gate leaves a releasable product.
 - **The dispatcher lock across a connection pool.** The advisory lock
@@ -676,3 +685,53 @@ retry rule needs the last agent an entry was offered to, so
   service and sets it on telephony (`SetQueueOutcome`), and sets
   telephony's service as its `QueueMedia` (`CallerLeft` confirms the
   cancel after commit). Neither context imports the other.
+
+## As built (task 3.5): the dispatcher
+
+- **Ports.** `DispatchLocker` (`TryLockQueue` → a `DispatchSession`:
+  `InTenant`, `Ping`, `Close`), `AcdWakeListener` (`ListenAcdWake` →
+  `Next`), `QueueDispatchCandidates` and `DispatchStore` (member snapshots
+  in one query, the round-robin cursor). `pbx/postgres.DispatchSessions`
+  opens each lock and the `LISTEN` on its own `pgx.Conn` outside the pool,
+  with TCP keepalives idle 10 s, interval 5 s, count 3, set on the client
+  dialer and asked of the server (`tcp_keepalives_*` runtime parameters),
+  so a dead holder's lock goes in about 25 s.
+- **Which queues to try.** The manager needs every tenant's enabled
+  queues, so it reads them through `queue_dispatch_candidates()`: the
+  D-101 flag-gated read (policy `queue_dispatch_list` on `queues`, flag
+  `app.queue_dispatch`, pinned `search_path`, PUBLIC revoked, ids only).
+  **Added to migration 0034 before its first deploy**, as
+  `queue_entry_tenant` was in task 3.4 (it reads `queues`, but 0033 is
+  deployed and frozen). A queue that is disabled or deleted is released on
+  the next 5 s round.
+- **Lock order.** An offer's transaction locks the entry first
+  (`LockEntry`, still `waiting`), then reserves agents, then claims the
+  entry, as the 3.4 outcomes do, so a dispatcher and an outcome cannot
+  deadlock. A failed transaction rolls the reservations back with it.
+- **One transaction per offer.** The plan is read in one transaction
+  (queue, open entries, members, cursor); each planned offer is then its
+  own transaction, committed before `QueueMedia.Offer`. `LiveCalls.List`
+  and the registration read run once per plan, and only when a caller is
+  waiting, so an idle queue's 1 s tick is one read transaction (which also
+  notices a lost connection).
+- **`Offer` failures.** `ErrOfferExists` counts as rung. `ErrCallGone`
+  abandons the entry through the 3.4 `abandon` (ABANDON, outbox, agents
+  released without a miss). Any other error (telephony returns
+  `ErrEngineUnavailable` when no device could be rung) returns the entry
+  to `waiting` with `RINGNOANSWER` cause `offer_failed` and releases the
+  agents without a miss; the `retry_seconds` rule spaces the next try.
+  `Offer` runs with a 10 s bound even while the dispatcher stops, since
+  the offer is already committed.
+- **Round robin.** `rr_last_position` takes the position of the agent
+  actually reserved (the next candidate after a lost race), written in the
+  offer's transaction; it does not bump the queue's `version`, so an
+  editor's etag stays valid.
+- **The partition re-run** is `KeepQueueEventPartitions` in
+  `cmd/atsap-api` (at start, then every 24 h), not the agent sweeper, which
+  runs every 5 s. Start-up's run moved into it, so it no longer blocks
+  start-up; events land in `DEFAULT` until it has run.
+- **Shutdown.** `Run` stops every queue goroutine and unlocks before
+  returning; `cmd/atsap-api` waits up to 10 s for it after the HTTP server.
+- **Not built here:** recovery on acquire (task 3.6), announcements, max
+  wait and leave-empty timers (task 4.3), the `pbx_acd_db_unavailable`
+  metric and alarm (LLD-03 §3.3.1 item 9 row 7: no metrics stack yet).

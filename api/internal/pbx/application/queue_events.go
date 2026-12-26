@@ -29,3 +29,25 @@ func EnsureQueueEventPartitions(ctx context.Context, pool *corepostgres.Pool, ev
 	logger.Info("pbx: queue event partitions ensured", "from", at.UTC().Format("2006-01"), "months_ahead", ports.QueueEventMonthsAhead)
 	return nil
 }
+
+// QueueEventPartitionsEvery is how often a running instance ensures the
+// queue_events partitions again (design D7: daily).
+const QueueEventPartitionsEvery = 24 * time.Hour
+
+// KeepQueueEventPartitions ensures the partitions at once and then every
+// interval from now's month until ctx ends (design D7, the daily re-run).
+// Each run is EnsureQueueEventPartitions: serialized across instances,
+// logged, and never fatal. now defaults to the UTC clock.
+func KeepQueueEventPartitions(ctx context.Context, pool *corepostgres.Pool, events ports.QueueEventStore, every time.Duration, now func() time.Time, logger *slog.Logger) {
+	if now == nil {
+		now = func() time.Time { return time.Now().UTC() }
+	}
+	for {
+		_ = EnsureQueueEventPartitions(ctx, pool, events, now(), logger)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -69,4 +70,35 @@ func TestEnsureQueueEventPartitions_AtStartIdempotentAndConcurrentSafe(t *testin
 	require.NoError(t, application.EnsureQueueEventPartitions(context.Background(), h.pool, events, at, logger),
 		"a re-run is a no-op")
 	assert.Equal(t, parts, h.queueEventPartitions(t))
+}
+
+// Design D7 (daily re-run, task 3.5): the keeper ensures the partitions
+// at start and again every interval from the clock's month, so a
+// long-running instance keeps two months ahead.
+func TestKeepQueueEventPartitions_RerunsEveryInterval(t *testing.T) {
+	h := newHarness(t)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	var mu sync.Mutex
+	now := time.Date(2033, time.March, 9, 8, 0, 0, 0, time.UTC)
+	clock := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		application.KeepQueueEventPartitions(ctx, h.pool, pbxpg.NewQueueEventStore(), 50*time.Millisecond, clock, logger)
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+
+	require.Eventually(t, func() bool {
+		return slices.Contains(h.queueEventPartitions(t), "queue_events_203305")
+	}, 5*time.Second, 20*time.Millisecond, "ensured at start")
+	mu.Lock()
+	now = time.Date(2033, time.May, 2, 8, 0, 0, 0, time.UTC)
+	mu.Unlock()
+	require.Eventually(t, func() bool { return slices.Contains(h.queueEventPartitions(t), "queue_events_203307") },
+		5*time.Second, 20*time.Millisecond, "ensured again on the next run")
 }
