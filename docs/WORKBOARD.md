@@ -8,6 +8,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
 | `pbx-queues` | Claude Code | `change/pbx-queues` | 0032 (agents), 0033 (queues), 0034 (queue entries), 0035 (queue events) | `api/proto/atsapbx/v1/pbx.proto` (agent, queue and queue-status RPCs) | In progress (6/37); branch pushed |
+| `agent-collaboration-enforcement` | Antigravity | `fix/agent-collaboration-enforcement` | none | none (agent prompts, skills, collab check script) | In progress |
 
 ## Task locks
 
@@ -19,6 +20,7 @@ This file is the only one any agent may push straight to `develop`.
 |---|---|---|---|---|
 | `pbx-queues` 1.3–1.5 (agent service, sweeper, API) | Claude Code | `change/pbx-queues` | 2026-12-26T06:45Z | in progress |
 | `pbx-queues` 1.6 (console Agent page) | Claude Code | `change/pbx-queues` | 2026-12-26T06:45Z | in progress |
+| `agent-collaboration-enforcement` (enforce branch/lock/PR rules across agent configs + check script) | Antigravity | `fix/agent-collaboration-enforcement` | 2026-12-26T06:26Z | in progress |
 
 ## Next free numbers
 
