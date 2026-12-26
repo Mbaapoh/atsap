@@ -123,8 +123,22 @@ media over ARI) should be scheduled before R1.0. Ask the owner when.
 
 ## 2. What was done this week
 
-### 2026-12-26 — a taken number is named (`flow-number-refusal`, F-A create half)
+### 2026-12-26 — a call stays visible and a vanished page releases the far end (`softphone-call-presence`, F-B)
 
+- **Done** (all tasks; archived 2026-12-26):
+  an in-call region on every console route but /phone (who, ticking time,
+  Return to call, Hang up/Cancel); `pagehide` ends the call (BYE/CANCEL);
+  migration 0030 adds `rtp_timeout`/`rtp_timeout_hold` to `ps_endpoints`
+  and the projector sets 30/300 on WEBRTC rows (SIP rows null), in the
+  drift check. After deploy, `pbx reconcile --fix` repaired 33 existing rows.
+- **Proof:** rig R specs (`browser-phone.rig.spec.ts`): region on another
+  page and Hang up there ends it; reload and page close release the far end
+  in under 3 s; a crashed renderer (no BYE) is hung up by Asterisk 30.3 s
+  later (`@slow`). Lint 0, Go U, full I, full Go e2e, console C (697), B
+  (69), R (47), UAT (3), SCA, secrets, audit green.
+- **Coverage fix:** the gate was first 0.04% under the Go unit floor; the
+  drift comparison moved into a pure, unit-tested `endpointDrift`, giving
+  82.8% of 6294 statements (floor ratcheted to 82.7).
 - **Done** (3/3, archive pending): `CreateFlow` and `CreateInboundNumber`
   refuse a number the tenant already uses with `ALREADY_EXISTS` and a
   `NumberTaken` detail (`number`, `used_by_kind`); Add flow and Add inbound

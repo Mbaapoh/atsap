@@ -205,3 +205,111 @@ test("browser phone: switching tenant disconnects, and the engine holds no conta
   await expect(page.getByText("No WEBRTC extension yet")).toBeVisible();
   await expect(page.getByLabel("WEBRTC extension").locator("option", { hasText: a.number })).toHaveCount(0);
 });
+
+// softphone-call-presence (F-B): a call is visible and endable from every
+// page, and a vanished page does not leave the far end up.
+
+interface Pair {
+  a: WebRTC;
+  b: WebRTC;
+  pageA: Page;
+  pageB: Page;
+  closeB: () => Promise<void>;
+  closeA: () => Promise<void>;
+}
+
+// callPair registers two WEBRTC extensions in two contexts (A first, B on
+// its own), A calls B, B answers and both show the call.
+async function callPair(browser: import("@playwright/test").Browser, request: APIRequestContext, prefix: string): Promise<Pair> {
+  user = seedUser(["Acme"]);
+  const tenantId = user.tenants[0]!.id;
+  const token = await apiToken(request, user.email);
+  const stamp = String(Date.now()).slice(-4);
+  const a = await createWebRTC(request, token, tenantId, `${prefix}1${stamp}`, "Browser A");
+  const b = await createWebRTC(request, token, tenantId, `${prefix}2${stamp}`, "Browser B");
+  teardown = async () => {
+    await deleteExtensions(request, user!.email, tenantId, [a.id, b.id]);
+  };
+  const opts = { permissions: ["microphone" as const] };
+  const contextA = await browser.newContext(opts);
+  const contextB = await browser.newContext(opts);
+  const pageA = await contextA.newPage();
+  const pageB = await contextB.newPage();
+  await connect(pageA, user.email, a);
+  await connect(pageB, user.email, b);
+  await pageA.getByLabel("Number to call").fill(b.number);
+  await pageA.getByRole("button", { name: "Call", exact: true }).click();
+  await expect(pageB.getByText(`Incoming call from ${a.number} · Browser A`)).toBeVisible({ timeout: 15_000 });
+  await pageB.getByRole("button", { name: "Answer" }).click();
+  await expect(pageA.getByText(`In call with ${b.number} · Browser B`)).toBeVisible({ timeout: 15_000 });
+  await expect(pageB.getByText(`In call with ${a.number} · Browser A`)).toBeVisible({ timeout: 15_000 });
+  return { a, b, pageA, pageB, closeA: () => contextA.close().catch(() => undefined), closeB: () => contextB.close().catch(() => undefined) };
+}
+
+test("softphone-call-presence: a call stays visible on another page and Hang up there ends it", async ({ browser, request }) => {
+  test.setTimeout(90_000);
+  const p = await callPair(browser, request, "85");
+  try {
+    // Client-side navigation: a full page load would end the call.
+    await p.pageA.getByRole("link", { name: "Reports" }).first().click();
+    await expect(p.pageA).toHaveURL(/\/reports/);
+    const region = p.pageA.getByRole("region", { name: "Browser phone call" });
+    await expect(region).toBeVisible();
+    await expect(region).toContainText(p.b.number);
+    await expect(region.getByRole("link", { name: "Return to call" })).toBeVisible();
+    await expect(p.pageB.getByText(`In call with ${p.a.number} · Browser A`)).toBeVisible();
+
+    await region.getByRole("button", { name: "Hang up" }).click();
+    await expect(region).toHaveCount(0);
+    await expect(p.pageB.getByText("Call ended")).toBeVisible({ timeout: 10_000 });
+  } finally {
+    await p.closeA();
+    await p.closeB();
+  }
+});
+
+test("softphone-call-presence: reload mid-call releases the far end in 3 s", async ({ browser, request }) => {
+  test.setTimeout(90_000);
+  const p = await callPair(browser, request, "86");
+  try {
+    await p.pageA.reload();
+    await expect(p.pageB.getByText("Call ended")).toBeVisible({ timeout: 3_000 });
+  } finally {
+    await p.closeA();
+    await p.closeB();
+  }
+});
+
+test("softphone-call-presence: closing the page mid-call releases the far end promptly", async ({ browser, request }) => {
+  test.setTimeout(90_000);
+  const p = await callPair(browser, request, "87");
+  try {
+    await p.pageA.close({ runBeforeUnload: false });
+    await expect(p.pageB.getByText("Call ended")).toBeVisible({ timeout: 3_000 });
+  } finally {
+    await p.closeA();
+    await p.closeB();
+  }
+});
+
+// @slow: about 35 s. The browser leg dies with no BYE (the renderer
+// crashes, so no pagehide runs and the media stops); the engine's
+// rtp_timeout (30 s, projected by the engine) is the only thing that can
+// end the call. Run at change end with the whole rig tier.
+test("softphone-call-presence: a browser that dies without a BYE is hung up by the engine within the media timeout @slow", async ({ browser, request }) => {
+  test.slow();
+  test.setTimeout(120_000);
+  const p = await callPair(browser, request, "88");
+  try {
+    const started = Date.now();
+    await p.pageA.goto("chrome://crash").catch(() => undefined);
+    await expect(p.pageB.getByText("Call ended")).toBeVisible({ timeout: 45_000 });
+    const seconds = (Date.now() - started) / 1000;
+    console.log(`far end released ${seconds.toFixed(1)} s after the renderer crashed`);
+    // Not a BYE (that would be under 3 s): the engine timeout did it.
+    expect(seconds).toBeGreaterThan(5);
+  } finally {
+    await p.closeA();
+    await p.closeB();
+  }
+});
