@@ -7,8 +7,6 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `bump-klauspost-compress` (CVE-2026-116591) | Claude Code | `fix/bump-klauspost-compress` | none | none (api/go.mod, go.sum) | in progress |
-| `ci-github-actions-gitflow` (D-105) | Claude Code | `fix/ci-github-actions-gitflow` | none | none (docs: DECISIONS, COLLABORATION, TOOLSET, TESTING) | in progress |
 | `pbx-queues` | Claude Code | `change/pbx-queues` | 0032 (agents), 0033 (queues), 0034 (queue entries), 0035 (queue events) | `api/proto/atsapbx/v1/pbx.proto` (agent, queue and queue-status RPCs) | Slices 1 (#6) merged; PR #7 (slices 2-5) awaiting cross-agent review; all code built (32/37); gates 3.7/4.4 running on the rig (owner approved deploy, spare ports) |
 | `collab-ci-workflow` | Antigravity | `fix/collab-ci-workflow` | none | none (`.github/workflows/collab-checks.yml`) | PR #5 open — awaiting review |
 | `ivr-menu-shortcuts` | Antigravity | `change/ivr-menu-shortcuts` | none (JSONB flow graph) | `api/proto/atsapbx/v1/pbx.proto` (`FlowMenuNode.direct_dial_allow = 8`) | draft PR #9 open (proposal); ready for Slice 1 |
