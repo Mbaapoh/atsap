@@ -9,7 +9,6 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 |---|---|---|---|---|---|
 | `ci-github-actions-gitflow` (D-105) | Claude Code | `fix/ci-github-actions-gitflow` | none | none (docs: DECISIONS, COLLABORATION, TOOLSET, TESTING) | in progress |
 | `pbx-queues` | Claude Code | `change/pbx-queues` | 0032 (agents), 0033 (queues), 0034 (queue entries), 0035 (queue events) | `api/proto/atsapbx/v1/pbx.proto` (agent, queue and queue-status RPCs) | Slices 1 (#6) merged; PR #7 (slices 2-5) awaiting cross-agent review; all code built (32/37); gates 3.7/4.4 running on the rig (owner approved deploy, spare ports) |
-| `agent-collaboration-enforcement` | Antigravity | `fix/agent-collaboration-enforcement` | none | none (agent prompts, skills, collab check script) | PR #4 merged 2026-12-26 (2dfe6f2); claim can be removed |
 | `collab-ci-workflow` | Antigravity | `fix/collab-ci-workflow` | none | none (`.github/workflows/collab-checks.yml`) | PR #5 open — awaiting review |
 
 ## Task locks
@@ -20,6 +19,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
+| `collab-ci-workflow` D-105 | Antigravity | `fix/collab-ci-workflow` | 2026-12-26T20:20Z | in progress: extend workflow to full D-105 CI pipeline |
 | `pbx-queues` 3.7 (slice-3 gate) | Claude Code | `change/pbx-queues` | 2026-12-27T05:00Z | in progress: rig deploy + E (owner approved, spare ports) |
 | `pbx-queues` 4.4 (slice-4 gate) | Claude Code | `change/pbx-queues` | 2026-12-27T05:00Z | in progress: E on the rig |
 
