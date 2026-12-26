@@ -6,6 +6,7 @@ on:
       - develop
       - main
       - "change/**"
+      - "feature/**"
   push:
     branches:
       - develop
@@ -47,11 +48,35 @@ jobs:
           fi
 
           case "$HEAD_REF" in
-            change/*|fix/*)
-              echo "Branch name OK: $HEAD_REF"
+            change/*|feature/*)
+              case "$BASE_REF" in
+                develop|change/*|feature/*) echo "Gitflow OK: $HEAD_REF -> $BASE_REF" ;;
+                *)
+                  echo "FAIL: Gitflow requires '$HEAD_REF' to target 'develop' (or parent change/*/feature/*), not '$BASE_REF'." >&2
+                  exit 1
+                  ;;
+              esac
+              ;;
+            fix/*|bugfix/*)
+              case "$BASE_REF" in
+                develop) echo "Gitflow OK: $HEAD_REF -> $BASE_REF" ;;
+                *)
+                  echo "FAIL: Gitflow requires '$HEAD_REF' to target 'develop', not '$BASE_REF'." >&2
+                  exit 1
+                  ;;
+              esac
+              ;;
+            release/*|hotfix/*)
+              case "$BASE_REF" in
+                main|develop) echo "Gitflow OK: $HEAD_REF -> $BASE_REF" ;;
+                *)
+                  echo "FAIL: Gitflow requires '$HEAD_REF' to target 'main' (or 'develop' back-merge), not '$BASE_REF'." >&2
+                  exit 1
+                  ;;
+              esac
               ;;
             *)
-              echo "FAIL: PR head branch '$HEAD_REF' must match change/<name> or fix/<name> (docs/COLLABORATION.md §1)." >&2
+              echo "FAIL: PR head branch '$HEAD_REF' must follow Gitflow naming: change/*, feature/*, fix/*, bugfix/*, release/*, or hotfix/* (docs/COLLABORATION.md §1)." >&2
               exit 1
               ;;
           esac
@@ -63,7 +88,7 @@ jobs:
             claimed_branches="$(printf '%s\n' "$wb_text" \
               | awk '/^## Active claims/{in_sec=1;next}/^## /{in_sec=0}in_sec && /^\|/ && $0 !~ /^\| Change/ && $0 !~ /^\|---/{print}' \
               | awk -F'|' '{print $4}' \
-              | grep -oE '`(change|fix)/[^`]+`' \
+              | grep -oE '`(change|feature|fix|bugfix|release|hotfix)/[^`]+`' \
               | tr -d '`' || true)"
             local cb
             for cb in $claimed_branches; do
@@ -71,7 +96,7 @@ jobs:
                 return 0
               fi
               case "$cb" in
-                change/*)
+                change/*|feature/*)
                   case "$target" in
                     "${cb}-"*) return 0 ;;
                   esac
