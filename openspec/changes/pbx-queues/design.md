@@ -925,3 +925,33 @@ or leaks a resource; revisit if the slice-4 E tests or the UAT hear it.
   through `CallerLeft`.
 - **Test fixture.** The slice-3 outcome harness queue now uses `join_when
   = always`, since those scenarios join callers before any agent logs in.
+
+## Contract notes (5.0c)
+
+- **Shape.** `GetQueueLive{queue_ids}` → `GetQueueLiveResponse{snapshots}`,
+  one `QueueSnapshot` per queue ordered by name. Empty `queue_ids` reads
+  every queue of the tenant (at most 200, the queue cap); more than 200
+  ids is INVALID_ARGUMENT; a repeated id is answered once; any missing or
+  foreign id is NOT_FOUND "No such queue" for the whole call (no reveal).
+- **Snapshot.** `queue_id`, `name` (no second read for the panel),
+  `generated_at` (database clock; the console's "updated N s ago",
+  LLD's `as_of`), `waiting` and `longest_wait_ms` over callers holding
+  (`waiting` or `offered`, as 4.3's announced position counts them),
+  `agents_by_state` as a typed `QueueAgentCounts` (one field per
+  `AgentState`, not a map) counting every member enabled or not.
+- **Entries.** Only holding callers (`QueueEntryStatus` `WAITING`,
+  `OFFERED`); connected callers show as the agent's `BUSY`. Position
+  follows the dispatch order (priority DESC, then join time). `entry_id`
+  is the pbx row id, not an engine identifier. `caller_number` is the
+  caller ID as received, unmasked, as telephony's `ListCalls` shows `source_number`
+  (`pbx.queue.read` is a supervisor right); empty when withheld. Outbox
+  masking (LLD-03 §3.3, last 4 digits) is unchanged.
+- **Agents.** A dedicated `QueueSnapshotAgent` (not `Agent`: no version,
+  extension or counters): `principal_id` (1.2c review: force out without
+  `ListAgents`), `display_name`, `state`, `reason_code`/`reason_label`,
+  `state_since`, `pending_state`, and the membership's `enabled`, ordered
+  by member position. LLD's `alert`, call fields and `today` figures stay
+  with `pbx-supervision` / reporting, added additively if needed.
+- **No engine identifiers** is pinned by a W test walking every snapshot
+  field. Mock fixtures are built at `queueLiveGeneratedAt` (fixed), so a
+  console test pins its clock to show "updated N s ago".

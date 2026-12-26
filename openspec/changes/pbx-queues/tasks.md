@@ -90,7 +90,7 @@ after `calls-role-scoping`.
 
 ## 5. Slice: queue status
 
-- [ ] 5.0c **Contract (slice 5).** `GetQueueLive` proto and snapshot messages (no engine identifiers), regenerated Go, OpenAPI and TS, `docs/API.md` row, MSW handler — W
+- [x] 5.0c **Contract (slice 5).** `GetQueueLive` proto and snapshot messages (no engine identifiers), regenerated Go, OpenAPI and TS, `docs/API.md` row, MSW handler — W
 - [ ] 5.1 Domain and application: `BuildQueueSnapshot` and `GetQueueLive` (`pbx.queue.read`, no engine identifiers), plus proto, OpenAPI, TS and `docs/API.md` (design D8). Tiers: U, I, W.
 - [ ] 5.2 Console: the status panel on the Queues screen, polled every 5 s with "updated N s ago", not offered to agents. Tiers: C, B, R.
 - [ ] 5.3 **Slice-5 gate.** R: with a caller waiting on the rig, the panel shows one waiting and the agent states; full I; console C, B and R; race. Tier: E.

@@ -379,6 +379,22 @@ service PbxService {
   //
   // Errors: NOT_FOUND "No such member".
   rpc RemoveQueueMember(RemoveQueueMemberRequest) returns (RemoveQueueMemberResponse);
+
+  // ---- Queue status (pbx-queues design D8; LLD-03 §3.3.4 subset) ---------
+  //
+  // GetQueueLive returns a point-in-time snapshot of each queue asked for:
+  // the callers holding (waiting or ringing an agent) with their position
+  // and wait, the agent counts by state, and each member agent's state.
+  // The console polls it every 5 s while the Queues screen is open; there
+  // is no stream in this change (pbx-supervision adds StreamQueueLive).
+  // No snapshot carries an engine identifier (no channel, bridge or
+  // endpoint name). Needs pbx.queue.read (or pbx.queue.write).
+  //
+  // Errors: PERMISSION_DENIED without pbx.queue.read; NOT_FOUND "No such
+  // queue" when any id names a missing or another tenant's queue (no
+  // refusal reveals that it exists); INVALID_ARGUMENT for a malformed id
+  // or more than 200 ids.
+  rpc GetQueueLive(GetQueueLiveRequest) returns (GetQueueLiveResponse);
 }
 
 // DeviceType is how a device attaches to an extension.
@@ -1551,3 +1567,95 @@ message RemoveQueueMemberRequest {
 }
 
 message RemoveQueueMemberResponse {}
+
+message GetQueueLiveRequest {
+  string tenant_id = 1;
+  // The queues to read, at most 200; a repeated id is answered once.
+  // Empty: every queue of the tenant.
+  repeated string queue_ids = 2;
+}
+
+message GetQueueLiveResponse {
+  // One per queue, ordered by queue name.
+  repeated QueueSnapshot snapshots = 1;
+}
+
+// QueueSnapshot is one queue's status at generated_at (design D8). It is
+// derived, never stored, and has no "today" figures (reporting's).
+message QueueSnapshot {
+  string queue_id = 1;
+  // The queue's name, so a panel needs no second read.
+  string name = 2;
+  // When the snapshot was built (the database clock); the console shows
+  // "updated N s ago" from it.
+  google.protobuf.Timestamp generated_at = 3;
+  // Callers holding: waiting or ringing an agent, not yet connected.
+  int32 waiting = 4;
+  // The longest wait among those callers; 0 when none.
+  int64 longest_wait_ms = 5;
+  // The member agents by state.
+  QueueAgentCounts agents_by_state = 6;
+  // The holding callers, ordered by position.
+  repeated QueueSnapshotEntry entries = 7;
+  // The queue's member agents, ordered by member position.
+  repeated QueueSnapshotAgent agents = 8;
+}
+
+// QueueAgentCounts counts a queue's member agents by AgentState. An agent
+// is counted in each queue it is a member of, enabled or not.
+message QueueAgentCounts {
+  int32 logged_out = 1;
+  int32 ready = 2;
+  int32 reserved = 3;
+  int32 busy = 4;
+  int32 wrap_up = 5;
+  int32 not_ready = 6;
+}
+
+// QueueEntryStatus is where a holding caller is in the queue.
+enum QueueEntryStatus {
+  QUEUE_ENTRY_STATUS_UNSPECIFIED = 0;
+  // On music, waiting for an offer.
+  QUEUE_ENTRY_STATUS_WAITING = 1;
+  // An agent's phone is ringing for this caller.
+  QUEUE_ENTRY_STATUS_OFFERED = 2;
+}
+
+// QueueSnapshotEntry is one caller holding in a queue.
+message QueueSnapshotEntry {
+  // The queue entry's id (a pbx id, not an engine identifier); stable for
+  // the caller's stay in the queue.
+  string entry_id = 1;
+  // 1 = next to be offered: by priority (higher first), then by when the
+  // caller joined.
+  int32 position = 2;
+  // Since the caller joined this queue.
+  int64 waited_ms = 3;
+  // The caller ID as received, unmasked as the calls list shows it to those
+  // who may read it; empty when withheld.
+  string caller_number = 4;
+  QueueEntryStatus status = 5;
+  // 0-9, from the flow destination that sent the caller; higher is
+  // offered first.
+  int32 priority = 6;
+}
+
+// QueueSnapshotAgent is one member agent's state as the queue sees it.
+// principal_id lets an administrator force the agent out (LogoutAgent,
+// SetAgentState) without a separate agent list.
+message QueueSnapshotAgent {
+  string principal_id = 1;
+  string display_name = 2;
+  AgentState state = 3;
+  // Set only when state is NOT_READY (as Agent.reason_code).
+  string reason_code = 4;
+  string reason_label = 5;
+  // When the agent entered state.
+  google.protobuf.Timestamp state_since = 6;
+  // LOGGED_OUT or NOT_READY when it waits for the current work to end;
+  // UNSPECIFIED when nothing is pending.
+  AgentState pending_state = 7;
+  // False when the membership in this queue is disabled: no calls are
+  // offered from it.
+  bool enabled = 8;
+}

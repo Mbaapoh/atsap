@@ -3577,6 +3577,56 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/atsapbx.v1.RemoveQueueMemberResponse'
+  /atsapbx.v1.PbxService/GetQueueLive:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: GetQueueLive
+      description: |-
+        ---- Queue status (pbx-queues design D8; LLD-03 §3.3.4 subset) ---------
+
+         GetQueueLive returns a point-in-time snapshot of each queue asked for:
+         the callers holding (waiting or ringing an agent) with their position
+         and wait, the agent counts by state, and each member agent's state.
+         The console polls it every 5 s while the Queues screen is open; there
+         is no stream in this change (pbx-supervision adds StreamQueueLive).
+         No snapshot carries an engine identifier (no channel, bridge or
+         endpoint name). Needs pbx.queue.read (or pbx.queue.write).
+
+         Errors: PERMISSION_DENIED without pbx.queue.read; NOT_FOUND "No such
+         queue" when any id names a missing or another tenant's queue (no
+         refusal reveals that it exists); INVALID_ARGUMENT for a malformed id
+         or more than 200 ids.
+      operationId: atsapbx.v1.PbxService.GetQueueLive
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.GetQueueLiveRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.GetQueueLiveResponse'
   /atsapbx.v1.ReportingService/ListCallRecords:
     post:
       tags:
@@ -4844,6 +4894,14 @@ components:
       description: |-
         QueueAnnounceMode is what a waiting caller hears announced (design D6).
          UNSPECIFIED is refused.
+    atsapbx.v1.QueueEntryStatus:
+      type: string
+      title: QueueEntryStatus
+      enum:
+        - QUEUE_ENTRY_STATUS_UNSPECIFIED
+        - QUEUE_ENTRY_STATUS_WAITING
+        - QUEUE_ENTRY_STATUS_OFFERED
+      description: QueueEntryStatus is where a holding caller is in the queue.
     atsapbx.v1.QueueJoinWhen:
       type: string
       title: QueueJoinWhen
@@ -6027,6 +6085,33 @@ components:
           $ref: '#/components/schemas/atsapbx.v1.OutboundPolicy'
       title: GetOutboundPolicyResponse
       additionalProperties: false
+    atsapbx.v1.GetQueueLiveRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        queueIds:
+          type: array
+          items:
+            type: string
+          title: queue_ids
+          description: |-
+            The queues to read, at most 200; a repeated id is answered once.
+             Empty: every queue of the tenant.
+      title: GetQueueLiveRequest
+      additionalProperties: false
+    atsapbx.v1.GetQueueLiveResponse:
+      type: object
+      properties:
+        snapshots:
+          type: array
+          items:
+            $ref: '#/components/schemas/atsapbx.v1.QueueSnapshot'
+          title: snapshots
+          description: One per queue, ordered by queue name.
+      title: GetQueueLiveResponse
+      additionalProperties: false
     atsapbx.v1.GetQueueRequest:
       type: object
       properties:
@@ -6583,6 +6668,38 @@ components:
       title: Queue
       additionalProperties: false
       description: Queue is a queue as a caller reads it. It carries no engine identifier.
+    atsapbx.v1.QueueAgentCounts:
+      type: object
+      properties:
+        loggedOut:
+          type: integer
+          title: logged_out
+          format: int32
+        ready:
+          type: integer
+          title: ready
+          format: int32
+        reserved:
+          type: integer
+          title: reserved
+          format: int32
+        busy:
+          type: integer
+          title: busy
+          format: int32
+        wrapUp:
+          type: integer
+          title: wrap_up
+          format: int32
+        notReady:
+          type: integer
+          title: not_ready
+          format: int32
+      title: QueueAgentCounts
+      additionalProperties: false
+      description: |-
+        QueueAgentCounts counts a queue's member agents by AgentState. An agent
+         is counted in each queue it is a member of, enabled or not.
     atsapbx.v1.QueueInUse:
       type: object
       properties:
@@ -6794,6 +6911,138 @@ components:
          narrowed by design D3). Create and update send every field: a zero is a
          value, not "keep" or "default", so the console starts a new queue from
          the defaults quoted here. Ranges are inclusive.
+    atsapbx.v1.QueueSnapshot:
+      type: object
+      properties:
+        queueId:
+          type: string
+          title: queue_id
+        name:
+          type: string
+          title: name
+          description: The queue's name, so a panel needs no second read.
+        generatedAt:
+          title: generated_at
+          description: |-
+            When the snapshot was built (the database clock); the console shows
+             "updated N s ago" from it.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        waiting:
+          type: integer
+          title: waiting
+          format: int32
+          description: 'Callers holding: waiting or ringing an agent, not yet connected.'
+        longestWaitMs:
+          type:
+            - integer
+            - string
+          title: longest_wait_ms
+          format: int64
+          description: The longest wait among those callers; 0 when none.
+        agentsByState:
+          title: agents_by_state
+          description: The member agents by state.
+          $ref: '#/components/schemas/atsapbx.v1.QueueAgentCounts'
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/atsapbx.v1.QueueSnapshotEntry'
+          title: entries
+          description: The holding callers, ordered by position.
+        agents:
+          type: array
+          items:
+            $ref: '#/components/schemas/atsapbx.v1.QueueSnapshotAgent'
+          title: agents
+          description: The queue's member agents, ordered by member position.
+      title: QueueSnapshot
+      additionalProperties: false
+      description: |-
+        QueueSnapshot is one queue's status at generated_at (design D8). It is
+         derived, never stored, and has no "today" figures (reporting's).
+    atsapbx.v1.QueueSnapshotAgent:
+      type: object
+      properties:
+        principalId:
+          type: string
+          title: principal_id
+        displayName:
+          type: string
+          title: display_name
+        state:
+          title: state
+          $ref: '#/components/schemas/atsapbx.v1.AgentState'
+        reasonCode:
+          type: string
+          title: reason_code
+          description: Set only when state is NOT_READY (as Agent.reason_code).
+        reasonLabel:
+          type: string
+          title: reason_label
+        stateSince:
+          title: state_since
+          description: When the agent entered state.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        pendingState:
+          title: pending_state
+          description: |-
+            LOGGED_OUT or NOT_READY when it waits for the current work to end;
+             UNSPECIFIED when nothing is pending.
+          $ref: '#/components/schemas/atsapbx.v1.AgentState'
+        enabled:
+          type: boolean
+          title: enabled
+          description: |-
+            False when the membership in this queue is disabled: no calls are
+             offered from it.
+      title: QueueSnapshotAgent
+      additionalProperties: false
+      description: |-
+        QueueSnapshotAgent is one member agent's state as the queue sees it.
+         principal_id lets an administrator force the agent out (LogoutAgent,
+         SetAgentState) without a separate agent list.
+    atsapbx.v1.QueueSnapshotEntry:
+      type: object
+      properties:
+        entryId:
+          type: string
+          title: entry_id
+          description: |-
+            The queue entry's id (a pbx id, not an engine identifier); stable for
+             the caller's stay in the queue.
+        position:
+          type: integer
+          title: position
+          format: int32
+          description: |-
+            1 = next to be offered: by priority (higher first), then by when the
+             caller joined.
+        waitedMs:
+          type:
+            - integer
+            - string
+          title: waited_ms
+          format: int64
+          description: Since the caller joined this queue.
+        callerNumber:
+          type: string
+          title: caller_number
+          description: |-
+            The caller ID as received, unmasked as the calls list shows it to those
+             who may read it; empty when withheld.
+        status:
+          title: status
+          $ref: '#/components/schemas/atsapbx.v1.QueueEntryStatus'
+        priority:
+          type: integer
+          title: priority
+          format: int32
+          description: |-
+            0-9, from the flow destination that sent the caller; higher is
+             offered first.
+      title: QueueSnapshotEntry
+      additionalProperties: false
+      description: QueueSnapshotEntry is one caller holding in a queue.
     atsapbx.v1.ReasonCode:
       type: object
       properties:
