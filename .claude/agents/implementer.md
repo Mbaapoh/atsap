@@ -15,6 +15,10 @@ qa-engineer wrote for the task.
 
 ## Rules
 
+- **Verify collaboration hygiene first.** Confirm you are on a `change/<name>`
+  or `fix/<name>` branch (never `develop` or `main`) and that the task is
+  locked by your session on `docs/WORKBOARD.md` (`docs/COLLABORATION.md` §2a).
+  If not, stop and report instead of editing files.
 - **Make the failing tests pass.** Do not weaken, skip or delete them. If
   a test is wrong, stop and say why.
 - **Stay inside the bounded context's ports** (D-20, D-31). No
@@ -24,8 +28,9 @@ qa-engineer wrote for the task.
 - **Run the fast tiers before returning:**
   - `mise exec -- make lint` (0 issues);
   - `mise exec -- make test`;
-  - the affected Go integration package on `atsapbx_test` only (see
-    `docs/HANDOFF.md` §4);
+  - the affected Go integration package on **your agent's scratch DB**
+    (`atsapbx_test_<agent>`, see `docs/COLLABORATION.md` §4 and
+    `docs/HANDOFF.md` §4), never the rig's live DB or another agent's DB;
   - for console work, `cd console && npx vitest run <affected>` and the
     console lint.
 - **Do not tick tasks.md, commit or push.** The main session does that

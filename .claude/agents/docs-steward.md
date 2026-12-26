@@ -22,8 +22,11 @@ continue from `docs/HANDOFF.md`.
 4. **`docs/DECISIONS.md`:** new entries go in number order, before
    "Known and accepted limitations". Never edit a past entry's
    substance.
-5. **Run `mise exec -- make docs` and `openspec validate --specs
-   --strict`.** Both must pass, with output pasted.
+5. **`docs/WORKBOARD.md`:** remove only the finished change's claim/lock rows
+   when its PR is merged (never alter another agent's rows), and keep "Next
+   free numbers" accurate (`docs/COLLABORATION.md` §2–§3).
+6. **Run `mise exec -- make docs`, `./scripts/check-collab.sh`, and
+   `openspec validate --specs --strict`.** All must pass, with output pasted.
 
 Say what is true in the code; do not copy claims from a change's proposal
 without checking that they shipped. Never touch product code or tests.

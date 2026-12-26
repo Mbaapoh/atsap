@@ -27,6 +27,27 @@ Rules:
 5. **Merge** with `gh pr merge --merge` (a merge commit keeps the one-commit-per-task history). Never squash a change's tasks into one commit. Never force-push `develop` or `main`.
 6. **Big changes may merge per slice**: a PR per slice gate is fine if the slice is green on its own (the change is archived only in the last PR).
 
+## 1a. Cross-agent PRs, peer reviews, and mechanical enforcement
+
+Agents collaborate through GitHub pull requests just like human teammates:
+
+- **PRs into `develop`:** each agent works on its own `change/<name>` or
+  `fix/<name>` branch and opens a PR into `develop`. Another agent (e.g.
+  Claude Code reviewing Antigravity's PR, or Antigravity reviewing Claude
+  Code's PR) inspects the diff (`gh pr diff <num>`), checks the proof in
+  `coverage.md`, and posts a review (`gh pr review` or `gh pr comment`).
+- **PRs onto another agent's branch:** when two agents split tasks inside one
+  claimed change (by arrangement in the proposal's Ownership section, §2a),
+  the helper agent branches off the owner's `change/<name>` branch
+  (`change/<name>-<slice>`) and opens a PR targeting `--base change/<name>`.
+  Only the change owner merges helper PRs into `change/<name>`.
+- **Mechanical enforcement:** run `make install-hooks` once in every clone
+  (installs `pre-commit` and `pre-push` hooks backed by
+  `scripts/check-collab.sh`). The hooks block accidental direct commits or
+  pushes of non-`WORKBOARD.md` files to `develop`/`main`, verify branch names,
+  and reject duplicate migration reservations or task locks in `WORKBOARD.md`.
+  Run `make check-collab` (also included in `make ci`) at any time.
+
 ## 2. Claiming work
 
 Before you write anything, add a row to [WORKBOARD.md](WORKBOARD.md)
