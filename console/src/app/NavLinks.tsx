@@ -1,12 +1,14 @@
 import { NavLink } from "react-router";
 import { usePermissions } from "../features/auth/permissions";
+import { useIsAgent } from "../features/agent/adapter";
 import { primaryNav } from "./nav";
 
 // NavLinks is the navigation list, shared by the desktop rail and the
 // small-screen drawer so the two can never disagree.
 export function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const { canAdminister } = usePermissions();
-  const items = primaryNav.filter((item) => !item.adminOnly || canAdminister);
+  const isAgent = useIsAgent();
+  const items = primaryNav.filter((item) => (!item.adminOnly || canAdminister) && (!item.agentOnly || isAgent));
   return (
     <>
       <ul className="nav-list">
