@@ -255,6 +255,9 @@ type AssignmentStore interface {
 	Delete(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, extensionID shareddomain.ExtensionID) error
 	// List returns assignments for a page's extensions, keyed by extension.
 	List(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, extensionIDs []shareddomain.ExtensionID) (map[shareddomain.ExtensionID]domain.ExtensionAssignment, error)
+	// ListByPrincipal returns the extensions one member owns, oldest
+	// assignment first (an agent's login extensions, pbx-queues D1).
+	ListByPrincipal(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, principal shareddomain.PrincipalID) ([]domain.ExtensionAssignment, error)
 }
 
 // CreatedExtension is the create/regenerate result. Secret is the
@@ -1094,6 +1097,8 @@ type ReasonCode struct {
 	AlertAfterMinutes int
 	IsDefault         bool
 	Enabled           bool
+	// System marks a fixed system reason in a listing; never stored.
+	System bool
 }
 
 // AgentSettings is the tenant's agent policy (LLD-03 §3.1.1 item 8).

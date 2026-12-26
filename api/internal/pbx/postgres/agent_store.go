@@ -23,7 +23,10 @@ type AgentStore struct{}
 // NewAgentStore returns the store.
 func NewAgentStore() *AgentStore { return &AgentStore{} }
 
-var _ ports.AgentStore = (*AgentStore)(nil)
+var (
+	_ ports.AgentStore = (*AgentStore)(nil)
+	_ ports.AcdWaker   = (*AgentStore)(nil)
+)
 
 // seededReasonCodes are the five tenant codes of the LLD-03 §3.1.1
 // catalogue, with their default phone digits; BREAK is the default.
@@ -219,6 +222,17 @@ func (s *AgentStore) Release(ctx context.Context, tx pgx.Tx, tenantID shareddoma
 		return false, fmt.Errorf("release agent: %w", err)
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+// NotifyAcdWake queues one acd_wake notification per queue; Postgres
+// delivers them when tx commits, and drops them if it rolls back.
+func (s *AgentStore) NotifyAcdWake(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, queues []string) error {
+	for _, q := range queues {
+		if _, err := tx.Exec(ctx, `SELECT pg_notify('acd_wake', $1)`, tenantID.String()+":"+q); err != nil {
+			return fmt.Errorf("notify acd_wake: %w", err)
+		}
+	}
+	return nil
 }
 
 // --- reason codes and settings -------------------------------------

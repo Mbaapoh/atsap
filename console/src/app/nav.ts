@@ -8,10 +8,14 @@ export interface NavItem {
   // adminOnly hides the entry from members who cannot administer the tenant
   // (console-review-fixes design decision 6).
   adminOnly?: boolean;
+  // agentOnly hides the entry from members with no agent profile
+  // (pbx-queues 1.6: GetMyAgent succeeds only for an agent).
+  agentOnly?: boolean;
 }
 
 export const primaryNav: NavItem[] = [
   { path: "/", label: "Overview" },
+  { path: "/agent", label: "Agent", agentOnly: true },
   { path: "/users", label: "Users" },
   { path: "/extensions", label: "Extensions" },
   { path: "/trunks", label: "Trunks & routes" },

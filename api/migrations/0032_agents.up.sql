@@ -101,6 +101,32 @@ CREATE POLICY tenant_isolation_agents ON agents
     WITH CHECK (tenant_id = (NULLIF(current_setting('app.tenant_id', true), ''))::uuid);
 GRANT SELECT, INSERT, UPDATE, DELETE ON agents TO atsapbx_app;
 
+-- The agent sweeper's one cross-tenant read (design D1; D-101, the 0016
+-- pattern): a SELECT-only policy that applies only while app.agent_sweep
+-- is 'on', set by this function alone for its single query and cleared
+-- before it returns. It returns the ids of logged-in agents and nothing
+-- else; the sweeper then reads and changes each agent under its tenant's
+-- RLS.
+CREATE POLICY agent_sweep_agents ON agents
+    FOR SELECT USING (current_setting('app.agent_sweep', true) = 'on');
+
+CREATE FUNCTION agent_sweep_candidates()
+RETURNS TABLE (tenant_id UUID, principal_id UUID)
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    PERFORM set_config('app.agent_sweep', 'on', true);
+    RETURN QUERY
+        SELECT a.tenant_id, a.principal_id FROM agents a
+         WHERE a.state <> 'LoggedOut'
+         ORDER BY a.tenant_id, a.principal_id;
+    PERFORM set_config('app.agent_sweep', '', true);
+END
+$$;
+
+REVOKE ALL ON FUNCTION agent_sweep_candidates() FROM PUBLIC;
+
 -- Created with the reason codes the first time the tenant adds a queue
 -- member (design D1); absent means the defaults below.
 CREATE TABLE IF NOT EXISTS tenant_agent_settings (

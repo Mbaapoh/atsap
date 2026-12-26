@@ -95,7 +95,7 @@ tier. Every UI-visible scenario has a C row and a B or R row.
 | | R | `console/e2e/agent.rig.spec.ts` *(new)* : `"agent: logs in at an owned extension and changes state on the real API"` | 1.6 |
 | A device that stays offline makes the agent not ready | U | `TestAgentState_DeviceUnregisteredAfterGraceIsNotReadyOffline`, `TestAgentState_DeviceRegisteredDoesNotRestoreReady` | 1.1 |
 | | I | `TestSweep_OfflineGraceSetsNotReadyOffline` (registration read faked at the port) | 1.4 |
-| | E | `queues_test.go` : `TestAgents_UnregisteredSixtySecondsIsNotReadyOffline` (owner consent: 1001 stopped) | 1.7 |
+| | E | `queues_test.go` : `TestAgents_UnregisteredSixtySecondsIsNotReadyOffline` (a test extension registered at a Go UAS on port 5092; the owner's phones are not touched) | 1.7, done |
 
 ## Requirement: Missed offers pause an agent
 
@@ -336,3 +336,48 @@ The last row holds three scenarios, so the list covers all 16.
   the console, so they are not UI-visible.
 - **Race and coverage floors:** run at each gate. `make coverage-ratchet`
   runs at 6.1.
+
+## Slice-1 gate (task 1.7, 2026-12-26, HEAD fab33cf plus the test-only changes below)
+
+The E test is `api/internal/pbx/e2e/queues_test.go`. The unregister case
+uses a test extension registered at a Go UAS on host port 5092, not 1001, so
+no owner consent was needed and the phones were never touched. The app image
+was built from HEAD and deployed (schema 32 not dirty, licence Valid).
+
+| Command | Result |
+|---|---|
+| `golangci-lint run --build-tags integration,e2e ./...` | `0 issues.` |
+| `go test -count=1 ./...` (api) | 35 `ok` lines, no FAIL |
+| `go test -tags integration -count=1 -p 1 ./...` on `atsapbx_test` | rc=0, 45 `ok` lines, no FAIL |
+| race: `golang:1.26.12-bookworm go test ./... -race -cover -count=1` | rc=0, 35 `ok` lines, no FAIL |
+| `make rig-restore`, then `go test -tags e2e -count=1 -p 1 ./...` (E2E_DATABASE_URL = live rig) | rc=0, 38 `ok` lines (includes `TestAgents_LoginReadyNotReadyLogoutOverAPI` 0.34 s and `TestAgents_UnregisteredSixtySecondsIsNotReadyOffline` 69.38 s) |
+| console `npm run typecheck`; `npm run coverage` | `Test Files 51 passed (51)`, `Tests 800 passed (800)` |
+| console B `npm run e2e` | first run `1 failed, 81 passed` (google.spec, see below); after the fix `82 passed (1.7m)` |
+| console R `ATSAPBX_RIG_REQUIRED=1 npx playwright test --project=integration --workers=1` | first run `1 failed, 50 passed` (agent.rig.spec, see below); after the fix `51 passed (4.1m)`, `agent.rig.spec.ts` ran and passed (not skipped) |
+| `make quality` | rc=0 (govulncheck, gitleaks `no leaks found`, `found 0 vulnerabilities`) |
+
+Failures and their causes, both test-only and fixed:
+
+1. `google.spec.ts` "the button redirects and the callback signs in...":
+   the signed-in shell now reads `GetMyAgent` (nav, 1.6). The spec's mocks
+   did not answer it, so the call reached the real API with a fake token
+   and ended the session. Fix: `mockEmptyTenant` in `e2e/support/session.ts`
+   answers `GetMyAgent` with `not_found`; agent specs register their own.
+2. `agent.rig.spec.ts`: (a) a member has no `agents` row until task 2.3
+   (queue membership calls `EnsureAgent`), so `GetMyAgent` was 404; the
+   spec seeds the profile (`seedAgentProfile` in `e2e/support/rig.ts`) and
+   upserts the `LUNCH` reason; (b) the admin page also has a "Reason codes"
+   region, so `getByLabel("Reason")` is now `exact: true`.
+
+Open points for the owner or later tasks (not defects in scope):
+
+- The sweeper writes no start-up log line, so "the sweeper running" was
+  proved by the offline E test, not by a log line. Product change
+  proposed: log `pbx: agent sweeper started` with the interval.
+- Until 2.3, no API path creates an agent profile, so a real person cannot
+  log in; both E and R seed the row.
+- `agent.spec.ts` (B) selects `getByLabel("Reason")` without `exact`, which
+  works for the agent-only mocked page; an administrator viewing the page
+  with the reason-code admin region needs `exact`.
+
+Verdict: slice 1 gate GREEN.

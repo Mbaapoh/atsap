@@ -41,9 +41,15 @@ var IdentityActions = []string{
 // pbx-core is what will give roles most of their actions. What is fixed
 // here is the *rule* — a role grants only what is listed, and anything
 // unlisted is denied.
+//
+// The pbx agent and queue actions (pbx-queues design D10): pbx.agent.self
+// lets a member work as an agent, pbx.queue.read shows queue status;
+// pbx.queue.write and pbx.agent.manage (forcing another agent) are held by
+// TENANT_ADMIN through its wildcard. A supervisor gains force, with its
+// scoping, in pbx-supervision.
 var DefaultPermissions = map[string][]string{
-	"AGENT":          {"call.read"},
-	"SUPERVISOR":     {"call.read", "call.terminate", "principal.read"},
+	"AGENT":          {"call.read", "pbx.agent.self"},
+	"SUPERVISOR":     {"call.read", "call.terminate", "principal.read", "pbx.agent.self", "pbx.queue.read"},
 	"TENANT_ADMIN":   append([]string{domain.Wildcard}, IdentityActions...),
 	"PLATFORM_ADMIN": append([]string{domain.Wildcard}, IdentityActions...),
 }

@@ -97,6 +97,31 @@ func (s *AssignmentStore) List(ctx context.Context, tx pgx.Tx, tenantID shareddo
 	return out, rows.Err()
 }
 
+// ListByPrincipal reads the extensions one member owns.
+func (s *AssignmentStore) ListByPrincipal(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, principal shareddomain.PrincipalID) ([]domain.ExtensionAssignment, error) {
+	rows, err := tx.Query(ctx, `SELECT extension_id, principal_id, assigned_at
+		FROM extension_assignments WHERE tenant_id = $1 AND principal_id = $2
+		ORDER BY assigned_at, extension_id`, tenantID.String(), principal.String())
+	if err != nil {
+		return nil, fmt.Errorf("list owned extensions: %w", err)
+	}
+	defer rows.Close()
+	var out []domain.ExtensionAssignment
+	for rows.Next() {
+		var rawExtension, rawPrincipal string
+		var at time.Time
+		if err := rows.Scan(&rawExtension, &rawPrincipal, &at); err != nil {
+			return nil, err
+		}
+		a, err := assignmentOf(rawExtension, rawPrincipal, at)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 func assignmentOf(rawExtension, rawPrincipal string, at time.Time) (domain.ExtensionAssignment, error) {
 	ext, err := shareddomain.ParseExtensionID(rawExtension)
 	if err != nil {

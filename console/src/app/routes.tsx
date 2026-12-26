@@ -1,4 +1,5 @@
 import { Outlet, type RouteObject } from "react-router";
+import { AgentPage } from "../features/agent/AgentPage";
 import { AccountPage } from "../features/auth/AccountPage";
 import { ForgotPasswordPage } from "../features/auth/ForgotPasswordPage";
 import { GoogleCallbackPage } from "../features/auth/GoogleCallbackPage";
@@ -64,6 +65,7 @@ const appRoutes: RouteObject[] = [
     children: [
       { index: true, element: <OverviewPage /> },
       { path: "licence", element: <LicencePage /> },
+      { path: "agent", element: <AgentPage /> },
       { path: "users", element: <UsersPage /> },
       {
         path: "extensions",

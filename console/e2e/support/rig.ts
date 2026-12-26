@@ -202,6 +202,13 @@ export function seedContact(extensionId: string): void {
   );
 }
 
+// seedAgentProfile creates a member's LoggedOut agent profile, as adding
+// the member to a queue will from task 2.3 (EnsureAgent). Until then no
+// API call makes a member an agent. Deleted with the tenant by cleanup.
+export function seedAgentProfile(tenantId: string, principalId: string): void {
+  psql(`INSERT INTO agents (tenant_id, principal_id) VALUES ('${tenantId}', '${principalId}') ON CONFLICT DO NOTHING;`);
+}
+
 // forgetContact removes the registration seedContact wrote.
 export function forgetContact(extensionId: string): void {
   psql(`DELETE FROM ps_contacts WHERE endpoint = 'e_${extensionId.replace(/-/g, "")}';`);

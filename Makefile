@@ -202,9 +202,15 @@ console-audit: ## Audit the console's production dependencies (high and above)
 
 ##@ Gates and docs
 
-.PHONY: docs diagrams ci
+.PHONY: docs diagrams ci check-collab install-hooks
 docs: ## Doc wiring checks (HLD markers, decision refs, internal links)
 	./scripts/check-docs.sh
+
+check-collab: ## Multi-agent branch, WORKBOARD.md claim and task-lock checks (COLLABORATION.md)
+	./scripts/check-collab.sh
+
+install-hooks: ## Install local pre-commit and pre-push hooks enforcing COLLABORATION.md
+	./scripts/install-hooks.sh
 
 # Not in `ci`: unlike check-docs.sh this needs mermaid-cli and a Chromium
 # binary, which the CI image does not carry yet. Run it whenever a
@@ -212,7 +218,7 @@ docs: ## Doc wiring checks (HLD markers, decision refs, internal links)
 diagrams: ## Render every mermaid diagram in docs/ (needs Chromium; not in ci)
 	./scripts/check-diagrams.sh
 
-ci: docs lint vuln test ## Full local gate in pipeline order
+ci: docs check-collab lint vuln test ## Full local gate in pipeline order
 
 ##@ Quality and supply chain (D-71)
 

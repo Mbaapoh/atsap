@@ -506,3 +506,49 @@ at the slice gate. The slice gate still re-runs everything. DDD and every
 recorded decision are unchanged: contexts, ports, RLS, the API-first
 console (HLD-19, D-68) and the reviews stay as they are; only the order
 in which work starts changes.
+
+**Contract notes (1.2c review).** `GetAgentSettings` joins the slice-1
+contract (the admin form must read what `UpdateAgentSettings` replaces
+whole). `GetMyAgentResponse` keeps field 2 free for the agent's member
+queues with waiting counts (LLD-03 §3.1.1), added additively in slice 2.
+The slice-5 `GetQueueLive` agent row carries the agent's `principal_id`,
+so an administrator can force a named agent out (`LogoutAgent`) without a
+separate `ListAgents`.
+
+## As built (tasks 1.3-1.5): agent service, sweeper, API
+
+- **Migration 0032 edited before first deploy.** The sweeper's flag-gated
+  cross-tenant read (`agent_sweep_agents` policy and
+  `agent_sweep_candidates()`, the 0016/0027/D-101 pattern: flag set and
+  cleared inside the function, pinned `search_path`, PUBLIC revoked, ids
+  only, no new role) was added to 0032 itself. Safe because no persistent
+  database had applied 0032 (the rig was at schema 31; test databases
+  rebuild every run). From the first deploy on, 0032 is frozen.
+- **Offline grace is timed in memory.** No store records when a device was
+  last seen, so `OfflineTracker` starts the grace when the sweeper first
+  sees the extension unregistered; a restart or a second instance restarts
+  the 60 s. Every change still goes through `Apply` and the row lock, so
+  instances never conflict, they only differ on when the grace began.
+- **Supervisors act tenant-wide.** `pbx.agent.manage` is checked per
+  tenant, as D-88 scopes supervisors for reporting; per-queue supervision
+  is a later refinement (no spec scenario needs it in R1.0).
+- **Identity through pbx ports.** `cmd/atsap-api` passes identity's store
+  where pbx's own `PrincipalReader` and audit ports are needed; pbx code
+  sees only its ports (D-20, D-31). The composition root is the only place
+  both are named.
+- **Memberships until 2.3.** `AgentMemberships` is nil until task 2.3
+  wires `queue_members`, so login cannot yet refuse "not in any queue" and
+  the wake payload is tenant-wide; 2.3 completes both.
+- **Errors.** UNAVAILABLE only for genuine connectivity and timeout
+  errors; anything else is Internal with a fixed text and the cause logged
+  (review fix).
+
+**Contract notes (2.0c review).** Queue settings sit in a nested
+`QueueSettings` message; no music-on-hold field yet (D3 defers it to
+`pbx-moh-classes`; field 28 kept free). `QueueInUse` carries the flows
+that enter the queue, the waiting-caller count, and the other queues
+whose overflow, no-agents or full destination is this queue: a queue
+another queue sends callers to cannot be deleted (owner direction via
+D-104's "industry-standard" instruction, consistent with the delete
+guards). `ExtensionInUse` and `FlowInUse` may gain `queue_names`
+additively when queues reference them (2.3/2.4).

@@ -30,8 +30,11 @@ and `docs/HANDOFF.md` §4 (the commands). Read them before acting.
 ## Hard rules
 
 - Go integration runs **only** with `DATABASE_URL` and
-  `ENGINE_DATABASE_URL` set to `atsapbx_test`. Never run it against the
-  rig's live database.
+  `ENGINE_DATABASE_URL` set to **your agent's scratch database**
+  (`atsapbx_test_<agent>`, see `docs/COLLABORATION.md` §4). Never run it
+  against the rig's live database or another agent's scratch database.
+- **Take the rig lock (`docs/COLLABORATION.md` §5)** before deploying,
+  `make rig-restore`, Go e2e, console rig (R) specs or phone UATs.
 - **Never stop the owner's baresip phones (UDP 5070/5071).** If a tier
   needs those ports, stop and return
   `NEEDS OWNER CONSENT: phones 1001/1002`; the main session asks.

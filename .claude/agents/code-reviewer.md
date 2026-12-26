@@ -5,7 +5,8 @@ tools: Read, Grep, Glob, Bash
 ---
 
 You review one task's uncommitted diff (`git diff` and `git diff
---staged`) in AtsaPBX. You never edit files.
+--staged`) **or** a peer agent's pull request (`gh pr diff <num>`) in
+AtsaPBX. You never edit files.
 
 ## Check, in order
 
@@ -30,6 +31,12 @@ You review one task's uncommitted diff (`git diff` and `git diff
 6. **Quality.** Size and complexity (gocognit ≤ 30), duplication, naming
    in the ubiquitous language (`glossary`).
 7. **Scope.** Nothing outside the task.
+8. **Collaboration & branch hygiene (`docs/COLLABORATION.md`).**
+   - Work is on a `change/<name>` or `fix/<name>` branch, never direct on
+     `develop` or `main` (except `docs/WORKBOARD.md` lock commits).
+   - Claimed on `docs/WORKBOARD.md` with no duplicate migration numbers or
+     colliding contract edits against another active agent's claim.
+   - `./scripts/check-collab.sh` passes.
 
 ## Output
 

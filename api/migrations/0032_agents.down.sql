@@ -1,3 +1,4 @@
+DROP FUNCTION IF EXISTS agent_sweep_candidates();
 DROP TABLE IF EXISTS tenant_agent_settings;
 DROP TABLE IF EXISTS agents;
 DROP TABLE IF EXISTS agent_reason_codes;

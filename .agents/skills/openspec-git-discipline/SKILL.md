@@ -41,9 +41,26 @@ secret-free, reversible.
 - Untracked `openspec/changes/<name>/` work-in-progress is left alone unless
   the change owner says to include it.
 
+## Multi-agent branch, lock & PR rules (`docs/COLLABORATION.md`)
+
+- **Feature branches only:** work on `change/<openspec-change-name>` or
+  `fix/<short-name>` branched off `origin/develop`. Never commit or push
+  files other than `docs/WORKBOARD.md` locks directly to `develop` or `main`.
+- **Claim and lock first:** before starting a task, pull `origin/develop`,
+  verify nobody holds the claim or lock in `docs/WORKBOARD.md`, push your
+  lock commit (`lock: <change> <task> (<agent>)`), and release it as soon as
+  the task's commit is pushed to your branch.
+- **Run `./scripts/check-collab.sh --require-claim`** (and install hooks with
+  `make install-hooks`) before committing or opening a PR.
+- **Cross-agent PRs:** open PRs into `develop` (or onto a peer agent's
+  `change/<name>` branch by arrangement) and have a different agent or person
+  review before merging with `gh pr merge --merge` (never squash).
+
 ## Push rules
 
 - Commit and push are separate authorizations. A request to commit is not
-  permission to push; ask, or wait for an explicit push instruction.
+  permission to push; ask, or wait for an explicit push instruction (except
+  `docs/WORKBOARD.md` lock updates and feature-branch task pushes already
+  authorized under `docs/COLLABORATION.md`).
 - Never `--force`, never `--no-verify`, never amend someone else's commit.
   If hooks reject, fix the cause and commit fresh.
