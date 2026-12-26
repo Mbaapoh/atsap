@@ -9,6 +9,18 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 |---|---|---|---|---|---|
 | `pbx-queues` | Claude Code | `change/pbx-queues` | 0032 (agents), 0033 (queues), 0034 (queue entries), 0035 (queue events) | `api/proto/atsapbx/v1/pbx.proto` (agent, queue and queue-status RPCs) | In progress (5/37) |
 
+## Task locks
+
+Lock a task here before starting it; delete the row when its commit is
+pushed. Procedure: [COLLABORATION.md §2a](COLLABORATION.md#2a-task-locks-one-agent-per-task).
+This file is the only one any agent may push straight to `develop`.
+
+| Task | Agent | Branch | Locked at (UTC) | State |
+|---|---|---|---|---|
+| `pbx-queues` 1.2c (agent API contract) | Claude Code | `change/pbx-queues` | 2026-12-26T06:30Z | in progress |
+| `pbx-queues` 1.3–1.5 (agent service, sweeper, API) | Claude Code | `change/pbx-queues` | 2026-12-26T06:30Z | next |
+| `pbx-queues` 1.6 (console Agent page) | Claude Code | `change/pbx-queues` | 2026-12-26T06:30Z | next |
+
 ## Next free numbers
 
 - Next free migration number: **0036** (after the reservations above).
@@ -18,7 +30,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 See [HANDOFF.md](HANDOFF.md) §1 for the ordered list. Unclaimed and ready:
 
-- `ivr-menu-shortcuts` (D-104: "Repeat this menu" / "Back" editor
+- **Good first pick for another agent:** `ivr-menu-shortcuts` (D-104: "Repeat this menu" / "Back" editor
   shortcuts compiling to goto; optional direct-dial allow list). Small;
   touches `pbx.proto` (menu fields) and the console flow editor. Not yet
   proposed.
