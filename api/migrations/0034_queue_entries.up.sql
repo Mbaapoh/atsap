@@ -81,3 +81,39 @@ CREATE POLICY tenant_isolation_queue_entries ON queue_entries
     USING (tenant_id = (NULLIF(current_setting('app.tenant_id', true), ''))::uuid)
     WITH CHECK (tenant_id = (NULLIF(current_setting('app.tenant_id', true), ''))::uuid);
 GRANT SELECT, INSERT, UPDATE, DELETE ON queue_entries TO atsapbx_app;
+
+-- pbx-queues task 3.4: QueueOutcome names no tenant (LLD-01 §23.1), so
+-- pbx-core finds an entry's tenant by its id, or by an offer that is still
+-- ringing or connected, through one flag-gated read (D-101, the 0016
+-- pattern): a SELECT-only policy that applies only while
+-- app.queue_entry_locate is 'on', set by this function alone for its one
+-- query and cleared before it returns. It returns a tenant id and nothing
+-- else; the outcome then runs under that tenant's RLS. Added before 0034
+-- was first deployed (the rig is at schema 33).
+CREATE INDEX IF NOT EXISTS queue_entries_offer_locate ON queue_entries (offer_id)
+    WHERE status IN ('offered', 'connected');
+CREATE POLICY queue_entry_locate ON queue_entries
+    FOR SELECT USING (current_setting('app.queue_entry_locate', true) = 'on');
+
+CREATE FUNCTION queue_entry_tenant(p_entry UUID, p_offer UUID)
+RETURNS UUID
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    found UUID;
+BEGIN
+    PERFORM set_config('app.queue_entry_locate', 'on', true);
+    IF p_entry IS NOT NULL THEN
+        SELECT e.tenant_id INTO found FROM queue_entries e WHERE e.id = p_entry;
+    ELSIF p_offer IS NOT NULL THEN
+        SELECT e.tenant_id INTO found FROM queue_entries e
+         WHERE e.offer_id = p_offer AND e.status IN ('offered', 'connected')
+         LIMIT 1;
+    END IF;
+    PERFORM set_config('app.queue_entry_locate', '', true);
+    RETURN found;
+END
+$$;
+
+REVOKE ALL ON FUNCTION queue_entry_tenant(UUID, UUID) FROM PUBLIC;

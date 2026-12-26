@@ -274,3 +274,35 @@ func TestNextEntryState_DoesNotAliasInput(t *testing.T) {
 	agents[0] = pid(9)
 	assert.Equal(t, pids(1, 2), got.LastOfferedTo)
 }
+
+// A connect the engine could not complete puts the caller back to waiting
+// (pbx-queues task 3.3 correction): only for the connected entry's own
+// offer and agent; RINGNOANSWER is its row.
+func TestNextEntryState_ConnectFailedReturnsToWaiting(t *testing.T) {
+	cur := atStatus(domain.EntryConnected)
+	cur.OfferID, cur.LastOfferedTo = offerA, pids(1)
+	got, effects, err := domain.NextEntryState(cur,
+		domain.EntryEvent{Kind: domain.EvEntryConnectFailed, OfferID: offerA, Agent: pid(1)}, validQueue(), t0)
+	require.NoError(t, err)
+	assert.Equal(t, domain.EntryWaiting, got.Status)
+	assert.Equal(t, uuid.Nil, got.OfferID)
+	assert.True(t, got.AgentPrincipalID.IsZero())
+	assert.True(t, got.ConnectedAt.IsZero())
+	assert.Equal(t, pids(1), got.LastOfferedTo, "kept for the retry rule")
+	assert.Equal(t, []domain.EntryEffect{{Event: domain.EntryEventRingNoAnswer}}, effects)
+
+	for _, bad := range []struct {
+		name string
+		cur  domain.EntryView
+		ev   domain.EntryEvent
+	}{
+		{"another offer", cur, domain.EntryEvent{Kind: domain.EvEntryConnectFailed, OfferID: offerB, Agent: pid(1)}},
+		{"another agent", cur, domain.EntryEvent{Kind: domain.EvEntryConnectFailed, OfferID: offerA, Agent: pid(2)}},
+		{"still offered", atStatus(domain.EntryOffered), domain.EntryEvent{Kind: domain.EvEntryConnectFailed, OfferID: offerA, Agent: pid(1)}},
+		{"completed", atStatus(domain.EntryCompleted), domain.EntryEvent{Kind: domain.EvEntryConnectFailed, OfferID: offerA, Agent: pid(1)}},
+	} {
+		_, effects, err := domain.NextEntryState(bad.cur, bad.ev, validQueue(), t0)
+		assert.ErrorIs(t, err, domain.ErrIllegalEntryTransition, bad.name)
+		assert.Nil(t, effects, bad.name)
+	}
+}

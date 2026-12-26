@@ -6,11 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"atsap-api/internal/pbx/domain"
 	"atsap-api/internal/pbx/ivrflow"
+	"atsap-api/internal/pbx/ports"
 	shareddomain "atsap-api/internal/shared/domain"
 	telephonyports "atsap-api/internal/telephony/ports"
 )
@@ -219,4 +221,73 @@ func TestIVRFlow_StepThreadsDirectDialDigits(t *testing.T) {
 	node, attempts, _ = flow.Step("main", 0, telephonyports.IVREvent{Kind: telephonyports.IVREventRouteFailed}, ivrNow)
 	assert.Equal(t, "main", node)
 	assert.Equal(t, 1, attempts, "an unknown number is invalid input against the retries")
+}
+
+// Scenario "A menu option enters a queue" (task 3.4): a goto queue is
+// resolved by joining the call (QueueService.Join); a joined caller is the
+// Queue branch the session holds, a join sent elsewhere resolves that
+// destination like any goto, and a refusal ends the call with its reason.
+func TestIVRFlow_ResolveQueueJoinsAndReturnsQueueBranch(t *testing.T) {
+	queueID, entry := uuid.New(), uuid.New()
+	d := domain.FlowDestination{Kind: domain.FlowDestQueue, Ref: domain.QueueRef{QueueID: queueID, Priority: 4}.String()}
+	ext := shareddomain.NewExtensionID()
+	elsewhere := domain.FlowDestination{Kind: domain.FlowDestExtension, Ref: ext.String()}
+	rung := telephonyports.IVRResolution{Destination: &telephonyports.IVRDestination{EndpointURI: "PJSIP/e_x", ExtensionID: &ext}}
+	var resolved []domain.FlowDestination
+	resolve := func(_ context.Context, d domain.FlowDestination) (telephonyports.IVRResolution, error) {
+		resolved = append(resolved, d)
+		return rung, nil
+	}
+	joinWith := func(res ports.QueueJoinResult, err error, asked *[]domain.QueueRef) ivrflow.QueueJoiner {
+		return func(_ context.Context, ref domain.QueueRef) (ports.QueueJoinResult, error) {
+			*asked = append(*asked, ref)
+			return res, err
+		}
+	}
+
+	var asked []domain.QueueRef
+	got, err := ivrflow.ResolveQueue(context.Background(), d, joinWith(ports.QueueJoinResult{
+		Joined: &ports.QueueJoined{EntryID: entry, JoinPrompt: "sound:welcome-queue", MOHClass: "default"},
+	}, nil, &asked), resolve)
+	require.NoError(t, err)
+	assert.Equal(t, []domain.QueueRef{{QueueID: queueID, Priority: 4}}, asked, "the ref's queue and priority are joined")
+	assert.Equal(t, telephonyports.IVRResolution{Queue: &telephonyports.IVRQueueJoin{
+		EntryID: telephonyports.QueueEntryID(entry), JoinPrompt: "sound:welcome-queue", MOHClass: "default",
+	}}, got)
+	assert.Empty(t, resolved, "a joined caller resolves nothing else")
+
+	got, err = ivrflow.ResolveQueue(context.Background(), d, joinWith(ports.QueueJoinResult{Next: &elsewhere}, nil, &asked), resolve)
+	require.NoError(t, err)
+	assert.Equal(t, rung, got, "a join sent elsewhere resolves that destination")
+	assert.Equal(t, []domain.FlowDestination{elsewhere}, resolved)
+
+	got, err = ivrflow.ResolveQueue(context.Background(), d, joinWith(ports.QueueJoinResult{
+		Next: &domain.FlowDestination{Kind: domain.FlowDestHangup, Ref: "queue_closed"}}, nil, &asked), resolve)
+	require.NoError(t, err)
+	assert.Equal(t, telephonyports.IVRResolution{Refused: "queue_closed"}, got, "a hangup destination ends the call with its reason")
+	got, err = ivrflow.ResolveQueue(context.Background(), d, joinWith(ports.QueueJoinResult{
+		Next: &domain.FlowDestination{Kind: domain.FlowDestHangup}}, nil, &asked), resolve)
+	require.NoError(t, err)
+	assert.Equal(t, telephonyports.IVRResolution{Refused: domain.ReasonIVRHangup}, got)
+	assert.Equal(t, []domain.FlowDestination{elsewhere}, resolved, "a hangup is not resolved further")
+
+	got, err = ivrflow.ResolveQueue(context.Background(), d, joinWith(ports.QueueJoinResult{Refused: ports.RefusedQueueLoop}, nil, &asked), resolve)
+	require.NoError(t, err)
+	assert.Equal(t, telephonyports.IVRResolution{Refused: ports.RefusedQueueLoop}, got)
+
+	gone := errors.New("queue disabled")
+	_, err = ivrflow.ResolveQueue(context.Background(), d, joinWith(ports.QueueJoinResult{}, gone, &asked), resolve)
+	require.ErrorIs(t, err, gone, "a failed join is a failed resolution: the flow takes RouteFailed")
+
+	_, err = ivrflow.ResolveQueue(context.Background(), d, joinWith(ports.QueueJoinResult{}, nil, &asked), resolve)
+	require.Error(t, err, "an empty join result is never an empty route")
+
+	before := len(asked)
+	_, err = ivrflow.ResolveQueue(context.Background(), domain.FlowDestination{Kind: domain.FlowDestQueue, Ref: "not json"},
+		joinWith(ports.QueueJoinResult{}, nil, &asked), resolve)
+	require.ErrorIs(t, err, domain.ErrDestinationRefInvalid)
+	assert.Len(t, asked, before, "a bad ref joins nothing")
+
+	_, err = ivrflow.ResolveQueue(context.Background(), d, nil, resolve)
+	require.Error(t, err, "a service without queues cannot join")
 }

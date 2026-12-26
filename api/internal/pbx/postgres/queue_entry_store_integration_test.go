@@ -355,3 +355,160 @@ func TestQueueEntryStore_TenantScopeOrderAndWaitingCount(t *testing.T) {
 		return err
 	}))
 }
+
+// Task 3.4: QueueOutcome names no tenant (LLD-01 §23.1), so the locator
+// finds an entry's tenant by entry id, or by an offer that is still
+// ringing or connected, through the flag-gated read of migration 0034
+// (D-101). Unknown ids, and an offer the entry no longer has, are not
+// found; the read leaves no cross-tenant visibility behind.
+func TestQueueEntryLocator_FindsTenantByEntryOrLiveOffer(t *testing.T) {
+	h := newEntryHarness(t)
+	locator := pbxpostgres.NewQueueEntryLocator(h.pool)
+	ctx := context.Background()
+	in := h.newEntry(0)
+	_, err := h.join(t, in)
+	require.NoError(t, err)
+
+	got, ok, err := locator.EntryTenant(ctx, in.ID)
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, h.tenantA, got)
+	_, ok, err = locator.EntryTenant(ctx, uuid.New())
+	require.NoError(t, err)
+	assert.False(t, ok)
+
+	offer := uuid.New()
+	_, ok, err = locator.OfferTenant(ctx, offer)
+	require.NoError(t, err)
+	assert.False(t, ok, "not offered yet")
+	_, err = h.entry(t, func(ctx context.Context, tx pgx.Tx) (ports.QueueEntry, error) {
+		return h.entries.ClaimEntry(ctx, tx, h.tenantA, in.ID, offer, someAgent)
+	})
+	require.NoError(t, err)
+	got, ok, err = locator.OfferTenant(ctx, offer)
+	require.NoError(t, err)
+	require.True(t, ok, "a ringing offer is found")
+	assert.Equal(t, h.tenantA, got)
+
+	agent := h.member(t, h.tenantA)
+	_, err = h.entry(t, func(ctx context.Context, tx pgx.Tx) (ports.QueueEntry, error) {
+		return h.entries.ConnectEntry(ctx, tx, h.tenantA, offer, agent)
+	})
+	require.NoError(t, err)
+	_, ok, err = locator.OfferTenant(ctx, offer)
+	require.NoError(t, err)
+	assert.True(t, ok, "a connected offer is found")
+
+	_, err = h.entry(t, func(ctx context.Context, tx pgx.Tx) (ports.QueueEntry, error) {
+		return h.entries.CloseEntry(ctx, tx, h.tenantA, in.ID, ports.QueueEntryClose{Status: pbxdomain.EntryCompleted, EndReason: pbxdomain.EndReasonCaller})
+	})
+	require.NoError(t, err)
+	_, ok, err = locator.OfferTenant(ctx, offer)
+	require.NoError(t, err)
+	assert.False(t, ok, "a completed entry's offer is over")
+	_, ok, err = locator.EntryTenant(ctx, in.ID)
+	require.NoError(t, err)
+	assert.True(t, ok, "the entry itself is still found, so a repeated outcome is a no-op, not an error")
+
+	// The flag does not outlive the function: in the same transaction, a
+	// plain read with no tenant set still sees nothing.
+	require.NoError(t, pgx.BeginFunc(ctx, h.pool.Unwrap(), func(tx pgx.Tx) error {
+		var tenant *string
+		if err := tx.QueryRow(ctx, `SELECT queue_entry_tenant($1, NULL)::text`, in.ID).Scan(&tenant); err != nil {
+			return err
+		}
+		require.NotNil(t, tenant)
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM queue_entries`).Scan(&n); err != nil {
+			return err
+		}
+		assert.Zero(t, n, "no row is visible outside the function")
+		return nil
+	}))
+}
+
+// Task 3.4: the outcome handlers lock the entry first (by id, or by its
+// live offer), so outcomes of one entry run one at a time; a connect the
+// engine could not complete returns the connected entry to waiting.
+func TestQueueEntryStore_LockByOfferAndUnconnect(t *testing.T) {
+	h := newEntryHarness(t)
+	agent := h.member(t, h.tenantA)
+	in := h.newEntry(0)
+	_, err := h.join(t, in)
+	require.NoError(t, err)
+	offer := uuid.New()
+
+	_, err = h.entry(t, func(ctx context.Context, tx pgx.Tx) (ports.QueueEntry, error) {
+		return h.entries.LockEntryByOffer(ctx, tx, h.tenantA, offer)
+	})
+	require.ErrorIs(t, err, ports.ErrQueueEntryMoved, "no entry has the offer")
+	locked, err := h.entry(t, func(ctx context.Context, tx pgx.Tx) (ports.QueueEntry, error) {
+		return h.entries.LockEntry(ctx, tx, h.tenantA, in.ID)
+	})
+	require.NoError(t, err)
+	assert.Equal(t, pbxdomain.EntryWaiting, locked.Status)
+
+	_, err = h.entry(t, func(ctx context.Context, tx pgx.Tx) (ports.QueueEntry, error) {
+		return h.entries.ClaimEntry(ctx, tx, h.tenantA, in.ID, offer, []shareddomain.PrincipalID{agent})
+	})
+	require.NoError(t, err)
+	byOffer, err := h.entry(t, func(ctx context.Context, tx pgx.Tx) (ports.QueueEntry, error) {
+		return h.entries.LockEntryByOffer(ctx, tx, h.tenantA, offer)
+	})
+	require.NoError(t, err)
+	assert.Equal(t, in.ID, byOffer.ID)
+
+	_, err = h.entry(t, func(ctx context.Context, tx pgx.Tx) (ports.QueueEntry, error) {
+		return h.entries.UnconnectEntry(ctx, tx, h.tenantA, offer, agent)
+	})
+	require.ErrorIs(t, err, ports.ErrQueueEntryMoved, "only a connected entry is undone")
+	_, err = h.entry(t, func(ctx context.Context, tx pgx.Tx) (ports.QueueEntry, error) {
+		return h.entries.ConnectEntry(ctx, tx, h.tenantA, offer, agent)
+	})
+	require.NoError(t, err)
+	_, err = h.entry(t, func(ctx context.Context, tx pgx.Tx) (ports.QueueEntry, error) {
+		return h.entries.UnconnectEntry(ctx, tx, h.tenantA, offer, shareddomain.NewPrincipalID())
+	})
+	require.ErrorIs(t, err, ports.ErrQueueEntryMoved, "only for the agent who answered")
+	back, err := h.entry(t, func(ctx context.Context, tx pgx.Tx) (ports.QueueEntry, error) {
+		return h.entries.UnconnectEntry(ctx, tx, h.tenantA, offer, agent)
+	})
+	require.NoError(t, err)
+	assert.Equal(t, pbxdomain.EntryWaiting, back.Status)
+	assert.Equal(t, uuid.Nil, back.OfferID)
+	assert.True(t, back.AgentPrincipalID.IsZero())
+	assert.True(t, back.ConnectedAt.IsZero())
+	assert.Equal(t, []shareddomain.PrincipalID{agent}, back.LastOfferedTo)
+
+	// Another tenant's entry cannot be locked.
+	_, err = h.entry(t, func(ctx context.Context, tx pgx.Tx) (ports.QueueEntry, error) {
+		return h.entries.LockEntry(ctx, tx, h.tenantB, in.ID)
+	})
+	require.ErrorIs(t, err, ports.ErrNotFound)
+}
+
+// Task 3.4 (design D5): queue entry facts go to the shared outbox in the
+// transition's transaction, under the tenant.
+func TestOutboxStore_AppendsInTheTransaction(t *testing.T) {
+	h := newEntryHarness(t)
+	outbox := pbxpostgres.NewOutboxStore()
+	aggregate := uuid.NewString()
+	require.NoError(t, h.run(h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		return outbox.AppendOutbox(ctx, tx, h.tenantA, "pbx.queue_entry_joined", aggregate, map[string]any{"entry_id": aggregate})
+	}))
+	_ = h.run(h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		if err := outbox.AppendOutbox(ctx, tx, h.tenantA, "pbx.queue_entry_joined", aggregate, map[string]any{}); err != nil {
+			return err
+		}
+		return errors.New("roll back")
+	})
+	var n int
+	var payload string
+	require.NoError(t, h.run(h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*), min(payload::text) FROM outbox
+			WHERE aggregate_id = $1 AND event_type = 'pbx.queue_entry_joined' AND tenant_id = $2`,
+			aggregate, h.tenantA.String()).Scan(&n, &payload)
+	}))
+	assert.Equal(t, 1, n, "the rolled-back row is gone")
+	assert.JSONEq(t, `{"entry_id":"`+aggregate+`"}`, payload)
+}

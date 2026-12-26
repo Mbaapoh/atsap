@@ -25,12 +25,21 @@ var errIVRDestinationNotRoutable = errors.New("flow destination kind is not rout
 // service built without call placement: there is no path to dial it.
 var errIVRExternalUnconfigured = errors.New("external flow destinations need call placement")
 
+// ivrCall is the call a flow's resolver is bound to: its tenant and id,
+// and the numbers a queue entry records (pbx-queues task 3.4).
+type ivrCall struct {
+	tenantID shareddomain.TenantID
+	callID   shareddomain.CallID
+	caller   string
+	dialled  string
+}
+
 // pinIVRFlow wraps a revision as the flow a call steps, with the tenant's
 // holidays and the revision's schedules loaded now and pinned for the call
 // (design D3), the tenant's extension numbers when a menu direct-dials
 // (D8), and a resolver bound to the call.
-func (s *Service) pinIVRFlow(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID,
-	callID shareddomain.CallID, version domain.FlowVersion) (telephonyports.IVRFlow, error) {
+func (s *Service) pinIVRFlow(ctx context.Context, tx pgx.Tx, call ivrCall, version domain.FlowVersion) (telephonyports.IVRFlow, error) {
+	tenantID := call.tenantID
 	holidays, err := s.flows.ListHolidays(ctx, tx, tenantID)
 	if err != nil {
 		return nil, err
@@ -46,7 +55,7 @@ func (s *Service) pinIVRFlow(ctx context.Context, tx pgx.Tx, tenantID shareddoma
 		}
 	}
 	lookups := domain.FlowLookups{Calendar: flowCalendar(holidays, schedules), Directory: numbers}
-	return ivrflow.NewIVRFlow(version.Graph, lookups, s.ivrResolver(tenantID, callID)), nil
+	return ivrflow.NewIVRFlow(version.Graph, lookups, s.ivrResolver(call)), nil
 }
 
 // hasDirectDial reports whether any menu of the graph direct-dials, so
@@ -63,20 +72,40 @@ func hasDirectDial(g domain.FlowGraph) bool {
 // ivrResolver resolves a flow's route targets for the tenant at call time
 // (design D2/D3): an extension that still exists rings; a flow is entered
 // at its active revision, pinned from then on; an external number is
-// placed through the placement path, screened again at dial time (D9).
-func (s *Service) ivrResolver(tenantID shareddomain.TenantID, callID shareddomain.CallID) ivrflow.IVRResolver {
-	return func(ctx context.Context, d domain.FlowDestination) (telephonyports.IVRResolution, error) {
+// placed through the placement path, screened again at dial time (D9); a
+// queue joins the caller (pbx-queues design D4 item 1, D5).
+func (s *Service) ivrResolver(call ivrCall) ivrflow.IVRResolver {
+	tenantID, callID := call.tenantID, call.callID
+	var resolve ivrflow.IVRResolver
+	resolve = func(ctx context.Context, d domain.FlowDestination) (telephonyports.IVRResolution, error) {
 		switch d.Kind {
 		case domain.FlowDestExtension:
 			return s.resolveIVRExtension(ctx, tenantID, d.Ref)
 		case domain.FlowDestFlow:
-			return s.resolveIVRFlow(ctx, tenantID, callID, d.Ref)
+			return s.resolveIVRFlow(ctx, call, d.Ref)
 		case domain.FlowDestExternal:
 			return s.placeIVRExternal(ctx, tenantID, callID, d.Ref)
 		case domain.FlowDestExtensionNumber:
 			return s.resolveIVRExtensionNumber(ctx, tenantID, d.Ref)
+		case domain.FlowDestQueue:
+			return ivrflow.ResolveQueue(ctx, d, s.queueJoiner(call), resolve)
 		}
 		return telephonyports.IVRResolution{}, fmt.Errorf("%w: %q", errIVRDestinationNotRoutable, d.Kind)
+	}
+	return resolve
+}
+
+// queueJoiner binds QueueService.Join to the call; nil without queue
+// entries, so the flow takes RouteFailed.
+func (s *Service) queueJoiner(call ivrCall) ivrflow.QueueJoiner {
+	if s.queueEntries == nil {
+		return nil
+	}
+	return func(ctx context.Context, ref domain.QueueRef) (ports.QueueJoinResult, error) {
+		return s.JoinQueue(ctx, ports.QueueJoinCommand{
+			TenantID: call.tenantID, CallID: call.callID, Queue: ref,
+			CallerNumber: call.caller, DialledNumber: call.dialled,
+		})
 	}
 }
 
@@ -120,7 +149,8 @@ func (s *Service) resolveIVRExtensionNumber(ctx context.Context, tenantID shared
 // tenant's RLS scope. A flow that is gone (or another tenant's) is an
 // error, so the session ends the call ivr_unroutable rather than routing
 // nowhere.
-func (s *Service) resolveIVRFlow(ctx context.Context, tenantID shareddomain.TenantID, callID shareddomain.CallID, ref string) (telephonyports.IVRResolution, error) {
+func (s *Service) resolveIVRFlow(ctx context.Context, call ivrCall, ref string) (telephonyports.IVRResolution, error) {
+	tenantID := call.tenantID
 	flowID, err := shareddomain.ParseFlowID(ref)
 	if err != nil {
 		return telephonyports.IVRResolution{}, fmt.Errorf("flow destination flow %q: %w", ref, err)
@@ -134,7 +164,7 @@ func (s *Service) resolveIVRFlow(ctx context.Context, tenantID shareddomain.Tena
 		if err != nil {
 			return err
 		}
-		flow, err = s.pinIVRFlow(ctx, tx, tenantID, callID, version)
+		flow, err = s.pinIVRFlow(ctx, tx, call, version)
 		return err
 	})
 	if err != nil {

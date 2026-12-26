@@ -31,11 +31,13 @@ const entryColumns = `id, queue_id, call_id, status, priority, entered_at, calle
 	connected_at, ended_at, COALESCE(end_reason, ''), overflow_destination, last_announced_at,
 	last_periodic_at, version`
 
-// JoinEntry inserts the waiting entry.
+// JoinEntry inserts the waiting entry. A call with a live entry inserts
+// nothing and leaves the transaction usable.
 func (s *QueueEntryStore) JoinEntry(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, e ports.QueueEntry) (ports.QueueEntry, error) {
 	row := tx.QueryRow(ctx, `INSERT INTO queue_entries
 			(id, tenant_id, queue_id, call_id, status, priority, caller_number, dialled_number, routing_hops)
 		VALUES ($1, $2, $3, $4, 'waiting', $5, $6, $7, $8)
+		ON CONFLICT (tenant_id, call_id) WHERE status IN ('waiting', 'offered', 'connected') DO NOTHING
 		RETURNING `+entryColumns,
 		e.ID, tenantID.String(), e.QueueID, e.CallID, e.Priority, e.CallerNumber, e.DialledNumber, e.RoutingHops)
 	out, err := scanEntry(row)
@@ -43,6 +45,10 @@ func (s *QueueEntryStore) JoinEntry(ctx context.Context, tx pgx.Tx, tenantID sha
 	switch {
 	case err == nil:
 		return out, nil
+	case errors.Is(err, pgx.ErrNoRows):
+		// The live-call index matched: the conflict is absorbed, so the
+		// caller's transaction stays usable for the overflow it decides.
+		return ports.QueueEntry{}, ports.ErrQueueEntryLive
 	case errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "queue_entries_live_call":
 		return ports.QueueEntry{}, ports.ErrQueueEntryLive
 	case isForeignKeyViolation(err):
@@ -77,6 +83,36 @@ func (s *QueueEntryStore) ReturnEntry(ctx context.Context, tx pgx.Tx, tenantID s
 	return moveEntry(ctx, tx, "return", `UPDATE queue_entries SET status = 'waiting', offer_id = NULL, version = version + 1
 		WHERE tenant_id = $1 AND offer_id = $2 AND status = 'offered'
 		RETURNING `+entryColumns, tenantID.String(), offerID)
+}
+
+// UnconnectEntry puts the entry connected under offerID to agent back to
+// waiting: the engine could not bridge them.
+func (s *QueueEntryStore) UnconnectEntry(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, offerID uuid.UUID, agent shareddomain.PrincipalID) (ports.QueueEntry, error) {
+	return moveEntry(ctx, tx, "unconnect", `UPDATE queue_entries SET status = 'waiting', offer_id = NULL,
+			agent_principal_id = NULL, connected_at = NULL, version = version + 1
+		WHERE tenant_id = $1 AND offer_id = $2 AND status = 'connected' AND agent_principal_id = $3
+		RETURNING `+entryColumns, tenantID.String(), offerID, agent.String())
+}
+
+// LockEntry reads one entry FOR UPDATE.
+func (s *QueueEntryStore) LockEntry(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, entryID uuid.UUID) (ports.QueueEntry, error) {
+	out, err := scanEntry(tx.QueryRow(ctx, `SELECT `+entryColumns+` FROM queue_entries
+		WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tenantID.String(), entryID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ports.QueueEntry{}, fmt.Errorf("queue entry: %w", ports.ErrNotFound)
+	}
+	if err != nil {
+		return ports.QueueEntry{}, fmt.Errorf("lock queue entry: %w", err)
+	}
+	return out, nil
+}
+
+// LockEntryByOffer locks the entry whose ringing or connected offer is
+// offerID.
+func (s *QueueEntryStore) LockEntryByOffer(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, offerID uuid.UUID) (ports.QueueEntry, error) {
+	return moveEntry(ctx, tx, "lock", `SELECT `+entryColumns+` FROM queue_entries
+		WHERE tenant_id = $1 AND offer_id = $2 AND status IN ('offered', 'connected') FOR UPDATE`,
+		tenantID.String(), offerID)
 }
 
 // closeFrom is the states each end may be reached from (LLD-03 §3.3.1

@@ -383,7 +383,7 @@ CREATE TABLE agents (
   pending_reason VARCHAR(24),
   reservation_id UUID,                           -- set in Reserved and Busy
   reserved_kind VARCHAR(8) CHECK (reserved_kind IN ('queue','campaign')),
-  reserved_ref UUID,                             -- queue_entries.id or dialer_attempts.id
+  reserved_ref UUID,                             -- queue: the offer id (queue_entries.offer_id); campaign: dialer_attempts.id
   reserved_until TIMESTAMPTZ,                    -- Reserved only: orphan sweeper deadline
   campaign_id UUID,                              -- dialler session (LLD-06); NULL = inbound
   pre_campaign_state VARCHAR(10),                -- restored on LeaveCampaign (LLD-06 §5.4)
@@ -885,7 +885,7 @@ Dispatch (one dispatcher per tenant queue):
    (`priority` DESC, `entered_at` ASC); each entry has at most one offer
    in flight (`ring_all` = one offer with several agents).
 8. **Reserve.** Per offered agent, the §3.1.1 reservation SQL with
-   `reserved_kind = 'queue'`, `reserved_ref = entry.id`, TTL
+   `reserved_kind = 'queue'`, `reserved_ref = offer.id` (the offer, so agent events and the sweeper find it; pbx-queues task 3.4), TTL
    `ring_seconds + 10 s`; zero rows → next candidate. Then `UPDATE
    queue_entries SET status = CASE status WHEN 'waiting' THEN 'offered'
    ELSE 'callback_dialing' END, offer_id = $offer, offered_count =

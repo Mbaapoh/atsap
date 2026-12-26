@@ -25,7 +25,47 @@ var (
 	// the entry is not in a state the change applies to, or the offer is no
 	// longer its offer.
 	ErrQueueEntryMoved = errors.New("queue entry is no longer in that state")
+	// ErrQueueDisabled is a join to a queue that is switched off; the flow
+	// resolver treats it as a failed route (RouteFailed).
+	ErrQueueDisabled = errors.New("queue is disabled")
 )
+
+// RefusedQueueLoop is the hang-up reason of a join refused by the loop
+// guard (design D5).
+const RefusedQueueLoop = "queue_loop"
+
+// DefaultMOHClass is the music-on-hold class every queue uses until
+// pbx-moh-classes adds a per-queue one (design D3).
+const DefaultMOHClass = "default"
+
+// QueueJoinCommand joins a call to a queue (QueueService.Join, design D5).
+// RoutingHops is how many queues the call passed through before this one
+// (0 from a flow).
+type QueueJoinCommand struct {
+	TenantID      shareddomain.TenantID
+	CallID        shareddomain.CallID
+	Queue         domain.QueueRef
+	CallerNumber  string
+	DialledNumber string
+	RoutingHops   int
+}
+
+// QueueJoined is a caller waiting in a new entry: what telephony's Hold
+// needs.
+type QueueJoined struct {
+	EntryID    uuid.UUID
+	JoinPrompt string
+	MOHClass   string
+}
+
+// QueueJoinResult is exactly one of: Joined (the caller waits), Next (the
+// join is sent to a destination instead, resolved like any flow goto) or
+// Refused (the call ends with that reason).
+type QueueJoinResult struct {
+	Joined  *QueueJoined
+	Next    *domain.FlowDestination
+	Refused string
+}
 
 // QueueEntry is one queue_entries row: the domain's view (status, offer,
 // LastOfferedTo for the retry rule, agent, end) plus what only the store
@@ -77,9 +117,36 @@ type QueueEntryStore interface {
 	// CloseEntry ends the entry as c says: ErrQueueEntryMoved when its
 	// current state cannot end that way.
 	CloseEntry(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, entryID uuid.UUID, c QueueEntryClose) (QueueEntry, error)
+	// UnconnectEntry returns the entry connected under offerID to agent to
+	// waiting, clearing the offer and the agent (a connect the engine could
+	// not complete): ErrQueueEntryMoved otherwise.
+	UnconnectEntry(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, offerID uuid.UUID, agent shareddomain.PrincipalID) (QueueEntry, error)
+	// LockEntry reads one entry and locks it until tx ends, so the
+	// outcomes of one entry apply one at a time: ErrNotFound when the
+	// tenant has none.
+	LockEntry(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, entryID uuid.UUID) (QueueEntry, error)
+	// LockEntryByOffer locks the entry whose offer is offerID and is still
+	// ringing or connected: ErrQueueEntryMoved when none is.
+	LockEntryByOffer(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, offerID uuid.UUID) (QueueEntry, error)
 	// GetEntry reads one entry: ErrNotFound when the tenant has none.
 	GetEntry(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, entryID uuid.UUID) (QueueEntry, error)
 	// OpenEntries lists the queue's non-terminal entries by priority, then
 	// age (the dispatch order).
 	OpenEntries(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, queueID uuid.UUID) ([]QueueEntry, error)
+}
+
+// QueueEntryLocator finds the tenant of an entry, or of an offer still
+// ringing or connected, for the QueueOutcome calls, which name no tenant
+// (LLD-01 §23.1). It is the flag-gated cross-tenant read of migration
+// 0034 (D-101): ids in, a tenant id out, nothing else.
+type QueueEntryLocator interface {
+	EntryTenant(ctx context.Context, entryID uuid.UUID) (shareddomain.TenantID, bool, error)
+	OfferTenant(ctx context.Context, offerID uuid.UUID) (shareddomain.TenantID, bool, error)
+}
+
+// OutboxWriter appends one fact to the shared transactional outbox in the
+// caller's tenant-scoped transaction, so it commits with the change it
+// reports (design D5). payload is marshalled to JSON.
+type OutboxWriter interface {
+	AppendOutbox(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, eventType, aggregateID string, payload any) error
 }

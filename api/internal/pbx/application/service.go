@@ -89,10 +89,13 @@ type Service struct {
 	schedules   ports.ScheduleStore
 	queues      ports.QueueStore
 	agents      ports.AgentStore
-	zones       ports.TenantZones
-	flowGraphs  ivrflow.GraphValidator
-	rand        io.Reader
-	now         func() time.Time
+	// queueEntries is set by WithQueueEntries: a goto queue joins the
+	// caller (pbx-queues design D5).
+	queueEntries *QueueEntryDeps
+	zones        ports.TenantZones
+	flowGraphs   ivrflow.GraphValidator
+	rand         io.Reader
+	now          func() time.Time
 }
 
 var _ ports.ConfigService = (*Service)(nil)

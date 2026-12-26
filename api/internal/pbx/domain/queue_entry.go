@@ -65,6 +65,10 @@ const (
 	EvEntryCallerLeft         EntryEventKind = "CallerLeft"
 	EvEntryOverflow           EntryEventKind = "Overflow"
 	EvEntryEnded              EntryEventKind = "Ended"
+	// EvEntryConnectFailed: the engine could not bridge the caller to the
+	// agent who answered (pbx-queues task 3.3 correction); the caller
+	// waits again.
+	EvEntryConnectFailed EntryEventKind = "ConnectFailed"
 )
 
 // End reasons (queue_entries.end_reason). Overflow takes max_wait,
@@ -109,9 +113,9 @@ const (
 type EntryEvent struct {
 	Kind     EntryEventKind
 	Priority int                        // Join
-	OfferID  uuid.UUID                  // Offered, Answered, Missed, Rejected, ReservationExpired
+	OfferID  uuid.UUID                  // Offered, Answered, Missed, Rejected, ReservationExpired, ConnectFailed
 	Agents   []shareddomain.PrincipalID // Offered
-	Agent    shareddomain.PrincipalID   // Answered
+	Agent    shareddomain.PrincipalID   // Answered, ConnectFailed
 	Reason   string                     // Overflow, Ended, CallerLeft
 }
 
@@ -161,6 +165,10 @@ func NextEntryState(cur EntryView, ev EntryEvent, _ QueueConfig, now time.Time) 
 	case ev.Kind == EvEntryOverflow && overflowEvents[ev.Reason] != "" &&
 		(cur.Status == EntryWaiting || (cur.Status == EntryOffered && ev.Reason != EndReasonMaxWait)):
 		effects = leave(&next, EntryOverflowed, ev.Reason, overflowEvents[ev.Reason], CancelOverflowed, now)
+	case ev.Kind == EvEntryConnectFailed && cur.Status == EntryConnected && ev.OfferID == cur.OfferID &&
+		ev.OfferID != uuid.Nil && ev.Agent == cur.AgentPrincipalID:
+		next.Status, next.OfferID, next.AgentPrincipalID, next.ConnectedAt = EntryWaiting, uuid.Nil, shareddomain.PrincipalID{}, time.Time{}
+		effects = []EntryEffect{{Event: EntryEventRingNoAnswer}}
 	case ev.Kind == EvEntryEnded && cur.Status == EntryConnected && endedEvents[ev.Reason] != "":
 		next.Status, next.EndedAt, next.EndReason = EntryCompleted, now, ev.Reason
 		effects = []EntryEffect{{Event: endedEvents[ev.Reason]}}

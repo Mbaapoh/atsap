@@ -234,7 +234,7 @@ checks the bridge and its MOH state over ARI).
 
 | Scenario | Tier | Test (file : name) | Task |
 |---|---|---|---|
-| A connected call leaves its trail | I | `api/internal/pbx/postgres/queue_events_integration_test.go` *(new)* : `TestQueueEvents_ConnectedCallTrailWithWaitAndTalk` | 3.4 |
+| A connected call leaves its trail | I | `api/internal/pbx/application/queue_outcome_integration_test.go` : `TestQueueEvents_ConnectedCallTrailWithWaitAndTalk` (the trail is written by join and the outcomes, so it is proven through them) | 3.4 |
 | | E | asserted inside `TestQueues_LongestIdleDistributesToLongerIdleAgentFirst` | 3.7 |
 | Recorded events cannot be changed | I | `TestQueueEvents_UpdateAndDeleteRefusedForAppRole`; `TestQueueEvents_PartitionsTwoMonthsAheadAndDefault` | 3.2 |
 

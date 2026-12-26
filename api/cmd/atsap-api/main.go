@@ -297,6 +297,14 @@ func run() int {
 	// Queues and their members (pbx-queues design D3); this also enables
 	// the `queue` flow destination kind.
 	pbxSvc = pbxSvc.WithQueues(pbxpostgres.NewQueueStore(), pbxpostgres.NewAgentStore())
+	// A goto queue joins the caller (design D5): the entry, its ENTERQUEUE
+	// event, the outbox fact and acd_wake commit together.
+	pbxSvc = pbxSvc.WithQueueEntries(pbxapp.QueueEntryDeps{
+		Entries: pbxpostgres.NewQueueEntryStore(),
+		Events:  pbxpostgres.NewQueueEventStore(),
+		Outbox:  pbxpostgres.NewOutboxStore(),
+		Waker:   pbxpostgres.NewAgentStore(),
+	})
 	// Stored IVR schedules (pbx-ivr-flow-graph D4); the tenant zone is
 	// identity's, read through pbx's TenantZones port (D-20).
 	pbxSvc = pbxSvc.WithSchedules(pbxpostgres.NewScheduleStore(), identityStore)
@@ -363,6 +371,22 @@ func run() int {
 		Memberships:   pbxpostgres.NewQueueStore(),
 		Events:        pbxpostgres.NewQueueEventStore(),
 	})
+	// Queue outcomes (design D4/D5): telephony reports answers, misses and
+	// ends through its QueueOutcome port, which pbx-core implements, and
+	// pbx-core cancels offers through telephony's QueueMedia. Both are
+	// telephony's ports; neither context imports the other.
+	queueOutcomes := pbxapp.NewQueueOutcomes(appPool, pbxapp.QueueOutcomeDeps{
+		Agents:  agentSvc,
+		Entries: pbxpostgres.NewQueueEntryStore(),
+		Events:  pbxpostgres.NewQueueEventStore(),
+		Queues:  pbxpostgres.NewQueueStore(),
+		Outbox:  pbxpostgres.NewOutboxStore(),
+		Locator: pbxpostgres.NewQueueEntryLocator(appPool),
+		Waker:   pbxpostgres.NewAgentStore(),
+		Logger:  logger,
+	})
+	queueOutcomes.SetMedia(callService)
+	callService.SetQueueOutcome(queueOutcomes)
 	logger.Info("agent sweeper started", "interval", agentSweepInterval.String())
 	go pbxapp.NewAgentSweeper(agentSvc, pbxpostgres.NewAgentSweepStore(appPool), logger).Run(ctx, agentSweepInterval)
 	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc).WithQueues(pbxSvc),

@@ -608,3 +608,71 @@ retry rule needs the last agent an entry was offered to, so
   live legs of the entry's other offers are hung up "answered elsewhere"
   and those offers are marked cancelled. So they are never reported as
   false misses, and a later `Connect` on them is `ErrOfferGone`.
+
+## As built (task 3.4): join and outcome handling
+
+- **Tenant of an outcome.** `QueueOutcome` names no tenant (LLD-01
+  §23.1), and `queue_entries` is FORCE RLS. pbx-core finds the tenant by
+  entry id, or by an offer still `offered` or `connected`, through
+  `queue_entry_tenant(entry, offer)`: the D-101 flag-gated read (policy
+  `queue_entry_locate`, pinned `search_path`, PUBLIC revoked, a tenant id
+  out and nothing else), plus the index `queue_entries_offer_locate`.
+  **Added to migration 0034 before its first deploy** (the rig is at
+  schema 33; test databases rebuild every run), as 0032 was in task 1.3.
+  From the first deploy on, 0034 is frozen. An unknown id is a no-op
+  (`Answered`: Reject).
+- **Reservation convention for the dispatcher (task 3.5).** Every agent of
+  an offer is reserved with `reserved_kind = 'queue'` and **`reserved_ref
+  = the offer id`** (LLD-03 §3.3.1 item 8 says the entry id). The agent
+  events then match the offer directly (`OfferAnswered/Missed/Cancelled`,
+  `WorkEnded` with `Ref = offer`), and the agent's `RINGNOANSWER` and
+  `RESERVATION_EXPIRED` rows name the offer, as task 3.2's tests already
+  assumed. `reservation_id` is a fresh id per agent.
+- **One entry at a time.** Every outcome is one transaction under the
+  tenant that locks the entry first (`LockEntry`, `LockEntryByOffer`),
+  then the agents, so outcomes of one entry are serialized and the lock
+  order is fixed. `CallerLeft` against `Answered`: whichever locks first
+  wins; a `CallerLeft` on a connected entry is a no-op (telephony reports
+  that caller's leaving as `Ended`).
+- **Idempotency.** An outcome whose entry or offer has moved on returns
+  nil and changes nothing; an agent event that no longer applies
+  (`ErrIllegalTransition`, or no profile) is treated as already applied.
+  A repeated `Answered` by the winner is `Connect` again.
+- **Ring-all misses.** One agent's `Missed` releases that agent only; the
+  entry returns to `waiting` (entry `RINGNOANSWER`, `acd_wake`) when no
+  other agent of the offer is still reserved under it.
+- **`connect_failed`** (task 3.3 correction) has a row in each machine:
+  `EvEntryConnectFailed` (connected, same offer and agent → `waiting`,
+  `RINGNOANSWER`) and `EvConnectFailed` (Busy under the offer → `Ready` or
+  pending; the answer is undone in `calls_since_login`; not a miss). The
+  store gains `UnconnectEntry`.
+- **Event rows.** The entry's `RINGNOANSWER` on a miss names no agent (the
+  agent's own row is `RINGNOANSWER` or `AGENT_PAUSE`, D7); on
+  `connect_failed` it names the agent, which has no row of its own.
+  `CONNECT` carries `waited_ms`, `COMPLETE*` carries `talk_ms`, `ABANDON`
+  carries `waited_ms`, all naming the queue, entry and call.
+- **Outbox.** No shared outbox writer existed, so pbx owns a small
+  `OutboxWriter` port, implemented on the shared `outbox` table
+  (`pbx/postgres.OutboxStore`) as telephony's call store does. Facts:
+  `pbx.queue_entry_joined`, `_connected`, `_abandoned`, `_completed` with
+  the LLD-03 payloads (`abandoned` without `position`, which needs the
+  4.1 ranking). No fact for a return to waiting (the LLD lists none).
+- **Join.** `Service.JoinQueue` (QueueService.Join; named so on the
+  service that also serves extensions, and kept off the RPC-facing
+  `ports.QueueService`, since only the call path calls it). The IVR
+  resolver binds it to the call with the caller's and dialled numbers;
+  `ivrflow.ResolveQueue` (pure, unit-tested) maps the result: Joined → the
+  `Queue` branch (telephony runs `Hold`, D4 item 1), Next → resolved like
+  any goto (a `hangup` destination ends the call with its reason, since a
+  flow does that with a command, not a resolution), Refused → `Refused`.
+  A second live join goes to the overflow destination (the insert uses
+  `ON CONFLICT … DO NOTHING` on the live-call index, so the transaction
+  stays usable); `routing_hops ≥ 5` is refused `queue_loop`; a missing or
+  disabled queue is an error (the flow takes RouteFailed). MOH class is
+  `default` until `pbx-moh-classes`.
+- **`Ended(call_ended)`** (an API hang-up) is recorded as the caller's end
+  (`COMPLETECALLER`).
+- **Wiring.** `cmd/atsap-api` builds `QueueOutcomes` with the agent
+  service and sets it on telephony (`SetQueueOutcome`), and sets
+  telephony's service as its `QueueMedia` (`CallerLeft` confirms the
+  cancel after commit). Neither context imports the other.
