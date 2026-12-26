@@ -7,7 +7,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `pbx-queues` | Claude Code | `change/pbx-queues` | 0032 (agents), 0033 (queues), 0034 (queue entries), 0035 (queue events) | `api/proto/atsapbx/v1/pbx.proto` (agent, queue and queue-status RPCs) | Slices 1 (#6) merged; slice 2 PR #7 awaiting review; slice 3 E pending consent; slice 4 built, gate pending consent; slice 5 in progress (30/37) |
+| `pbx-queues` | Claude Code | `change/pbx-queues` | 0032 (agents), 0033 (queues), 0034 (queue entries), 0035 (queue events) | `api/proto/atsapbx/v1/pbx.proto` (agent, queue and queue-status RPCs) | Slices 1 (#6) merged; slice 2 PR #7 awaiting review; slice 3 E pending consent; all code built (32/37); gates 3.7/4.4/5.3 and change end wait for a rig deploy + owner consent for 1001/1002 |
 | `agent-collaboration-enforcement` | Antigravity | `fix/agent-collaboration-enforcement` | none | none (agent prompts, skills, collab check script) | PR #4 open — awaiting review |
 | `collab-ci-workflow` | Antigravity | `fix/collab-ci-workflow` | none | none (`.github/workflows/collab-checks.yml`) | PR #5 open — awaiting review |
 
@@ -21,7 +21,6 @@ This file is the only one any agent may push straight to `develop`.
 |---|---|---|---|---|
 | `pbx-queues` 3.7 (slice-3 gate) | Claude Code | `change/pbx-queues` | 2026-12-26T22:30Z | E pending owner consent |
 | `pbx-queues` 4.4 (slice-4 gate) | Claude Code | `change/pbx-queues` | 2026-12-27T03:00Z | E written; E pending owner consent |
-| `pbx-queues` 5.1–5.2 (GetQueueLive backend, console status panel) | Claude Code | `change/pbx-queues` | 2026-12-27T04:00Z | in progress |
 
 ## Next free numbers
 
