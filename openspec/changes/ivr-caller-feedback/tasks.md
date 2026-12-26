@@ -17,6 +17,7 @@ the owner's phones.
 - [x] 1.2 Session and ARI: one playback of announcement then prompt (list media; extend `ari.Client.Play` only if it takes one URI); `ivrPlaying` guard unchanged; a stale PlaybackFinished does not step the new visit — U, I
 - [ ] 1.3 Carrier e2e: a wrong digit hears announcement then prompt, then the invalid fallback rings; no digit hears the prompt again (no announcement), then the no-input fallback rings — E (fills gap G1)
 - [x] 1.4 Domain: publish refuses a `play` step without a prompt (found at 3.1: today it plays silence), naming the node like the menu case — U, W
+- [x] 1.5 The no-input timer starts when the prompt (with any announcement) finishes playing, not when it starts (found at 1.3: a 4.6 s announced re-prompt left ~0.4 s of a 5 s timeout); a digit during the prompt still routes and stops it; a playback that never reports finished is bounded (arm on PlaybackFailed too, and a safety bound) — U (interpreter/session), E (the wrong-digit e2e returns to the default 5 s timeout)
 
 ## 2. Slice gate
 

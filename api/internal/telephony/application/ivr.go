@@ -20,6 +20,13 @@ const defaultIVRTimeout = 5 * time.Second
 // direct-dial number when a collect names no duration (design D8).
 const defaultIVRInterDigitTimeout = 2 * time.Second
 
+// maxIVRPromptDuration bounds a prompt that never reports finished (a lost
+// PlaybackFinished): at the bound the session stops it and steps the node
+// as if it finished, so a menu still arms its no-input timer and a play
+// node moves on instead of holding the caller forever
+// (ivr-caller-feedback 1.5). It is far longer than any menu prompt.
+const maxIVRPromptDuration = 120 * time.Second
+
 // maxIVRHopsWithoutInput bounds flow hops taken without caller input.
 // Publish refuses a deeper or input-free chain (design D6); this is
 // defence in depth so a stored chain can never spin the session.
@@ -48,7 +55,8 @@ type ivrSession struct {
 	// inter-digit timeout; every other step clears it.
 	collected string
 	// timerEvent is what the pending timer steps when it fires: the menu's
-	// no-input timeout, or the inter-digit timeout of a collect.
+	// no-input timeout, the inter-digit timeout of a collect, or
+	// PlaybackFinished for the prompt bound (maxIVRPromptDuration).
 	timerEvent ports.IVREventKind
 	hops       int
 	playbackID string
@@ -106,9 +114,10 @@ func (s *Service) IVRPlaybackFinished(ctx context.Context, channelID, playbackID
 }
 
 // claimIVRPlayback steps the session waiting on channelID with
-// PlaybackFinished when playbackID is the prompt it started. A node that
-// does not act on it (a menu still waiting for a key) is left waiting
-// with its timer running: claiming would cancel the no-input timer.
+// PlaybackFinished when playbackID is the prompt it started: a play node
+// moves on and a menu arms its no-input timer (ivr-caller-feedback 1.5),
+// which replaces the prompt bound. A node that does not act on it is left
+// waiting as it was.
 func (s *Service) claimIVRPlayback(channelID, playbackID string) (*ivrSession, ivrStep) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -140,10 +149,24 @@ func (s *Service) ivrTimeout(ctx context.Context, channelID string, gen uint64) 
 	if session == nil {
 		return
 	}
-	session.hops = 0
-	ev := ports.IVREvent{Kind: ports.IVREventTimeout}
-	if session.timerEvent == ports.IVREventInterDigitTimeout {
+	var ev ports.IVREvent
+	switch session.timerEvent {
+	case ports.IVREventPlaybackFinished:
+		// The prompt bound: its finish was lost. Stop it and step the node
+		// as if it finished; no caller input, so the hops are kept.
+		s.logger.Warn("IVR prompt reported no finish within the bound; treating it as finished",
+			"call_id", session.callID, "playback_id", session.playbackID)
+		if session.playbackID != "" {
+			_ = s.mediaGateway.StopPlayback(ctx, session.callerRef, session.playbackID)
+		}
+		session.playbackID = ""
+		ev = ports.IVREvent{Kind: ports.IVREventPlaybackFinished}
+	case ports.IVREventInterDigitTimeout:
+		session.hops = 0
 		ev = ports.IVREvent{Kind: ports.IVREventInterDigitTimeout, Collected: session.collected}
+	default:
+		session.hops = 0
+		ev = ports.IVREvent{Kind: ports.IVREventTimeout}
 	}
 	if err := s.stepIVR(ctx, session, ev); err != nil {
 		s.logger.Error("IVR timeout step failed", "error", err, "call_id", session.callID)
@@ -319,14 +342,16 @@ func (s *Service) answerIVRCaller(ctx context.Context, session *ivrSession) erro
 }
 
 // awaitIVR registers the session to wait for the caller, with a timer
-// when the step started one. A call that ended meanwhile is not waited on.
+// when the step started one, or else the prompt bound while its prompt
+// plays (maxIVRPromptDuration). A call that ended meanwhile is not waited
+// on.
 //
 // A finish of the session's own prompt that arrived while it was out of
 // the registry is replayed first, under the same lock, so none is lost:
-// when the node acts on it (a play node moves on) the session is not
-// registered and the caller steps it with the returned node and commands;
-// when it does not (a menu keeps waiting for a key) the prompt is simply
-// over and the session waits as usual, its timer included.
+// when the node acts on it (a play node moves on, a menu arms its
+// no-input timer) the session is not registered and the caller steps it
+// with the returned node and commands; when it does not, the prompt is
+// simply over and the session waits as usual.
 func (s *Service) awaitIVR(ctx context.Context, session *ivrSession, timeout time.Duration) (ivrStep, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -341,6 +366,12 @@ func (s *Service) awaitIVR(ctx context.Context, session *ivrSession, timeout tim
 		if step := session.step(ports.IVREvent{Kind: ports.IVREventPlaybackFinished}); step.acts(session) {
 			return step, true
 		}
+	}
+	if timeout <= 0 && session.playbackID != "" {
+		// Nothing else ends this wait until the prompt reports finished
+		// (a menu arms its timer only then): bound it, so a lost finish
+		// never holds the caller forever.
+		session.timerEvent, timeout = ports.IVREventPlaybackFinished, s.ivrPromptBound
 	}
 	session.gen++
 	gen := session.gen

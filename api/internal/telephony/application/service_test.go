@@ -42,6 +42,8 @@ type fakeMediaGateway struct {
 	// playbacks is each playback's whole media list, in play order.
 	playedPrompts []string
 	playbacks     [][]string
+	// stoppedPlaybacks is each playback id the session asked to stop.
+	stoppedPlaybacks []string
 	// numberPlaybacks gives each playback its own id (pb-1, pb-2, ...)
 	// instead of always pb-1, so a test can send a stale finish.
 	numberPlaybacks bool
@@ -131,7 +133,18 @@ func (f *fakeMediaGateway) StartPlayback(_ context.Context, _ ports.ChannelRef, 
 	}
 	return id, nil
 }
-func (f *fakeMediaGateway) StopPlayback(context.Context, ports.ChannelRef, string) error { return nil }
+func (f *fakeMediaGateway) StopPlayback(_ context.Context, _ ports.ChannelRef, playbackID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stoppedPlaybacks = append(f.stoppedPlaybacks, playbackID)
+	return nil
+}
+
+func (f *fakeMediaGateway) stopped() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.stoppedPlaybacks...)
+}
 func (f *fakeMediaGateway) StartSnoop(context.Context, ports.ChannelRef, ports.SnoopRequest) (ports.SnoopRef, error) {
 	return "", errors.New("StartSnoop: not implemented in this change")
 }
@@ -1177,6 +1190,18 @@ func arriveTestCall(t *testing.T, h *harness, tenant string) {
 	require.NoError(t, err)
 }
 
+// finishEveryPrompt makes the engine report every prompt finished as soon
+// as it starts, overtaking the play response (the buffered path). A
+// menu's no-input timer starts only when its prompt finishes
+// (ivr-caller-feedback 1.5), so a test of the timeout needs the finish.
+func finishEveryPrompt(h *harness) {
+	h.mediaGW.mu.Lock()
+	defer h.mediaGW.mu.Unlock()
+	h.mediaGW.onPlayback = func(id string) {
+		_ = h.svc.IVRPlaybackFinished(context.Background(), "chan-arriving", id)
+	}
+}
+
 // TestCallArrived_ConnectsToActive covers the arriving-call happy path:
 // router connects, caller hears ringing, destination originates, and the
 // destination answering answers the caller and bridges both to Active.
@@ -1762,10 +1787,10 @@ func (f *scriptedFlow) step(node string, attempts int, ev ports.IVREvent) (strin
 		case f.play != nil:
 			return "play", 0, []ports.IVRCommand{{Kind: ports.IVRCommandAnswer}, {Kind: ports.IVRCommandPlay, Prompt: f.prompt}}
 		}
+		// The menu's timer starts when its prompt finishes (ivr-caller-feedback 1.5).
 		return "menu", 0, []ports.IVRCommand{
 			{Kind: ports.IVRCommandAnswer},
 			{Kind: ports.IVRCommandPlay, Prompt: f.prompt},
-			{Kind: ports.IVRCommandStartTimer, Timeout: f.timeout},
 		}
 	case ports.IVREventPlaybackFailed:
 		return node, attempts, []ports.IVRCommand{hangup("ivr_prompt_failed")}
@@ -1788,8 +1813,7 @@ func (f *scriptedFlow) step(node string, attempts int, ev ports.IVREvent) (strin
 				announce = ""
 			}
 			return node, attempts + 1, append(cmds,
-				ports.IVRCommand{Kind: ports.IVRCommandPlay, Announce: announce, Prompt: f.prompt},
-				ports.IVRCommand{Kind: ports.IVRCommandStartTimer, Timeout: f.timeout})
+				ports.IVRCommand{Kind: ports.IVRCommandPlay, Announce: announce, Prompt: f.prompt})
 		}
 		if target == nil {
 			return node, 0, append(cmds, hangup(reason))
@@ -1798,6 +1822,9 @@ func (f *scriptedFlow) step(node string, attempts int, ev ports.IVREvent) (strin
 	case ports.IVREventPlaybackFinished:
 		if node == "play" && f.play != nil {
 			return "goto", 0, []ports.IVRCommand{route(*f.play)}
+		}
+		if node == "menu" {
+			return node, attempts, []ports.IVRCommand{{Kind: ports.IVRCommandStartTimer, Timeout: f.timeout}}
 		}
 	}
 	return node, attempts, nil
@@ -1928,6 +1955,7 @@ func TestCallArrived_IVRNoInputTimeoutUsesFallback(t *testing.T) {
 	flow := menuFlow(dir, "sound:welcome", 10*time.Millisecond, nil)
 	flow.noInput = &fallback
 	h := arrivedHarness(&fakeInboundRouter{decision: flowDecision(flow)})
+	finishEveryPrompt(h)
 	arriveTestCall(t, h, shareddomain.NewTenantID().String())
 	require.Eventually(t, func() bool { return len(h.mediaGW.originated()) == 1 }, time.Second, 10*time.Millisecond)
 	assert.Equal(t, "PJSIP/1003", h.mediaGW.originated()[0].EndpointURI)
@@ -1961,6 +1989,7 @@ func TestCallArrived_IVRNoInputRepromptsThenFallsBack(t *testing.T) {
 	flow := menuFlow(dir, "sound:welcome", 10*time.Millisecond, nil)
 	flow.noInput, flow.retries = &fallback, 2
 	h := arrivedHarness(&fakeInboundRouter{decision: flowDecision(flow)})
+	finishEveryPrompt(h)
 	arriveTestCall(t, h, shareddomain.NewTenantID().String())
 
 	require.Eventually(t, func() bool { return len(h.mediaGW.originated()) == 1 }, 2*time.Second, 10*time.Millisecond,
@@ -1968,8 +1997,8 @@ func TestCallArrived_IVRNoInputRepromptsThenFallsBack(t *testing.T) {
 	assert.Equal(t, "PJSIP/1003", h.mediaGW.originated()[0].EndpointURI)
 	assert.Equal(t, welcomes(3), h.mediaGW.prompts(), "the prompt plays retries+1 times")
 	assert.Equal(t, []ports.ChannelRef{"chan-arriving"}, h.mediaGW.answered(), "a re-prompt never answers again")
-	assert.Equal(t, []int{0, 0, 1, 2}, flow.attemptsSeen(),
-		"entered, then each timeout carries the count the previous step returned")
+	assert.Equal(t, []int{0, 0, 0, 1, 1, 2, 2}, flow.attemptsSeen(),
+		"entered, then each prompt's finish and timeout carry the count the previous step returned")
 }
 
 // Spec scenario "No input or invalid input uses its fallback": an invalid
@@ -2001,6 +2030,7 @@ func TestCallArrived_IVRRetriesWithoutFallbackEndWithReason(t *testing.T) {
 		flow := menuFlow(dir, "sound:welcome", 10*time.Millisecond, nil)
 		flow.retries = 1
 		h := arrivedHarness(&fakeInboundRouter{decision: flowDecision(flow)})
+		finishEveryPrompt(h)
 		arriveTestCall(t, h, shareddomain.NewTenantID().String())
 
 		require.Eventually(t, func() bool { return h.mediaGW.released("chan-arriving") }, 2*time.Second, 10*time.Millisecond)
@@ -2354,9 +2384,9 @@ func TestIVRPlaybackFinished_IgnoresOtherPlaybacks(t *testing.T) {
 	assert.Len(t, h.mediaGW.originated(), 1, "the session still waits for its own prompt")
 }
 
-// A menu's prompt finishing must not cost it its no-input timer: the
-// interpreter ignores PlaybackFinished on a menu, so the session leaves
-// the wait (and its timer) untouched and the no-input fallback still runs.
+// A menu's prompt finishing starts its no-input timer (ivr-caller-feedback
+// 1.5): the session steps the finish, arms the timer the step asks for,
+// and the no-input fallback runs when it fires.
 func TestIVRPlaybackFinished_MenuKeepsItsNoInputTimer(t *testing.T) {
 	dir := newFakeDirectory()
 	fallback := dir.addExtension("PJSIP/1009")
@@ -2385,9 +2415,9 @@ func TestIVRPlaybackFinished_EarlyFinishOnTimerPathMovesOn(t *testing.T) {
 	h := arrivedHarness(&fakeInboundRouter{decision: flowDecision(flow)})
 	h.mediaGW.mu.Lock()
 	h.mediaGW.onPlayback = func(id string) {
-		if len(h.mediaGW.prompts()) == 2 { // the play node's prompt, on the timer path
-			_ = h.svc.IVRPlaybackFinished(context.Background(), "chan-arriving", id)
-		}
+		// The menu's finish arms its timer; the play node's, on the timer
+		// path, overtakes the play response.
+		_ = h.svc.IVRPlaybackFinished(context.Background(), "chan-arriving", id)
 	}
 	h.mediaGW.mu.Unlock()
 	arriveTestCall(t, h, shareddomain.NewTenantID().String())
@@ -2444,6 +2474,7 @@ func TestIVR_InvalidKeyPlaysAnnouncementThenPrompt(t *testing.T) {
 // the prompt alone.
 func TestIVR_TimeoutRepromptPlaysThePromptAlone(t *testing.T) {
 	_, h, _ := announcingMenu(t, 20*time.Millisecond)
+	finishEveryPrompt(h)
 	arriveTestCall(t, h, shareddomain.NewTenantID().String())
 
 	require.Eventually(t, func() bool { return len(h.mediaGW.originated()) == 1 }, 2*time.Second, 5*time.Millisecond)

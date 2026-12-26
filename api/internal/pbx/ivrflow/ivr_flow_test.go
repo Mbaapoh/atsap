@@ -47,9 +47,13 @@ func TestIVRFlow_StepsTheInterpreterInTheSessionsTerms(t *testing.T) {
 	assert.Equal(t, []telephonyports.IVRCommand{
 		{Kind: telephonyports.IVRCommandAnswer},
 		{Kind: telephonyports.IVRCommandPlay, Prompt: "sound:welcome"},
-		{Kind: telephonyports.IVRCommandStartTimer, Timeout: 7 * time.Second},
-	}, cmds, "a menu answers, plays and starts its timer")
+	}, cmds, "a menu answers and plays")
 	menu := node
+
+	_, _, cmds = flow.Step(menu, 0, telephonyports.IVREvent{Kind: telephonyports.IVREventPlaybackFinished}, ivrNow)
+	assert.Equal(t, []telephonyports.IVRCommand{
+		{Kind: telephonyports.IVRCommandStartTimer, Timeout: 7 * time.Second},
+	}, cmds, "the menu's timer starts when its prompt finishes")
 
 	_, _, cmds = flow.Step(menu, 0, telephonyports.IVREvent{Kind: telephonyports.IVREventDigit, Digit: "1"}, ivrNow)
 	assert.Equal(t, []telephonyports.IVRCommand{
@@ -145,8 +149,7 @@ func TestIVRFlow_StepThreadsTheAttemptsCount(t *testing.T) {
 	assert.Equal(t, []telephonyports.IVRCommand{
 		{Kind: telephonyports.IVRCommandStopPlayback},
 		{Kind: telephonyports.IVRCommandPlay, Prompt: "sound:welcome"},
-		{Kind: telephonyports.IVRCommandStartTimer, Timeout: 4 * time.Second},
-	}, cmds, "a timeout with a retry left replays the prompt and restarts the timer")
+	}, cmds, "a timeout with a retry left replays the prompt (its timer restarts when it finishes)")
 
 	node, attempts, cmds = flow.Step(node, attempts, timeout, ivrNow)
 	assert.Equal(t, "op", node)
@@ -174,7 +177,6 @@ func TestIVRFlow_InvalidKeyRepromptCarriesTheAnnouncement(t *testing.T) {
 	assert.Equal(t, []telephonyports.IVRCommand{
 		{Kind: telephonyports.IVRCommandStopPlayback},
 		{Kind: telephonyports.IVRCommandPlay, Announce: domain.AnnounceInvalidOption, Prompt: "sound:welcome"},
-		{Kind: telephonyports.IVRCommandStartTimer, Timeout: 4 * time.Second},
 	}, cmds)
 }
 

@@ -61,3 +61,39 @@ message parsing with a typed detail (as `NumberTaken`) is decided by the
 result: if parsing is shown to work for every refusal reason the editor
 handles, it stays and the typed detail is recorded as a follow-up, not
 built here.
+
+## Corrected during apply: the menu timer starts after the prompt (task 1.5)
+
+Refines pbx-ivr-flow-graph D3 as built (4.1), which re-prompted with
+`[StopPlayback, Play, StartTimer]` and ignored PlaybackFinished at a menu.
+D-90 did not fix when the timer starts relative to the prompt; the 1.3
+e2e found that starting it with the prompt left ~0.4 s of a 5 s timeout
+after the 4.6 s announced re-prompt. As built now:
+
+- A menu step that plays emits `Play` only (entry: `[Answer, Play]`;
+  re-prompt: `[StopPlayback, Play{Announce?}]`). PlaybackFinished at a menu
+  returns `[StartTimer(timeout)]` (default 5 s) with the attempts
+  unchanged. A key during the prompt still stops it and decides.
+  PlaybackFailed still ends the call `ivr_prompt_failed`.
+- The session arms the timer from that step. A finish that overtakes the
+  play response is buffered and replayed (3.2), so it still arms the timer
+  exactly once; generation-checked timers, attempts and the direct-dial
+  inter-digit timer are unchanged.
+- Safety bound: while a prompt plays and no other timer runs, the session
+  arms `maxIVRPromptDuration` (120 s,
+  `telephony/application/ivr.go`). If the finish never arrives, at the
+  bound the session stops the playback and steps PlaybackFinished, so a
+  menu arms its no-input timer and a play node moves on; the caller is
+  never held forever. A real finish (or a key) cancels the bound.
+
+**Behaviour change for converted v1 menus (stated explicitly).** The D-90
+code, and so every revision converted from v1, armed the no-input timer
+together with the prompt. After this task a converted menu times out N s
+after its prompt *ends*, the same as a new menu. Routing is unchanged:
+the same digit still reaches the same destination and the fallbacks are
+the same, which `TestConvertV1_RoutesIdenticallyToV1` checks against the
+v1 oracle, now including the prompt-finished event. Only the time a
+silent caller waits before the no-input branch grows by the prompt's
+length. This is deliberate: a caller always gets the whole timeout to
+answer. D-90 does not fix the timer's start, so no decision is reversed.
+

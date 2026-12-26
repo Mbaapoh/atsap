@@ -94,11 +94,11 @@ func hoursGraph(holiday domain.NodeID) domain.FlowGraph {
 
 // Spec scenario "Open hours ring the open destination" (design D3).
 func TestStep_ScheduleNodeTakesOpenBranch(t *testing.T) {
-	t.Run("open into a menu answers, plays the prompt and starts the timer", func(t *testing.T) {
+	t.Run("open into a menu answers and plays the prompt (its timer starts when it finishes)", func(t *testing.T) {
 		cal := &fakeCalendar{answer: domain.ScheduleOpen}
 		next, _, cmds := domain.Step(hoursGraph(""), "hours", 0, entered(), stepNow, cal)
 		assert.Equal(t, domain.NodeID("main"), next)
-		assert.Equal(t, []domain.Command{answerCmd, playCmd("press"), timerCmd(5)}, cmds)
+		assert.Equal(t, []domain.Command{answerCmd, playCmd("press")}, cmds)
 		assert.Equal(t, "s1", cal.askedID)
 		assert.True(t, stepNow.Equal(cal.askedNow), "the clock is the caller's, not time.Now")
 	})
@@ -118,7 +118,9 @@ func TestStep_ScheduleNodeTakesOpenBranch(t *testing.T) {
 		m.TimeoutSeconds = 0
 		g.Nodes["main"] = domain.Node{Kind: domain.NodeMenu, Menu: &m}
 		_, _, cmds := domain.Step(g, "hours", 0, entered(), stepNow, &fakeCalendar{answer: domain.ScheduleOpen})
-		assert.Equal(t, []domain.Command{answerCmd, playCmd("press"), timerCmd(5)}, cmds)
+		assert.Equal(t, []domain.Command{answerCmd, playCmd("press")}, cmds)
+		_, _, cmds = domain.Step(g, "main", 0, domain.Event{Kind: domain.EventPlaybackFinished}, stepNow, &fakeCalendar{})
+		assert.Equal(t, []domain.Command{timerCmd(5)}, cmds)
 	})
 }
 
@@ -185,7 +187,7 @@ func TestStep_MenuDigitStopsPlaybackAndTimerAndFollowsOption(t *testing.T) {
 		})
 		next, _, cmds := domain.Step(g, "main", 0, digit("2"), stepNow, &fakeCalendar{})
 		assert.Equal(t, domain.NodeID("sub"), next)
-		assert.Equal(t, []domain.Command{stopCmd, playCmd("sub"), timerCmd(7)}, cmds)
+		assert.Equal(t, []domain.Command{stopCmd, playCmd("sub")}, cmds)
 	})
 }
 
@@ -223,11 +225,11 @@ func TestStep_MenuNoInputAndInvalidFollowTodaysFallbacks(t *testing.T) {
 		})
 	}
 
-	t.Run("the prompt finishing does not end the menu", func(t *testing.T) {
+	t.Run("the prompt finishing does not end the menu, it starts the timer", func(t *testing.T) {
 		next, _, cmds := domain.Step(withFallbacks("op", "bad"), "main", 0,
 			domain.Event{Kind: domain.EventPlaybackFinished}, stepNow, &fakeCalendar{})
 		assert.Equal(t, domain.NodeID("main"), next)
-		assert.Empty(t, cmds)
+		assert.Equal(t, []domain.Command{timerCmd(5)}, cmds)
 	})
 }
 
@@ -357,13 +359,13 @@ func retryMenu(retries int, noInput, invalid domain.NodeID) domain.FlowGraph {
 	})
 }
 
-// replay is what a re-prompt does: stop the prompt, play it again from the
-// start and restart the menu's timer.
-var replay = []domain.Command{stopCmd, playCmd("press"), timerCmd(4)}
+// replay is what a re-prompt does: stop the prompt and play it again from
+// the start; the menu's timer restarts when it finishes (task 1.5).
+var replay = []domain.Command{stopCmd, playCmd("press")}
 
 // announced is the re-prompt after invalid input (ivr-caller-feedback D1):
 // the stock invalid-option announcement then the prompt, as one Play.
-var announced = []domain.Command{stopCmd, announcedPlayCmd("press"), timerCmd(4)}
+var announced = []domain.Command{stopCmd, announcedPlayCmd("press")}
 
 func announcedPlayCmd(prompt string) domain.Command {
 	return domain.Command{Kind: domain.CommandPlay, Announce: domain.AnnounceInvalidOption, Prompt: prompt}
@@ -403,7 +405,9 @@ func TestStep_MenuTimeoutReplaysPromptWhileAttemptsRemain(t *testing.T) {
 		m.Menu.TimeoutSeconds = 0
 		_, attempts, cmds := domain.Step(g, "main", 0, timeoutEv, stepNow, &fakeCalendar{})
 		assert.Equal(t, 1, attempts)
-		assert.Equal(t, []domain.Command{stopCmd, playCmd("press"), timerCmd(domain.DefaultMenuTimeoutSeconds)}, cmds)
+		assert.Equal(t, []domain.Command{stopCmd, playCmd("press")}, cmds)
+		_, _, cmds = domain.Step(g, "main", attempts, domain.Event{Kind: domain.EventPlaybackFinished}, stepNow, &fakeCalendar{})
+		assert.Equal(t, []domain.Command{timerCmd(domain.DefaultMenuTimeoutSeconds)}, cmds)
 	})
 
 	t.Run("a count already past retries falls back, never replays", func(t *testing.T) {
@@ -418,7 +422,7 @@ func TestStep_MenuTimeoutReplaysPromptWhileAttemptsRemain(t *testing.T) {
 			domain.Event{Kind: domain.EventPlaybackFinished}, stepNow, &fakeCalendar{})
 		assert.Equal(t, domain.NodeID("main"), next)
 		assert.Equal(t, 1, attempts)
-		assert.Empty(t, cmds)
+		assert.Equal(t, []domain.Command{timerCmd(4)}, cmds, "it only starts the timer")
 	})
 }
 
@@ -508,12 +512,12 @@ func TestStep_MenuAttemptsResetOnEnteringAnotherMenu(t *testing.T) {
 		next, attempts, cmds := domain.Step(g, "main", attempts, digit("2"), stepNow, &fakeCalendar{})
 		require.Equal(t, domain.NodeID("sub"), next)
 		assert.Equal(t, 0, attempts)
-		assert.Equal(t, []domain.Command{stopCmd, playCmd("sub"), timerCmd(7)}, cmds)
+		assert.Equal(t, []domain.Command{stopCmd, playCmd("sub")}, cmds)
 
 		next, attempts, cmds = domain.Step(g, "sub", attempts, timeoutEv, stepNow, &fakeCalendar{})
 		assert.Equal(t, domain.NodeID("sub"), next, "the second menu has its own retry")
 		assert.Equal(t, 1, attempts)
-		assert.Equal(t, []domain.Command{stopCmd, playCmd("sub"), timerCmd(7)}, cmds)
+		assert.Equal(t, []domain.Command{stopCmd, playCmd("sub")}, cmds)
 	})
 
 	t.Run("a fallback into another menu", func(t *testing.T) {
@@ -531,7 +535,7 @@ func TestStep_MenuAttemptsResetOnEnteringAnotherMenu(t *testing.T) {
 		next, attempts, cmds := domain.Step(g, "main", 2, entered(), stepNow, &fakeCalendar{})
 		assert.Equal(t, domain.NodeID("main"), next)
 		assert.Equal(t, 0, attempts, "a flow hop never carries the last menu's count")
-		assert.Equal(t, []domain.Command{answerCmd, playCmd("press"), timerCmd(5)}, cmds)
+		assert.Equal(t, []domain.Command{answerCmd, playCmd("press")}, cmds)
 	})
 }
 
@@ -603,7 +607,7 @@ func TestStepMenu_LastMissNoAnnouncement(t *testing.T) {
 		sub.Menu.Prompt, sub.Menu.TimeoutSeconds = "sub", 7
 		g := graph("main", nodes{"main": main, "sub": sub, "ext": gotoExt("e1")})
 		_, _, cmds := domain.Step(g, "main", 1, digit("2"), stepNow, &fakeCalendar{})
-		assert.Equal(t, []domain.Command{stopCmd, playCmd("sub"), timerCmd(7)}, cmds)
+		assert.Equal(t, []domain.Command{stopCmd, playCmd("sub")}, cmds)
 	})
 }
 

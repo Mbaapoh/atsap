@@ -50,11 +50,15 @@ func v1Today(c domain.FlowConfig, at time.Time, holiday bool, ev *domain.Event) 
 		return []domain.Command{routeExt(route.ExtensionID.String())}
 	}
 	if ev == nil {
+		return []domain.Command{answerCmd, playCmd(c.Prompt)}
+	}
+	if ev.Kind == domain.EventPlaybackFinished {
+		// The menu's timer starts when its prompt finishes (ivr-caller-feedback 1.5).
 		timeout := c.MenuTimeoutSeconds
 		if timeout <= 0 {
 			timeout = 5
 		}
-		return []domain.Command{answerCmd, playCmd(c.Prompt), timerCmd(timeout)}
+		return []domain.Command{timerCmd(timeout)}
 	}
 	var dest *shareddomain.ExtensionID
 	reason := ""
@@ -141,7 +145,7 @@ func TestConvertV1_RoutesIdenticallyToV1(t *testing.T) {
 	holiday := "2026-12-25"
 	cal := v1Calendar{holidays: map[string]bool{holiday: true}}
 	start := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC) // Monday
-	events := []domain.Event{{Kind: domain.EventTimeout}, digit("*"), digit("#")}
+	events := []domain.Event{{Kind: domain.EventPlaybackFinished}, {Kind: domain.EventTimeout}, digit("*"), digit("#")}
 	for d := range 10 {
 		events = append(events, digit(string(rune('0'+d))))
 	}

@@ -77,7 +77,8 @@ var _ Lookups = FlowLookups{}
 // EventKind is what happened to the call at its current node (design D3).
 type EventKind int
 
-// Events. PlaybackFinished moves a play node on; RouteFailed reports that
+// Events. PlaybackFinished moves a play node on and starts a menu's
+// no-input timer; RouteFailed reports that
 // the session could not resolve a route target at call time (a goto's
 // destination, or a direct-dialled number at a menu). InterDigitTimeout
 // ends a direct-dial number being collected (design D8).
@@ -166,9 +167,11 @@ const FlowDestExtensionNumber FlowDestinationKind = "extension_number"
 // the node the call is now at, the new attempts count and the commands to
 // execute. It does no I/O and reads no clock.
 //
-// A menu plays its prompt and starts its timer together; the first key or
-// timeout stops the prompt and decides. An unmatched key or a timeout
-// replays the prompt and restarts the timer while attempts < Retries (one
+// A menu plays its prompt and starts its no-input timer when the prompt
+// finishes (ivr-caller-feedback 1.5); the first key, during the prompt or
+// after it, or the timeout stops the prompt and decides. An unmatched key
+// or a timeout replays the prompt (its timer again starting at the end)
+// while attempts < Retries (one
 // count shared by both, D8), the replay after invalid input preceded by
 // the invalid-option announcement (ivr-caller-feedback D2); the event
 // that exhausts the retries takes its own branch (invalid or no-input),
@@ -229,6 +232,10 @@ func stepMenu(rev FlowGraph, node NodeID, m MenuNode, attempts int, ev Event, no
 		target, reason = m.Invalid, ReasonIVRInvalidInput
 	case EventTimeout:
 		target, reason = m.NoInput, ReasonIVRNoInput
+	case EventPlaybackFinished:
+		// The prompt is over: the caller's time to answer starts now
+		// (ivr-caller-feedback 1.5). The attempts are unchanged.
+		return node, attempts, []Command{menuTimer(m)}
 	default:
 		return node, attempts, nil
 	}
@@ -300,16 +307,20 @@ func dialNumber(number string) []Command {
 		{Kind: CommandRoute, Destination: FlowDestination{Kind: FlowDestExtensionNumber, Ref: number}}}
 }
 
-// menuPrompt plays a menu's prompt and starts its timer together.
+// menuPrompt plays a menu's prompt. Its timer starts when the prompt
+// finishes (menuTimer, on PlaybackFinished), so a long prompt or an
+// announced re-prompt never eats into the caller's time to answer.
 func menuPrompt(m MenuNode) []Command {
+	return []Command{{Kind: CommandPlay, Prompt: m.Prompt}}
+}
+
+// menuTimer starts a menu's no-input timer, the default when it sets none.
+func menuTimer(m MenuNode) Command {
 	timeout := m.TimeoutSeconds
 	if timeout <= 0 {
 		timeout = DefaultMenuTimeoutSeconds
 	}
-	return []Command{
-		{Kind: CommandPlay, Prompt: m.Prompt},
-		{Kind: CommandStartTimer, Seconds: timeout},
-	}
+	return Command{Kind: CommandStartTimer, Seconds: timeout}
 }
 
 // advance enters a node and follows schedules until the call waits on a

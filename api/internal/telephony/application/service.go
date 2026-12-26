@@ -91,6 +91,10 @@ type Service struct {
 	// arrived while its session was out of ivr between starting a prompt
 	// and waiting again; awaitIVR replays them (no finish is lost).
 	ivrPlaying map[string]*ivrPlaying
+	// ivrPromptBound is how long a prompt may play without reporting
+	// finished before the session treats it as finished
+	// (maxIVRPromptDuration; tests shorten it).
+	ivrPromptBound time.Duration
 }
 
 // orderedCall is the per-call state for an ordered (caller-first)
@@ -138,6 +142,7 @@ func NewService(
 		ordered:        make(map[string]*orderedCall),
 		ivr:            make(map[string]*ivrSession),
 		ivrPlaying:     make(map[string]*ivrPlaying),
+		ivrPromptBound: maxIVRPromptDuration,
 	}
 }
 
