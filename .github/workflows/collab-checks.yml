@@ -192,7 +192,7 @@ jobs:
           set -euo pipefail
           cd api
           # Rig-bound packages requiring live Asterisk stay local under the rig lock (D-105).
-          PKGS="$(mise exec -- go list ./... | grep -v -e '/internal/sipprobe$' -e '/internal/telephony/acl/ari$')"
+          PKGS="$(mise exec -- go list ./... | grep -v -e '/internal/pbx/acl/sipprobe$' -e '/internal/telephony/acl/ari$')"
           mise exec -- go test -tags integration -count=1 -p 1 $PKGS
 
   console:
