@@ -4,7 +4,11 @@ FROM golang:1.26-bookworm AS build
 WORKDIR /src
 
 COPY go.mod go.sum ./
-RUN go mod download
+# The module and build caches are BuildKit cache mounts: this rig's link
+# is ~0.4 MB/s, so the first build downloads for several minutes and every
+# later one reuses the cache even when go.mod changes.
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
 
 COPY cmd ./cmd
 COPY internal ./internal
@@ -14,7 +18,9 @@ COPY internal ./internal
 # alone (pbx-call-placement design D8), and `make images-push` refuses to
 # publish while it is set.
 ARG DEV_LICENCE_PUBKEY=""
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath \
     -ldflags="-s -w -X atsap-api/internal/licensing/domain.developmentPublicKeyHex=${DEV_LICENCE_PUBKEY}" \
     -o /out/atsap-api ./cmd/atsap-api
 

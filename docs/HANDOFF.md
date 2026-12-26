@@ -79,9 +79,14 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
   2026-12-25: every test default is `atsapbx_test`, and
   `TestNoLiveDatabaseURLInTests` (`api/internal/testguard_test.go`) fails
   if a live-DB URL reappears. Still set both URLs explicitly (§4).
-- **App image build hangs** at `go mod download` in `docker build`.
-  Workaround: build the binary on the host and package it into
-  `atsap-api:dev` on the same distroless base.
+- ~~**App image build hangs** at `go mod download`~~ **Fixed 2026-12-26.**
+  It never hung: the rig's link is ~0.4 MB/s, so the module download
+  (hundreds of MB) plus a stale base image (`golang:1.26-bookworm` was
+  re-pulled, ~170 s) took minutes with no output. `api/Dockerfile` now
+  uses BuildKit cache mounts for `/go/pkg/mod` and the build cache. Cold
+  `docker compose ... build app` was 5m18s (use `--progress=plain` to see
+  it move); a warm one is seconds. Deploy with `build app` then
+  `up -d --no-deps app`; the host-built-binary workaround is retired.
 - **Console tests need Node 24** (`console/mise.toml`); the global mise
   default is 26, and `mise exec` can hang. Kill it after 60 s and run the
   underlying command.
