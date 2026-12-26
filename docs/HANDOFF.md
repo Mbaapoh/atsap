@@ -26,6 +26,9 @@ DECISIONS or `openspec/specs/` disagree, **they** win; fix this file.
 > uses `rtp_timeout` 30 s / `rtp_timeout_hold` 300 s on WEBRTC endpoints,
 > and ends a browser call on any `pagehide` (incl. bfcache). See its
 > proposal, "Decisions taken while the owner was away".
+> `softphone-keypad-ringtone` likewise adopts: no key-press tones, the
+> ringtone on by default with a mute preference, and ringing while the
+> tab is hidden.
 
 ---
 
