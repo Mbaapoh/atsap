@@ -25,7 +25,7 @@ the owner's phones.
 
 ## 3. Slice: a refused node shows on its field
 
-- [ ] 3.1 Measure and fix: failing C and B checks that a prompt refusal (menu and play) and one other node refusal mark the field invalid, focus it, set `aria-describedby`, keep input; fix the gap only; no change if all pass — C, B, R (real API publish of a menu without a prompt)
+- [x] 3.1 Measure and fix: failing C and B checks that a prompt refusal (menu and play) and one other node refusal mark the field invalid, focus it, set `aria-describedby`, keep input; fix the gap only; no change if all pass — C, B, R (real API publish of a menu without a prompt)
 
 ## 4. Change end
 

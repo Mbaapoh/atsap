@@ -31,7 +31,7 @@ DECISIONS or `openspec/specs/` disagree, **they** win; fix this file.
 > tab is hidden.
 >
 > **IVR product questions** (from the pbx-ivr-flow-graph acceptance; in
-> [`openspec/changes/ivr-caller-feedback/proposal.md`](../openspec/changes/ivr-caller-feedback/proposal.md)):
+> [`openspec/changes/archive/2026-12-26-ivr-caller-feedback/proposal.md`](../openspec/changes/archive/2026-12-26-ivr-caller-feedback/proposal.md)):
 > a named repeat/back choice in menus (F2), an allow list for direct dial
 > (F4: today it reaches every extension of the tenant), and whether a
 > no-input re-prompt should also play the "invalid option" announcement

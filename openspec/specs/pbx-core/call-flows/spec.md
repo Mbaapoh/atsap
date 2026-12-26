@@ -74,7 +74,11 @@ The system SHALL let a `menu` node define a prompt, options for the keys
 dial, and no-input/invalid branches. It SHALL answer the caller, play the
 prompt, and follow the option for the key pressed, stopping the prompt
 and timer. Invalid input or a timeout SHALL replay the prompt until the
-retries are used, then follow the fallback branch.
+retries are used, then follow the fallback branch. Before replaying the
+prompt after invalid input (a key with no option, or a dialled number no
+extension has) the system SHALL play a stock "not a valid option"
+announcement; it SHALL NOT play it after a timeout, after a matched key,
+or before the fallback.
 
 #### Scenario: A digit routes the caller
 - **WHEN** a caller presses a configured key
@@ -83,6 +87,22 @@ retries are used, then follow the fallback branch.
 #### Scenario: The menu re-prompts before falling back
 - **WHEN** a caller presses nothing for the timeout and retries remain
 - **THEN** the prompt plays again, and only after the last retry does the call follow the no-input branch, or end with `ivr_no_input` when none is set
+
+#### Scenario: A wrong key is announced before the re-prompt
+- **WHEN** a caller presses a key with no option and retries remain
+- **THEN** the caller hears the stock invalid-option announcement and then the prompt again
+
+#### Scenario: A timeout re-prompts without the announcement
+- **WHEN** a caller presses nothing for the timeout and retries remain
+- **THEN** the prompt plays again with no invalid-option announcement
+
+#### Scenario: The last miss falls back without the announcement
+- **WHEN** a caller's key is invalid and the retries are used up
+- **THEN** no announcement plays and the call follows the invalid branch, or ends with `ivr_invalid_input`
+
+#### Scenario: A converted v1 menu is unchanged
+- **WHEN** a caller presses a key with no option on a menu converted from a v1 revision (retries 0)
+- **THEN** the call follows its invalid branch at once and no announcement plays
 
 #### Scenario: No input or invalid input uses its fallback
 - **WHEN** the retries are used up without a valid key
@@ -99,19 +119,25 @@ retries are used, then follow the fallback branch.
 ### Requirement: Menu revisions are validated before publish
 
 The system SHALL refuse to publish or activate a revision that has a
-missing entry, a menu without a prompt, an unreachable node, a dead end
+missing entry, a menu or play step without a prompt, an unreachable node, a dead end
 (a node with no next step that is not a destination or a hang-up), a
 reference to a missing node, a cycle that can be taken without caller
 input, menu nesting deeper than five (counting flow hops), an unknown
 destination kind or one reserved for a later change, a missing extension,
 flow or schedule, a reference to another tenant's object (refused as not
 found, revealing nothing of it), or an external number the tenant's
-outbound policy refuses. Each refusal SHALL name the node. A published
+outbound policy refuses. Each refusal SHALL name the node. In the console
+a refusal that names a node SHALL appear on that node's field, focused and
+marked invalid, with the administrator's input kept. A published
 revision SHALL be immutable, a publish SHALL apply to the next call, and
 a call in progress SHALL keep the revision it started on.
 
 #### Scenario: A bad destination is refused
 - **WHEN** an administrator publishes an option to a missing extension
+- **THEN** the publish is refused naming the node, and the previous revision remains active
+
+#### Scenario: A play step without a prompt is refused
+- **WHEN** an administrator publishes a `play` step with no prompt
 - **THEN** the publish is refused naming the node, and the previous revision remains active
 
 #### Scenario: A reserved destination kind is refused
@@ -125,6 +151,10 @@ a call in progress SHALL keep the revision it started on.
 #### Scenario: A menu without a prompt is refused
 - **WHEN** an administrator publishes a revision with a menu node that has no prompt
 - **THEN** the publish is refused naming the node, and the previous revision remains active
+
+#### Scenario: A refused prompt is shown on the node's field
+- **WHEN** the console publishes a menu with no prompt and the server refuses it naming that node
+- **THEN** the step's Prompt field is focused, marked invalid and described by the refusal, the dialog stays open and the input is kept
 
 #### Scenario: An unreachable node is refused
 - **WHEN** an administrator publishes a revision with a node that no path from the entry reaches
