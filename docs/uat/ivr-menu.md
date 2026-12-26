@@ -68,6 +68,16 @@ editor under **Call flows** and **Schedules**.
     inbound number.", focused, with your input kept. Repeat on a number
     that is another flow ("a call flow").
 
+21. The invalid-key announcement (ivr-caller-feedback). On the flow from
+    step 14 (retries 2, a no-input and an invalid destination), call the
+    DID from a handset and press `9`. Expect to hear "not a valid option"
+    (or similar) and then the prompt again, with the announcement before
+    the prompt and not after. Press nothing instead: the prompt repeats
+    with no announcement. After the last wrong key the invalid
+    destination rings with no extra announcement. Confirm the wording is
+    acceptable to a caller. The no-input timer starts when the prompt
+    ends (ivr-caller-feedback 1.5), so the default timeout is fine.
+
 ## Executed record
 
 | Step | Date | Who | Result |
@@ -86,3 +96,4 @@ editor under **Call flows** and **Schedules**.
 | 19. Delete a schedule a flow uses is refused | 2026-12-25 | QA, rig | **Automated pass.** I `TestDeleteSchedule_RefusedWhileAnActiveRevisionUsesIt`, W `TestDeleteSchedule_InUseIsFailedPreconditionNamingFlows`, C, R `schedules.rig.spec.ts`. Owner console walk **OWNER STEP, pending** |
 | 20. A taken number is named on the Number field | 2026-12-26 | QA, rig | **Passed.** Playwright walk on the rig as a tenant administrator: Add flow on an inbound number's DID and on a flow's DID each show the message on the field, focused, `aria-invalid`, input kept; Assign inbound number on a flow's DID says "a call flow"; tenant B adds the same number. Automated: see `flow-number-refusal/coverage.md` |
 | Carrier call through a DID to a real phone, regression (step 2 on v2) | 2026-12-25 | QA, rig | `make uat-inbound` PASS at the slice-3/4 gate; `make uat-auto` and `make uat-placement` PASS at the change end (see coverage.md "Change end (6.1)") |
+| 21. A wrong key is announced before the re-prompt | 2026-12-26 | QA, rig | **Automated pass; handset half OWNER STEP, pending.** E `TestIVR_CarrierWrongDigitHearsAnnouncementThenFallback` (caller hears announcement + prompt, 4.58 s, then the invalid branch rings) and `TestIVR_CarrierNoDigitRepromptsThenFallback` (no announcement on a timeout). Hearing the words on a handset is not run |

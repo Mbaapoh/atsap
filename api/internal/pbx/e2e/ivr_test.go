@@ -446,9 +446,18 @@ def packet(pt, marker, payload):
     global seq
     seq = (seq + 1) & 0xFFFF
     return struct.pack("!BBHII", 0x80, (0x80 if marker else 0) | pt, seq, ts, ssrc) + payload
+heard = []
 def drain():
+    # Audio the engine sends (payload type 0): contiguous packets are one
+    # burst, a gap over 0.3 s starts the next (ivr-caller-feedback 1.3).
     while select.select([rtp], [], [], 0)[0]:
-        rtp.recvfrom(65535)
+        data = rtp.recvfrom(65535)[0]
+        if len(data) > 12 and data[1] & 0x7F == 0:
+            at = time.time() - start
+            if heard and at - heard[-1][1] < 0.3:
+                heard[-1][1] = at
+            else:
+                heard.append([at, at])
 codes = {"*": 10, "#": 11}
 start = time.time()
 pending = sorted(steps)
@@ -477,6 +486,8 @@ while True:
     ts += 160
     drain()
     time.sleep(0.02)
+for a, b in heard:
+    print("audio %.2f %.2f" % (a, b), flush=True)
 `
 
 // callWithDigits dials number from the carrier container as a caller who
@@ -484,19 +495,40 @@ while True:
 // and returns the INVITE's final status line and the digits it sent.
 func (p *flowRig) callWithDigits(t *testing.T, number string, steps [][2]any, hold time.Duration) (status string, sent []string) {
 	t.Helper()
+	status, sent, _ = p.callWithAudio(t, number, steps, hold)
+	return status, sent
+}
+
+// audioBurst is a stretch of audio the caller heard from the engine,
+// in seconds after the call was answered.
+type audioBurst struct{ start, end float64 }
+
+func (b audioBurst) length() float64 { return b.end - b.start }
+
+// callWithAudio is callWithDigits that also returns the bursts of audio
+// the caller received, in order: the prompt, an announcement and the
+// prompt again arrive as bursts the test measures.
+func (p *flowRig) callWithAudio(t *testing.T, number string, steps [][2]any, hold time.Duration) (status string, sent []string, heard []audioBurst) {
+	t.Helper()
 	enc, err := json.Marshal(steps)
 	require.NoError(t, err)
 	out, err := exec.Command("docker", "exec", p.carrier.name, "python3", "-c", callerScript, // #nosec G204 -- fixed test command
 		number, string(enc), fmt.Sprint(hold.Seconds())).CombinedOutput()
 	require.NoError(t, err, "the caller script: %s", out)
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if strings.HasPrefix(line, "sent ") {
+		switch {
+		case strings.HasPrefix(line, "sent "):
 			sent = append(sent, strings.TrimPrefix(line, "sent "))
-		} else if status == "" {
+		case strings.HasPrefix(line, "audio "):
+			var b audioBurst
+			_, err := fmt.Sscanf(line, "audio %f %f", &b.start, &b.end)
+			require.NoError(t, err, "audio line %q", line)
+			heard = append(heard, b)
+		case status == "":
 			status = line
 		}
 	}
-	return status, sent
+	return status, sent, heard
 }
 
 // publishMenuGraph creates a flow on p's DID and publishes graph as its
@@ -573,4 +605,80 @@ func TestIVR_CarrierCallDirectDialsAnExtension(t *testing.T) {
 	require.Eventually(t, func() bool { return strings.Contains(p.invited(t), "sip:"+p.open.AuthUsername+"@") },
 		10*time.Second, 200*time.Millisecond, "the dialled extension %s rings (UAS saw: %q)", p.open.Number, p.invited(t))
 	assert.NotContains(t, p.invited(t), "sip:"+p.closed.AuthUsername+"@", "the star option does not ring")
+}
+
+// soundSeconds is the playing time of a stock GSM sound in the engine
+// container: 33 bytes per 20 ms frame.
+func soundSeconds(t *testing.T, name string) float64 {
+	t.Helper()
+	container := "deploy-asterisk-1"
+	out, err := exec.Command("docker", "exec", container, "stat", "-c", "%s", // #nosec G204 -- fixed test command
+		"/var/lib/asterisk/sounds/en/"+name+".gsm").CombinedOutput()
+	require.NoError(t, err, "stat the sound %s: %s", name, out)
+	var size int
+	_, err = fmt.Sscanf(strings.TrimSpace(string(out)), "%d", &size)
+	require.NoError(t, err)
+	return float64(size) / 33 * 0.02
+}
+
+// feedbackMenu publishes a one-menu flow: a prompt, key 1 to the closed
+// extension, and the two fallbacks on distinct extensions so a test can
+// tell which rang: the invalid branch rings invalidExt, the no-input
+// branch rings noInputExt.
+func (p *flowRig) feedbackMenu(t *testing.T, timeoutSeconds int, invalidExt, noInputExt string) {
+	t.Helper()
+	p.publishMenuGraph(t, "Caller feedback", map[string]any{"entry": "main", "nodes": map[string]any{
+		"main": map[string]any{"menu": map[string]any{"prompt": "sound:hello-world", "timeoutSeconds": timeoutSeconds, "retries": 1,
+			"options": map[string]any{"1": "pick"}, "invalid": "wrong", "noInput": "silent"}},
+		"pick":   gotoExt(p.closed.ExtensionID),
+		"wrong":  gotoExt(invalidExt),
+		"silent": gotoExt(noInputExt),
+	}})
+}
+
+// Scenario (pbx-core/call-flows): "A wrong key is announced before the
+// re-prompt" (ivr-caller-feedback 1.3; gap G1). A caller presses 9, a key
+// with no option, after the prompt: the audio the caller hears next is the
+// announcement and the prompt in one stretch (about 3.2 s + 1.4 s, against
+// 1.4 s for the prompt alone). A second wrong key exhausts the one retry
+// and the invalid branch rings, not the no-input branch.
+func TestIVR_CarrierWrongDigitHearsAnnouncementThenFallback(t *testing.T) {
+	p := newFlowRig(t)
+	// The default 5 s wait: the no-input timer starts when the 4.6 s
+	// announcement and prompt finish (ivr-caller-feedback 1.5), so the
+	// second key, 6 s after the first, still answers the re-prompt.
+	p.feedbackMenu(t, 5, p.open.ExtensionID, p.closed.ExtensionID)
+	prompt, announcement := soundSeconds(t, "hello-world"), soundSeconds(t, "pm-invalid-option")
+
+	status, sent, heard := p.callWithAudio(t, p.number, [][2]any{{2.5, "9"}, {8.5, "9"}}, 4*time.Second)
+	assert.Equal(t, "SIP/2.0 200 OK", status, "the carrier's call to the flow DID is answered")
+	assert.Equal(t, []string{"9", "9"}, sent, "both wrong keys went out on the caller leg")
+	require.GreaterOrEqual(t, len(heard), 2, "the caller hears the prompt, then the re-prompt (heard %v)", heard)
+	assert.InDelta(t, prompt, heard[0].length(), 0.5, "the first stretch is the prompt alone (heard %v)", heard)
+	assert.InDelta(t, announcement+prompt, heard[1].length(), 0.6,
+		"after a wrong key the caller hears the announcement then the prompt in one stretch (heard %v)", heard)
+	require.Eventually(t, func() bool { return strings.Contains(p.invited(t), "sip:"+p.open.AuthUsername+"@") },
+		10*time.Second, 200*time.Millisecond, "the invalid branch rings after the retries (open %s, closed %s; UAS saw: %q)", p.open.AuthUsername, p.closed.AuthUsername, p.invited(t))
+	assert.NotContains(t, p.invited(t), "sip:"+p.closed.AuthUsername+"@", "the no-input branch does not ring")
+}
+
+// Scenario (pbx-core/call-flows): "A timeout re-prompts without the
+// announcement" (ivr-caller-feedback 1.3). A caller who presses nothing
+// hears the prompt, then the prompt again with no announcement (the second
+// stretch is as long as the first), then the no-input branch rings, not
+// the invalid branch.
+func TestIVR_CarrierNoDigitRepromptsThenFallback(t *testing.T) {
+	p := newFlowRig(t)
+	p.feedbackMenu(t, 3, p.closed.ExtensionID, p.open.ExtensionID)
+	prompt := soundSeconds(t, "hello-world")
+
+	status, sent, heard := p.callWithAudio(t, p.number, [][2]any{}, 11*time.Second)
+	assert.Equal(t, "SIP/2.0 200 OK", status, "the carrier's call to the flow DID is answered")
+	assert.Empty(t, sent, "the caller sent no key")
+	require.Len(t, heard, 2, "the caller hears the prompt twice and nothing else (heard %v)", heard)
+	assert.InDelta(t, prompt, heard[0].length(), 0.5, "the first stretch is the prompt (heard %v)", heard)
+	assert.InDelta(t, prompt, heard[1].length(), 0.5, "a timeout re-prompt has no announcement (heard %v)", heard)
+	require.Eventually(t, func() bool { return strings.Contains(p.invited(t), "sip:"+p.open.AuthUsername+"@") },
+		10*time.Second, 200*time.Millisecond, "the no-input branch rings after the retries (UAS saw: %q)", p.invited(t))
+	assert.NotContains(t, p.invited(t), "sip:"+p.closed.AuthUsername+"@", "the invalid branch does not ring")
 }

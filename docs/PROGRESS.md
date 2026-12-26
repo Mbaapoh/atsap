@@ -26,6 +26,16 @@ protection, ownership and Google sign-in now have browser proof (rig proof
 for all but Google). Acceptance found two non-blocking findings, F-A and
 F-B (*Open gaps*).
 
+2026-12-26: `ivr-caller-feedback` is done (all tasks built and gated; archive
+pending): a wrong key is announced ("not a valid option") before the
+re-prompt, a play step without a prompt is refused, a refused prompt is
+marked on its field, and the IVR re-prompt now has carrier e2e. Closes
+F1, the re-prompt e2e gap and the F-A publish half. Task 1.5 fixed the no-input
+timer, which ran from the start of the prompt (now from its end). Owner questions
+still open: Q1 (a named repeat/back choice, F2), Q2 (an allow list for
+direct dial, F4), Q3 (whether a no-input re-prompt should also announce;
+built as: it does not).
+
 2026-12-26: `flow-number-refusal` is done (3/3, archived 2026-12-26): a taken
 number is named on its field (F-A, create half closed).
 
@@ -273,10 +283,11 @@ design; *accepted* = no fix planned.
 | Recording/quality/retention remain later LLD-09 work | pbx-reporting G1 | Planned with recording governance |
 | ~~IVR destinations are extensions only; one menu level; one UTC window for every day; no re-prompt, direct dial or manual override; deleting an extension does not check flows~~ | review 2026-11-07 | Closed: `pbx-ivr-flow-graph` (D-91), archived 2026-12-25 |
 | Prompts are free-text engine sound names (`sound:...`); no prompt library or friendly picker (AC-10.6, acceptance F3) | pbx-ivr-flow-graph acceptance 2026-12-25 | Medium: before prompt upload ships |
-| No "not a valid option" announcement before the re-prompt (F1) | pbx-ivr-flow-graph acceptance | Low |
+| ~~No "not a valid option" announcement before the re-prompt (F1)~~ | pbx-ivr-flow-graph acceptance | Closed 2026-12-26 by `ivr-caller-feedback` (carrier e2e proves it; hearing it on a handset is an owner step, `docs/uat/ivr-menu.md` step 21) |
 | No named "repeat menu" or "back" choice in the editor (F2; a `goto` can do it) | pbx-ivr-flow-graph acceptance | Low |
 | Direct dial reaches every extension of the tenant; no allow list (F4) | pbx-ivr-flow-graph acceptance | Low: acceptable for R1.0 |
-| No e2e for the IVR re-prompt after a timeout (unit and integration only) | pbx-ivr-flow-graph coverage G1 | Low |
+| ~~No e2e for the IVR re-prompt after a timeout (unit and integration only)~~ | pbx-ivr-flow-graph coverage G1 | Closed 2026-12-26: `TestIVR_CarrierNoDigitRepromptsThenFallback` and `TestIVR_CarrierWrongDigitHearsAnnouncementThenFallback` |
+| ~~The IVR no-input timer starts when a prompt starts, not when it ends~~ | `ivr-caller-feedback` 1.3 | Closed 2026-12-26 by 1.5: timer armed when the prompt ends (120 s bound); wrong-digit e2e green at the default 5 s |
 | S14 / AC-03.6: a non-engineer building a two-level IVR unaided in under 30 minutes has not been timed or compared with 3CX/VitalPBX | pbx-ivr-flow-graph acceptance | Medium: owner step |
 | Handset steps 9-16 of `docs/uat/ivr-menu.md` (open/closed, two levels, direct dial, re-prompt, override, rollback with a live call) not run | pbx-ivr-flow-graph 6.1 | Low: owner step; the data path is proven at U, I, E |
 | Open question: a tenant-level outbound class for a flow's external destination (S15). Publish screens blocked prefixes and dial time screens suspension and spend caps; a "national only" rule cannot be expressed because a flow has no caller extension | pbx-ivr-flow-graph design D6 | Needs an owner decision |
@@ -311,7 +322,7 @@ design; *accepted* = no fix planned.
 | ~~The Go integration tier defaults to the rig's live database~~ | phase-a-hardening | **Closed 2026-12-25**: every test default is `atsapbx_test`; the guard `TestNoLiveDatabaseURLInTests` keeps it so |
 | Daily confirmation is `local` only: grace ends on expiry or tamper, never on loss of contact with the vendor | licensing-daily-confirmation (D-102) | Accepted (owner, 2026-12-25) until `licensing-remote-confirmer` |
 | The daily confirmation does not check the hardware fingerprint; the stored licence's `instance_id` stands in for installation identity | licensing-daily-confirmation (D-102) | Planned: with hardware fingerprinting |
-| ~~A refused flow create or publish shows only "Some details are not valid…"; a taken DID is never named~~ | console-review-fixes F-A | **Create half closed 2026-12-26** by `flow-number-refusal` (done, archived 2026-12-26): a taken number is refused with a `NumberTaken` detail and named on the Number field of Add flow and Add inbound number. **Publish half still open**: a missing prompt is not named as a field error (Low) |
+| ~~A refused flow create or publish shows only "Some details are not valid…"; a taken DID is never named~~ | console-review-fixes F-A | **Create half closed 2026-12-26** by `flow-number-refusal` (done, archived 2026-12-26): a taken number is refused with a `NumberTaken` detail and named on the Number field of Add flow and Add inbound number. **Publish half closed 2026-12-26** by `ivr-caller-feedback` (a menu or play step without a prompt is refused naming the node, and the console marks the Prompt field) |
 | ~~No in-call indicator away from /phone; a page reload during a browser call leaves the far end in call for more than 10 s (no BYE)~~ | console-review-fixes F-B (acceptance 2026-12-25) | **Closed in code 2026-12-26** by `softphone-call-presence` (all tasks done and gated; archived 2026-12-26): an in-call region on every page but /phone, `pagehide` sends the BYE, and WEBRTC endpoints carry `rtp_timeout` 30 s / `rtp_timeout_hold` 300 s (proved: far end released 30.3 s after a renderer crash) |
 | ~~The browser phone has no in-call DTMF keypad and no ringtone~~ | review 2026-11-07 R7 (out of scope in `console-review-fixes`) | **Closed in code 2026-12-26** by `softphone-keypad-ringtone` (all tasks gated; archived 2026-12-26): keypad (RFC 4733, proven through an IVR menu on the rig) and a Web Audio ringtone with a remembered mute. Owner ears (UAT steps 10-13) remain |
 | "Republish keeps the menu" is not yet heard on a handset (`docs/uat/ivr-menu.md` step 9); the data path is proven at C, B, R and Go I | console-review-fixes 6.1 | Low — owner step |

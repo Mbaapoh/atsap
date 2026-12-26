@@ -34,7 +34,8 @@ DECISIONS or `openspec/specs/` disagree, **they** win; fix this file.
 > [`openspec/changes/ivr-caller-feedback/proposal.md`](../openspec/changes/ivr-caller-feedback/proposal.md)):
 > a named repeat/back choice in menus (F2), an allow list for direct dial
 > (F4: today it reaches every extension of the tenant), and whether a
-> no-input re-prompt should also play the "invalid option" announcement.
+> no-input re-prompt should also play the "invalid option" announcement
+> (built as: it does not).
 
 ---
 
@@ -136,6 +137,25 @@ media over ARI) should be scheduled before R1.0. Ask the owner when.
 ---
 
 ## 2. What was done this week
+
+### 2026-12-26 — IVR caller feedback (`ivr-caller-feedback`)
+
+Done (archive pending). A wrong key (or an unknown dialled number) with
+retries left plays `pm-invalid-option` then the prompt as one ARI playback
+(`Play.Announce`); a timeout re-prompt and the last miss do not announce;
+a v1-converted menu (retries 0) is unchanged. Publish refuses a `play`
+step without a prompt, naming the node, and the console marks the Prompt
+field (F1, the re-prompt e2e gap and the F-A publish half are closed).
+- **Proof:** carrier e2e `TestIVR_CarrierWrongDigitHearsAnnouncementThenFallback`
+  and `TestIVR_CarrierNoDigitRepromptsThenFallback` read the audio the
+  caller receives (RTP bursts from the carrier container) against the GSM
+  file lengths; full Go I (45 packages), e2e (38), race, console C 752, B
+  74, R 49, UAT 3, `make quality`, ratchet, secrets.
+- **Task 1.5:** the menu's no-input timer now starts when the prompt ends
+  (120 s safety bound), so a re-prompt with the announcement (4.6 s) no
+  longer eats the 5 s timeout; the wrong-digit e2e runs at the default 5 s.
+- **Owner step:** hear the announcement on a handset (`docs/uat/ivr-menu.md`
+  step 21). Questions Q1-Q3 are in the change's proposal.
 
 ### 2026-12-26 — in-call keypad and ringtone (`softphone-keypad-ringtone`, R7)
 
