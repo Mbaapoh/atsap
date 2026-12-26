@@ -31,7 +31,18 @@ PRE_COMMIT_CONTENT='#!/usr/bin/env bash
 # ATSAPBX_COLLAB_HOOK
 set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-exec "$ROOT/scripts/check-collab.sh" --pre-commit'
+if [ -x "$ROOT/scripts/check-collab.sh" ]; then
+    exec "$ROOT/scripts/check-collab.sh" --pre-commit
+fi
+branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || echo DETACHED)"
+if [ "$branch" = "main" ] || [ "$branch" = "develop" ]; then
+    bad="$(git diff --cached --name-only | grep -vx "docs/WORKBOARD.md" || true)"
+    if [ -n "$bad" ]; then
+        echo "FAIL: direct commit to $branch may only modify docs/WORKBOARD.md (docs/COLLABORATION.md)." >&2
+        printf "%s\n" "$bad" >&2
+        exit 1
+    fi
+fi'
 
 PRE_PUSH_CONTENT='#!/usr/bin/env bash
 # ATSAPBX_COLLAB_HOOK
