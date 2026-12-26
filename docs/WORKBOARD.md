@@ -7,8 +7,8 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `pbx-queues` | Claude Code | `change/pbx-queues` | 0032 (agents), 0033 (queues), 0034 (queue entries), 0035 (queue events) | `api/proto/atsapbx/v1/pbx.proto` (agent, queue and queue-status RPCs) | Slices 1 (#6) merged; slice 2 PR #7 awaiting review; slice 3 E pending consent; all code built (32/37); gates 3.7/4.4 running on the rig (owner approved deploy, spare ports) |
-| `agent-collaboration-enforcement` | Antigravity | `fix/agent-collaboration-enforcement` | none | none (agent prompts, skills, collab check script) | PR #4 open — awaiting review |
+| `pbx-queues` | Claude Code | `change/pbx-queues` | 0032 (agents), 0033 (queues), 0034 (queue entries), 0035 (queue events) | `api/proto/atsapbx/v1/pbx.proto` (agent, queue and queue-status RPCs) | Slices 1 (#6) merged; PR #7 (slices 2-5) awaiting cross-agent review; all code built (32/37); gates 3.7/4.4 running on the rig (owner approved deploy, spare ports) |
+| `agent-collaboration-enforcement` | Antigravity | `fix/agent-collaboration-enforcement` | none | none (agent prompts, skills, collab check script) | PR #4 merged 2026-12-26 (2dfe6f2); claim can be removed |
 | `collab-ci-workflow` | Antigravity | `fix/collab-ci-workflow` | none | none (`.github/workflows/collab-checks.yml`) | PR #5 open — awaiting review |
 
 ## Task locks
