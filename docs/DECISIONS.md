@@ -3914,6 +3914,43 @@ OD-7, A17, A24; PRD AC-03.18; planned change `ivr-menu-shortcuts`
 
 ---
 
+**D-105 · CI runs on GitHub Actions only, with the gitflow branch model;
+no Jenkins for now (owner instruction 2026-12-27).**
+
+**Decision:** GitHub Actions is the only CI provider. It implements the
+provider-agnostic CI contract (TOOLSET.md "CI provider abstraction":
+`mise run ci` = docs, lint, vuln, unit test; then `make quality`'s gates
+of D-71; image build and Trivy scan) plus the collaboration checks
+(branch names, claims and task locks, docs wiring). The `Jenkinsfile`
+stays in the repo as a reference but is not run, and no document may
+require Jenkins. Branches follow gitflow as COLLABORATION.md §1 states:
+`main` (releases, tagged), `develop` (integration), `change/<name>` or
+`feature/<name>` for features, `fix/<name>` for small fixes,
+`release/<version>` from `develop` into `main` and back, and
+`hotfix/<name>` from `main` into `main` and back. CI accepts all of
+them; the claim check applies to `change/`, `feature/` and `fix/`
+branches, not to `release/` or `hotfix/`.
+
+**Reason:** one CI system, free for this repository, with a check on
+every PR from any agent; gitflow gives releases and hotfixes a defined
+path while feature work keeps the claim-and-lock discipline.
+
+**Consequences:** PR #5's workflow is extended to the full pipeline
+(lint, unit with coverage floors, console typecheck/lint/coverage,
+vuln, OSV, gitleaks, image build and Trivy; Go integration against a
+Postgres service container). The rig-bound Go e2e, console R specs and
+UATs stay local under the rig lock (COLLABORATION.md §5). D-71's
+"Jenkins" now reads as "the CI provider".
+
+**Alternatives:** keep Jenkins alongside Actions (rejected by the owner
+for now); Jenkins only (no per-PR checks without hosting it).
+
+**Related Decisions:** D-71, D-103
+**Traceability:** PR #5 (`fix/collab-ci-workflow`); docs/COLLABORATION.md
+§1; docs/TOOLSET.md "CI provider abstraction"
+
+---
+
 ## Known and accepted limitations
 
 - A call already in progress on a failed carrier route cannot be moved. External
