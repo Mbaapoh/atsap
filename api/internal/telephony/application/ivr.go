@@ -212,7 +212,7 @@ func (s *Service) runIVR(ctx context.Context, session *ivrSession, step ivrStep)
 		case ports.IVRCommandPlay:
 			// Marked before the request: the finish may overtake its reply.
 			s.markIVRPlaying(session)
-			playbackID, err := s.mediaGateway.StartPlayback(ctx, session.callerRef, cmd.Prompt)
+			playbackID, err := s.mediaGateway.StartPlayback(ctx, session.callerRef, playMedia(cmd)...)
 			if err != nil {
 				s.forgetIVRPlaying(session)
 				if serr := s.stepIVR(context.WithoutCancel(ctx), session, ports.IVREvent{Kind: ports.IVREventPlaybackFailed}); serr != nil {
@@ -251,6 +251,17 @@ func (s *Service) runIVR(ctx context.Context, session *ivrSession, step ivrStep)
 		return s.runIVR(ctx, session, next)
 	}
 	return nil
+}
+
+// playMedia is a Play's media in order: the announcement, when the step
+// asked for one, then the prompt. They are one playback with one id, so
+// the finish that steps the session is the prompt's (ivr-caller-feedback
+// D1).
+func playMedia(cmd ports.IVRCommand) []string {
+	if cmd.Announce == "" {
+		return []string{cmd.Prompt}
+	}
+	return []string{cmd.Announce, cmd.Prompt}
 }
 
 // markIVRPlaying starts buffering playback finishes for the session's

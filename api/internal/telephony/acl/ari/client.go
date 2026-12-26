@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -137,10 +138,14 @@ func (c *Client) HangupChannel(ctx context.Context, channelID, reason string) er
 }
 
 // Play starts media playback (e.g. "sound:hello-world") on a channel and
-// returns the playback ID.
-func (c *Client) Play(ctx context.Context, channelID, media string) (string, error) {
+// returns the playback ID. Several media are one playback, played in order
+// under one ID; ARI reads them as one comma-separated media value.
+func (c *Client) Play(ctx context.Context, channelID string, media ...string) (string, error) {
+	if len(media) == 0 {
+		return "", errors.New("ari: play needs at least one media URI")
+	}
 	q := url.Values{}
-	q.Set("media", media)
+	q.Set("media", strings.Join(media, ","))
 	body, err := c.do(ctx, http.MethodPost, fmt.Sprintf("/channels/%s/play?%s", channelID, q.Encode()), nil)
 	if err != nil {
 		return "", err

@@ -217,15 +217,17 @@ const (
 	IVRCommandCollect
 )
 
-// IVRCommand is one instruction to the session. Only the field matching
-// Kind is set.
+// IVRCommand is one instruction to the session. Only the fields matching
+// Kind are set. A Play may carry Announce, media the session plays before
+// Prompt in the same playback (ivr-caller-feedback D1).
 type IVRCommand struct {
-	Kind    IVRCommandKind
-	Prompt  string
-	Timeout time.Duration
-	Target  IVRTarget
-	Reason  string
-	Digits  string
+	Kind     IVRCommandKind
+	Announce string
+	Prompt   string
+	Timeout  time.Duration
+	Target   IVRTarget
+	Reason   string
+	Digits   string
 }
 
 // IVRTarget is a route target, opaque to telephony-core: pbx-core's
@@ -363,8 +365,9 @@ type MediaGateway interface {
 	AddChannelToBridge(ctx context.Context, bridgeID BridgeID, channelRef ChannelRef) error
 	DestroyBridge(ctx context.Context, bridgeID BridgeID) error
 	// StartPlayback starts media and returns the engine playback id, so an
-	// IVR can stop a prompt the moment a digit arrives.
-	StartPlayback(ctx context.Context, channelRef ChannelRef, mediaURI string) (string, error)
+	// IVR can stop a prompt the moment a digit arrives. Several media are
+	// one playback, played in order under one id.
+	StartPlayback(ctx context.Context, channelRef ChannelRef, mediaURIs ...string) (string, error)
 	StopPlayback(ctx context.Context, channelRef ChannelRef, playbackID string) error
 	StartSnoop(ctx context.Context, channelRef ChannelRef, snoopReq SnoopRequest) (SnoopRef, error)
 	DestroyChannel(ctx context.Context, channelRef ChannelRef) error

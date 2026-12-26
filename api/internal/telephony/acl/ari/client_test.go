@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -129,6 +130,38 @@ func TestClient_Play(t *testing.T) {
 	}
 	if gotMedia != "sound:hello-world" {
 		t.Errorf("media = %q, want sound:hello-world", gotMedia)
+	}
+}
+
+// ARI's media parameter takes several URIs played in order as one
+// playback; Asterisk reads them as one comma-separated value (a repeated
+// parameter would keep only the last).
+func TestClient_Play_SeveralMedia(t *testing.T) {
+	var gotMedia []string
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		gotMedia = r.URL.Query()["media"]
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"id":"pb1"}`))
+	})
+
+	id, err := c.Play(context.Background(), "chan1", "sound:pm-invalid-option", "sound:hello-world")
+	if err != nil {
+		t.Fatalf("Play() returned error: %v", err)
+	}
+	if id != "pb1" {
+		t.Errorf("id = %q, want pb1", id)
+	}
+	if want := []string{"sound:pm-invalid-option,sound:hello-world"}; !slices.Equal(gotMedia, want) {
+		t.Errorf("media = %q, want %q", gotMedia, want)
+	}
+}
+
+func TestClient_Play_NoMediaIsRefused(t *testing.T) {
+	c, _ := newTestClient(t, func(http.ResponseWriter, *http.Request) {
+		t.Fatal("Play() with no media must not call ARI")
+	})
+	if _, err := c.Play(context.Background(), "chan1"); err == nil {
+		t.Fatal("Play() with no media expected an error, got nil")
 	}
 }
 

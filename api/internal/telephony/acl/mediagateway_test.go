@@ -116,6 +116,21 @@ func TestMediaGatewayAdapter_StartPlayback(t *testing.T) {
 	assert.Equal(t, "sound:hello", gotMedia)
 }
 
+// ivr-caller-feedback D1: an announcement and a prompt are one playback,
+// the media listed in play order.
+func TestMediaGatewayAdapter_StartPlayback_SeveralMedia(t *testing.T) {
+	var gotMedia []string
+	gw := newTestGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		gotMedia = r.URL.Query()["media"]
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"id":"pb1"}`))
+	})
+	id, err := gw.StartPlayback(context.Background(), "chan1", "sound:pm-invalid-option", "sound:hello")
+	require.NoError(t, err)
+	assert.Equal(t, "pb1", id)
+	assert.Equal(t, []string{"sound:pm-invalid-option,sound:hello"}, gotMedia)
+}
+
 func TestMediaGatewayAdapter_StartPlayback_Error(t *testing.T) {
 	gw := newTestGateway(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)

@@ -38,7 +38,13 @@ type fakeMediaGateway struct {
 	rungChans        []ports.ChannelRef
 	answeredChans    []ports.ChannelRef
 	rejectedChans    []rejectedChannel
-	playedPrompts    []string
+	// playedPrompts is the prompt of each playback (its last media);
+	// playbacks is each playback's whole media list, in play order.
+	playedPrompts []string
+	playbacks     [][]string
+	// numberPlaybacks gives each playback its own id (pb-1, pb-2, ...)
+	// instead of always pb-1, so a test can send a stale finish.
+	numberPlaybacks bool
 
 	failOriginate     error
 	failPlayback      error
@@ -104,19 +110,26 @@ func (f *fakeMediaGateway) DestroyBridge(_ context.Context, bridgeID ports.Bridg
 	return nil
 }
 
-func (f *fakeMediaGateway) StartPlayback(_ context.Context, _ ports.ChannelRef, prompt string) (string, error) {
+func (f *fakeMediaGateway) StartPlayback(_ context.Context, _ ports.ChannelRef, media ...string) (string, error) {
 	f.mu.Lock()
 	if f.failPlayback != nil {
 		f.mu.Unlock()
 		return "", f.failPlayback
 	}
-	f.playedPrompts = append(f.playedPrompts, prompt)
+	if len(media) > 0 {
+		f.playedPrompts = append(f.playedPrompts, media[len(media)-1])
+	}
+	f.playbacks = append(f.playbacks, append([]string(nil), media...))
+	id := "pb-1"
+	if f.numberPlaybacks {
+		id = fmt.Sprintf("pb-%d", len(f.playbacks))
+	}
 	hook := f.onPlayback
 	f.mu.Unlock()
 	if hook != nil {
-		hook("pb-1")
+		hook(id)
 	}
-	return "pb-1", nil
+	return id, nil
 }
 func (f *fakeMediaGateway) StopPlayback(context.Context, ports.ChannelRef, string) error { return nil }
 func (f *fakeMediaGateway) StartSnoop(context.Context, ports.ChannelRef, ports.SnoopRequest) (ports.SnoopRef, error) {
@@ -1687,6 +1700,9 @@ type scriptedFlow struct {
 	// retries is the menu's re-prompts (task 4.1, design D8): a timeout or
 	// an invalid key replays the prompt while attempts < retries.
 	retries int
+	// announce, when set, is the media an invalid-key re-prompt's Play
+	// carries before the prompt (ivr-caller-feedback D1).
+	announce string
 	// directDial, when set, is the tenant's extension length for a
 	// direct-dial menu (task 4.2, design D8): a digit 0-9 is collected
 	// (CommandCollect with interDigit) until that length, # or the
@@ -1767,8 +1783,12 @@ func (f *scriptedFlow) step(node string, attempts int, ev ports.IVREvent) (strin
 		}
 		cmds := []ports.IVRCommand{{Kind: ports.IVRCommandStopPlayback}}
 		if miss && attempts < f.retries {
+			announce := f.announce
+			if ev.Kind == ports.IVREventTimeout {
+				announce = ""
+			}
 			return node, attempts + 1, append(cmds,
-				ports.IVRCommand{Kind: ports.IVRCommandPlay, Prompt: f.prompt},
+				ports.IVRCommand{Kind: ports.IVRCommandPlay, Announce: announce, Prompt: f.prompt},
 				ports.IVRCommand{Kind: ports.IVRCommandStartTimer, Timeout: f.timeout})
 		}
 		if target == nil {
@@ -1831,6 +1851,12 @@ func (f *fakeMediaGateway) prompts() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.playedPrompts...)
+}
+
+func (f *fakeMediaGateway) playbackMedia() [][]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([][]string(nil), f.playbacks...)
 }
 
 func (f *fakeMediaGateway) answered() []ports.ChannelRef {
@@ -2370,4 +2396,99 @@ func TestIVRPlaybackFinished_EarlyFinishOnTimerPathMovesOn(t *testing.T) {
 		"a finish that overtook the play response still moves the play node on")
 	assert.Equal(t, "PJSIP/1001", h.mediaGW.originated()[0].EndpointURI)
 	assert.Equal(t, []string{"sound:welcome", "sound:short"}, h.mediaGW.prompts())
+}
+
+// --- ivr-caller-feedback 1.2: the invalid-option announcement --------------
+
+const invalidOption = "sound:pm-invalid-option"
+
+// announcingMenu is a menu whose invalid-key re-prompt carries the
+// announcement, with one retry and numbered playbacks.
+func announcingMenu(t *testing.T, timeout time.Duration) (*scriptedFlow, *harness, ports.IVRTarget) {
+	t.Helper()
+	dir := newFakeDirectory()
+	fallback := dir.addExtension("PJSIP/1004")
+	flow := menuFlow(dir, "sound:welcome", timeout, nil)
+	flow.invalid, flow.noInput, flow.retries, flow.announce = &fallback, &fallback, 1, invalidOption
+	h := arrivedHarness(&fakeInboundRouter{decision: flowDecision(flow)})
+	h.mediaGW.mu.Lock()
+	h.mediaGW.numberPlaybacks = true
+	h.mediaGW.mu.Unlock()
+	return flow, h, fallback
+}
+
+func finishesSeen(flow *scriptedFlow) int {
+	n := 0
+	for _, ev := range flow.seen() {
+		if ev.Kind == ports.IVREventPlaybackFinished {
+			n++
+		}
+	}
+	return n
+}
+
+// Spec scenario "A wrong key is announced before the re-prompt" (design
+// D1): the session starts ONE playback whose media are the announcement
+// then the prompt, in that order, never two playbacks.
+func TestIVR_InvalidKeyPlaysAnnouncementThenPrompt(t *testing.T) {
+	_, h, _ := announcingMenu(t, time.Minute)
+	arriveTestCall(t, h, shareddomain.NewTenantID().String())
+
+	require.NoError(t, h.svc.IVRDigit(context.Background(), "chan-arriving", "9"))
+	assert.Equal(t, [][]string{{"sound:welcome"}, {invalidOption, "sound:welcome"}}, h.mediaGW.playbackMedia(),
+		"the first prompt plays alone; the re-prompt is one playback of announcement then prompt")
+	assert.Empty(t, h.mediaGW.originated(), "the re-prompt does not fall back")
+}
+
+// A timeout re-prompt's Play carries no announcement, so the session plays
+// the prompt alone.
+func TestIVR_TimeoutRepromptPlaysThePromptAlone(t *testing.T) {
+	_, h, _ := announcingMenu(t, 20*time.Millisecond)
+	arriveTestCall(t, h, shareddomain.NewTenantID().String())
+
+	require.Eventually(t, func() bool { return len(h.mediaGW.originated()) == 1 }, 2*time.Second, 5*time.Millisecond)
+	assert.Equal(t, [][]string{{"sound:welcome"}, {"sound:welcome"}}, h.mediaGW.playbackMedia())
+}
+
+// The announced re-prompt is the session's one tracked playback (design
+// D1, ivrPlaying guard unchanged): a late finish of the stopped first
+// prompt steps nothing, the re-prompt's own finish is the one the menu
+// sees, and neither costs the menu its no-input timer.
+func TestIVR_AnnouncedRepromptStaleFinishDoesNotStep(t *testing.T) {
+	flow, h, _ := announcingMenu(t, 50*time.Millisecond)
+	arriveTestCall(t, h, shareddomain.NewTenantID().String())
+	require.NoError(t, h.svc.IVRDigit(context.Background(), "chan-arriving", "9"))
+	require.Len(t, h.mediaGW.playbackMedia(), 2)
+
+	require.NoError(t, h.svc.IVRPlaybackFinished(context.Background(), "chan-arriving", "pb-1"))
+	assert.Zero(t, finishesSeen(flow), "the stopped first prompt's finish does not step the new visit")
+
+	require.NoError(t, h.svc.IVRPlaybackFinished(context.Background(), "chan-arriving", "pb-2"))
+	assert.Equal(t, 1, finishesSeen(flow), "the announced re-prompt is one playback, tracked by its id")
+
+	require.Eventually(t, func() bool { return len(h.mediaGW.originated()) == 1 }, 2*time.Second, 5*time.Millisecond,
+		"the re-prompt's no-input timer still runs")
+	assert.Equal(t, "PJSIP/1004", h.mediaGW.originated()[0].EndpointURI)
+	assert.Equal(t, []int{0, 0, 1, 1}, flow.attemptsSeen(), "entered, the key, the finish and the timeout")
+}
+
+// 3.2 guarantee kept: a finish of the announced re-prompt that overtakes
+// the play response is buffered and replayed, the menu keeps waiting with
+// its timer, and the call falls back on the timeout rather than going
+// silent or stepping twice.
+func TestIVR_AnnouncedRepromptEarlyFinishIsBuffered(t *testing.T) {
+	flow, h, _ := announcingMenu(t, 50*time.Millisecond)
+	h.mediaGW.mu.Lock()
+	h.mediaGW.onPlayback = func(id string) {
+		if id == "pb-2" {
+			_ = h.svc.IVRPlaybackFinished(context.Background(), "chan-arriving", id)
+		}
+	}
+	h.mediaGW.mu.Unlock()
+	arriveTestCall(t, h, shareddomain.NewTenantID().String())
+	require.NoError(t, h.svc.IVRDigit(context.Background(), "chan-arriving", "9"))
+
+	require.Eventually(t, func() bool { return len(h.mediaGW.originated()) == 1 }, 2*time.Second, 5*time.Millisecond)
+	assert.Equal(t, [][]string{{"sound:welcome"}, {invalidOption, "sound:welcome"}}, h.mediaGW.playbackMedia())
+	assert.Equal(t, 1, finishesSeen(flow), "the buffered finish is replayed once")
 }

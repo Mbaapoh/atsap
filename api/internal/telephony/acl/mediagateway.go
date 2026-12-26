@@ -60,8 +60,8 @@ func (a *MediaGatewayAdapter) DestroyBridge(ctx context.Context, bridgeID ports.
 	return nil
 }
 
-func (a *MediaGatewayAdapter) StartPlayback(ctx context.Context, channelRef ports.ChannelRef, mediaURI string) (string, error) {
-	id, err := a.ari.Play(ctx, string(channelRef), mediaURI)
+func (a *MediaGatewayAdapter) StartPlayback(ctx context.Context, channelRef ports.ChannelRef, mediaURIs ...string) (string, error) {
+	id, err := a.ari.Play(ctx, string(channelRef), mediaURIs...)
 	if err != nil {
 		return "", fmt.Errorf("acl: start playback: %w", err)
 	}
