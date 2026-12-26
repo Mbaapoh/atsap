@@ -55,7 +55,7 @@ rules:
   proposal:
     - "Include an '## Ownership' section: the agent that owns the change, its branch (change/<name>), the migration numbers it reserves and the proto files it changes; keep it in step with docs/WORKBOARD.md (docs/COLLABORATION.md)."
   tasks:
-    - "One task = one commit on the change's branch; slices with a public API start with a contract task (proto, regenerated code, docs/API.md) before backend and console work run in parallel (see the pbx-queues design, "Delivery: contract first")."
+    - "One task = one commit on the change's branch; slices with a public API start with a contract task (proto, regenerated code, docs/API.md) before backend and console work run in parallel (see the pbx-queues design, section Delivery: contract first)."
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.
