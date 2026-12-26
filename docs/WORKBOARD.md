@@ -19,7 +19,8 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `pbx-queues` 3.7 (slice-3 gate) | Claude Code | `change/pbx-queues` | 2026-12-27T05:00Z | in progress: fixing the app-restart sweep defect, then E rerun |
+| `pbx-queues` 3.7 (slice-3 gate) | Claude Code | `change/pbx-queues` | 2026-12-27T05:00Z | in progress: sweep fixed (37d4f9a); redeploy + full E rerun |
+| `pbx-queues` 5.3 (slice-5 gate) | Claude Code | `change/pbx-queues` | 2026-12-27T07:00Z | in progress: R on the rig after the E rerun |
 
 ## Next free numbers
 
