@@ -19,8 +19,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `pbx-queues` 3.7 (slice-3 gate) | Claude Code | `change/pbx-queues` | 2026-12-27T05:00Z | in progress: rig deploy + E (owner approved, spare ports) |
-| `pbx-queues` 4.4 (slice-4 gate) | Claude Code | `change/pbx-queues` | 2026-12-27T05:00Z | in progress: E on the rig |
+| `pbx-queues` 3.7 (slice-3 gate) | Claude Code | `change/pbx-queues` | 2026-12-27T05:00Z | in progress: fixing the app-restart sweep defect, then E rerun |
 
 ## Next free numbers
 
