@@ -170,6 +170,9 @@ function Connected({ phone, extensions }: { phone: ReturnType<typeof useSoftphon
           Disconnect
         </button>
       </div>
+      <label className="phone-pref">
+        <input type="checkbox" checked={phone.ringtoneMuted} onChange={(e) => phone.setRingtoneMuted(e.target.checked)} /> Mute ringtone
+      </label>
       {phone.error ? <Alert tone="danger" title={phone.error} focusOnMount /> : null}
       {phone.call === "incoming" ? (
         <div className="phone-incoming" role="status">

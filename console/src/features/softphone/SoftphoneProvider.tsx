@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSession } from "../auth/adapter";
+import { createRingtone, type Ringtone } from "./ringtone";
 import type { CallState, RegistrationState, Softphone, SoftphoneConnection } from "./client";
 
 // The browser phone lives above the route tree so its registration and an
@@ -25,6 +26,9 @@ export interface SoftphoneApi {
   // digits are the DTMF digits sent in the call in progress, cleared when
   // it ends, so the keypad's readout survives navigation.
   digits: string;
+  // ringtoneMuted is the per-browser Mute ringtone preference.
+  ringtoneMuted: boolean;
+  setRingtoneMuted: (muted: boolean) => void;
   error: string | null;
   connect: (connection: SoftphoneConnection) => Promise<void>;
   disconnect: () => Promise<void>;
@@ -45,6 +49,25 @@ export function callInProgress(call: CallState): boolean {
   return call === "calling" || call === "incoming" || call === "in-call";
 }
 
+const MUTED_KEY = "atsap.phone.ringtoneMuted";
+
+// Storage may be absent or throw (private modes, policy): the preference
+// then lives in memory for this page only, unmuted by default.
+function readMuted(): boolean {
+  try {
+    return localStorage.getItem(MUTED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+function writeMuted(muted: boolean) {
+  try {
+    localStorage.setItem(MUTED_KEY, String(muted));
+  } catch {
+    // Not remembered across a reload; still applied now.
+  }
+}
+
 // detached is the delegate a client gets once the provider has let it go:
 // its late events (an unregister finishing after a tenant switch) must not
 // overwrite the state of the connection that replaced it.
@@ -60,11 +83,14 @@ export function SoftphoneProvider({
   children,
   client,
   load = loadSipSoftphone,
+  ringtone,
 }: {
   children: ReactNode;
   client?: Softphone;
   // load creates the SIP client; tests replace it to hold the lazy import.
   load?: () => Promise<Softphone>;
+  // ringtone plays the incoming-call ring; tests replace it.
+  ringtone?: Ringtone;
 }) {
   const session = useSession();
   const fixed = useRef(client);
@@ -85,6 +111,36 @@ export function SoftphoneProvider({
   const [muted, setMuted] = useState(false);
   const [digits, setDigits] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [ring] = useState<Ringtone>(() => ringtone ?? createRingtone());
+  const [ringtoneMuted, setMutedState] = useState(readMuted);
+
+  // The ringtone follows the preference, and the call: it rings while the
+  // call is incoming and stops on any other state and on unmount.
+  useEffect(() => ring.setMuted(ringtoneMuted), [ring, ringtoneMuted]);
+  useEffect(() => {
+    if (call === "incoming") ring.start();
+    else ring.stop();
+  }, [ring, call]);
+  useEffect(() => () => ring.stop(), [ring]);
+
+  // Browsers allow audio only after a gesture: the first one unlocks it,
+  // never blocks it (capture, passive) and removes the listeners.
+  useEffect(() => {
+    const events = ["pointerdown", "keydown"] as const;
+    const unlock = () => {
+      for (const e of events) window.removeEventListener(e, unlock, true);
+      ring.unlock();
+    };
+    for (const e of events) window.addEventListener(e, unlock, { capture: true, passive: true });
+    return () => {
+      for (const e of events) window.removeEventListener(e, unlock, true);
+    };
+  }, [ring]);
+
+  const setRingtoneMuted = useCallback((choice: boolean) => {
+    setMutedState(choice);
+    writeMuted(choice);
+  }, []);
 
   const bind = useCallback((phone: Softphone) => {
     phone.delegate = {
@@ -247,8 +303,8 @@ export function SoftphoneProvider({
   }, []);
 
   const value = useMemo<SoftphoneApi>(
-    () => ({ registration, call, remote, answeredAt, number, muted, digits, error, connect, disconnect, callNumber, answer, reject, hangup, toggleMute, sendDigits, dismiss }),
-    [registration, call, remote, answeredAt, number, muted, digits, error, connect, disconnect, callNumber, answer, reject, hangup, toggleMute, sendDigits, dismiss],
+    () => ({ registration, call, remote, answeredAt, number, muted, digits, ringtoneMuted, setRingtoneMuted, error, connect, disconnect, callNumber, answer, reject, hangup, toggleMute, sendDigits, dismiss }),
+    [registration, call, remote, answeredAt, number, muted, digits, ringtoneMuted, setRingtoneMuted, error, connect, disconnect, callNumber, answer, reject, hangup, toggleMute, sendDigits, dismiss],
   );
   return <SoftphoneContext.Provider value={value}>{children}</SoftphoneContext.Provider>;
 }

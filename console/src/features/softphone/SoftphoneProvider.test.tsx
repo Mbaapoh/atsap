@@ -12,6 +12,7 @@ import { SessionContext, SessionController } from "../auth/adapter";
 import { SessionStore } from "../auth/session";
 import { SipSoftphone } from "./client";
 import { SoftphoneProvider, useSoftphone } from "./SoftphoneProvider";
+import type { Ringtone } from "./ringtone";
 
 // phones records every SIP client the provider creates and what happened
 // to it, in order, next to the server's SignOut (logged by its handler).
@@ -910,5 +911,121 @@ describe("softphone digits", () => {
     );
     act(() => screen.getByRole("button", { name: "lone" }).click());
     expect(result).toBe(false);
+  });
+});
+
+// --- softphone-keypad-ringtone 3.2: the provider rings while a call is
+// incoming, stops on any other state and on unmount, unlocks audio on the
+// first gesture only, and keeps the mute preference in localStorage.
+describe("softphone ringtone", () => {
+  function spy(): Ringtone & { log: string[] } {
+    const log: string[] = [];
+    return {
+      log,
+      start: () => void log.push("start"),
+      stop: () => void log.push("stop"),
+      unlock: () => void log.push("unlock"),
+      setMuted: (m) => void log.push(`muted:${m}`),
+      state: () => "ready",
+    };
+  }
+  function Muted() {
+    const phone = useSoftphone();
+    return (
+      <div>
+        <p data-testid="muted">{String(phone.ringtoneMuted)}</p>
+        <button type="button" onClick={() => phone.setRingtoneMuted(!phone.ringtoneMuted)}>
+          toggle
+        </button>
+        <button type="button" onClick={() => void phone.connect({ url: "ws://x", username: "u", password: "p", domain: "d" })}>
+          connect
+        </button>
+      </div>
+    );
+  }
+  async function connected(ring: Ringtone, ui: ReactNode = <Muted />) {
+    const view = render(withSession(<SoftphoneProvider ringtone={ring}>{ui}</SoftphoneProvider>));
+    await userEvent.setup().click(screen.getByRole("button", { name: "connect" }));
+    await waitFor(() => expect(phones.instances).toHaveLength(1));
+    return { view, phone: phones.instances[0]! };
+  }
+  beforeEach(() => localStorage.clear());
+  afterEach(() => localStorage.clear());
+
+  it("rings on incoming and stops on every other state", async () => {
+    const ring = spy();
+    const { phone } = await connected(ring);
+    act(() => phone.delegate.onCall("incoming", "1003"));
+    expect(ring.log.filter((l) => l === "start")).toHaveLength(1);
+    for (const state of ["in-call", "ended", "idle", "calling"] as const) {
+      act(() => phone.delegate.onCall("idle"));
+      ring.log.length = 0;
+      act(() => phone.delegate.onCall("incoming", "1003"));
+      expect(ring.log).toContain("start");
+      act(() => phone.delegate.onCall(state, "1003"));
+      expect(ring.log.at(-1)).toBe("stop");
+    }
+  });
+
+  it("stops on unmount while ringing", async () => {
+    const ring = spy();
+    const { view, phone } = await connected(ring);
+    act(() => phone.delegate.onCall("incoming", "1003"));
+    ring.log.length = 0;
+    view.unmount();
+    expect(ring.log).toContain("stop");
+  });
+
+  it("unlocks on the first pointerdown or keydown only, then removes the listener", () => {
+    const ring = spy();
+    render(withSession(<SoftphoneProvider ringtone={ring}>{null}</SoftphoneProvider>));
+    expect(ring.log).not.toContain("unlock");
+    fireEvent.keyDown(window, { key: "a" });
+    fireEvent.pointerDown(window);
+    fireEvent.keyDown(window, { key: "b" });
+    expect(ring.log.filter((l) => l === "unlock")).toHaveLength(1);
+  });
+
+  it("removes the gesture listener on unmount without a gesture", () => {
+    const ring = spy();
+    const { unmount } = render(withSession(<SoftphoneProvider ringtone={ring}>{null}</SoftphoneProvider>));
+    unmount();
+    fireEvent.pointerDown(window);
+    expect(ring.log).not.toContain("unlock");
+  });
+
+  it("reads and writes the mute preference, applying it at once", async () => {
+    localStorage.setItem("atsap.phone.ringtoneMuted", "true");
+    const ring = spy();
+    const user = userEvent.setup();
+    render(withSession(<SoftphoneProvider ringtone={ring}><Muted /></SoftphoneProvider>));
+    expect(screen.getByTestId("muted")).toHaveTextContent("true");
+    expect(ring.log).toContain("muted:true");
+    await user.click(screen.getByRole("button", { name: "toggle" }));
+    expect(screen.getByTestId("muted")).toHaveTextContent("false");
+    expect(ring.log.at(-1)).toBe("muted:false");
+    expect(localStorage.getItem("atsap.phone.ringtoneMuted")).toBe("false");
+  });
+
+  it("works when storage throws: unmuted by default, the choice kept in memory", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    const ring = spy();
+    const user = userEvent.setup();
+    render(withSession(<SoftphoneProvider ringtone={ring}><Muted /></SoftphoneProvider>));
+    expect(screen.getByTestId("muted")).toHaveTextContent("false");
+    await user.click(screen.getByRole("button", { name: "toggle" }));
+    expect(screen.getByTestId("muted")).toHaveTextContent("true");
+    expect(ring.log.at(-1)).toBe("muted:true");
+  });
+
+  it("with no ringtone injected, the real one never breaks an incoming call", async () => {
+    const { phone } = await connected(undefined as unknown as Ringtone);
+    expect(() => act(() => phone.delegate.onCall("incoming", "1003"))).not.toThrow();
+    act(() => phone.delegate.onCall("in-call", "1003"));
   });
 });

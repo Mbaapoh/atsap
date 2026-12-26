@@ -144,3 +144,26 @@ test("keypad: a press and a typed key each send one DTMF digit; the page has no 
   await page.getByRole("button", { name: "Hang up" }).click();
   await expect(page.getByRole("group", { name: "Keypad" })).toHaveCount(0);
 });
+
+test("mute ringtone: a checkbox remembered across a reload; the page has no accessibility violation", async ({ page }) => {
+  await mockPhoneApi(page);
+  await mockSip(page);
+  await page.goto("/phone");
+  await page.getByLabel("SIP password").fill("secret");
+  await page.getByRole("button", { name: "Connect" }).click();
+  await expect(page.getByText("Registered as 1001")).toBeVisible();
+  const box = page.getByRole("checkbox", { name: "Mute ringtone" });
+  await expect(box).not.toBeChecked();
+  await box.check();
+  await expectAccessible(page, "the phone page with Mute ringtone");
+
+  await page.reload();
+  await page.getByLabel("SIP password").fill("secret");
+  await page.getByRole("button", { name: "Connect" }).click();
+  await expect(page.getByRole("checkbox", { name: "Mute ringtone" })).toBeChecked();
+  await page.getByRole("checkbox", { name: "Mute ringtone" }).uncheck();
+  await page.reload();
+  await page.getByLabel("SIP password").fill("secret");
+  await page.getByRole("button", { name: "Connect" }).click();
+  await expect(page.getByRole("checkbox", { name: "Mute ringtone" })).not.toBeChecked();
+});

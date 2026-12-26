@@ -25,9 +25,9 @@ Playwright browsers with fake media devices, never the owner's phones.
 
 ## 3. Slice: ringtone
 
-- [ ] 3.1 `ringtone.ts`: synthesis over an injectable `AudioContext`, cadence scheduling, `start/stop/unlock/setMuted`, never throws with no or suspended context — C (fake context)
-- [ ] 3.2 Provider: ring on `incoming`, stop on any other state and unmount; one-shot first-gesture unlock listener; mute preference in `localStorage` (try/catch) — C
-- [ ] 3.3 /phone "Mute ringtone" checkbox; remembered across reload; axe scan — C, B
+- [x] 3.1 `ringtone.ts`: synthesis over an injectable `AudioContext`, cadence scheduling, `start/stop/unlock/setMuted`, never throws with no or suspended context — C (fake context)
+- [x] 3.2 Provider: ring on `incoming`, stop on any other state and unmount; one-shot first-gesture unlock listener; mute preference in `localStorage` (try/catch) — C
+- [x] 3.3 /phone "Mute ringtone" checkbox; remembered across reload; axe scan — C, B
 - [ ] 3.4 R: with a first gesture done, an invitation starts the audio graph and answering stops it (assert via an `AudioContext` spy, not by hearing) — R
 
 ## 4. Change end

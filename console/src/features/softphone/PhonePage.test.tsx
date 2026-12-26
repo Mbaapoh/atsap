@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiProvider } from "../../api/ApiProvider";
 import { createApiClients } from "../../api/clients";
 import { createApiTransport } from "../../api/transport";
@@ -16,6 +16,7 @@ import { REGISTRAR_URL, server } from "../../test/msw";
 import { signedIn, tenantA, TEST_BASE } from "../../test/session";
 import { SoftphoneProvider } from "./SoftphoneProvider";
 import { PhonePage } from "./PhonePage";
+import type { Ringtone } from "./ringtone";
 import type { CallState, RegistrationState, Softphone, SoftphoneConnection } from "./client";
 
 class FakeSoftphone implements Softphone {
@@ -74,7 +75,7 @@ class FakeSoftphone implements Softphone {
   }
 }
 
-function renderPhone(client: Softphone, roles = ["TENANT_ADMIN"]) {
+function renderPhone(client: Softphone, roles = ["TENANT_ADMIN"], ringtone?: Ringtone) {
   const state = signedIn({ memberships: [{ ...tenantA, roles }] });
   const store = new SessionStore(state);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -88,7 +89,7 @@ function renderPhone(client: Softphone, roles = ["TENANT_ADMIN"]) {
       <ApiProvider clients={clients}>
         <SessionContext.Provider value={controller}>
           <ToastProvider>
-            <SoftphoneProvider client={client}>
+            <SoftphoneProvider client={client} ringtone={ringtone}>
               <PhonePage />
             </SoftphoneProvider>
           </ToastProvider>
@@ -431,5 +432,65 @@ describe("keypad", () => {
     fake.callState("in-call", "1003");
     await screen.findByRole("group", { name: "Keypad" });
     expect(readout()).not.toHaveTextContent("12");
+  });
+});
+
+describe("mute ringtone", () => {
+  const KEY = "atsap.phone.ringtoneMuted";
+  function spy() {
+    const log: string[] = [];
+    const ring: Ringtone = {
+      start: () => void log.push("start"),
+      stop: () => void log.push("stop"),
+      unlock: () => void log.push("unlock"),
+      setMuted: (m) => void log.push(`muted:${m}`),
+      state: () => "ready",
+    };
+    return { log, ring };
+  }
+  async function registered(ring: Ringtone) {
+    server.use(extensions([webrtc]));
+    const user = userEvent.setup();
+    renderPhone(new FakeSoftphone(), ["TENANT_ADMIN"], ring);
+    await user.type(await screen.findByLabelText("SIP password"), "secret");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await screen.findByText("Registered as 1001");
+    return user;
+  }
+  afterEach(() => localStorage.clear());
+
+  it("is a labelled checkbox, unchecked by default, that mutes and remembers", async () => {
+    localStorage.clear();
+    const { ring, log } = spy();
+    const user = await registered(ring);
+    const box = screen.getByRole("checkbox", { name: "Mute ringtone" });
+    expect(box).not.toBeChecked();
+    await user.click(box);
+    expect(box).toBeChecked();
+    expect(log.at(-1)).toBe("muted:true");
+    expect(localStorage.getItem(KEY)).toBe("true");
+    await user.click(box);
+    expect(box).not.toBeChecked();
+    expect(localStorage.getItem(KEY)).toBe("false");
+  });
+
+  it("is checked after a reload that finds the preference stored", async () => {
+    localStorage.setItem(KEY, "true");
+    await registered(spy().ring);
+    expect(screen.getByRole("checkbox", { name: "Mute ringtone" })).toBeChecked();
+  });
+
+  it("still works when storage throws", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    const user = await registered(spy().ring);
+    const box = screen.getByRole("checkbox", { name: "Mute ringtone" });
+    expect(box).not.toBeChecked();
+    await user.click(box);
+    expect(box).toBeChecked();
   });
 });
