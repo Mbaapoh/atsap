@@ -323,6 +323,31 @@ test("call flows: a refused publish marks the named node", async ({ page }) => {
   await expect(step(dialog, "main").getByLabel("Prompt", { exact: true })).not.toHaveAttribute("aria-invalid", "true");
 });
 
+// ivr-caller-feedback 3.1 (B): prompt, play and timeout refusals reach their field.
+for (const [name, node, cause, label] of [
+  ["a menu without a prompt", "main", "menu needs a prompt", "Prompt"],
+  ["a play step without a prompt", "sorry", "menu needs a prompt", "Prompt"],
+  ["a menu timeout out of range", "main", "menu timeout must be 1-60 seconds", "Timeout (seconds)"],
+] as const) {
+  test(`call flows: a refused publish of ${name} marks, focuses and describes the field`, async ({ page }) => {
+    await mockFlows(page, [mainLine(), nightLine], { publish: refusal(node, cause) });
+    await page.goto("/flows");
+    const dialog = await openPublish(page);
+    const field = step(dialog, node).getByLabel(label, { exact: true });
+    await dialog.getByRole("button", { name: "Publish version" }).click();
+    const alert = dialog.getByRole("alert");
+    await expect(alert).toContainText(`Step ${node}`);
+    await expect(alert).not.toContainText("invalid input");
+    await expect(field).toBeFocused();
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(field).toHaveAttribute("aria-describedby", /.+/);
+    await expect(field).toHaveAccessibleDescription(new RegExp(`Step ${node}`));
+    await field.press("End");
+    await field.pressSequentially("1");
+    await expect(field).not.toHaveAttribute("aria-invalid", "true");
+  });
+}
+
 // "An external destination obeys the outbound policy" (B).
 test("call flows: an external number the policy refuses is marked on its node", async ({ page }) => {
   await mockFlows(page, [mainLine(), nightLine], { publish: refusal("out", "external number is refused by the outbound policy") });

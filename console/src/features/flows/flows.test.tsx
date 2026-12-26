@@ -802,6 +802,30 @@ describe("menu node", () => {
   });
 });
 
+describe("publish refusals land on the node's field (ivr-caller-feedback 3.1)", () => {
+  it.each([
+    ["menu", "main", "menu needs a prompt", "Prompt"],
+    ["play", "sorry", "menu needs a prompt", "Prompt"],
+    ["menu timeout", "main", "menu timeout must be 1-60 seconds", "Timeout (seconds)"],
+  ])("a refused %s marks, focuses and describes its field, then clears on edit", async (_k, node, cause, label) => {
+    listing({ publish: refusal(node, cause) });
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const dialogEl = await openPublish(user);
+    const field = within(step(dialogEl, node)).getByLabelText(label);
+    await user.click(within(dialogEl).getByRole("button", { name: "Publish version" }));
+    const alert = await within(dialogEl).findByRole("alert");
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveAccessibleDescription(alert.textContent ?? "");
+    expect(field.getAttribute("aria-describedby")).toBeTruthy();
+    expect(alert).not.toHaveTextContent(/invalid input|node "/);
+    await user.type(field, "1");
+    expect(field).not.toHaveAttribute("aria-invalid", "true");
+    expect(within(dialogEl).queryByRole("alert")).toBeNull();
+  });
+});
+
 describe("flow edges", () => {
   it("reports a load failure and an empty versions list", async () => {
     server.use(
