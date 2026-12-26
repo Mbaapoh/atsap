@@ -19,7 +19,8 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `pbx-queues` 3.7 (slice-3 gate) | Claude Code | `change/pbx-queues` | 2026-12-26T22:30Z | in progress |
+| `pbx-queues` 3.7 (slice-3 gate) | Claude Code | `change/pbx-queues` | 2026-12-26T22:30Z | E pending owner consent |
+| `pbx-queues` 4.1–4.2 (announcement domain, telephony announce/leave/refuse) | Claude Code | `change/pbx-queues` | 2026-12-27T00:00Z | in progress |
 
 ## Next free numbers
 
