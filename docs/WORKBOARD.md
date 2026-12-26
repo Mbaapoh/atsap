@@ -7,7 +7,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `pbx-queues` | Claude Code | `change/pbx-queues` | 0032 (agents), 0033 (queues), 0034 (queue entries), 0035 (queue events) | `api/proto/atsapbx/v1/pbx.proto` (agent, queue and queue-status RPCs) | Slice 1 done (PR #6 open, awaiting cross-agent review); slice 2 in progress |
+| `pbx-queues` | Claude Code | `change/pbx-queues` | 0032 (agents), 0033 (queues), 0034 (queue entries), 0035 (queue events) | `api/proto/atsapbx/v1/pbx.proto` (agent, queue and queue-status RPCs) | Slice 1 merged (#6); slice 2 built, gate in progress (19/37) |
 | `agent-collaboration-enforcement` | Antigravity | `fix/agent-collaboration-enforcement` | none | none (agent prompts, skills, collab check script) | PR #4 open — awaiting review |
 | `collab-ci-workflow` | Antigravity | `fix/collab-ci-workflow` | none | none (`.github/workflows/collab-checks.yml`) | PR #5 open — awaiting review |
 
@@ -19,8 +19,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `pbx-queues` 2.1–2.5 (queue domain, migration 0033, store, CRUD, flow destination, API) | Claude Code | `change/pbx-queues` | 2026-12-26T09:30Z | in progress |
-| `pbx-queues` 2.6 (console Queues screen) | Claude Code | `change/pbx-queues` | 2026-12-26T09:30Z | in progress |
+| `pbx-queues` 2.7 (slice-2 gate) | Claude Code | `change/pbx-queues` | 2026-12-26T12:00Z | in progress |
 
 ## Next free numbers
 
