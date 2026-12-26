@@ -191,7 +191,7 @@ All developer environments and CI pipelines execute tools managed strictly by `m
 |---|---|---|---|
 | **Go** | `1.26` (1.26.12; D-71) | `.mise.toml` | Application compilation, unit testing, benchmark execution |
 | **golangci-lint** | `2.13.1` (pinned) | `.mise.toml`, `.golangci.yml` | Strict static analysis: correctness, security (gosec), error wrapping, contexts, HTTP bodies, SQL rows, style and complexity; dependency boundary linting (D-71) |
-| **govulncheck** | `v1.7.0` (pinned via `GOVULNCHECK_VERSION` in `Jenkinsfile`, mirrored in `mise run vuln`) | CI Pipeline | Continuous scanning for known Go vulnerabilities and CVEs |
+| **govulncheck** | `v1.7.0` (pinned in `mise run vuln` and the CI workflow) | CI Pipeline | Continuous scanning for known Go vulnerabilities and CVEs |
 | **buf** | `1.40+` | `api/buf.yaml` | Protocol Buffer compilation, linting, and breaking change detection |
 | **gotestsum** | `1.13.0` (pinned) | `.mise.toml` | JUnit-XML test reporting for CI test history and trends |
 | **Tilt** | `0.37.8` (pinned) | `.mise.toml`, `Tiltfile` | Local orchestration and the dev loop: Go live update, console dev server, proto regeneration; compose owns topology (D-60) |
@@ -208,8 +208,9 @@ All developer environments and CI pipelines execute tools managed strictly by `m
 
 The CI contract is provider-agnostic: `mise run ci` (`docs → lint → vuln → test`)
 plus image build, Trivy scan, test-report publishing, and (on `main`) image
-push + deploy. `Jenkinsfile` is the current Jenkins implementation of that
-contract — not the contract itself. Any CI provider (GitHub Actions, GitLab
+push + deploy. GitHub Actions (`.github/workflows/`) is the current
+implementation of that contract (D-105; the `Jenkinsfile` is kept as a
+reference but not run) — not the contract itself. Any CI provider (GitHub Actions, GitLab
 CI, …) that implements the same stages in the same order satisfies it; no
 document may require a specific provider, only the contract.
 

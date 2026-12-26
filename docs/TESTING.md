@@ -95,7 +95,7 @@ Rules:
 `mise run ci` runs `docs → lint → vuln → test` (unit). `make quality`
 adds coverage floors, the console's typecheck and component tests with
 coverage, OSV-Scanner, gitleaks and the npm audit (D-71). The CI pipeline —
-whatever provider implements it (`Jenkinsfile` today) — runs the same
+whatever provider implements it (GitHub Actions today, D-105) — runs the same
 stages in the same order, then builds images and scans them (Trivy). The `integration` and `e2e`
 suites run in their own stages once they exist — the walking skeleton's
 tasks 2.x/5.6/6.3/7.x (integration) and 10.2 (e2e, local rig **and** CI)
