@@ -23,10 +23,16 @@ export async function mockLicence(page: Page, status: Record<string, unknown> = 
 }
 
 // mockEmptyTenant answers the overview's reads for a new tenant: one
-// user, and no extensions, trunks, routes or calls.
+// user, no extensions, trunks, routes or calls, and no agent profile.
 export async function mockEmptyTenant(page: Page): Promise<void> {
   const empty = { contentType: "application/json", body: "{}" };
   await page.route("**/atsapbx.v1.IdentityService/ListPrincipals", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ principals: [{}] }) }));
+  // The shell's nav reads GetMyAgent (pbx-queues 1.6); a member with no
+  // agent profile gets not_found, which hides the Agent entry. Left
+  // unmocked it reached the real API with a fake token and ended the
+  // session. A spec about agents registers its own, which wins.
+  await page.route("**/atsapbx.v1.PbxService/GetMyAgent", (r) =>
+    r.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ code: "not_found", message: "You are not an agent" }) }));
   for (const p of ["PbxService/ListExtensions", "PbxService/ListTrunks", "PbxService/ListRoutes", "TelephonyService/ListCalls"]) {
     await page.route(`**/atsapbx.v1.${p}`, (r) => r.fulfill(empty));
   }

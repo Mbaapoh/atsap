@@ -86,12 +86,15 @@ function kindOf(code: Code): ApiErrorKind {
 export interface ErrorDetail {
   kind: ApiErrorKind;
   rawMessage: string;
+  // aborted: the server answered Aborted (the version moved on), as
+  // distinct from the other conflicts.
+  aborted: boolean;
 }
 
 export function errorDetail(err: unknown): ErrorDetail {
-  if (err instanceof ApiError) return { kind: err.kind, rawMessage: "" };
+  if (err instanceof ApiError) return { kind: err.kind, rawMessage: "", aborted: false };
   const ce = ConnectError.from(err);
-  return { kind: kindOf(ce.code), rawMessage: ce.rawMessage };
+  return { kind: kindOf(ce.code), rawMessage: ce.rawMessage, aborted: ce.code === Code.Aborted };
 }
 
 // findErrorDetails returns the typed error details of schema the server

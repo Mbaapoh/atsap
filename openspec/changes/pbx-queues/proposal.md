@@ -1,5 +1,17 @@
 # Queues: ACD queues, agents and their state, and the `queue` destination
 
+
+## Ownership
+
+- Owner: Claude Code. Branch: `change/pbx-queues` (from `develop` at
+  `5c2b458`), merged into `develop` by PR per slice gate or at the change
+  end (docs/COLLABORATION.md).
+- Migrations reserved: 0032 (agents, committed on `develop` before the
+  branch rules), 0033 (queues), 0034 (queue entries, routing hops), 0035
+  (queue events). Next free for others: 0036.
+- Contract files: `api/proto/atsapbx/v1/pbx.proto` (agent, queue and
+  queue-status RPCs).
+
 ## Why
 
 PRD EPIC-03 puts "queues with basic distribution, position announcements

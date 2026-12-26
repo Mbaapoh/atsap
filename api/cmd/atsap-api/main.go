@@ -55,6 +55,10 @@ import (
 // no need has arisen for this walking skeleton.
 const outboxPollInterval = 2 * time.Second
 
+// agentSweepInterval is how often the agent sweeper runs (LLD-03 §3.1.1
+// item 8: 5 s, installation scope; not yet configurable).
+const agentSweepInterval = 5 * time.Second
+
 func main() {
 	os.Exit(run())
 }
@@ -336,7 +340,21 @@ func run() int {
 	// Calls on the shared carrier ingress name no tenant: pbx-core
 	// attributes each by its source address and the number dialled (D-77).
 	callService.SetInboundAttributor(pbxingress.NewAttributor(pbxpostgres.NewIngressStore(appPool), logger))
-	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxrpc.NewPbxHandler(pbxSvc),
+	// Agents (pbx-queues design D1): the state RPCs and the sweeper that
+	// runs their timers every 5 s on any instance. Queue memberships are
+	// wired here from task 2.3; until then a profile stands for one.
+	agentSvc := pbxapp.NewAgentService(appPool, pbxapp.AgentDeps{
+		Agents:        pbxpostgres.NewAgentStore(),
+		Extensions:    pbxpostgres.NewStore(),
+		Assignments:   pbxpostgres.NewAssignmentStore(),
+		Registrations: projector,
+		Principals:    identityStore,
+		Authz:         identitySvc,
+		Audit:         identityStore,
+	})
+	logger.Info("agent sweeper started", "interval", agentSweepInterval.String())
+	go pbxapp.NewAgentSweeper(agentSvc, pbxpostgres.NewAgentSweepStore(appPool), logger).Run(ctx, agentSweepInterval)
+	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc),
 		connectrpc.WithInterceptors(authInterceptor))
 	handlers[pbxPath] = pbxRPC
 
