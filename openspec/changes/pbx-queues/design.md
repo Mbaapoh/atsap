@@ -556,3 +556,9 @@ additively when queues reference them (2.3/2.4).
 ### Refusal texts are contract
 
 The refusal texts documented in docs/API.md for the queue and agent RPCs are part of the frozen contract. The server pins them with W tests (task 2.5); the console maps them from one table, keyed by Connect code and text, and falls back to generic copy by code for any other wording, never the raw text. Where data is carried (QueueInUse, in-use details), a typed detail is used instead of text.
+
+**As built (task 3.1): dispatch domain.** `Eligible(q, m)` reads the
+higher-weight flag from the member rather than taking it as an argument;
+`PlanDispatch` takes the round-robin cursor (`rrLast`) explicitly. The
+retry rule needs the last agent an entry was offered to, so
+`queue_entries` carries `last_offered_to` (task 3.2).
