@@ -900,7 +900,38 @@ func TestQueues_AppRestartClosesEntriesLostNoAcdoChannelLeft(t *testing.T) {
 		"no acdo- offer leg is left in the engine")
 	require.Eventually(t, func() bool { return p.agentRow(t, p.a).state != "Reserved" }, 30*time.Second, 500*time.Millisecond,
 		"A's reservation is released")
+	require.Eventually(t, func() bool { return !p.callerLegUp(t) }, 30*time.Second, 500*time.Millisecond,
+		"the startup sweep hangs up the caller's leg too")
 	_, _ = caller.wait(t)
+	p.closeCallsLeftByRestart(t)
+}
+
+// callerLegUp reports whether the engine still has a channel dialled to
+// p's DID (concise list field 2 is the extension).
+func (p *queueRig) callerLegUp(t *testing.T) bool {
+	t.Helper()
+	for _, line := range strings.Split(engineCLI(t, "core show channels concise"), "\n") {
+		if f := strings.Split(strings.TrimSpace(line), "!"); len(f) > 2 && f[2] == p.number {
+			return true
+		}
+	}
+	return false
+}
+
+// closeCallsLeftByRestart ends the tenant's calls rows that the restarted
+// process left open. That is the recorded gap, not this scenario: design.md
+// "Corrected during apply (task 3.7 gate)" says telephony's calls rows are
+// not closed with app_restart on any loss today and leaves it to FL-04 /
+// LLD-01 §22 (coverage.md "Gaps"). The engine side, which this scenario
+// proves, is asserted above; without this the shared cleanup's
+// "no call left up" check could never pass after a restart.
+func (p *queueRig) closeCallsLeftByRestart(t *testing.T) {
+	t.Helper()
+	require.NoError(t, p.pool.WithTenant(context.Background(), p.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE calls SET state = 'Terminated', ended_at = now(), termination_reason = 'e2e: open after app restart (gap)'
+			WHERE state <> 'Terminated'`)
+		return err
+	}))
 }
 
 // Scenario (queues): "A database outage does not drop waiting callers".

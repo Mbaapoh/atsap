@@ -247,7 +247,7 @@ checks the bridge and its MOH state over ARI).
 | | W | `TestGetQueueLive_NoEngineIdentifiers` | 5.1 |
 | | C | `queues.test.tsx` : it `"shows waiting, positions, agent states and 'updated N s ago'"`; `"re-reads every 5 s while the page is visible"`; `"stops while the tab is hidden and reads again when it is shown"`; `"stops when the screen is left"`; `"is not offered to an agent: no panel, no error and no request"`; loading, empty, error and failed re-read (describe `"queue status panel"`) | 5.2 |
 | | B | `console/e2e/queues.spec.ts` : `"queues: the status panel shows waiting callers and agent states and re-reads every 5 s"` (with a mid-test axe scan); `"queues: a failed status read is reported in plain words, never the server's text"`; `"queues: an agent is not offered the status panel and it is never read"` | 5.2 |
-| | R | `console/e2e/queues.rig.spec.ts` : `"queues: status panel shows a waiting caller on the rig"` (the panel agrees with the API's snapshot; the waiting-caller half skips until a caller is held, task 5.3) | 5.2 |
+| | R | `console/e2e/queues.rig.spec.ts` : `"queues: status panel shows a waiting caller on the rig"` (the panel agrees with the API's snapshot with nobody waiting; then a real carrier call, `console/e2e/support/carrier.ts`, goes through a published flow into the queue whose only agent is Not ready, and the panel shows 1 waiting, the caller in the details and the agent as "Not ready: Lunch"; call, container and fixtures removed after) | 5.2, 5.3 |
 | An agent cannot read queue status | W | `TestGetQueueLive_AgentRoleIsPermissionDenied` | 5.1 |
 
 ## Requirement: Queues and agent state are managed in the console by role
@@ -323,6 +323,12 @@ The last row holds three scenarios, so the list covers all 16.
   The LLD's E and A rows for them move to the change that ships §3.13.
 - **Re-adopting calls after a restart** (LLD-03 §3.3.1 E row 2): FL-04
   ends calls today, so only the "closed `lost`" path is tested.
+- **`calls` rows after an app restart** (design.md "Corrected during
+  apply (task 3.7 gate)", LLD-01 §22 as built): the startup sweep hangs up
+  the engine legs, but telephony's `calls` row stays `Presenting`; closing
+  it with `app_restart` is left to FL-04. The restart E test asserts the
+  engine side (no `acdo-` leg, no caller leg) and then closes the row
+  itself (`closeCallsLeftByRestart`) so the shared cleanup check can pass.
 - **Announcement audio quality and the MOH gap** are measured once by
   SPIKE-Q2 (task 0.2). E checks that the playback happened on the
   channel. The audible gap is judged at UAT step 7.
@@ -527,3 +533,113 @@ Risks to check on first run: the 486 test assumes the engine refuses before
 answering when a direct-queue flow joins (if the call was answered first,
 the carrier sees 200 then BYE, per design D6); the ARI events WebSocket
 assumes a second connection to `voip-app` also receives the app's events.
+
+## Slice-3 gate rerun (task 3.7), 2026-12-26, rig at HEAD a32f1de (startup sweep 37d4f9a) plus test-only edits: E GREEN; race RED (product defect), gate NOT GREEN
+
+Deploy: `docker compose --env-file .env -f deploy/docker-compose.yml build app` rc=0, `up -d --no-deps --no-build app` rc=0.
+Schema `35|f`; `"licensing: entitlement in force","state":"Valid"`; `"telephony: startup sweep done","reason":"app_restart","channels_hung_up":0,"bridges_destroyed":1,"failures":0`;
+`"agent sweeper started","interval":"5s"`; `tenant_id` now logs as a string (`"pbx: queue recovered","tenant_id":"a9c206c6-57e9-4992-9aff-487d2832f2cc",…,"entries_lost":1,"stray_offers":0`).
+The owner's baresip phones were not running; agents on spare ports 5092/5093 only.
+
+Run 1, under the rig lock after `make rig-restore` rc=0, from `api/`:
+`E2E_PHONE_PORT=5090 E2E_CARRIER_PORT=5091 E2E_AGENT_A_PORT=5092 E2E_AGENT_B_PORT=5093 E2E_DISRUPTIVE=1 E2E_DATABASE_URL=postgres://atsapbx_app:…@localhost:15432/atsapbx?sslmode=disable go test -tags e2e -count=1 -p 1 -timeout 45m -v ./...`
+Result: rc=1, 37 `ok`, `FAIL atsap-api/internal/pbx/e2e 775.974s`, 1 SKIP (`TestTrustedKeys_InjectedBuildTrustsTwo`), 1 FAIL:
+
+```
+--- FAIL: TestQueues_AppRestartClosesEntriesLostNoAcdoChannelLeft (46.37s)
+    queues_test.go:255: Error: Condition never satisfied
+    queues_test.go:256: cleanup left 1 calls up for tenant a9c206c6-57e9-4992-9aff-487d2832f2cc
+```
+
+The product fix works: every assertion of the scenario passed (the entry closed `lost`, no `acdo-` leg, A released; the
+sweep logged `"channels_hung_up":2,"bridges_destroyed":1`). What failed was the shared cleanup's "no call left up" check:
+the caller's `calls` row stayed `Presenting` (`5307d9dd-…`, dest `+442075642493`). The design leaves that row open on
+purpose (design.md "Corrected during apply (task 3.7 gate)": calls rows are not closed with `app_restart`, left to FL-04).
+**Test defect, fixed (test only):** the test now also asserts the caller's leg is gone from the engine
+(`callerLegUp`), then closes the tenant's open rows itself (`closeCallsLeftByRestart`), recorded under "Gaps".
+Targeted rerun: `--- PASS: TestQueues_AppRestartClosesEntriesLostNoAcdoChannelLeft (31.52s)`, `ok atsap-api/internal/pbx/e2e 31.529s`.
+
+Run 2 (after the fix), under the rig lock after `make rig-restore` rc=0, the same command on `./internal/pbx/e2e/`:
+rc=0, `ok atsap-api/internal/pbx/e2e 759.312s`, 54 PASS, 0 FAIL, 0 SKIP. Slice-3/4 lines, verbatim:
+
+```
+--- PASS: TestAgents_LoginReadyNotReadyLogoutOverAPI (0.24s)
+--- PASS: TestAgents_UnregisteredSixtySecondsIsNotReadyOffline (71.24s)
+--- PASS: TestQueues_CarrierCallThroughFlowOptionJoinsQueueWithPriority (18.19s)
+--- PASS: TestQueues_CallerHearsMOHInHoldingBridge (15.47s)
+--- PASS: TestQueues_LongestIdleDistributesToLongerIdleAgentFirst (39.62s)
+--- PASS: TestQueues_RingAllSiblingStopsWithoutMiss (16.55s)
+--- PASS: TestQueues_TwoMissesPauseAgentAndCallGoesToOther (41.63s)
+--- PASS: TestQueues_CallerHangsUpWhileRingingIsAbandoned (21.34s)
+--- PASS: TestQueues_LogoutDuringQueueCallIsPendingAndCallContinues (16.35s)
+--- PASS: TestQueues_AppRestartClosesEntriesLostNoAcdoChannelLeft (31.39s)
+--- PASS: TestQueues_PostgresStoppedTwentySecondsKeepsMOHThenOffers (91.44s)
+--- PASS: TestQueues_MaxWaitThirtySecondsReachesOverflowExtension (51.46s)
+--- PASS: TestQueues_AllAgentsLogOutCallerReachesNoAgentsAfterGrace (61.45s)
+--- PASS: TestQueues_MaxWaitingOneSecondCallGets486AtCarrier (31.32s)
+--- PASS: TestQueues_PositionAnnouncementPlaysOnCallerChannel (41.64s)
+```
+
+After the disruptive tests: app, asterisk, postgres Up (healthy), schema `35|f`, licence `Valid`, `/healthz` 200, no
+`carrier-*` container left. `golangci-lint run --build-tags integration,e2e ./internal/pbx/e2e/...`: `0 issues.`;
+`go vet -tags e2e ./internal/pbx/e2e/`: clean.
+
+**Verdict: slice-3 E GREEN** (and slice-4 E green again). The 3.7 gate also needs race, which is RED (see the slice-5
+table: a data race in `telephony/application`), so 3.7 is not tickable yet.
+
+## Slice-5 gate (task 5.3), 2026-12-26, rig at HEAD a32f1de plus test-only edits: NOT GREEN (race, product defect)
+
+The R test now places a real waiting caller: `console/e2e/support/carrier.ts` *(new)* starts a throwaway container on
+`deploy_voip` (the Go suite's `startNamedCarrier`/`callerScript` approach; no host port bound), the test creates a trunk
+for its address and a flow on a fresh DID whose entry goes to a `join_when=always`/`leave_when=never` queue whose only
+member (the administrator, at an extension with a seeded contact) is logged in Not ready (Lunch). It asserts the API's
+snapshot says 1 waiting, then the panel: the row's Waiting cell `1`, the status line `"<name>: 1 waiting"` and
+`"1 not ready"`, one row in "Waiting callers in <name>", the agent row "Not ready: Lunch", and no engine identifier. Then
+it hangs up, waits for 0 waiting, and deletes flow, queue, trunk and extension through the API (container removed).
+
+| Tier | Command | Result | Verdict |
+|---|---|---|---|
+| R (this test) | `ATSAPBX_RIG_REQUIRED=1 npx playwright test --project=integration --workers=1 e2e/queues.rig.spec.ts -g "status panel"` (rig lock) | `1 passed (10.4s)`; afterwards 0 engine channels, no carrier container | green |
+| R (all) | `ATSAPBX_RIG_REQUIRED=1 npx playwright test --project=integration --workers=1` (rig lock) | `54 passed (4.2m)` | green |
+| B | `npx playwright test --project=e2e --workers=1` | `94 passed (4.0m)` | green |
+| C | `npm run coverage -- --maxWorkers=2` | `Test Files 54 passed (54)`, `Tests 873 passed (873)`; lines 98.76 / statements 97.81 / functions 99.13 / branches 91.71 vs floors 98.5 / 97.5 / 99 / 91.3 | green |
+| console lint, types | `npm run lint`; `npx tsc --noEmit -p .` | no findings; rc=0 | green |
+| I | `DATABASE_URL=…/atsapbx_test_claude ENGINE_DATABASE_URL=…/atsapbx_test_claude go test -tags integration -count=1 -p 1 -timeout 30m ./...` | rc=0, 45 `ok`, no FAIL, no "Dirty database version" | green |
+| race | HANDOFF §6 container (`golang:1.26.12-bookworm`, `GOTOOLCHAIN=local`) `go test ./... -race -cover -count=1` | rc=1, 34 `ok`, `FAIL atsap-api/internal/telephony/application 2.535s` (below) | **RED** |
+| race, repro | same container, `go test -race -count=30 -run TestQueueMedia_LeaveRacingTheCallerHangingUp ./internal/telephony/application/` | `--- FAIL: TestQueueMedia_LeaveRacingTheCallerHangingUp`, `FAIL … 1.394s`: reproducible | RED |
+| E (Go, slice 3/4/5 rig) | see the slice-3 gate rerun above | run 2: `ok atsap-api/internal/pbx/e2e 759.312s` | green |
+
+```
+WARNING: DATA RACE
+Read at 0x00c00002b278 by goroutine 194:
+  atsap-api/internal/telephony/application.(*Service).releaseArrivedSetupLegs()
+      /src/api/internal/telephony/application/service.go:980 +0x167
+  atsap-api/internal/telephony/application.(*Service).ParticipantLeft()
+      /src/api/internal/telephony/application/service.go:940 +0x964
+  …queue_end_test.go:469
+Previous write at 0x00c00002b278 by goroutine 195:
+  atsap-api/internal/telephony/domain.(*Call).AddParticipant()
+      /src/api/internal/telephony/domain/transitions.go:49 +0xbd4
+  atsap-api/internal/telephony/application.(*Service).connectArrived()
+      /src/api/internal/telephony/application/service.go:463 +0x798
+  atsap-api/internal/telephony/application.(*Service).routeIVR()
+      /src/api/internal/telephony/application/ivr.go:467 +0x4e7
+  atsap-api/internal/telephony/application.(*Service).followIVRResolution()
+      /src/api/internal/telephony/application/ivr.go:437 +0x144
+  atsap-api/internal/telephony/application.(*Service).Leave()
+      /src/api/internal/telephony/application/queue.go:998 +0x572
+--- FAIL: TestQueueMedia_LeaveRacingTheCallerHangingUp (0.04s)
+    --- FAIL: TestQueueMedia_LeaveRacingTheCallerHangingUp/concurrently (0.02s)
+        testing.go:1712: race detected during execution of test
+```
+
+**Product defect (task 4.2 code; the test is correct).** `Service.Leave` (`queue.go:985-998`) releases `queueMu` and
+then runs `followIVRResolution` → `routeIVR` → `connectArrived`, which mutates the shared in-memory `*domain.Call`
+(`call.AddParticipant`, `service.go:463`) on the pbx dispatcher's goroutine, while the ARI event goroutine's
+`ParticipantLeft` reads `call.Participants` in `releaseArrivedSetupLegs` (`service.go:980`) with no common lock. Before
+4.2 every IVR continuation ran on the ARI event goroutine, so the two were serialised. Five race reports, all on this
+pair. Proposed fix: serialise the mutation of a live call between the event handler and `Leave`/`Refuse` (a per-call
+mutex held around `followIVRResolution` and `ParticipantLeft`/`releaseArrivedSetupLegs`, or hand the continuation to the
+call's event goroutine); a test-side change would only hide it.
+
+**Verdict: slice-5 gate NOT GREEN** because of the race. R, B, C, I and E are green.
