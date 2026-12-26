@@ -5,10 +5,10 @@ Written at propose time for the product owner (D-94, `docs/TESTING.md`
 
 - `docs/BRD.md`: FBR-R1-01 (queues with position announcements),
   FBR-R1-06 (department routing), FBR-R1-08 (audit);
-- `docs/PRD.md`: §5.1, EPIC-03 (US-03.9), EPIC-10 (US-10.9,
+- `docs/PRD.md`: §5.1, EPIC-03 (US-03.9, AC-03.18), EPIC-10 (US-10.9,
   AC-10.5–10.9), principles 3 and 4, and INV-01, 03, 05, 07 and 10;
 - `docs/hld/20-call-flow-catalogue.md`: IC-01, IC-02, IC-03, IC-04;
-- `docs/DECISIONS.md`: D-87, D-91, D-97 and D-99.
+- `docs/DECISIONS.md`: D-87, D-91, D-97, D-99 and D-104.
 
 The UAT procedure `docs/uat/queues.md` is written and run at task 6.1.
 The product owner walks console and API steps (Playwright on
@@ -47,8 +47,8 @@ Every Verdict starts as `pending`. At task 6.2 the values are `accepted`,
 | S9 | A menu option enters a queue; An administrator builds a queue in the console | US-03.7, US-10.9; **AC-10.5** | FBR-R1-06 (department routing) | IC-01; PB-04 | Tenant administrator, Caller | Step 4: in Call flows, option 2 goes to Queue "Support" at priority 0, then publish. A carrier call presses 2, is answered and hears music (OWNER STEP). Together with the existing extensions, trunk and IVR steps, this completes AC-10.5's console-only deployment apart from recording policy (not built). | pending |
 | S10 | Longest idle rings the agent idle longest; Ring all rings every eligible agent and the first answer wins; Round robin…; Linear…; Fewest calls…; Random…; A higher penalty tier…; A higher-priority caller is offered first; An agent already on a call is not offered | US-03.9; PRD §5.1 "basic distribution" | FBR-R1-01 | IC-02 | Caller, Agent | Steps 5–6: under `longest_idle`, the agent who has been idle longer rings first. Switching to `ring_all` rings both, the first answer wins, and the other stops. With 1001 on a direct call, the queue skips it (OWNER STEP). The other strategies and priority are judged from U/I tests. | pending |
 | S11 | A caller who hangs up while an agent rings is recorded as abandoned; An agent who answers after the caller left is released | US-03.9 | INV-03 | IC-01 | Caller, Agent | The caller hangs up while 1001 rings: 1001 stops ringing and stays Ready, with no missed toast (OWNER STEP). | pending |
-| S12 | The first announcement comes after the configured delay; An unknown expected wait is not spoken; The expected wait follows the recent handling time | **US-03.9**; AC-03.18 *(if OQ-4 adopts it)* | FBR-R1-01 (position announcements) | IC-01 | Caller | Step 7: with both agents Not ready, the caller hears "caller number 1" about 15 s after joining and music again after it. On a fresh queue, no expected wait is spoken. The MOH gap is judged against SPIKE-Q2 (OWNER STEP). | pending |
-| S13 | The maximum wait sends the caller to the overflow destination; A queue with nobody logged in refuses to hold the caller; Every agent logging out moves waiting callers after the grace period; A full queue with no full destination gives busy; A loop of queue destinations is cut | US-03.9; AC-03.18 *(if adopted)*: "No caller waits without a defined end" | INV-03; principle 5 (never silent) | IC-04 | Caller | Step 8: with `max_wait` 30 s and nobody answering, the caller reaches the overflow extension 1002. With both agents logged out at join, the caller goes straight to the no-agents destination. With `max_waiting` 1, a second call hears busy (OWNER STEP). The loop cut is judged from I tests. | pending |
+| S12 | The first announcement comes after the configured delay; An unknown expected wait is not spoken; The expected wait follows the recent handling time | **US-03.9**; **AC-03.18** (adopted, D-104) | FBR-R1-01 (position announcements) | IC-01 | Caller | Step 7: with both agents Not ready, the caller hears "caller number 1" about 15 s after joining and music again after it. On a fresh queue, no expected wait is spoken. The MOH gap is judged against SPIKE-Q2 (OWNER STEP). | pending |
+| S13 | The maximum wait sends the caller to the overflow destination; A queue with nobody logged in refuses to hold the caller; Every agent logging out moves waiting callers after the grace period; A full queue with no full destination gives busy; A loop of queue destinations is cut | US-03.9; **AC-03.18** (adopted, D-104): "No caller waits without a defined end" | INV-03; principle 5 (never silent) | IC-04 | Caller | Step 8: with `max_wait` 30 s and nobody answering, the caller reaches the overflow extension 1002. With both agents logged out at join, the caller goes straight to the no-agents destination. With `max_waiting` 1, a second call hears busy (OWNER STEP). The loop cut is judged from I tests. | pending |
 | S14 | Only one dispatcher holds a queue; Entries of calls that ended during a restart are closed; A database outage does not drop waiting callers | — | INV-03; HLD-09 | IC-01 | Caller | The database-outage hold is judged from the E test; the rest from I tests. Optional: a PO walk restarting the app with a caller waiting shows the call ends (FL-04) and the agent is released. | pending |
 | S15 | A connected call leaves its trail; Recorded events cannot be changed | (feeds LLD-09) | FBR-R1-10 spirit | IC-01 | — | Judged from I tests. | pending |
 | S16 | A supervisor reads a queue's status; An agent cannot read queue status | US-10.9 | AC-10.8 | — (R1.0 subset of US-16.1) | Supervisor, Agent | Step 11: the supervisor opens Queues and sees one caller waiting, their wait, agent states and "updated N s ago". An agent sees no Queues entry, and `curl` as an agent gives `PermissionDenied`. | pending |
@@ -60,7 +60,7 @@ Every Verdict starts as `pending`. At task 6.2 the values are `accepted`,
 
 | AC / rule | Persona | How it is accepted | Verdict |
 |---|---|---|---|
-| **AC-03.18** *(proposed, OQ-4)*: a caller hears music, and within 15 s of joining and at the configured interval hears their position and the expected wait when it can be estimated. The caller is connected to a ready agent by the queue's strategy. After the maximum wait, or when no agent is logged in, the caller reaches the configured destination | Caller | Judged from S9, S10, S12 and S13 together. **Blocked until the owner rules on OQ-4.** Under option (c), US-03.9 alone is judged | pending |
+| **AC-03.18** *(adopted, D-104; PRD EPIC-03)*: a caller hears music, and within 15 s of joining and at the configured interval hears their position and the expected wait when it can be estimated. The caller is connected to a ready agent by the queue's strategy. After the maximum wait, or when no agent is logged in, the caller reaches the configured destination | Caller | Judged from S9, S10, S12 and S13 together. Judged at 6.2. Not blocked: OQ-4 is decided | pending |
 | AC-10.5 complete deployment in the console (queue part) | Tenant administrator | S9: queue, members and flow option done entirely in the console, with no file and no command | pending |
 | AC-10.6 nothing reveals Asterisk | Tenant administrator, Agent | No `acdo-`, `atsa-q-`, channel, bridge, `sound:` or `queue-*` file name appears on any screen, refusal, snapshot or API response. Caller ID on the agent's phone shows the queue name and the caller's number | pending |
 | AC-10.7 every console action is in the API | Partner developer | Every step of S7, S8, S9 and S16, repeated with `curl` | pending |
@@ -73,9 +73,8 @@ Every Verdict starts as `pending`. At task 6.2 the values are `accepted`,
 
 ## 3. Misses, contradictions and deferrals (for the main session)
 
-- **X1. US-03.9 has no AC (A17, OQ-4).** Acceptance uses LLD-03 OD-7's
-  wording only if the owner adopts it. Recorded in the proposal as
-  blocking for 6.2.
+- **X1. US-03.9 had no AC (A17, OQ-4).** Resolved by D-104: AC-03.18 is
+  in `docs/PRD.md` and is judged at 6.2 (S12, S13 and section 2).
 - **X2. HANDOFF scopes hot-desk (US-03.4) into this change. LLD-03 §12
   does not (OQ-1).** Under the recommended option, US-03.4 stays unmet,
   and PB-20 stays "Designed".

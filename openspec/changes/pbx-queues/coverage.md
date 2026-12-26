@@ -38,15 +38,28 @@ On the telephony side, queue media is tested in
 `api/internal/telephony/application/queue_media_test.go` *(new)* as
 `TestQueueMedia_*`, over the fake ARI.
 
-**Scenario count: 58.**
+**Unit-test placement (F5 rule).** Untagged unit tests MUST NOT live in
+`pbx/application` or `pbx/postgres`: those packages hold only
+`//go:build integration` tests. Pure logic is in `pbx/domain` (all
+`Test*` in the table above) or `pbx/ivrflow` (`TestIVRFlow_*`). Where a
+row below says U, the file is in `domain`, `ivrflow` or
+`telephony/application`, never `pbx/application` or `pbx/postgres`.
+Migrations are 0032 (agents), 0033 (queues), 0034 (entries, hops) and
+0035 (events), renumbered from 0030-0033 on 2026-12-26.
+
+**Console B and R specs** (`agent.spec.ts`, `queues.spec.ts`,
+`agent.rig.spec.ts`, `queues.rig.spec.ts`) import `test` and `expect` from
+`console/e2e/support/test.ts`, so axe runs on every page they open.
+
+**Scenario count: 74.**
 
 | Spec | Requirements | Scenarios |
 |---|---|---|
 | queues | 12 | 54 |
 | call-flows: new or changed | 3 | 4 |
-| call-flows: unchanged inside the modified requirements | 3 | 12 |
+| call-flows: unchanged inside the modified requirements | 3 | 16 |
 
-The 12 unchanged scenarios are already proven by the archived
+The 16 unchanged scenarios are already proven by the archived
 `pbx-ivr-flow-graph` tests. They are listed at the end as regression
 rows that must stay green. Every scenario has at least one automated
 tier. Every UI-visible scenario has a C row and a B or R row.
@@ -63,6 +76,7 @@ tier. Every UI-visible scenario has a C row and a B or R row.
 | | W | `TestLoginAgent_NotInAnyQueueIsFailedPrecondition` | 1.5 |
 | An extension with no phone connected is refused | I | `TestLoginAgent_UnregisteredExtensionRefusedNamingIt` | 1.3 |
 | | C | `console/src/features/agent/agent.test.tsx` *(new)* : it `"shows 'Extension 1001 has no phone connected' and stays logged out"` | 1.6 |
+| | B | `agent.spec.ts` : `"agent: login refused for an unregistered extension is shown"` | 1.6 |
 | One extension serves one logged-in agent | I | `api/internal/pbx/postgres/agent_store_integration_test.go` *(new)* : `TestAgentStore_ExtensionUniqueAmongLoggedInAgents` | 1.2 |
 | | W | `TestLoginAgent_ExtensionInUseIsAlreadyExistsWithName` | 1.5 |
 | Not ready needs a reason from the list | U | `TestAgentState_NotReadyRequiresSelectableReason` (unknown, disabled, system) | 1.1 |
@@ -72,6 +86,7 @@ tier. Every UI-visible scenario has a C row and a B or R row.
 | | W | `TestSetAgentState_ReadyWhileBusyIsFailedPrecondition` | 1.5 |
 | Logout during a call is pending | U | `TestAgentState_LogoutWhileBusyIsPendingThenAppliedAfterWork` (wrap-up 0 → `LoggedOut`; wrap-up 15 → after `WrapUpExpired`) | 1.1 |
 | | C | `agent.test.tsx` : it `"shows the pending badge 'Logged out after this call'"` | 1.6 |
+| | B | `agent.spec.ts` : `"agent: logout during a call shows the pending badge"` | 1.6 |
 | | E | `queues_test.go` : `TestQueues_LogoutDuringQueueCallIsPendingAndCallContinues` | 3.7 |
 | Wrap-up follows a queue call and can be finished early | U | `TestAgentState_WorkEndedEntersWrapUpThenReady`, `TestAgentState_FinishWrapUpEarly` | 1.1 |
 | | I | `api/internal/pbx/application/agent_sweeper_integration_test.go` *(new)* : `TestSweep_WrapUpExpiresToReady` | 1.4 |
@@ -90,6 +105,7 @@ tier. Every UI-visible scenario has a C row and a B or R row.
 | | I | `api/internal/pbx/application/queue_outcome_integration_test.go` *(new)* : `TestMissed_SecondMissSetsNotReadyMissed` | 3.4 |
 | | E | `TestQueues_TwoMissesPauseAgentAndCallGoesToOther` | 3.7 |
 | | C | `agent.test.tsx` : it `"shows 'You missed 2 calls and were set to Not ready'"` | 1.6 |
+| | B | `agent.spec.ts` : `"agent: the autopause toast appears after two missed calls"` | 1.6 |
 | A cancelled offer is not a miss | U | `TestAgentState_OfferCancelledReturnsReadyWithoutCounting` | 1.1 |
 | | E | `TestQueues_RingAllSiblingStopsWithoutMiss` (shared with ring-all) | 3.7 |
 
@@ -110,6 +126,7 @@ tier. Every UI-visible scenario has a C row and a B or R row.
 | An administrator forces an agent not ready | I | `TestApply_AdminForceNotReadyWhileBusyIsPendingAndAudited` | 1.3 |
 | | W | `TestSetAgentState_ReadyBySupervisorOrAdminIsPermissionDenied` | 1.5 |
 | Another tenant's agent is not found | I | `agent_store_integration_test.go` : `TestAgentStore_RLSHidesAndProtectsOtherTenant` (read, reserve, update) | 1.2 |
+| | I | `agent_store_integration_test.go` : `TestAgentStore_CompositeFKRefusesOtherTenantPrincipalAndExtension`; `TestMigration0032_PrincipalsTenantIDUniqueIsIdempotent` (OQ-3, D-104) | 1.2 |
 | | W | `TestLogoutAgent_OtherTenantPrincipalIsNotFound` | 1.5 |
 
 ## Requirement: A tenant administrator configures queues through the public API
@@ -121,6 +138,7 @@ tier. Every UI-visible scenario has a C row and a B or R row.
 | A value outside its range is refused | U | `TestQueueConfig_RangesTable` (every bounded column from design D3, both edges) | 2.1 |
 | | W | `TestCreateQueue_AnnounceEvery20sNamesFieldAndRange` | 2.5 |
 | | C | `console/src/features/queues/queues.test.tsx` *(new)* : it `"shows the range error on the announcement field"` | 2.6 |
+| | B | `console/e2e/queues.spec.ts` *(new)* : `"queues: a range error is shown on the announcement field"` | 2.6 |
 | A queue cannot overflow to itself | U | `TestQueueConfig_OverflowCycleRefused` (self; A→B→A; chain of 6) | 2.1 |
 | | I | `api/internal/pbx/application/queues_integration_test.go` *(new)* : `TestUpdateQueue_OverflowCycleAcrossQueuesRefusedNothingSaved` | 2.3 |
 | | W | `TestUpdateQueue_SelfOverflowIsFailedPrecondition` | 2.5 |
@@ -132,6 +150,7 @@ tier. Every UI-visible scenario has a C row and a B or R row.
 | | W | `TestAddQueueMember_Wire` | 2.5 |
 | A member without an extension is refused | I | `TestAddQueueMember_NoOwnedExtensionRefusedNamingPerson` | 2.3 |
 | | C | `queues.test.tsx` : it `"shows 'Ana has no extension' in the member dialog"` | 2.6 |
+| | B | `queues.spec.ts` : `"queues: a member without an extension is refused in the dialog"` | 2.6 |
 | Queues are isolated per tenant | I | `queue_store_integration_test.go` : `TestQueueStore_RLSIsolatesTenants` (list, get, update, delete, members) | 2.2 |
 | | W | `TestGetQueue_OtherTenantIsNotFound` | 2.5 |
 
@@ -247,7 +266,7 @@ checks the bridge and its MOH state over ARI).
 | Scenario | Tier | Test (file : name) | Task |
 |---|---|---|---|
 | A menu option enters a queue | U | `api/internal/pbx/domain/destination_test.go` : `TestDestination_QueueRefParsesIdAndPriority` (bad UUID, priority 10 refused) | 2.1 |
-| | U | `api/internal/pbx/application/ivr_flow_test.go` : `TestIVRFlow_ResolveQueueJoinsAndReturnsQueueBranch` | 3.4 |
+| | U | `api/internal/pbx/ivrflow/ivr_flow_test.go` : `TestIVRFlow_ResolveQueueJoinsAndReturnsQueueBranch` (pure logic stays in `pbx/ivrflow`, F5) | 3.4 |
 | | U | `api/internal/telephony/application/service_test.go` : `TestCallArrived_IVRQueueResolutionHoldsCaller` | 3.3 |
 | | E | `TestQueues_CarrierCallThroughFlowOptionJoinsQueueWithPriority` | 3.7 |
 | | A | `docs/uat/queues.md` step 4 (OWNER STEP) | 6.1 |
@@ -261,6 +280,7 @@ checks the bridge and its MOH state over ARI).
 | A missing or disabled queue is refused | I | `flows_integration_test.go` : `TestPublishFlow_QueueMissingDisabledOrForeignRefusedNamingNode` | 2.4 |
 | | W | `handler_test.go` : `TestPublishFlow_DisabledQueueIsInvalidArgumentNamingNode` | 2.5 |
 | | C | `flows.test.tsx` : it `"shows the queue refusal on the node"` | 2.6 |
+| | B | `console/e2e/flows.spec.ts` : `"flows: a disabled queue refusal is shown on the node"` (extends the existing spec) | 2.6 |
 
 ## Requirement (modified): An object used by a flow cannot be deleted silently
 
@@ -280,6 +300,8 @@ the archived change's `coverage.md`:
 - "An external destination obeys the outbound policy"
 - "An external destination refused at dial time ends the call with a stated reason"
 - "A bad destination is refused"
+- "A play step without a prompt is refused"
+- "A refused prompt is shown on the node's field"
 - "Too deep a menu is refused"
 - "A menu without a prompt is refused"
 - "An unreachable node is refused"
@@ -289,7 +311,7 @@ the archived change's `coverage.md`:
 - "A call in progress keeps the revision it started on"
 - "Deleting an extension a flow uses", "Deleting a flow another flow enters" and "Deleting a schedule a flow uses"
 
-The last row holds three scenarios, so the list covers all 12.
+The last row holds three scenarios, so the list covers all 16.
 
 ## Gaps (with reasons)
 
@@ -307,5 +329,10 @@ The last row holds three scenarios, so the list covers all 12.
   flaky on the rig. Recorded here and in the slice-3 gate.
 - **Multi-instance `LiveCalls`:** single instance on the rig (design
   Risks). No test, recorded as a limitation.
+- **No U tier for application services** (F5 rule): they are proven at I
+  and W. Deliberate, not a missing scenario.
+- **Scenarios with no C or B row** (dispatcher lock, restart, outage,
+  events, race, orphan release, strategies): nothing in them is visible in
+  the console, so they are not UI-visible.
 - **Race and coverage floors:** run at each gate. `make coverage-ratchet`
   runs at 6.1.
