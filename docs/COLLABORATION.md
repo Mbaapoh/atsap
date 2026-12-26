@@ -43,6 +43,42 @@ Every OpenSpec proposal also carries an **Ownership** section with the same
 facts (see `openspec/config.yaml`). Release the claim (delete the row) when
 the PR is merged.
 
+## 2a. Task locks: one agent per task
+
+Changes are claimed in §2; **individual tasks are locked too**, so two
+agents never pick the same task, even inside one change. The lock lives in
+the "Task locks" table of [WORKBOARD.md](WORKBOARD.md), and **WORKBOARD.md
+is the only file any agent may push straight to `develop`** (no PR), so a
+lock is visible to everyone the moment it is pushed.
+
+To lock a task (an optimistic lock: the first successful push wins):
+
+```sh
+git fetch origin && git switch develop && git pull --rebase origin develop
+# 1. Is the task already in "Task locks"? If yes, pick another task.
+# 2. Is it the next task you may take (its predecessors done or locked by you)?
+# 3. Add a row: | <change> <task id> | <agent> | <branch> | <UTC time> | in progress |
+git add docs/WORKBOARD.md && git commit -m "lock: <change> <task> (<agent>)"
+git push origin develop
+# Rejected? Someone pushed first: git pull --rebase, re-check step 1, retry.
+```
+
+Rules:
+
+- **Never start a task you have not locked**, and **pull and re-check
+  before every new pick**: only take a task whose lock row is gone (or that
+  was never locked).
+- **Release** the lock (delete the row, commit, push the same way) as soon
+  as the task's commit is pushed to your branch. Lock only what you are
+  about to do (at most the next few tasks of one slice).
+- **Stale locks:** a lock older than 24 hours whose branch has no new
+  commit may be taken over; say so in the commit message
+  (`lock: take over <task> from <agent>, stale since <time>`).
+- A task inside someone else's claimed change may be locked only by
+  arrangement with that change's owner (recorded in the change's
+  proposal "Ownership" section), and its work goes on a branch off the
+  owner's `change/<name>` branch, merged back into it.
+
 ## 3. Shared things that collide, and how to avoid it
 
 | Shared thing | Rule |
