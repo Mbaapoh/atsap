@@ -79,6 +79,16 @@ Why not `core/conf`: endpoints are realtime rows written by the projector,
 not static config; the global `core/conf/pjsip.conf` only holds transports.
 The change is therefore in `api/internal/pbx/acl/asterisk`, not `core/`.
 
+
+**Corrected during apply (task 2.2):** the `ps_endpoints` realtime table
+did not have `rtp_timeout` / `rtp_timeout_hold` (it grows column by
+column as features need them), so migration 0030 adds both as nullable
+INTEGERs (no new grant: `asterisk_engine` has table-level SELECT from
+0004). WEBRTC rows get 30 / 300; SIP rows stay NULL (no timeout). Both
+columns are part of `DiffExtension`, so reconcile reports and repairs a
+stale row; existing rig rows pick the values up on reconcile or the next
+save.
+
 ## D4. Testing the unload
 
 A real unload cannot be driven from jsdom as a page death, so:

@@ -298,3 +298,92 @@ func TestRegistrationStatus_EmptyInputDoesNotQuery(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, status)
 }
+
+// softphone-call-presence task 2.2: a WEBRTC endpoint bounds a call with
+// no media (30 s, 300 s on hold) so the engine releases the far end of a
+// vanished browser; a SIP endpoint keeps the engine default (NULL).
+func TestProjectExtension_MediaTimeoutOnBrowserEndpointsOnly(t *testing.T) {
+	h := newHarness(t)
+	browser := newExtension("1000", domain.DeviceWebRTC)
+	phone := newExtension("1001", domain.DeviceSIP)
+	require.NoError(t, h.inTx(t, func(ctx context.Context, tx pgx.Tx) error {
+		if err := h.projector.ProjectExtension(ctx, tx, browser); err != nil {
+			return err
+		}
+		return h.projector.ProjectExtension(ctx, tx, phone)
+	}))
+
+	read := func(ext domain.Extension) (timeout, hold *int) {
+		require.NoError(t, h.pool.Unwrap().QueryRow(context.Background(),
+			`SELECT rtp_timeout, rtp_timeout_hold FROM ps_endpoints WHERE id = $1`,
+			domain.EndpointIdentifier(ext.ID)).Scan(&timeout, &hold))
+		return timeout, hold
+	}
+	timeout, hold := read(browser)
+	require.NotNil(t, timeout)
+	require.NotNil(t, hold)
+	assert.Equal(t, 30, *timeout)
+	assert.Equal(t, 300, *hold)
+
+	timeout, hold = read(phone)
+	assert.Nil(t, timeout, "a SIP endpoint is unchanged: no media timeout")
+	assert.Nil(t, hold)
+
+	for _, ext := range []domain.Extension{browser, phone} {
+		drift, err := h.projector.DiffExtension(context.Background(), ext)
+		require.NoError(t, err)
+		assert.Empty(t, drift)
+	}
+}
+
+// A WEBRTC endpoint projected before the media timeout existed is
+// reported as drift and repaired by re-projection (spec: "A stale media
+// timeout is repaired").
+func TestProjectExtension_ReportsAndRepairsStaleMediaTimeout(t *testing.T) {
+	h := newHarness(t)
+	ext := newExtension("1000", domain.DeviceWebRTC)
+	id := domain.EndpointIdentifier(ext.ID)
+	require.NoError(t, h.inTx(t, func(ctx context.Context, tx pgx.Tx) error {
+		return h.projector.ProjectExtension(ctx, tx, ext)
+	}))
+	_, err := h.pool.Unwrap().Exec(context.Background(),
+		`UPDATE ps_endpoints SET rtp_timeout = NULL, rtp_timeout_hold = NULL WHERE id = $1`, id)
+	require.NoError(t, err)
+
+	drift, err := h.projector.DiffExtension(context.Background(), ext)
+	require.NoError(t, err)
+	assert.Contains(t, drift, "rtp_timeout")
+	assert.Contains(t, drift, "rtp_timeout_hold")
+
+	require.NoError(t, h.inTx(t, func(ctx context.Context, tx pgx.Tx) error {
+		return h.projector.ProjectExtension(ctx, tx, ext)
+	}))
+	drift, err = h.projector.DiffExtension(context.Background(), ext)
+	require.NoError(t, err)
+	assert.Empty(t, drift)
+}
+
+// A SIP endpoint carrying a media timeout (a hand edit, or a WEBRTC
+// extension switched to SIP) is drift too: SIP stays at the default.
+func TestProjectExtension_SwitchToSIPClearsMediaTimeout(t *testing.T) {
+	h := newHarness(t)
+	ext := newExtension("1000", domain.DeviceWebRTC)
+	id := domain.EndpointIdentifier(ext.ID)
+	require.NoError(t, h.inTx(t, func(ctx context.Context, tx pgx.Tx) error {
+		return h.projector.ProjectExtension(ctx, tx, ext)
+	}))
+
+	ext.DeviceType = domain.DeviceSIP
+	drift, err := h.projector.DiffExtension(context.Background(), ext)
+	require.NoError(t, err)
+	assert.Contains(t, drift, "rtp_timeout")
+
+	require.NoError(t, h.inTx(t, func(ctx context.Context, tx pgx.Tx) error {
+		return h.projector.ProjectExtension(ctx, tx, ext)
+	}))
+	var timeout, hold *int
+	require.NoError(t, h.pool.Unwrap().QueryRow(context.Background(),
+		`SELECT rtp_timeout, rtp_timeout_hold FROM ps_endpoints WHERE id = $1`, id).Scan(&timeout, &hold))
+	assert.Nil(t, timeout)
+	assert.Nil(t, hold)
+}

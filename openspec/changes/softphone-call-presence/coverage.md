@@ -18,9 +18,9 @@ endpoint-projection, 4 new on the indicator).
 | Hanging up from another page ends the call | C, R | C `Hang up calls hangup; Cancel while calling`; R as above (far end sees BYE) |
 | The region is operable and announced | C, B | C role=region + accessible name, `role=status` text, no focus steal, keyboard activation of link and button; B axe scan with the region visible |
 | Nothing is shown without a call | C | C `renders nothing when idle, not connected, or on /phone` |
-| A browser that vanishes mid-call releases the far end | I, R | I `TestProjector_WebRTCEndpointHasMediaTimeout` (rows hold the values) in `projector_integration_test.go`; U `mediaFor` WEBRTC values; R "offline then close, far end ends within timeout" *(slow, change end only)* |
-| A stale media timeout is repaired | I | I `TestReconcile_RepairsMediaTimeoutDrift` (clear the column, drift reported, repaired) |
-| A SIP extension is unchanged (modified) | U, I | U `mediaFor` SIP has no timeout; I existing SIP projection test asserts the columns are null |
+| A browser that vanishes mid-call releases the far end | I, R | I `TestProjectExtension_MediaTimeoutOnBrowserEndpointsOnly` (rows hold 30/300; migration 0030 adds the columns) in `projector_integration_test.go`; U `mediaFor` WEBRTC values; R "offline then close, far end ends within timeout" *(slow, change end only)* |
+| A stale media timeout is repaired | I | I `TestProjectExtension_ReportsAndRepairsStaleMediaTimeout` (clear the columns, `DiffExtension` reports `rtp_timeout`/`rtp_timeout_hold`, re-projection — what `Reconciler.Repair` does — repairs) in `projector_integration_test.go` |
+| A SIP extension is unchanged (modified) | U, I | U `mediaFor` SIP has no timeout; I `TestProjectExtension_MediaTimeoutOnBrowserEndpointsOnly` asserts the SIP row's columns are null; `TestProjectExtension_SwitchToSIPClearsMediaTimeout` (a timeout on a SIP row is drift, re-projection clears it) |
 
 ## Gaps
 

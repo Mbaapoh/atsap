@@ -52,6 +52,14 @@ const (
 	// changes on every network move.
 	maxContacts    = 1
 	removeExisting = "yes"
+
+	// A browser that vanishes mid-call (crash, lost network, killed tab)
+	// sends no BYE; without a media timeout the engine keeps the call up
+	// until the far end hangs up (Asterisk's default is 0, never). These
+	// bound it: seconds with no RTP, and a longer bound while on hold
+	// (softphone-call-presence D3, OQ-1). SIP endpoints keep the default.
+	webRTCRTPTimeout     = 30
+	webRTCRTPTimeoutHold = 300
 )
 
 // Config carries the engine-side values that are deployment choices
@@ -119,10 +127,12 @@ func NewProjector(cfg Config, pool *corepostgres.Pool) *Projector {
 
 // projectedMedia is the endpoint media configuration for a device type.
 // A SIP phone gets the previous values (nil browser fields); a WEBRTC
-// endpoint asks the engine for DTLS, ICE, AVPF and RTCP muxing.
+// endpoint asks the engine for DTLS, ICE, AVPF and RTCP muxing, and
+// bounds a call with no media.
 type projectedMedia struct {
 	allow                                                         string
 	webrtc, mediaEncryption, dtlsAutoGenerate, ice, avpf, rtcpMux any
+	rtpTimeout, rtpTimeoutHold                                    any
 }
 
 func mediaFor(d domain.DeviceType) projectedMedia {
@@ -130,6 +140,7 @@ func mediaFor(d domain.DeviceType) projectedMedia {
 		return projectedMedia{
 			allow: webRTCCodecs, webrtc: "yes", mediaEncryption: "dtls",
 			dtlsAutoGenerate: "yes", ice: "yes", avpf: "yes", rtcpMux: "yes",
+			rtpTimeout: webRTCRTPTimeout, rtpTimeoutHold: webRTCRTPTimeoutHold,
 		}
 	}
 	return projectedMedia{allow: allowedCodecs}
@@ -197,8 +208,9 @@ func (p *Projector) ProjectExtension(ctx context.Context, tx pgx.Tx, ext domain.
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO ps_endpoints
 			(id, transport, aors, auth, context, disallow, allow, direct_media, set_var, from_domain,
-			 webrtc, media_encryption, dtls_auto_generate_cert, ice_support, use_avpf, rtcp_mux)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, 'no', $8, $9, $10, $11, $12, $13, $14, $15)
+			 webrtc, media_encryption, dtls_auto_generate_cert, ice_support, use_avpf, rtcp_mux,
+			 rtp_timeout, rtp_timeout_hold)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 'no', $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 		ON CONFLICT (id) DO UPDATE SET
 			transport    = EXCLUDED.transport,
 			aors         = EXCLUDED.aors,
@@ -214,10 +226,13 @@ func (p *Projector) ProjectExtension(ctx context.Context, tx pgx.Tx, ext domain.
 			dtls_auto_generate_cert = EXCLUDED.dtls_auto_generate_cert,
 			ice_support  = EXCLUDED.ice_support,
 			use_avpf     = EXCLUDED.use_avpf,
-			rtcp_mux     = EXCLUDED.rtcp_mux
+			rtcp_mux     = EXCLUDED.rtcp_mux,
+			rtp_timeout  = EXCLUDED.rtp_timeout,
+			rtp_timeout_hold = EXCLUDED.rtp_timeout_hold
 	`, id, p.transportFor(ext.DeviceType), id, id, stasisContext,
 		disallowedCodecs, media.allow, setVarFor(ext.TenantID), fromDomain,
-		media.webrtc, media.mediaEncryption, media.dtlsAutoGenerate, media.ice, media.avpf, media.rtcpMux); err != nil {
+		media.webrtc, media.mediaEncryption, media.dtlsAutoGenerate, media.ice, media.avpf, media.rtcpMux,
+		media.rtpTimeout, media.rtpTimeoutHold); err != nil {
 		return fmt.Errorf("project endpoint: %w", err)
 	}
 
@@ -363,6 +378,7 @@ func (p *Projector) DiffExtension(ctx context.Context, ext domain.Extension) ([]
 		webrtc, mediaEncryption, dtlsAuto             *string
 		ice, avpf, rtcpMux                            *string
 		fromDomain                                    *string
+		rtpTimeout, rtpTimeoutHold                    *int
 	)
 
 	err := p.pool.Unwrap().QueryRow(ctx, `
@@ -370,14 +386,16 @@ func (p *Projector) DiffExtension(ctx context.Context, ext domain.Extension) ([]
 		       a.auth_type, a.username, a.md5_cred, a.realm,
 		       r.max_contacts,
 		       e.webrtc, e.media_encryption, e.dtls_auto_generate_cert,
-		       e.ice_support, e.use_avpf, e.rtcp_mux, e.from_domain
+		       e.ice_support, e.use_avpf, e.rtcp_mux, e.from_domain,
+		       e.rtp_timeout, e.rtp_timeout_hold
 		FROM ps_endpoints e
 		JOIN ps_auths a ON a.id = e.id
 		JOIN ps_aors  r ON r.id = e.id
 		WHERE e.id = $1
 	`, id).Scan(&transport, &aors, &auth, &dialplanContext, &allow, &setVar,
 		&authType, &username, &digest, &realm, &maxContactsGot,
-		&webrtc, &mediaEncryption, &dtlsAuto, &ice, &avpf, &rtcpMux, &fromDomain)
+		&webrtc, &mediaEncryption, &dtlsAuto, &ice, &avpf, &rtcpMux, &fromDomain,
+		&rtpTimeout, &rtpTimeoutHold)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return []string{"missing"}, nil
 	}
@@ -403,6 +421,14 @@ func (p *Projector) DiffExtension(ctx context.Context, ext domain.Extension) ([]
 			drift = append(drift, field)
 		}
 	}
+	// An unset timeout (nil) and a NULL column agree; any other mismatch,
+	// including a value where none is wanted, is drift.
+	expectInt := func(field string, want any, got *int) {
+		w, wantSet := want.(int)
+		if wantSet != (got != nil) || (wantSet && w != *got) {
+			drift = append(drift, field)
+		}
+	}
 	expect("transport", p.transportFor(ext.DeviceType), transport)
 	expect("aors", id, aors)
 	expect("auth", id, auth)
@@ -415,6 +441,8 @@ func (p *Projector) DiffExtension(ctx context.Context, ext domain.Extension) ([]
 	expect("ice_support", anyString(media.ice), strOrEmpty(ice))
 	expect("use_avpf", anyString(media.avpf), strOrEmpty(avpf))
 	expect("rtcp_mux", anyString(media.rtcpMux), strOrEmpty(rtcpMux))
+	expectInt("rtp_timeout", media.rtpTimeout, rtpTimeout)
+	expectInt("rtp_timeout_hold", media.rtpTimeoutHold, rtpTimeoutHold)
 	expect("from_domain", p.cfg.Domain, strOrEmpty(fromDomain))
 	expect("auth_type", "md5", authType)
 	expect("username", id, username)

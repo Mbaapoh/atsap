@@ -22,11 +22,17 @@ func TestMediaFor(t *testing.T) {
 	assert.Equal(t, "yes", browser.ice)
 	assert.Equal(t, "yes", browser.avpf)
 	assert.Equal(t, "yes", browser.rtcpMux)
+	// A vanished browser leg is ended by the engine (softphone-call-presence
+	// D3, OQ-1): 30 s with no media, 300 s while on hold.
+	assert.Equal(t, 30, browser.rtpTimeout)
+	assert.Equal(t, 300, browser.rtpTimeoutHold)
 
 	phone := mediaFor(domain.DeviceSIP)
 	assert.Equal(t, "ulaw,alaw", phone.allow)
 	assert.Nil(t, phone.webrtc)
 	assert.Nil(t, phone.mediaEncryption)
+	assert.Nil(t, phone.rtpTimeout, "a SIP endpoint keeps the engine default (no media timeout)")
+	assert.Nil(t, phone.rtpTimeoutHold)
 }
 
 func TestTransportFor(t *testing.T) {

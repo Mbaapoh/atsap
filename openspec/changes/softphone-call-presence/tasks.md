@@ -20,7 +20,7 @@ two Playwright browsers with fake media devices, never the owner's phones.
 ## 2. Slice: a vanished page does not leave the far end up
 
 - [ ] 2.1 Client: `SipSoftphone.endForUnload()` and the provider's `pagehide` listener (only in a call, once, removed on disconnect) — C, B (mocked signalling asserts the BYE/CANCEL frame on reload)
-- [ ] 2.2 Engine: projector sets `rtp_timeout` and `rtp_timeout_hold` on WEBRTC endpoints (values per OQ-1), included in the drift check and repair; SIP endpoints unchanged — U, I (`atsapbx_test`)
+- [x] 2.2 Engine: projector sets `rtp_timeout` and `rtp_timeout_hold` on WEBRTC endpoints (values per OQ-1), included in the drift check and repair; SIP endpoints unchanged — U, I (`atsapbx_test`)
 - [ ] 2.3 R: reload mid-call, B's call ends in under 3 s; offline-then-close, B's call ends within the timeout plus margin — R
 
 ## 3. Change end
