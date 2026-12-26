@@ -387,3 +387,41 @@ func TestProjectExtension_SwitchToSIPClearsMediaTimeout(t *testing.T) {
 	assert.Nil(t, timeout)
 	assert.Nil(t, hold)
 }
+
+// softphone-keypad-ringtone task 2.2: a WEBRTC endpoint declares RFC 4733
+// DTMF; a SIP endpoint keeps the default (NULL). A stale value is drift
+// and re-projection repairs it.
+func TestProjectExtension_DTMFModeOnBrowserEndpointsOnly(t *testing.T) {
+	h := newHarness(t)
+	browser := newExtension("1000", domain.DeviceWebRTC)
+	phone := newExtension("1001", domain.DeviceSIP)
+	require.NoError(t, h.inTx(t, func(ctx context.Context, tx pgx.Tx) error {
+		if err := h.projector.ProjectExtension(ctx, tx, browser); err != nil {
+			return err
+		}
+		return h.projector.ProjectExtension(ctx, tx, phone)
+	}))
+	read := func(ext domain.Extension) *string {
+		var m *string
+		require.NoError(t, h.pool.Unwrap().QueryRow(context.Background(),
+			`SELECT dtmf_mode FROM ps_endpoints WHERE id = $1`, domain.EndpointIdentifier(ext.ID)).Scan(&m))
+		return m
+	}
+	require.NotNil(t, read(browser))
+	assert.Equal(t, "rfc4733", *read(browser))
+	assert.Nil(t, read(phone))
+
+	_, err := h.pool.Unwrap().Exec(context.Background(),
+		`UPDATE ps_endpoints SET dtmf_mode = NULL WHERE id = $1`, domain.EndpointIdentifier(browser.ID))
+	require.NoError(t, err)
+	drift, err := h.projector.DiffExtension(context.Background(), browser)
+	require.NoError(t, err)
+	assert.Contains(t, drift, "dtmf_mode")
+
+	require.NoError(t, h.inTx(t, func(ctx context.Context, tx pgx.Tx) error {
+		return h.projector.ProjectExtension(ctx, tx, browser)
+	}))
+	drift, err = h.projector.DiffExtension(context.Background(), browser)
+	require.NoError(t, err)
+	assert.Empty(t, drift)
+}

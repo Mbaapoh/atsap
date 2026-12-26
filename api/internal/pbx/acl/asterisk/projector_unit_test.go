@@ -26,6 +26,7 @@ func TestMediaFor(t *testing.T) {
 	// D3, OQ-1): 30 s with no media, 300 s while on hold.
 	assert.Equal(t, 30, browser.rtpTimeout)
 	assert.Equal(t, 300, browser.rtpTimeoutHold)
+	assert.Equal(t, "rfc4733", browser.dtmfMode)
 
 	phone := mediaFor(domain.DeviceSIP)
 	assert.Equal(t, "ulaw,alaw", phone.allow)
@@ -33,6 +34,7 @@ func TestMediaFor(t *testing.T) {
 	assert.Nil(t, phone.mediaEncryption)
 	assert.Nil(t, phone.rtpTimeout, "a SIP endpoint keeps the engine default (no media timeout)")
 	assert.Nil(t, phone.rtpTimeoutHold)
+	assert.Nil(t, phone.dtmfMode, "a SIP endpoint keeps the engine default DTMF mode")
 }
 
 func TestTransportFor(t *testing.T) {
@@ -106,6 +108,7 @@ func TestEndpointDrift(t *testing.T) {
 		}
 		r.webrtc, r.mediaEncryption, r.dtlsAuto = str(m.webrtc), str(m.mediaEncryption), str(m.dtlsAutoGenerate)
 		r.ice, r.avpf, r.rtcpMux = str(m.ice), str(m.avpf), str(m.rtcpMux)
+		r.dtmfMode = str(m.dtmfMode)
 		if v, ok := m.rtpTimeout.(int); ok {
 			r.rtpTimeout = n(v)
 		}
@@ -131,6 +134,9 @@ func TestEndpointDrift(t *testing.T) {
 		{"media_encryption", web, func(r *projectedRow) { r.mediaEncryption = s("sdes") }, []string{"media_encryption"}},
 		{"rtp_timeout", web, func(r *projectedRow) { r.rtpTimeout = n(31) }, []string{"rtp_timeout"}},
 		{"rtp_timeout_hold", web, func(r *projectedRow) { r.rtpTimeoutHold = n(1) }, []string{"rtp_timeout_hold"}},
+		{"dtmf_mode", web, func(r *projectedRow) { r.dtmfMode = nil }, []string{"dtmf_mode"}},
+		{"dtmf_mode wrong", web, func(r *projectedRow) { r.dtmfMode = s("inband") }, []string{"dtmf_mode"}},
+		{"sip with dtmf_mode", sip, func(r *projectedRow) { r.dtmfMode = s("rfc4733") }, []string{"dtmf_mode"}},
 		{"max_contacts", web, func(r *projectedRow) { r.maxContacts = 5 }, []string{"max_contacts"}},
 		{"md5_cred", web, func(r *projectedRow) { r.digest = "other" }, []string{"md5_cred"}},
 		{"web null timeouts", web, func(r *projectedRow) { r.rtpTimeout, r.rtpTimeoutHold = nil, nil }, []string{"rtp_timeout", "rtp_timeout_hold"}},

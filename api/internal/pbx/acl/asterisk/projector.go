@@ -133,6 +133,7 @@ type projectedMedia struct {
 	allow                                                         string
 	webrtc, mediaEncryption, dtlsAutoGenerate, ice, avpf, rtcpMux any
 	rtpTimeout, rtpTimeoutHold                                    any
+	dtmfMode                                                      any
 }
 
 func mediaFor(d domain.DeviceType) projectedMedia {
@@ -141,6 +142,7 @@ func mediaFor(d domain.DeviceType) projectedMedia {
 			allow: webRTCCodecs, webrtc: "yes", mediaEncryption: "dtls",
 			dtlsAutoGenerate: "yes", ice: "yes", avpf: "yes", rtcpMux: "yes",
 			rtpTimeout: webRTCRTPTimeout, rtpTimeoutHold: webRTCRTPTimeoutHold,
+			dtmfMode: "rfc4733",
 		}
 	}
 	return projectedMedia{allow: allowedCodecs}
@@ -209,8 +211,8 @@ func (p *Projector) ProjectExtension(ctx context.Context, tx pgx.Tx, ext domain.
 		INSERT INTO ps_endpoints
 			(id, transport, aors, auth, context, disallow, allow, direct_media, set_var, from_domain,
 			 webrtc, media_encryption, dtls_auto_generate_cert, ice_support, use_avpf, rtcp_mux,
-			 rtp_timeout, rtp_timeout_hold)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, 'no', $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+			 rtp_timeout, rtp_timeout_hold, dtmf_mode)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 'no', $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 		ON CONFLICT (id) DO UPDATE SET
 			transport    = EXCLUDED.transport,
 			aors         = EXCLUDED.aors,
@@ -228,11 +230,12 @@ func (p *Projector) ProjectExtension(ctx context.Context, tx pgx.Tx, ext domain.
 			use_avpf     = EXCLUDED.use_avpf,
 			rtcp_mux     = EXCLUDED.rtcp_mux,
 			rtp_timeout  = EXCLUDED.rtp_timeout,
-			rtp_timeout_hold = EXCLUDED.rtp_timeout_hold
+			rtp_timeout_hold = EXCLUDED.rtp_timeout_hold,
+			dtmf_mode    = EXCLUDED.dtmf_mode
 	`, id, p.transportFor(ext.DeviceType), id, id, stasisContext,
 		disallowedCodecs, media.allow, setVarFor(ext.TenantID), fromDomain,
 		media.webrtc, media.mediaEncryption, media.dtlsAutoGenerate, media.ice, media.avpf, media.rtcpMux,
-		media.rtpTimeout, media.rtpTimeoutHold); err != nil {
+		media.rtpTimeout, media.rtpTimeoutHold, media.dtmfMode); err != nil {
 		return fmt.Errorf("project endpoint: %w", err)
 	}
 
@@ -377,7 +380,7 @@ func (p *Projector) DiffExtension(ctx context.Context, ext domain.Extension) ([]
 		       r.max_contacts,
 		       e.webrtc, e.media_encryption, e.dtls_auto_generate_cert,
 		       e.ice_support, e.use_avpf, e.rtcp_mux, e.from_domain,
-		       e.rtp_timeout, e.rtp_timeout_hold
+		       e.rtp_timeout, e.rtp_timeout_hold, e.dtmf_mode
 		FROM ps_endpoints e
 		JOIN ps_auths a ON a.id = e.id
 		JOIN ps_aors  r ON r.id = e.id
@@ -385,7 +388,7 @@ func (p *Projector) DiffExtension(ctx context.Context, ext domain.Extension) ([]
 	`, id).Scan(&row.transport, &row.aors, &row.auth, &row.dialplanContext, &row.allow, &row.setVar,
 		&row.authType, &row.username, &row.digest, &row.realm, &row.maxContacts,
 		&row.webrtc, &row.mediaEncryption, &row.dtlsAuto, &row.ice, &row.avpf, &row.rtcpMux, &row.fromDomain,
-		&row.rtpTimeout, &row.rtpTimeoutHold)
+		&row.rtpTimeout, &row.rtpTimeoutHold, &row.dtmfMode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return []string{"missing"}, nil
 	}
@@ -406,6 +409,7 @@ type projectedRow struct {
 	ice, avpf, rtcpMux                            *string
 	fromDomain                                    *string
 	rtpTimeout, rtpTimeoutHold                    *int
+	dtmfMode                                      *string
 }
 
 // endpointDrift names every field of row that disagrees with what ext and
@@ -451,6 +455,7 @@ func (p *Projector) endpointDrift(ext domain.Extension, row projectedRow) []stri
 	expect("rtcp_mux", anyString(media.rtcpMux), strOrEmpty(row.rtcpMux))
 	expectInt("rtp_timeout", media.rtpTimeout, row.rtpTimeout)
 	expectInt("rtp_timeout_hold", media.rtpTimeoutHold, row.rtpTimeoutHold)
+	expect("dtmf_mode", anyString(media.dtmfMode), strOrEmpty(row.dtmfMode))
 	expect("from_domain", p.cfg.Domain, strOrEmpty(row.fromDomain))
 	expect("auth_type", "md5", row.authType)
 	expect("username", id, row.username)

@@ -20,8 +20,8 @@ Playwright browsers with fake media devices, never the owner's phones.
 
 ## 2. Slice: DTMF contract in the engine
 
-- [ ] 2.1 Verify the realtime `ps_endpoints.dtmf_mode` column exists (add a migration in this task only if not) — I
-- [ ] 2.2 Projector: `dtmfMode` `rfc4733` for WEBRTC, none for SIP, in the upsert, the drift query and compare; stale value reported and repaired — U (`mediaFor`), I (`atsapbx_test`)
+- [x] 2.1 Verify the realtime `ps_endpoints.dtmf_mode` column exists (add a migration in this task only if not) — I
+- [x] 2.2 Projector: `dtmfMode` `rfc4733` for WEBRTC, none for SIP, in the upsert, the drift query and compare; stale value reported and repaired — U (`mediaFor`), I (`atsapbx_test`)
 
 ## 3. Slice: ringtone
 
