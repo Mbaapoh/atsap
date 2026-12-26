@@ -31,6 +31,11 @@ import (
 //     D-99); the holding bridge is destroyed and the siblings stop
 //     "answered elsewhere" (cause 26 falls back to normal until
 //     SPIKE-CC-4).
+//   - Announce: MOH off, the prompts on the caller's channel, MOH on; one
+//     playback at a time, later prompts queued behind it (task 4.2).
+//   - Leave and Refuse: the caller leaves the holding bridge and continues
+//     as the IVR session does for pbx-core's resolution, or is refused
+//     busy (task 4.2, design D6).
 //
 // Concurrency. Queue state lives in maps under s.mu, held only briefly.
 // queueMu serialises the queue operations themselves (pbx-core's
@@ -57,6 +62,19 @@ const queueEntryVariable = "ATSA_QUEUE_ENTRY"
 // queueUnavailableReason ends a call whose caller could not be held.
 const queueUnavailableReason = "queue_unavailable"
 
+// queueFullReason ends a call refused busy when Refuse names no reason.
+const queueFullReason = "queue_full"
+
+// queueLeftReason is why an offer leg stops when its caller leaves the queue.
+const queueLeftReason = "queue_left"
+
+// busyTone is the engine's busy tone, played on the caller's channel.
+const busyTone = "tone:busy"
+
+// queueBusyToneDuration is how long an answered caller refused busy hears
+// the tone before the hang-up (design D6: 3 s).
+const queueBusyToneDuration = 3 * time.Second
+
 // maxEndedOffers bounds the memory of offers whose call ended, kept so a
 // late Connect is told the call is gone rather than the offer unknown.
 const maxEndedOffers = 1024
@@ -70,15 +88,26 @@ type queuedCall struct {
 	callerRef         ports.ChannelRef
 	bridge            ports.BridgeID
 	mohClass          string
-	// The join prompt: pending while its play request is out (a finish
-	// may overtake the reply and is buffered in joinFinished), then its
-	// playback id until it finishes or the bound fires.
-	joinPending    bool
-	joinPlaybackID string
-	joinFinished   []string
-	joinTimer      *time.Timer
-	mohStarted     bool
-	connected      bool
+	// Media on the caller's channel (LLD-01 §23.1 item 4): one playback at
+	// a time (the join prompt, then announcements), the batches due
+	// meanwhile in prompts, and the bridge's MOH between them (mohOn: asked
+	// for and not stopped since). playPending is set while a play request
+	// is out (a finish may overtake the reply and is buffered in
+	// playFinished); playbackID is the one playing until it finishes or its
+	// bound fires, and playGen tells a stale bound from the current one.
+	playPending  bool
+	playbackID   string
+	playFinished []string
+	playTimer    *time.Timer
+	playGen      uint64
+	prompts      [][]string
+	mohOn        bool
+	// connecting is set while Connect moves the caller to an agent, and
+	// gone once the entry is dropped (the caller left, left the queue or
+	// was refused). No media step acts on either.
+	connecting bool
+	gone       bool
+	connected  bool
 	// reported is set once pbx-core has been told how the entry ended
 	// (CallerLeft or Ended), so it is told exactly once.
 	reported bool
@@ -280,18 +309,20 @@ func (s *Service) hold(ctx context.Context, entry ports.QueueEntryID, callID sha
 	q := &queuedCall{
 		entry: entry, tenantID: call.TenantID, callID: callID,
 		callerParticipant: a.callerParticipant, callerRef: a.callerRef,
-		bridge: bridge, mohClass: mohClass, joinPending: joinPrompt != "",
+		bridge: bridge, mohClass: mohClass, playPending: joinPrompt != "",
 	}
 	s.mu.Lock()
 	s.queued[entry.String()] = q
 	s.queueByCall[callID.String()] = entry.String()
+	step := queueMediaStep{media: []string{joinPrompt}}
+	if joinPrompt == "" {
+		step = s.nextQueueMediaLocked(q)
+	}
 	s.mu.Unlock()
 
-	if joinPrompt == "" {
-		s.startQueueMOH(ctx, entry)
-		return nil
-	}
-	s.playJoinPrompt(ctx, q, joinPrompt)
+	// The join prompt plays on the caller's channel; MOH starts when it
+	// finishes, fails, or reaches the prompt bound with its finish lost.
+	s.runQueueMedia(ctx, q, step)
 	return nil
 }
 
@@ -313,34 +344,95 @@ func (s *Service) answerQueueCaller(ctx context.Context, call *domain.Call, a ar
 	return nil
 }
 
-// playJoinPrompt plays the join prompt on the caller's channel; MOH starts
-// when it finishes, when it fails, or at the prompt bound if its finish is
-// lost.
-func (s *Service) playJoinPrompt(ctx context.Context, q *queuedCall, prompt string) {
-	id, err := s.mediaGateway.StartPlayback(ctx, q.callerRef, prompt)
-	if err != nil {
-		s.logger.Warn("queue join prompt failed; starting music", "error", err, "call_id", q.callID)
-		s.startQueueMOH(ctx, q.entry)
-		return
+// --- media on the waiting caller's channel ---------------------------------------
+
+// queueMediaStep is what plays next to a waiting caller: a batch of prompts
+// on its channel, or the holding bridge's music. The zero value is nothing.
+type queueMediaStep struct {
+	media []string
+	moh   bool
+}
+
+// nextQueueMediaLocked decides what follows a playback that ended (or the
+// start of the wait): the next queued batch, marked pending, or the music
+// when it is not on. A caller moving to an agent or gone gets nothing. The
+// caller holds s.mu.
+func (s *Service) nextQueueMediaLocked(q *queuedCall) queueMediaStep {
+	switch {
+	case q.gone || q.connecting || q.connected:
+		return queueMediaStep{}
+	case len(q.prompts) > 0:
+		media := q.prompts[0]
+		q.prompts = q.prompts[1:]
+		q.playPending = true
+		return queueMediaStep{media: media}
+	case q.mohOn:
+		return queueMediaStep{}
 	}
-	entry := q.entry
-	bgCtx := context.WithoutCancel(ctx)
-	s.mu.Lock()
-	q.joinPending, q.joinPlaybackID = false, id
-	finished := slices.Contains(q.joinFinished, id)
-	q.joinFinished = nil
-	if !finished {
-		q.joinTimer = time.AfterFunc(s.ivrPromptBound, func() { s.startQueueMOH(bgCtx, entry) })
-	}
-	s.mu.Unlock()
-	if finished {
-		s.startQueueMOH(ctx, entry)
+	q.mohOn = true
+	return queueMediaStep{moh: true}
+}
+
+// runQueueMedia runs step and what follows it at once, until the caller
+// waits on a playback or the music. A music failure leaves the caller held
+// without music, logged (LLD-01 §23.1 item 9): it never ends the call.
+func (s *Service) runQueueMedia(ctx context.Context, q *queuedCall, step queueMediaStep) {
+	for {
+		switch {
+		case step.moh:
+			if err := s.mediaGateway.StartBridgeMOH(ctx, q.bridge, q.mohClass); err != nil {
+				s.logger.Error("queue music on hold failed; the caller waits without music",
+					"error", err, "call_id", q.callID, "bridge_id", q.bridge)
+			}
+			return
+		case step.media == nil:
+			return
+		}
+		step = s.playQueueMedia(ctx, q, step.media)
 	}
 }
 
-// queueJoinPromptFinished reports whether a playback finish was the join
-// prompt of a queued caller, and starts MOH when it was.
-func (s *Service) queueJoinPromptFinished(ctx context.Context, channelID, playbackID string) bool {
+// playQueueMedia plays one batch on the caller's channel (SPIKE-Q2: never
+// on the holding bridge); whoever chose it set q.playPending under s.mu.
+// It returns what follows at once: the next step when the play failed (the
+// queued batches are dropped and the music comes back) or its finish
+// overtook the reply; nothing while it plays. A playback that starts as the
+// caller moves on (Connect or Leave saw it pending, not playing) is stopped
+// here.
+func (s *Service) playQueueMedia(ctx context.Context, q *queuedCall, media []string) queueMediaStep {
+	id, err := s.mediaGateway.StartPlayback(ctx, q.callerRef, media...)
+	s.mu.Lock()
+	q.playPending = false
+	finished := err == nil && slices.Contains(q.playFinished, id)
+	q.playFinished = nil
+	switch {
+	case err != nil:
+		q.prompts = nil
+		step := s.nextQueueMediaLocked(q)
+		s.mu.Unlock()
+		s.logger.Warn("queue prompt failed; back to the music", "error", err, "call_id", q.callID)
+		return step
+	case q.gone || q.connecting || q.connected:
+		s.mu.Unlock()
+		_ = s.mediaGateway.StopPlayback(ctx, q.callerRef, id)
+		return queueMediaStep{}
+	case finished:
+		step := s.nextQueueMediaLocked(q)
+		s.mu.Unlock()
+		return step
+	}
+	q.playbackID = id
+	q.playGen++
+	gen := q.playGen
+	bgCtx := context.WithoutCancel(ctx)
+	q.playTimer = time.AfterFunc(s.ivrPromptBound, func() { s.queuePlaybackBound(bgCtx, q, gen) })
+	s.mu.Unlock()
+	return queueMediaStep{}
+}
+
+// queuePlaybackFinished reports whether a playback finish belongs to a
+// waiting caller, and plays what follows when it was the one playing.
+func (s *Service) queuePlaybackFinished(ctx context.Context, channelID, playbackID string) bool {
 	s.mu.Lock()
 	var q *queuedCall
 	for _, c := range s.queued {
@@ -353,41 +445,86 @@ func (s *Service) queueJoinPromptFinished(ctx context.Context, channelID, playba
 	case q == nil || playbackID == "":
 		s.mu.Unlock()
 		return false
-	case q.joinPending:
-		q.joinFinished = append(q.joinFinished, playbackID)
+	case q.playPending:
+		q.playFinished = append(q.playFinished, playbackID)
 		s.mu.Unlock()
 		return true
-	case q.joinPlaybackID != playbackID:
+	case q.playbackID != playbackID:
 		s.mu.Unlock()
 		return false
 	}
-	entry := q.entry
+	q.playbackID = ""
+	stopQueuePlayTimerLocked(q)
+	step := s.nextQueueMediaLocked(q)
 	s.mu.Unlock()
-	s.startQueueMOH(ctx, entry)
+	s.runQueueMedia(ctx, q, step)
 	return true
 }
 
-// startQueueMOH starts the holding bridge's MOH once, unless the caller has
-// moved on. A failure leaves the caller held without music, logged
-// (LLD-01 §23.1 item 9): it never ends the call.
-func (s *Service) startQueueMOH(ctx context.Context, entry ports.QueueEntryID) {
+// queuePlaybackBound treats a playback whose finish was lost as finished
+// at the prompt bound: it is stopped and what follows plays.
+func (s *Service) queuePlaybackBound(ctx context.Context, q *queuedCall, gen uint64) {
 	s.mu.Lock()
-	q, ok := s.queued[entry.String()]
-	if !ok || q.mohStarted || q.connected {
+	if q.playGen != gen || q.playbackID == "" {
 		s.mu.Unlock()
 		return
 	}
-	q.mohStarted, q.joinPlaybackID = true, ""
-	if q.joinTimer != nil {
-		q.joinTimer.Stop()
-		q.joinTimer = nil
-	}
-	bridge, class, callID := q.bridge, q.mohClass, q.callID
+	id := q.playbackID
+	q.playbackID, q.playTimer = "", nil
+	step := s.nextQueueMediaLocked(q)
 	s.mu.Unlock()
-	if err := s.mediaGateway.StartBridgeMOH(ctx, bridge, class); err != nil {
-		s.logger.Error("queue music on hold failed; the caller waits without music",
-			"error", err, "call_id", callID, "bridge_id", bridge)
+	s.logger.Warn("queue prompt reported no finish within the bound; treating it as finished",
+		"call_id", q.callID, "playback_id", id)
+	_ = s.mediaGateway.StopPlayback(ctx, q.callerRef, id)
+	s.runQueueMedia(ctx, q, step)
+}
+
+// stopQueuePlayTimerLocked stops the bound of the playing prompt. The
+// caller holds s.mu.
+func stopQueuePlayTimerLocked(q *queuedCall) {
+	if q.playTimer != nil {
+		q.playTimer.Stop()
+		q.playTimer = nil
 	}
+}
+
+// Announce stops the entry's music, plays the prompts on the caller's
+// channel and restarts the music (QueueMedia; design D4 item 5, SPIKE-Q2).
+// Prompts due while another plays follow it. A failed playback restarts
+// the music and returns nil (LLD-01 §23.1 item 9).
+func (s *Service) Announce(ctx context.Context, entry ports.QueueEntryID, prompts []string) error {
+	s.queueMu.Lock()
+	defer s.queueMu.Unlock()
+
+	s.mu.Lock()
+	q, ok := s.queued[entry.String()]
+	switch {
+	case !ok:
+		s.mu.Unlock()
+		return fmt.Errorf("announce %s: %w", entry, ports.ErrCallGone)
+	case q.connected || q.connecting:
+		s.mu.Unlock()
+		return fmt.Errorf("announce %s: %w", entry, ports.ErrNotQueued)
+	case len(prompts) == 0:
+		s.mu.Unlock()
+		return nil
+	case q.playPending || q.playbackID != "":
+		q.prompts = append(q.prompts, slices.Clone(prompts))
+		s.mu.Unlock()
+		return nil
+	}
+	q.playPending = true
+	stopMOH := q.mohOn
+	q.mohOn = false
+	s.mu.Unlock()
+
+	if stopMOH {
+		if err := s.mediaGateway.StopBridgeMOH(ctx, q.bridge); err != nil {
+			s.logger.Debug("stop queue music for an announcement", "error", err, "bridge_id", q.bridge)
+		}
+	}
+	s.runQueueMedia(ctx, q, queueMediaStep{media: slices.Clone(prompts)})
+	return nil
 }
 
 // --- Offer, Cancel ----------------------------------------------------------
@@ -713,7 +850,6 @@ func (s *Service) connectLeg(ctx context.Context, leg *offerLeg) error {
 		s.hangupLegs(ctx, []ports.ChannelRef{leg.channel}, answeredElsewhere)
 		return fmt.Errorf("connect %s: %w", offer.id, refusal)
 	}
-	joinPlayback := q.joinPlaybackID
 	s.mu.Unlock()
 
 	call, ok := s.loadCall(offer.callID)
@@ -727,8 +863,17 @@ func (s *Service) connectLeg(ctx context.Context, leg *offerLeg) error {
 		return s.connectFailed(ctx, q, leg, undoNothing, "",
 			fmt.Errorf("connect: main bridge: %w: %w", ports.ErrEngineUnavailable, err))
 	}
-	if joinPlayback != "" {
-		_ = s.mediaGateway.StopPlayback(ctx, q.callerRef, joinPlayback)
+	// From here the caller's media is the connect's: the playing prompt
+	// stops, queued ones are dropped, and a play request still out is
+	// stopped by playQueueMedia when it returns (LLD-01 §23.1 item 4).
+	s.mu.Lock()
+	q.connecting = true
+	playback := q.playbackID
+	q.playbackID, q.prompts = "", nil
+	stopQueuePlayTimerLocked(q)
+	s.mu.Unlock()
+	if playback != "" {
+		_ = s.mediaGateway.StopPlayback(ctx, q.callerRef, playback)
 	}
 	if err := s.mediaGateway.StopBridgeMOH(ctx, q.bridge); err != nil {
 		s.logger.Debug("stop queue music", "error", err, "bridge_id", q.bridge)
@@ -755,11 +900,7 @@ func (s *Service) connectLeg(ctx context.Context, leg *offerLeg) error {
 	}
 
 	s.mu.Lock()
-	offer.winner, q.connected, q.joinPlaybackID = leg, true, ""
-	if q.joinTimer != nil {
-		q.joinTimer.Stop()
-		q.joinTimer = nil
-	}
+	offer.winner, q.connected, q.connecting = leg, true, false
 	stop := stopLegs(offer, leg)
 	for _, other := range s.offers {
 		if other == offer || other.entry != offer.entry || other.cancelled {
@@ -803,11 +944,7 @@ func (s *Service) connectFailed(ctx context.Context, q *queuedCall, leg *offerLe
 			s.logger.Error("put caller back into the holding bridge", "error", err, "call_id", offer.callID, "bridge_id", q.bridge)
 		}
 		s.mu.Lock()
-		q.mohStarted, q.joinPlaybackID = true, ""
-		if q.joinTimer != nil {
-			q.joinTimer.Stop()
-			q.joinTimer = nil
-		}
+		q.connecting, q.mohOn = false, true
 		s.mu.Unlock()
 		if err := s.mediaGateway.StartBridgeMOH(ctx, q.bridge, q.mohClass); err != nil {
 			s.logger.Error("restart queue music after a failed connect", "error", err, "call_id", offer.callID, "bridge_id", q.bridge)
@@ -831,6 +968,163 @@ func (s *Service) connectFailed(ctx context.Context, q *queuedCall, leg *offerLe
 		return o.Missed(ctx, offerID, agent, ports.QueueMissedConnectFailed)
 	})
 	return cause
+}
+
+// --- Leave, Refuse -------------------------------------------------------------
+
+// Leave takes the waiting caller out of the queue and continues it as the
+// IVR session does for next (QueueMedia; design D4 item 2): ring a
+// destination, enter a flow (pinned), join another queue, or end the call
+// with the refusal. The caller first goes back into the call's main
+// bridge, where an answered IVR caller is. An empty resolution is refused
+// before anything moves, so the caller is never left with nowhere to go.
+func (s *Service) Leave(ctx context.Context, entry ports.QueueEntryID, next ports.IVRResolution) error {
+	if ivrResolutionEmpty(next) {
+		return fmt.Errorf("leave %s: %w", entry, errEmptyIVRResolution)
+	}
+	s.queueMu.Lock()
+	q, _, err := s.leaveQueue(ctx, entry)
+	if err == nil && next.Refused == "" {
+		s.rejoinMainBridge(ctx, q)
+	}
+	s.queueMu.Unlock()
+	if err != nil {
+		return fmt.Errorf("leave: %w", err)
+	}
+	session := &ivrSession{
+		tenantID: q.tenantID, callID: q.callID,
+		callerParticipant: q.callerParticipant, callerRef: q.callerRef,
+	}
+	return s.followIVRResolution(ctx, session, next)
+}
+
+// Refuse ends the waiting caller's call busy (QueueMedia; design D6): it
+// leaves the queue, hears the busy tone (Hold answered it) and is hung up
+// with reason.
+func (s *Service) Refuse(ctx context.Context, entry ports.QueueEntryID, reason string) error {
+	if reason == "" {
+		reason = queueFullReason
+	}
+	s.queueMu.Lock()
+	q, call, err := s.leaveQueue(ctx, entry)
+	s.queueMu.Unlock()
+	if err != nil {
+		return fmt.Errorf("refuse: %w", err)
+	}
+	return s.busyThenHangup(ctx, call, q.callerRef, reason)
+}
+
+// leaveQueue takes the waiting caller of entry out of the queue: the
+// entry is dropped, its offers are cancelled (no leg is reported missed),
+// the playing prompt and the music stop, the caller leaves the holding
+// bridge and it is destroyed. pbx-core decided this, so it is not told the
+// caller left. The caller holds queueMu.
+func (s *Service) leaveQueue(ctx context.Context, entry ports.QueueEntryID) (*queuedCall, *domain.Call, error) {
+	s.mu.Lock()
+	q, ok := s.queued[entry.String()]
+	if !ok {
+		s.mu.Unlock()
+		return nil, nil, fmt.Errorf("entry %s: %w", entry, ports.ErrCallGone)
+	}
+	if q.connected {
+		s.mu.Unlock()
+		return nil, nil, fmt.Errorf("entry %s: %w", entry, ports.ErrNotQueued)
+	}
+	call, live := s.calls[q.callID.String()]
+	if !live || call.State == domain.CallTerminated {
+		s.mu.Unlock()
+		return nil, nil, fmt.Errorf("entry %s: %w", entry, ports.ErrCallGone)
+	}
+	playback := q.playbackID
+	q.playbackID, q.prompts, q.reported = "", nil, true
+	var stop []ports.ChannelRef
+	var legs []shareddomain.ParticipantID
+	for _, offer := range s.offers {
+		if offer.entry != q.entry || offer.cancelled {
+			continue
+		}
+		offer.cancelled = true
+		for _, leg := range offer.legs {
+			if !leg.done {
+				legs = append(legs, leg.participant)
+			}
+		}
+		stop = append(stop, stopLegs(offer, nil)...)
+	}
+	s.dropQueueEntryLocked(q)
+	s.mu.Unlock()
+
+	if playback != "" {
+		_ = s.mediaGateway.StopPlayback(ctx, q.callerRef, playback)
+	}
+	if err := s.mediaGateway.StopBridgeMOH(ctx, q.bridge); err != nil {
+		s.logger.Debug("stop queue music on leaving", "error", err, "bridge_id", q.bridge)
+	}
+	if err := s.mediaGateway.RemoveChannelFromBridge(ctx, q.bridge, q.callerRef); err != nil {
+		s.logger.Warn("remove caller from the holding bridge on leaving", "error", err, "call_id", q.callID)
+	}
+	if err := s.mediaGateway.DestroyBridge(ctx, q.bridge); err != nil {
+		s.logger.Debug("destroy holding bridge on leaving", "error", err, "bridge_id", q.bridge)
+	}
+	s.hangupLegs(ctx, stop, queueLeftReason)
+	// The caller's channel no longer names an entry (LLD-01 §23.1).
+	if err := s.mediaGateway.SetChannelVariable(ctx, q.callerRef, queueEntryVariable, ""); err != nil {
+		s.logger.Debug("clear the caller channel's queue entry", "error", err, "call_id", q.callID)
+	}
+
+	var events []event.DomainEvent
+	now := time.Now().UTC()
+	for _, id := range legs {
+		if evs, err := call.DisconnectParticipant(id, now); err == nil {
+			events = append(events, evs...)
+		}
+	}
+	if len(events) > 0 {
+		if err := s.saveCall(ctx, call, events...); err != nil {
+			s.logger.Error("save cancelled offer legs on leaving", "error", err, "call_id", q.callID)
+		}
+	}
+	return q, call, nil
+}
+
+// rejoinMainBridge puts a caller that left the queue back into the call's
+// main bridge. A failure is logged: what follows still runs, as after a
+// failed bridge join on the IVR path.
+func (s *Service) rejoinMainBridge(ctx context.Context, q *queuedCall) {
+	main, err := s.ensureBridge(ctx, q.callID)
+	if err == nil {
+		err = s.mediaGateway.AddChannelToBridge(ctx, main, q.callerRef)
+	}
+	if err != nil {
+		s.logger.Error("put the caller back into the main bridge after the queue", "error", err, "call_id", q.callID)
+	}
+}
+
+// busyThenHangup ends an answered caller's call busy (design D6): the call
+// terminates with reason, the busy tone plays on the caller's channel, and
+// the channel is hung up when the tone ends, or at once when it cannot
+// play. The call terminates first, so its main bridge is gone before the
+// tone starts and nothing is left to leak while it plays.
+func (s *Service) busyThenHangup(ctx context.Context, call *domain.Call, callerRef ports.ChannelRef, reason string) error {
+	ferr := s.finalizeTermination(ctx, call, reason)
+	if _, err := s.mediaGateway.StartPlayback(ctx, callerRef, busyTone); err != nil {
+		s.logger.Warn("busy tone failed; hanging up at once", "error", err, "call_id", call.ID)
+		if derr := s.mediaGateway.DestroyChannel(ctx, callerRef); derr != nil {
+			s.logger.Debug("hang up refused caller", "error", derr, "call_id", call.ID)
+		}
+		return ferr
+	}
+	s.mu.Lock()
+	tone := s.queueBusyTone
+	s.mu.Unlock()
+	bgCtx := context.WithoutCancel(ctx)
+	callID := call.ID
+	time.AfterFunc(tone, func() {
+		if err := s.mediaGateway.DestroyChannel(bgCtx, callerRef); err != nil {
+			s.logger.Debug("hang up refused caller after the busy tone", "error", err, "call_id", callID)
+		}
+	})
+	return ferr
 }
 
 // --- legs and callers leaving -----------------------------------------------
@@ -1035,10 +1329,8 @@ func (s *Service) rememberEndedOfferLocked(id string) {
 
 // dropQueueEntryLocked forgets a queued caller. The caller holds s.mu.
 func (s *Service) dropQueueEntryLocked(q *queuedCall) {
-	if q.joinTimer != nil {
-		q.joinTimer.Stop()
-		q.joinTimer = nil
-	}
+	q.gone, q.playbackID, q.prompts = true, "", nil
+	stopQueuePlayTimerLocked(q)
 	delete(s.queued, q.entry.String())
 	delete(s.queueByCall, q.callID.String())
 }

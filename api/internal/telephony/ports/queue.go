@@ -19,8 +19,8 @@ import (
 // reports what happened on the engine through QueueOutcome. Both are owned
 // here and named as in LLD-01 §23.1, so telephony never imports pbx.
 //
-// This change builds Hold, Offer, Cancel and Connect (task 3.3). Announce,
-// Leave and Refuse join QueueMedia with task 4.2; Prompt, DialCallback,
+// This change builds Hold, Offer, Cancel and Connect (task 3.3) and
+// Announce, Leave and Refuse (task 4.2); Prompt, DialCallback,
 // CallbackConnected and DtmfPressed are pbx-queue-callback's.
 
 // QueueEntryID identifies one caller's wait in a queue (pbx's
@@ -76,6 +76,9 @@ var (
 	ErrCallGone = errors.New("call is gone")
 	// ErrOfferGone: the offer was cancelled, or answered by another agent.
 	ErrOfferGone = errors.New("offer is gone")
+	// ErrNotQueued: the caller is no longer waiting in the entry; it is
+	// with an agent.
+	ErrNotQueued = errors.New("caller is not waiting in the queue")
 	// ErrOfferExists: the engine already has a channel with the offer
 	// leg's explicit id (ARI 409, SPIKE-Q3). Offer treats it as "already
 	// offered".
@@ -134,6 +137,22 @@ type QueueMedia interface {
 	// itself when Answered returns ConnectVerdictConnect; a call for an
 	// already connected agent is a no-op. ErrCallGone, ErrOfferGone.
 	Connect(ctx context.Context, offer OfferID, agent shareddomain.PrincipalID) error
+	// Announce stops the entry's music, plays the prompts in order on the
+	// caller's channel (never the holding bridge, SPIKE-Q2) and restarts
+	// the music. Prompts due while one plays follow it. A failed playback
+	// restarts the music and returns nil. ErrCallGone, ErrNotQueued.
+	Announce(ctx context.Context, entry QueueEntryID, prompts []string) error
+	// Leave takes the waiting caller out of the queue (overflow): the
+	// offers stop, the holding bridge goes, and the caller continues as the
+	// IVR session does for next (ring a destination, enter a flow, join
+	// another queue, or end with the refusal). pbx-core decided it, so no
+	// CallerLeft follows. An empty resolution is refused before anything
+	// moves. ErrCallGone, ErrNotQueued.
+	Leave(ctx context.Context, entry QueueEntryID, next IVRResolution) error
+	// Refuse ends the waiting caller's call busy with reason: the offers
+	// stop, the holding bridge goes, a busy tone plays (the caller was
+	// answered by Hold), then the hang-up. ErrCallGone, ErrNotQueued.
+	Refuse(ctx context.Context, entry QueueEntryID, reason string) error
 }
 
 // ConnectVerdict is pbx-core's answer to an agent answering. The zero

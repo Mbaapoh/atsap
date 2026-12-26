@@ -111,6 +111,9 @@ type Service struct {
 	outcomes              *outcomeQueues
 	outcomeRetryFirst     time.Duration
 	outcomeRetryBudget    time.Duration
+	// queueBusyTone is how long a busy refusal plays its tone before the
+	// hang-up (queueBusyToneDuration; tests shorten it).
+	queueBusyTone time.Duration
 }
 
 // orderedCall is the per-call state for an ordered (caller-first)
@@ -169,6 +172,7 @@ func NewService(
 		outcomes:              &outcomeQueues{},
 		outcomeRetryFirst:     outcomeRetryFirst,
 		outcomeRetryBudget:    outcomeRetryBudget,
+		queueBusyTone:         queueBusyToneDuration,
 	}
 }
 

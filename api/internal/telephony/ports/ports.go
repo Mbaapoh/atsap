@@ -106,6 +106,10 @@ const (
 	// an extension with no device registered: the engine answers SIP 480
 	// Temporarily Unavailable (ARI hangup reason "no_answer").
 	RefusalUnreachable RefusalCause = "unreachable"
+	// RefusalBusy is a full queue with no full destination (pbx-queues
+	// design D6): the engine answers SIP 486 Busy Here, Q.850 17 (ARI
+	// hangup reason "busy").
+	RefusalBusy RefusalCause = "busy"
 )
 
 // InboundRequest describes a channel that arrived at the engine without
@@ -251,6 +255,10 @@ type IVRResolution struct {
 	// (pbx-ivr-flow-graph D9). The session dials nothing and ends the call
 	// with this reason, a short snake_case code.
 	Refused string
+	// Busy, with Refused, refuses busy (a full queue with no full
+	// destination, pbx-queues design D6): SIP 486 before the caller is
+	// answered; after, a busy tone and then the hang-up with Refused.
+	Busy bool
 }
 
 // IVRDestination is where a resolved route target sends the caller.

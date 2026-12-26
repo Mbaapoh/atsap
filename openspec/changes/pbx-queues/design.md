@@ -813,3 +813,51 @@ Pure functions in `pbx/domain/queue_wait.go`; the clock is passed in.
     `StateSince` for logged-out members.
   - **Disabled memberships** count for nobody in join-empty and
     leave-empty, since they can never take the queue's call.
+
+## As built (task 4.2): announce, leave and refuse
+
+- **One playback at a time per waiting caller.** The join prompt and
+  every announcement share one media state on the caller's channel
+  (LLD-01 §23.1 item 4). `Announce` while a prompt plays (the join prompt
+  included) queues its prompts behind it; MOH comes back only after the
+  last. The 3.3 rules carry over: a finish that overtakes the play reply
+  is buffered, a lost finish gives way at the prompt bound (the playback
+  is stopped), and a failed play drops the queued prompts and restarts MOH
+  (`Announce` returns nil). `Connect` stops the playing prompt and drops
+  queued ones; a play request still out when `Connect` or `Leave` runs is
+  stopped as soon as it returns.
+- **New error `ErrNotQueued`** (LLD-01's name): `Announce`, `Leave` and
+  `Refuse` on an entry whose caller is with an agent. An unknown or
+  abandoned entry stays `ErrCallGone`.
+- **`Leave`** cancels the entry's offers (no leg is reported missed),
+  stops MOH, takes the caller out of `atsa-q-<entry>`, destroys it and
+  clears `ATSA_QUEUE_ENTRY`. **pbx-core is not sent `CallerLeft` or
+  `Ended` afterwards**: it decided the leave, so task 4.3 closes the entry
+  and releases any reserved agents itself. For any resolution but a
+  refusal the caller goes back into the call's main bridge, where an
+  answered IVR caller is, and then follows the same code the IVR session
+  uses (`followIVRResolution`): destination rung, flow pinned and entered,
+  another queue joined (a fresh `Hold`), or the call ended with the
+  reason. An empty resolution is refused before anything moves.
+- **Busy refusal: `IVRResolution.Busy`.** A full queue's join is refused
+  inside `IVRFlow.Resolve`, before any entry exists in telephony, so the
+  only path that can give SIP 486 before answer is the resolution itself.
+  `IVRResolution` gains `Busy bool` (with `Refused`); task 4.3's resolver
+  returns `{Refused: "queue_full", Busy: true}`. Before answer the caller
+  is refused with the new `RefusalBusy` (ARI reason `busy`, SIP 486,
+  Q.850 17); after answer the call terminates with the reason, `tone:busy`
+  plays on the caller's channel for 3 s and the channel is hung up (at
+  once when the tone cannot play). `QueueMedia.Refuse(entry, reason)` does
+  the same for a caller already held (always answered by `Hold`), and
+  `Leave` with a busy refusal behaves the same way. The call terminates
+  before the tone, so its bridges are gone and the tone timer holds only
+  the channel to hang up.
+
+**Known minor audio edges (task 4.2 review).** The playback-finished
+handler and the prompt-bound timer in telephony/application/queue.go do
+not take `queueMu`, so a follow-on announcement can start on the caller
+channel just after Connect bridges the agent and is then stopped (a
+brief clip); a late MOH start on the destroyed holding bridge logs a
+misleading error. If a connect fails while a play request is out, MOH
+restarts while that prompt plays (a short overlap). Neither loses a call
+or leaks a resource; revisit if the slice-4 E tests or the UAT hear it.

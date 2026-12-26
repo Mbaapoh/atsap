@@ -35,6 +35,9 @@ const maxIVRHopsWithoutInput = 8
 // errIVRTooManyHops reports a flow chain the session refused to follow.
 var errIVRTooManyHops = errors.New("too many flow hops without caller input")
 
+// errEmptyIVRResolution reports a resolution that names nowhere to go.
+var errEmptyIVRResolution = errors.New("empty resolution")
+
 // ivrSession is one caller inside a call flow (pbx-ivr-flow-graph D3). It
 // holds the revision pinned for the call, the node the caller is at and
 // the attempts made there.
@@ -106,8 +109,8 @@ func (s *Service) IVRDigit(ctx context.Context, channelID, digit string) error {
 // prompt finished, so a play node moves on. Another playback's finish, or
 // one on a channel with no waiting session, steps nothing.
 func (s *Service) IVRPlaybackFinished(ctx context.Context, channelID, playbackID string) error {
-	if s.queueJoinPromptFinished(ctx, channelID, playbackID) {
-		return nil // a queued caller's join prompt: its music starts
+	if s.queuePlaybackFinished(ctx, channelID, playbackID) {
+		return nil // a waiting caller's prompt: what follows plays
 	}
 	session, step := s.claimIVRPlayback(channelID, playbackID)
 	if session == nil {
@@ -387,37 +390,58 @@ func (s *Service) awaitIVR(ctx context.Context, session *ivrSession, timeout tim
 	return ivrStep{}, false
 }
 
-// routeIVRTarget resolves a route target at call time: a destination is
-// rung; a flow's active revision is pinned for the rest of the call and
-// entered. A target that cannot be resolved is stepped as RouteFailed, so
-// the call ends with a stated reason rather than silence.
+// routeIVRTarget resolves a route target at call time and follows the
+// resolution. A target that cannot be resolved is stepped as RouteFailed,
+// so the call ends with a stated reason rather than silence.
 func (s *Service) routeIVRTarget(ctx context.Context, session *ivrSession, target ports.IVRTarget) error {
 	res, err := session.flow.Resolve(ctx, target)
 	switch {
-	case err == nil && res.Flow != nil && session.hops < maxIVRHopsWithoutInput:
-		session.hops++
-		session.flow, session.node, session.attempts = res.Flow, res.Flow.Entry(), 0
-		return s.stepIVR(ctx, session, ports.IVREvent{Kind: ports.IVREventEntered})
-	case err == nil && res.Flow != nil:
+	case err != nil:
+	case res.Flow != nil && session.hops >= maxIVRHopsWithoutInput:
 		err = errIVRTooManyHops
-	case err == nil && res.Refused != "":
-		// Screened out at dial time (D9): nothing is dialled and the call
-		// ends with the reason the placement path stated.
-		s.logger.Info("IVR route target refused at call time; ending the call",
-			"call_id", session.callID, "target_kind", target.Kind, "reason", res.Refused)
-		return s.hangupIVR(ctx, session, res.Refused)
-	case err == nil && res.Queue != nil:
-		// pbx-core joined the caller to a queue (design D4 item 1): the
-		// session ends here and the caller waits in the entry.
-		return s.holdFromIVR(ctx, session, *res.Queue)
-	case err == nil && res.Destination != nil:
-		return s.routeIVR(ctx, session, *res.Destination)
-	case err == nil:
-		err = errors.New("empty resolution")
+	case ivrResolutionEmpty(res):
+		err = errEmptyIVRResolution
+	default:
+		return s.followIVRResolution(ctx, session, res)
 	}
 	s.logger.Warn("IVR route target could not be resolved; the flow decides what follows",
 		"error", err, "call_id", session.callID, "target_kind", target.Kind)
 	return s.stepIVR(ctx, session, ports.IVREvent{Kind: ports.IVREventRouteFailed})
+}
+
+// followIVRResolution continues the caller as a resolution says: a flow's
+// revision is pinned for the rest of the call and entered; a refusal ends
+// the call with its reason (busy when it says so); a queue join holds the
+// caller in the entry; a destination is rung. A caller leaving a queue
+// (QueueMedia.Leave) continues here too.
+func (s *Service) followIVRResolution(ctx context.Context, session *ivrSession, res ports.IVRResolution) error {
+	switch {
+	case res.Flow != nil:
+		session.hops++
+		session.flow, session.node, session.attempts = res.Flow, res.Flow.Entry(), 0
+		return s.stepIVR(ctx, session, ports.IVREvent{Kind: ports.IVREventEntered})
+	case res.Refused != "":
+		// Screened out at dial time (D9), or a queue refused the caller:
+		// nothing is dialled and the call ends with the stated reason.
+		s.logger.Info("IVR route refused at call time; ending the call",
+			"call_id", session.callID, "reason", res.Refused, "busy", res.Busy)
+		if res.Busy {
+			return s.refuseBusyIVR(ctx, session, res.Refused)
+		}
+		return s.hangupIVR(ctx, session, res.Refused)
+	case res.Queue != nil:
+		// pbx-core joined the caller to a queue (design D4 item 1): the
+		// session ends here and the caller waits in the entry.
+		return s.holdFromIVR(ctx, session, *res.Queue)
+	case res.Destination != nil:
+		return s.routeIVR(ctx, session, *res.Destination)
+	}
+	return errEmptyIVRResolution
+}
+
+// ivrResolutionEmpty reports whether res names nowhere to go.
+func ivrResolutionEmpty(res ports.IVRResolution) bool {
+	return res.Destination == nil && res.Flow == nil && res.Queue == nil && res.Refused == ""
 }
 
 // routeIVR rings a resolved destination as the call's next leg. The call
@@ -457,6 +481,21 @@ func (s *Service) hangupIVR(ctx context.Context, session *ivrSession, reason str
 		return s.refuseArrived(ctx, session.callID, session.callerRef, ports.RefusalNotFound, reason)
 	}
 	return s.terminateIVR(ctx, call, session.callerRef, reason)
+}
+
+// refuseBusyIVR ends the call busy (a full queue, design D6): a caller
+// not yet answered is refused SIP 486 at the edge; an answered one hears
+// the busy tone and is then hung up.
+func (s *Service) refuseBusyIVR(ctx context.Context, session *ivrSession, reason string) error {
+	call := s.loadCallOrNil(session.callID)
+	if call == nil {
+		return nil
+	}
+	if a, ok := s.arrivedOf(session.callID); ok && !a.answered {
+		s.dropBridge(ctx, session.callID)
+		return s.refuseArrived(ctx, session.callID, session.callerRef, ports.RefusalBusy, reason)
+	}
+	return s.busyThenHangup(ctx, call, session.callerRef, reason)
 }
 
 // dropBridge destroys the bridge an arriving call made for its legs, when

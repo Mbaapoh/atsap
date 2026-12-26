@@ -25,3 +25,11 @@ func (s *Service) SetQueueOutcomeRetry(first, budget time.Duration) {
 	defer s.mu.Unlock()
 	s.outcomeRetryFirst, s.outcomeRetryBudget = first, budget
 }
+
+// SetQueueBusyTone shortens the busy tone of a busy refusal
+// (queueBusyToneDuration), so a test need not wait three seconds.
+func (s *Service) SetQueueBusyTone(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.queueBusyTone = d
+}
