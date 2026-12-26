@@ -26,7 +26,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
@@ -56,10 +56,40 @@ jobs:
               ;;
           esac
 
+          is_branch_claimed() {
+            local target="$1"
+            local wb_text="$2"
+            local claimed_branches
+            claimed_branches="$(printf '%s\n' "$wb_text" \
+              | awk '/^## Active claims/{in_sec=1;next}/^## /{in_sec=0}in_sec && /^\|/ && $0 !~ /^\| Change/ && $0 !~ /^\|---/{print}' \
+              | awk -F'|' '{print $4}' \
+              | grep -oE '`(change|fix)/[^`]+`' \
+              | tr -d '`' || true)"
+            local cb
+            for cb in $claimed_branches; do
+              if [ "$target" = "$cb" ]; then
+                return 0
+              fi
+              case "$cb" in
+                change/*)
+                  case "$target" in
+                    "${cb}-"*) return 0 ;;
+                  esac
+                  ;;
+              esac
+            done
+            return 1
+          }
+
           if [ -f docs/WORKBOARD.md ]; then
-            if ! grep -Fq "\`$HEAD_REF\`" docs/WORKBOARD.md && \
-               ! git show origin/develop:docs/WORKBOARD.md 2>/dev/null | grep -Fq "\`$HEAD_REF\`"; then
-              echo "FAIL: branch '$HEAD_REF' is not claimed in docs/WORKBOARD.md (docs/COLLABORATION.md §2)." >&2
+            claimed=0
+            if is_branch_claimed "$HEAD_REF" "$(cat docs/WORKBOARD.md)"; then
+              claimed=1
+            elif orig_wb="$(git show origin/develop:docs/WORKBOARD.md 2>/dev/null)" && is_branch_claimed "$HEAD_REF" "$orig_wb"; then
+              claimed=1
+            fi
+            if [ "$claimed" -eq 0 ]; then
+              echo "FAIL: branch '$HEAD_REF' (or parent change/<name>) is not claimed in docs/WORKBOARD.md (docs/COLLABORATION.md §2)." >&2
               exit 1
             fi
             echo "Workboard claim OK: $HEAD_REF"
