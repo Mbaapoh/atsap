@@ -1,5 +1,6 @@
 import { createContext, use, useId, useMemo, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { parseQueueRef, queueRef } from "../queues/adapter";
 import {
   addOption,
   branchName,
@@ -47,6 +48,8 @@ interface EditorProps {
   // flows are the call flows a branch may enter: never the one edited.
   flows: readonly Named[];
   schedules: readonly Named[];
+  // queues are the queues a branch may enter (pbx-queues 2.6).
+  queues: readonly Named[];
   // alertId is the dialog alert holding a server refusal's message: the
   // field it names is described by it.
   alertId: string;
@@ -74,6 +77,7 @@ const thenLabels: [Exclude<ThenKind, "">, string][] = [
   ["extension", "Extension"],
   ["flow", "Another call flow"],
   ["external", "External number"],
+  ["queue", "Queue"],
   ["hangup", "Hang up"],
   ["step", "Another step"],
 ];
@@ -263,7 +267,7 @@ function OptionRow({ step, index, optionKey }: { step: string; index: number; op
 }
 
 function BranchFields({ slot, lead, trail }: { slot: Slot; lead?: ReactNode; trail?: ReactNode }) {
-  const { draft, w, flows, directoryId, onChange } = useEditor();
+  const { draft, w, flows, queues, directoryId, onChange } = useEditor();
   const kind = thenOf(draft, w, slot);
   const value = valueOf(draft, slot);
   const otherSteps = w.steps.filter((id) => id !== slot.from);
@@ -304,6 +308,7 @@ function BranchFields({ slot, lead, trail }: { slot: Slot; lead?: ReactNode; tra
           {(c) => <input {...c} className="input" inputMode="tel" placeholder="+237…" value={value} onChange={(e) => change(e.target.value)} />}
         </Field>
       ) : null}
+      {kind === "queue" ? <QueueFields value={value} queues={queues} target={valueTarget} onChange={change} /> : null}
       {kind === "step" ? (
         <Field label="Step" target={valueTarget}>
           {(c) => (
@@ -315,5 +320,37 @@ function BranchFields({ slot, lead, trail }: { slot: Slot; lead?: ReactNode; tra
       ) : null}
       {trail}
     </fieldset>
+  );
+}
+
+// QueueFields is a queue destination: the queue and its priority (0-9),
+// stored together as the JSON ref the API takes.
+function QueueFields({ value, queues, target, onChange }: { value: string; queues: readonly Named[]; target: string; onChange: (ref: string) => void }) {
+  const { queueId, priority } = parseQueueRef(value);
+  return (
+    <>
+      <Field label="Queue" target={target}>
+        {(c) => (
+          <select {...c} className="input" value={queueId} onChange={(e) => onChange(queueRef({ queueId: e.target.value, priority }))}>
+            <option value="">Choose a queue</option>
+            {queueId !== "" && !queues.some((q) => q.id === queueId) ? <option value={queueId}>{queueId} (no longer listed)</option> : null}
+            {queues.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
+          </select>
+        )}
+      </Field>
+      <Field label="Priority" target={`${target}:priority`}>
+        {(c) => (
+          <input
+            {...c}
+            className="input input-key"
+            type="number"
+            min={0}
+            max={9}
+            value={priority}
+            onChange={(e) => onChange(queueRef({ queueId, priority: Math.min(9, Math.max(0, Math.trunc(Number(e.target.value)) || 0)) }))}
+          />
+        )}
+      </Field>
+    </>
   );
 }

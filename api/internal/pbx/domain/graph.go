@@ -116,6 +116,8 @@ var (
 	ErrGraphScheduleNotFound  = errors.New("schedule not found")
 	ErrGraphExternalRefused   = errors.New("external number is refused by the outbound policy")
 	ErrGraphFlowCycle         = errors.New("flow destinations form a cycle")
+	ErrGraphQueueNotFound     = errors.New("queue not found")
+	ErrGraphQueueDisabled     = errors.New("queue is disabled")
 )
 
 // GraphError is a structural refusal naming the node at fault.

@@ -39,7 +39,8 @@ type flowHarness struct {
 func newFlowHarness(t *testing.T) *flowHarness {
 	t.Helper()
 	sh := newScheduleHarness(t)
-	sh.svc = sh.svc.WithFraudGuard(pbxpg.NewOutboundPolicyStore(), pbxpg.NewSpendStore(), pbxpg.NewAttemptStore(), nil)
+	sh.svc = sh.svc.WithFraudGuard(pbxpg.NewOutboundPolicyStore(), pbxpg.NewSpendStore(), pbxpg.NewAttemptStore(), nil).
+		WithQueues(pbxpg.NewQueueStore(), pbxpg.NewAgentStore())
 	return &flowHarness{scheduleHarness: sh}
 }
 
@@ -195,15 +196,58 @@ func TestActivateFlow_RollbackRerunsValidation(t *testing.T) {
 	assert.Equal(t, 2, got.ActiveVersion)
 }
 
-// Scenario "A reserved destination kind is refused".
-func TestPublishFlow_QueueDestinationRefused(t *testing.T) {
+// Scenario "A reserved destination kind is refused": ring_group is the
+// example now that queue is enabled at start-up (pbx-queues task 2.4).
+func TestPublishFlow_ReservedDestinationKindRefused(t *testing.T) {
 	h := newFlowHarness(t)
 	f := h.createFlow(t, "4505")
 	err := h.publishCandidate(t, f.ID, graphDoc("main", map[string]string{
 		"main":  menuNode(`"1":"sales"`),
-		"sales": gotoNode("queue", "sales"),
+		"sales": gotoNode("ring_group", "sales"),
 	}))
 	h.requireRefusedKeepingPrevious(t, err, domain.ErrDestinationKindNotAvailable, "sales", f.ID, 1)
+}
+
+// Scenario "A missing or disabled queue is refused" (pbx-queues task 2.4):
+// a goto naming a missing, disabled or other tenant's queue is refused
+// naming the node, another tenant's queue exactly as a missing one, and
+// the previous revision stays active. A bad ref or priority is refused by
+// the registry. An enabled queue publishes.
+func TestPublishFlow_QueueMissingDisabledOrForeignRefusedNamingNode(t *testing.T) {
+	h := newFlowHarness(t)
+	f := h.createFlow(t, "4515")
+	disabledCfg := domain.DefaultQueueConfig()
+	disabledCfg.Name, disabledCfg.Overflow, disabledCfg.Enabled = "Closed", &domain.FlowDestination{Kind: domain.FlowDestHangup}, false
+	disabled, err := h.svc.CreateQueue(h.ctx, ports.CreateQueueCommand{TenantID: h.tenant, Config: disabledCfg})
+	require.NoError(t, err)
+
+	other := identitydomain.Tenant{ID: shareddomain.NewTenantID(), Name: "Globex", Status: identitydomain.TenantActive, ResidencyZone: "EU"}
+	require.NoError(t, h.identity.CreateTenant(context.Background(), other, 0))
+	otherCtx := identityapp.WithTenantContext(context.Background(), &identityports.TenantContext{TenantID: other.ID, PrincipalID: shareddomain.NewPrincipalID()})
+	foreignCfg := domain.DefaultQueueConfig()
+	foreignCfg.Name, foreignCfg.Overflow = "Globex queue", &domain.FlowDestination{Kind: domain.FlowDestHangup}
+	foreign, err := h.svc.CreateQueue(otherCtx, ports.CreateQueueCommand{TenantID: other.ID, Config: foreignCfg})
+	require.NoError(t, err)
+
+	doc := func(ref string) string {
+		return graphDoc("main", map[string]string{"main": menuNode(`"1":"q"`), "q": gotoNode("queue", ref)})
+	}
+	missingErr := h.publishCandidate(t, f.ID, doc(domain.QueueRef{QueueID: uuid.New()}.String()))
+	h.requireRefusedKeepingPrevious(t, missingErr, domain.ErrGraphQueueNotFound, "q", f.ID, 1)
+	foreignErr := h.publishCandidate(t, f.ID, doc(domain.QueueRef{QueueID: foreign.ID}.String()))
+	h.requireRefusedKeepingPrevious(t, foreignErr, domain.ErrGraphQueueNotFound, "q", f.ID, 1)
+	assert.NotContains(t, foreignErr.Error(), foreign.ID.String())
+	assert.NotContains(t, foreignErr.Error(), "Globex")
+	err = h.publishCandidate(t, f.ID, doc(domain.QueueRef{QueueID: disabled.ID, Priority: 3}.String()))
+	h.requireRefusedKeepingPrevious(t, err, domain.ErrGraphQueueDisabled, "q", f.ID, 1)
+	err = h.publishCandidate(t, f.ID, doc(`{"queue_id":"`+disabled.ID.String()+`","priority":10}`))
+	h.requireRefusedKeepingPrevious(t, err, domain.ErrDestinationRefInvalid, "q", f.ID, 1)
+
+	openCfg := disabledCfg
+	openCfg.Name, openCfg.Enabled = "Open", true
+	open, err := h.svc.CreateQueue(h.ctx, ports.CreateQueueCommand{TenantID: h.tenant, Config: openCfg})
+	require.NoError(t, err)
+	require.NoError(t, h.publishCandidate(t, f.ID, doc(domain.QueueRef{QueueID: open.ID, Priority: 3}.String())))
 }
 
 // nestedMenus is depth menus m1..m<depth>, the last one's option 1 going

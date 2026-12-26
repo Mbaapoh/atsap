@@ -19,6 +19,7 @@ describe("Phase A route tree", () => {
     ["/extensions", "Extensions"],
     ["/trunks", "Trunks & routes"],
     ["/flows", "Call flows"],
+    ["/queues", "Queues"],
     ["/schedules", "Schedules"],
     ["/calls", "Call history"],
     ["/reports", "Reports"],
@@ -29,7 +30,7 @@ describe("Phase A route tree", () => {
   });
 
   it("an unknown address says so, inside the shell", () => {
-    renderAt("/queues");
+    renderAt("/voicemail");
     expect(screen.getByRole("heading", { level: 1, name: "Page not found" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
   });
@@ -45,8 +46,8 @@ describe("Phase A route tree", () => {
     const nav = screen.getByRole("navigation", { name: "Main" });
     const labels = Array.from(nav.querySelectorAll("a")).map((a) => a.textContent);
     expect(labels).toEqual([...primaryNav.filter((n) => !n.agentOnly).map((n) => n.label), "Account"]);
-    expect(labels).toEqual(["Overview", "Users", "Extensions", "Trunks & routes", "Call flows", "Schedules", "Call history", "Reports", "Account"]);
-    for (const dormant of ["Licence", "Queues", "Voicemail", "Recordings", "Agents", "Google"]) {
+    expect(labels).toEqual(["Overview", "Users", "Extensions", "Trunks & routes", "Call flows", "Queues", "Schedules", "Call history", "Reports", "Account"]);
+    for (const dormant of ["Licence", "Voicemail", "Recordings", "Agents", "Google"]) {
       expect(nav).not.toHaveTextContent(dormant);
     }
   });
@@ -62,6 +63,22 @@ describe("Phase A route tree", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Open navigation" }));
     const drawer = screen.getByRole("dialog", { name: "AtsaPBX" });
     expect(within(drawer).queryByRole("link", { name: "Call flows" })).not.toBeInTheDocument();
+  });
+
+  // Scenario: "Queue configuration is not offered to agents" (pbx-queues
+  // 2.6): Queues needs pbx.queue.read, which an agent lacks; the agent has
+  // their own page instead.
+  it("hides /queues for an agent and shows /agent", async () => {
+    renderApp(routes, "/", signedIn({ memberships: [{ ...tenantA, roles: ["AGENT"] }] }));
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(await within(nav).findByRole("link", { name: "Agent" })).toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "Queues" })).not.toBeInTheDocument();
+  });
+
+  it("offers Queues to a supervisor, who may read them", async () => {
+    renderApp(routes, "/", signedIn({ memberships: [{ ...tenantA, roles: ["SUPERVISOR"] }] }));
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Queues" })).toHaveAttribute("href", "/queues");
   });
 
   it("moves focus to the new page heading and announces it after navigation", async () => {

@@ -154,7 +154,11 @@ func (h *PbxHandler) GetMyAgent(ctx context.Context, req *connect.Request[atsapb
 	if err != nil {
 		return nil, mapAgentErr(err, msgNotAnAgent, msgOnCall)
 	}
-	return connect.NewResponse(&atsapbxv1.GetMyAgentResponse{Agent: toProtoAgent(view)}), nil
+	queues := make([]*atsapbxv1.AgentQueue, 0, len(view.Queues))
+	for _, q := range view.Queues {
+		queues = append(queues, &atsapbxv1.AgentQueue{QueueId: q.QueueID.String(), Name: q.Name, Waiting: i32(q.Waiting), Enabled: q.Enabled})
+	}
+	return connect.NewResponse(&atsapbxv1.GetMyAgentResponse{Agent: toProtoAgent(view), Queues: queues}), nil
 }
 
 func (h *PbxHandler) ListReasonCodes(ctx context.Context, req *connect.Request[atsapbxv1.ListReasonCodesRequest]) (*connect.Response[atsapbxv1.ListReasonCodesResponse], error) {

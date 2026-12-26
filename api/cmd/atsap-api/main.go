@@ -294,6 +294,9 @@ func run() int {
 	// the installer knows (pbx-sip-registrar-settings).
 	pbxSvc = pbxSvc.WithAssignments(pbxpostgres.NewAssignmentStore(), identityStore)
 	pbxSvc = pbxSvc.WithFlows(pbxpostgres.NewFlowStore())
+	// Queues and their members (pbx-queues design D3); this also enables
+	// the `queue` flow destination kind.
+	pbxSvc = pbxSvc.WithQueues(pbxpostgres.NewQueueStore(), pbxpostgres.NewAgentStore())
 	// Stored IVR schedules (pbx-ivr-flow-graph D4); the tenant zone is
 	// identity's, read through pbx's TenantZones port (D-20).
 	pbxSvc = pbxSvc.WithSchedules(pbxpostgres.NewScheduleStore(), identityStore)
@@ -341,8 +344,9 @@ func run() int {
 	// attributes each by its source address and the number dialled (D-77).
 	callService.SetInboundAttributor(pbxingress.NewAttributor(pbxpostgres.NewIngressStore(appPool), logger))
 	// Agents (pbx-queues design D1): the state RPCs and the sweeper that
-	// runs their timers every 5 s on any instance. Queue memberships are
-	// wired here from task 2.3; until then a profile stands for one.
+	// runs their timers every 5 s on any instance. Queue memberships decide
+	// login ("not in any queue"), the acd_wake payload and the sweeper's
+	// logout of an agent left in no queue.
 	agentSvc := pbxapp.NewAgentService(appPool, pbxapp.AgentDeps{
 		Agents:        pbxpostgres.NewAgentStore(),
 		Extensions:    pbxpostgres.NewStore(),
@@ -351,10 +355,11 @@ func run() int {
 		Principals:    identityStore,
 		Authz:         identitySvc,
 		Audit:         identityStore,
+		Memberships:   pbxpostgres.NewQueueStore(),
 	})
 	logger.Info("agent sweeper started", "interval", agentSweepInterval.String())
 	go pbxapp.NewAgentSweeper(agentSvc, pbxpostgres.NewAgentSweepStore(appPool), logger).Run(ctx, agentSweepInterval)
-	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc),
+	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc).WithQueues(pbxSvc),
 		connectrpc.WithInterceptors(authInterceptor))
 	handlers[pbxPath] = pbxRPC
 

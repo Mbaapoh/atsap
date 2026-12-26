@@ -1407,11 +1407,15 @@ func (*DeleteExtensionResponse) Descriptor() ([]byte, []int) {
 
 // ExtensionInUse is the error detail on DeleteExtension's
 // FAILED_PRECONDITION when active IVR flow revisions still route to the
-// extension (pbx-ivr-flow-graph design D7). flow_names are the caller's own
-// tenant's flows, sorted; the error message itself names none.
+// extension (pbx-ivr-flow-graph design D7), or queues send callers to it
+// (pbx-queues design D3). flow_names are the caller's own tenant's flows,
+// sorted; the error message itself names none.
 type ExtensionInUse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	FlowNames     []string               `protobuf:"bytes,1,rep,name=flow_names,json=flowNames,proto3" json:"flow_names,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	FlowNames []string               `protobuf:"bytes,1,rep,name=flow_names,json=flowNames,proto3" json:"flow_names,omitempty"`
+	// The caller's tenant's queues whose overflow, no-agents or full
+	// destination is this extension, sorted (pbx-queues design D3).
+	QueueNames    []string `protobuf:"bytes,2,rep,name=queue_names,json=queueNames,proto3" json:"queue_names,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1453,13 +1457,24 @@ func (x *ExtensionInUse) GetFlowNames() []string {
 	return nil
 }
 
+func (x *ExtensionInUse) GetQueueNames() []string {
+	if x != nil {
+		return x.QueueNames
+	}
+	return nil
+}
+
 // FlowInUse is the error detail on DeleteFlow's FAILED_PRECONDITION when
 // other flows' active revisions still enter the flow (pbx-ivr-flow-graph
-// design D7). flow_names are the caller's own tenant's flows, sorted; the
-// error message itself names none.
+// design D7), or queues send callers to it (pbx-queues design D3).
+// flow_names are the caller's own tenant's flows, sorted; the error message
+// itself names none.
 type FlowInUse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	FlowNames     []string               `protobuf:"bytes,1,rep,name=flow_names,json=flowNames,proto3" json:"flow_names,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	FlowNames []string               `protobuf:"bytes,1,rep,name=flow_names,json=flowNames,proto3" json:"flow_names,omitempty"`
+	// The caller's tenant's queues whose overflow, no-agents or full
+	// destination is this flow, sorted (pbx-queues design D3).
+	QueueNames    []string `protobuf:"bytes,2,rep,name=queue_names,json=queueNames,proto3" json:"queue_names,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1497,6 +1512,13 @@ func (*FlowInUse) Descriptor() ([]byte, []int) {
 func (x *FlowInUse) GetFlowNames() []string {
 	if x != nil {
 		return x.FlowNames
+	}
+	return nil
+}
+
+func (x *FlowInUse) GetQueueNames() []string {
+	if x != nil {
+		return x.QueueNames
 	}
 	return nil
 }
@@ -9932,13 +9954,17 @@ const file_atsapbx_v1_pbx_proto_rawDesc = "" +
 	"\x16DeleteExtensionRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12!\n" +
 	"\fextension_id\x18\x02 \x01(\tR\vextensionId\"\x19\n" +
-	"\x17DeleteExtensionResponse\"/\n" +
+	"\x17DeleteExtensionResponse\"P\n" +
 	"\x0eExtensionInUse\x12\x1d\n" +
 	"\n" +
-	"flow_names\x18\x01 \x03(\tR\tflowNames\"*\n" +
+	"flow_names\x18\x01 \x03(\tR\tflowNames\x12\x1f\n" +
+	"\vqueue_names\x18\x02 \x03(\tR\n" +
+	"queueNames\"K\n" +
 	"\tFlowInUse\x12\x1d\n" +
 	"\n" +
-	"flow_names\x18\x01 \x03(\tR\tflowNames\".\n" +
+	"flow_names\x18\x01 \x03(\tR\tflowNames\x12\x1f\n" +
+	"\vqueue_names\x18\x02 \x03(\tR\n" +
+	"queueNames\".\n" +
 	"\rScheduleInUse\x12\x1d\n" +
 	"\n" +
 	"flow_names\x18\x01 \x03(\tR\tflowNames\"G\n" +

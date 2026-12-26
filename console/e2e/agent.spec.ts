@@ -118,11 +118,12 @@ test("agent: the autopause toast appears after two missed calls", async ({ page 
   await expect(page.getByRole("status", { name: "Agent status" })).toContainText("Not ready: Missed calls");
 });
 
-test("agent: an administrator sees the reason codes and settings", async ({ page }) => {
+test("agent: the administrator's reason codes and settings are on Queues, not here", async ({ page }) => {
   await mockAgent(page, { value: ready }, ["TENANT_ADMIN"]);
   await page.goto("/agent");
-  await expect(page.getByRole("region", { name: "Reason codes" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Agent settings" }).getByLabel("Offline grace (seconds)")).toHaveValue("60");
+  await expect(page.getByRole("heading", { level: 1, name: "Agent" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Reason codes" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Agent settings" })).toHaveCount(0);
 });
 
 test("agent: a member who is not an agent is told so and gets no nav entry", async ({ page }) => {

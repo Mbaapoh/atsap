@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
-import { AgentLoginState, AgentState, PbxService } from "../../api/gen/atsapbx/v1/pbx_pb";
+import { AgentState, PbxService } from "../../api/gen/atsapbx/v1/pbx_pb";
 import { agentFixtures, ConnectRefusal, pbxHandler, seededReasonCodes } from "../../api/mocks/agent";
 import { routes } from "../../app/routes";
 import { server } from "../../test/msw";
@@ -210,65 +210,10 @@ describe("agent page", () => {
     expect(await within(nav).findByRole("link", { name: "Agent" })).toHaveAttribute("href", "/agent");
   });
 
-  it("keeps the admin sections away from non-administrators", async () => {
-    renderApp(routes, "/agent", signedIn({ memberships: [{ ...tenantA, roles: ["AGENT"] }] }));
+  it("keeps the admin sections off the Agent page for everyone (they moved to Queues)", async () => {
+    renderApp(routes, "/agent");
     await screen.findByRole("button", { name: "Log in" });
     expect(screen.queryByRole("heading", { name: "Reason codes" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Agent settings" })).not.toBeInTheDocument();
   });
 });
-
-describe("agent administration", () => {
-  it("lists reason codes, saves a new one and disables one", async () => {
-    let saved: { code?: string; label?: string; phoneDigits?: string; productive?: boolean; alertAfterMinutes?: number } | undefined;
-    let disabled: string | undefined;
-    server.use(
-      pbxHandler(m.upsertReasonCode, (req) => { saved = req; return { reasonCode: { code: req.code, label: req.label, enabled: true } }; }),
-      pbxHandler(m.disableReasonCode, (req) => { disabled = req.code; return { reasonCode: { code: req.code, label: "Lunch", enabled: false } }; }),
-    );
-    const user = userEvent.setup();
-    await openAgentPage();
-    const section = await screen.findByRole("region", { name: "Reason codes" });
-    expect(await within(section).findByText("Lunch")).toBeInTheDocument();
-
-    await user.type(within(section).getByLabelText("Code"), "COACHING");
-    await user.type(within(section).getByLabelText("Label"), "Coaching");
-    await user.type(within(section).getByLabelText("Phone digits"), "6");
-    await user.click(within(section).getByLabelText("Counts as productive"));
-    await user.type(within(section).getByLabelText("Alert after (minutes)"), "30");
-    await user.click(within(section).getByRole("button", { name: "Save reason code" }));
-    await waitFor(() => expect(saved).toMatchObject({ code: "COACHING", label: "Coaching", phoneDigits: "6", productive: true, alertAfterMinutes: 30 }));
-
-    await user.click(within(section).getByRole("button", { name: "Disable Lunch" }));
-    await waitFor(() => expect(disabled).toBe("LUNCH"));
-  });
-
-  it("shows the field refusal for a bad code without the server's text", async () => {
-    server.use(pbxHandler(m.upsertReasonCode, () => new ConnectRefusal("already_exists", "Digits 2 are used by LUNCH")));
-    const user = userEvent.setup();
-    await openAgentPage();
-    const section = await screen.findByRole("region", { name: "Reason codes" });
-    await user.type(within(section).getByLabelText("Code"), "X2");
-    await user.type(within(section).getByLabelText("Label"), "Two");
-    await user.click(within(section).getByRole("button", { name: "Save reason code" }));
-    expect(await within(section).findByRole("alert")).toHaveTextContent("Digits 2 are used by LUNCH");
-  });
-
-  it("reads and saves the agent settings", async () => {
-    let saved: { loginState?: AgentLoginState; offlineGraceSeconds?: number } | undefined;
-    server.use(pbxHandler(m.updateAgentSettings, (req) => { saved = req; return { settings: { loginState: req.loginState, offlineGraceSeconds: req.offlineGraceSeconds } }; }));
-    const user = userEvent.setup();
-    await openAgentPage();
-    const section = await screen.findByRole("region", { name: "Agent settings" });
-    const login = await within(section).findByLabelText("State after login");
-    await waitFor(() => expect(login).toHaveValue(String(AgentLoginState.READY)));
-    expect(within(section).getByLabelText("Offline grace (seconds)")).toHaveValue(60);
-    await user.selectOptions(login, String(AgentLoginState.NOT_READY));
-    await user.clear(within(section).getByLabelText("Offline grace (seconds)"));
-    await user.type(within(section).getByLabelText("Offline grace (seconds)"), "90");
-    await user.click(within(section).getByRole("button", { name: "Save settings" }));
-    await waitFor(() => expect(saved).toMatchObject({ tenantId: tenantA.tenantId, loginState: AgentLoginState.NOT_READY, offlineGraceSeconds: 90 }));
-    expect(await screen.findByText("Agent settings saved.")).toBeInTheDocument();
-  });
-});
-

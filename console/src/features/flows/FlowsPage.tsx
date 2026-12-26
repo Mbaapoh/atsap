@@ -6,9 +6,11 @@ import { DataTable, type Column } from "../../components/DataTable";
 import { Modal } from "../../components/Modal";
 import { PageHeader } from "../../components/PageHeader";
 import { TextField } from "../../components/TextField";
+import { inUseNames } from "../../components/text";
 import { useToast } from "../../components/Toast";
 import { usePermissions } from "../auth/permissions";
 import { useExtensionDirectory } from "../extensions/adapter";
+import { useQueues } from "../queues/adapter";
 import { useSchedules } from "../schedules/adapter";
 import { FlowInUse, FlowRefusal, NumberTaken, useFlowChanges, useFlows, useFlowVersions, useHolidayChanges, useHolidays, type Flow, type FlowInput, type GraphInit } from "./adapter";
 import { FlowEditor, type Named } from "./FlowEditor";
@@ -16,13 +18,12 @@ import { draftFromWire, draftToWire, localProblem, serverProblem, type Draft, ty
 
 const pageDescription = "A DID enters a call flow: schedules, menus and prompts that end at an extension, another flow, an external number or a hang-up.";
 
-// inUseText names the flows that still enter a flow being deleted, so the
-// administrator knows which to change first.
-function inUseText(name: string, flows: readonly string[]): string {
-  if (flows.length === 0) return `Call flow ${name} is still entered by another call flow. Change that flow first, then delete it.`;
-  const which = flows.length === 1 ? "the call flow" : "the call flows";
-  const those = flows.length === 1 ? "that flow" : "those flows";
-  return `Call flow ${name} is still entered by ${which} ${flows.join(", ")}. Change ${those} first, then delete it.`;
+// inUseText names the flows that still enter a flow being deleted and the
+// queues that send callers to it, so the administrator knows which to
+// change first.
+function inUseText(name: string, flows: readonly string[], queues: readonly string[]): string {
+  if (flows.length === 0 && queues.length === 0) return `Call flow ${name} is still entered by another call flow. Change that flow first, then delete it.`;
+  return `Call flow ${name} is still entered by ${inUseNames(flows, queues)}`;
 }
 
 // Call flows are offered to administrators only (console-review-fixes design
@@ -44,6 +45,7 @@ function FlowsAdmin() {
   const holidays = useHolidays();
   const extensions = useExtensionDirectory();
   const schedules = useSchedules();
+  const queues = useQueues();
   const { create, publish, rollback, remove } = useFlowChanges();
   const holiday = useHolidayChanges();
   const toast = useToast();
@@ -101,7 +103,7 @@ function FlowsAdmin() {
     if (!window.confirm(`Delete call flow ${flow.name}? Its DID stops routing.`)) return;
     setBusy(true);
     try { await remove(flow.id); toast.show(`Call flow ${flow.name} deleted.`); }
-    catch (err) { pageFailure(err, err instanceof FlowInUse ? inUseText(flow.name, err.flows) : undefined); }
+    catch (err) { pageFailure(err, err instanceof FlowInUse ? inUseText(flow.name, err.flows, err.queues) : undefined); }
     finally { setBusy(false); }
   }
 
@@ -142,6 +144,7 @@ function FlowsAdmin() {
         extensions={extensions.data ?? []}
         flows={(flows.data ?? []).filter((f) => f.id !== editing?.id).map((f) => ({ id: f.id, name: f.name }))}
         schedules={(schedules.data ?? []).map((s) => ({ id: s.id, name: s.name }))}
+        queues={(queues.data ?? []).map((q) => ({ id: q.id, name: q.settings.name }))}
         busy={busy}
         onClose={() => { setAdding(false); setEditing(null); }}
         onCreate={onCreate}
@@ -184,8 +187,8 @@ function FlowsAdmin() {
   );
 }
 
-function FlowDialog({ open, flow, extensions, flows, schedules, busy, onClose, onCreate, onPublish }: {
-  open: boolean; flow: Flow | null; extensions: { id: string; number: string }[]; flows: Named[]; schedules: Named[]; busy: boolean;
+function FlowDialog({ open, flow, extensions, flows, schedules, queues, busy, onClose, onCreate, onPublish }: {
+  open: boolean; flow: Flow | null; extensions: { id: string; number: string }[]; flows: Named[]; schedules: Named[]; queues: Named[]; busy: boolean;
   onClose: () => void; onCreate: (i: FlowInput) => Promise<void>; onPublish: (f: Flow, g: GraphInit) => Promise<void>;
 }) {
   const titleId = useId();
@@ -257,7 +260,7 @@ function FlowDialog({ open, flow, extensions, flows, schedules, busy, onClose, o
           {problem?.server ? <div id={alertId}><Alert tone="danger" title={problem.message} /></div> : null}
           {!flow ? <TextField label="DID number" value={number} onChange={(e) => { setNumber(e.target.value); setNumberError(null); }} error={numberError} inputRef={numberRef} required /> : <p>DID: <strong>{flow.number}</strong></p>}
           {!flow ? <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} required /> : null}
-          <FlowEditor draft={draft} onChange={change} problem={problem} alertId={alertId} onFieldEdit={() => setProblem(null)} extensions={extensions} flows={flows} schedules={schedules} />
+          <FlowEditor draft={draft} onChange={change} problem={problem} alertId={alertId} onFieldEdit={() => setProblem(null)} extensions={extensions} flows={flows} schedules={schedules} queues={queues} />
         </div>
         <div className="modal-actions">
           <button type="button" className="button" onClick={onClose} disabled={busy}>Cancel</button>

@@ -192,11 +192,32 @@ func (w *AgentSweeper) membershipActive(ctx context.Context, k ports.AgentKey) b
 	p, err := w.svc.d.Principals.GetPrincipal(ctx, k.TenantID, k.PrincipalID)
 	switch {
 	case err == nil:
-		return p.Status == identitydomain.PrincipalActive
+		return p.Status == identitydomain.PrincipalActive && w.inAnyQueue(ctx, k)
 	case errors.Is(err, identityports.ErrNotFound):
 		return false
 	default:
 		w.logger.Warn("pbx: agent sweep could not read a membership", "tenant_id", k.TenantID.String(), "error", err)
 		return true
 	}
+}
+
+// inAnyQueue reports whether the agent is still a member of a queue
+// (design D1: removal from the agent's last queue logs them out, pending
+// while on a call). Without the memberships port every profile counts as
+// one; a failed read keeps the agent.
+func (w *AgentSweeper) inAnyQueue(ctx context.Context, k ports.AgentKey) bool {
+	if w.svc.d.Memberships == nil {
+		return true
+	}
+	var queues []string
+	err := w.svc.pool.WithTenant(ctx, k.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		queues, err = w.svc.d.Memberships.MemberQueues(ctx, tx, k.TenantID, k.PrincipalID)
+		return err
+	})
+	if err != nil {
+		w.logger.Warn("pbx: agent sweep could not read queue memberships", "tenant_id", k.TenantID.String(), "error", err)
+		return true
+	}
+	return len(queues) > 0
 }

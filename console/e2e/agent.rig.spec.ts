@@ -58,6 +58,19 @@ test("agent: logs in at an owned extension and changes state on the real API", a
   expect(created.status()).toBe(200);
   const extensionId = ((await created.json()) as { extension: { extensionId: string } }).extension.extensionId;
   expect((await call("AssignExtension", { extensionId, principalId: access.principalId })).status()).toBe(200);
+  // Login needs a queue membership (pbx-queues 2.3: "not in any queue"
+  // otherwise), so the agent joins a real queue through the API.
+  const queue = await call("CreateQueue", {
+    settings: {
+      name: `Agent rig ${number}`, strategy: "QUEUE_STRATEGY_LONGEST_IDLE", ringSeconds: 15, retrySeconds: 5, autopauseAfterMissed: 2, wrapupSeconds: 15,
+      maxWaitSeconds: 600, maxWaiting: 50, joinWhen: "QUEUE_JOIN_WHEN_STAFFED", leaveWhen: "QUEUE_LEAVE_WHEN_UNSTAFFED", leaveGraceSeconds: 30,
+      overflowDestination: { kind: "hangup" }, announceMode: "QUEUE_ANNOUNCE_MODE_BOTH", announceFirstSeconds: 15, announceEverySeconds: 60,
+      slThresholdSeconds: 20, shortAbandonSeconds: 5, enabled: true,
+    },
+  });
+  expect(queue.status()).toBe(200);
+  const queueId = ((await queue.json()) as { queue: { queueId: string } }).queue.queueId;
+  expect((await call("AddQueueMember", { queueId, principalId: access.principalId, position: 1, enabled: true })).status()).toBe(200);
   seedContact(extensionId);
   teardown = async () => {
     forgetContact(extensionId);

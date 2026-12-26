@@ -305,15 +305,42 @@ describe("editing, rotating and deleting", () => {
     await user.click(confirm.getByRole("button", { name: "Delete extension" }));
     expect(await confirm.findByText("Extension 1001 is still used by a call flow. Change that flow first, then delete it.")).toBeInTheDocument();
   });
+
+  // pbx-queues review: a queue whose overflow, no-agents or full
+  // destination is the extension also refuses the delete; the detail's
+  // queue_names are named, alone or with the flows.
+  it("names the queues that send callers to the extension", async () => {
+    let flows: string[] = [];
+    let queues = ["Sales"];
+    server.use(http.post(DELETE, () => inUse(flows, queues)));
+    const { user } = await setup();
+    await user.click(screen.getByRole("menuitem", { name: "Delete extension…" }));
+    const confirm = within(screen.getByRole("dialog"));
+    await user.click(confirm.getByRole("button", { name: "Delete extension" }));
+    expect(await confirm.findByText("Extension 1001 is still used by the queue Sales. Change that queue first, then delete it.")).toBeInTheDocument();
+
+    queues = ["Billing", "Sales"];
+    await user.click(confirm.getByRole("button", { name: "Delete extension" }));
+    expect(await confirm.findByText("Extension 1001 is still used by the queues Billing, Sales. Change those queues first, then delete it.")).toBeInTheDocument();
+
+    flows = ["Main menu"];
+    queues = ["Sales"];
+    await user.click(confirm.getByRole("button", { name: "Delete extension" }));
+    expect(
+      await confirm.findByText("Extension 1001 is still used by the call flow Main menu and the queue Sales. Change those first, then delete it."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Extension 1001 deleted.")).not.toBeInTheDocument();
+  });
 });
 
 // inUse is the server's FAILED_PRECONDITION refusal of an extension
-// delete, with an ExtensionInUse detail naming flows (or none when null).
-function inUse(flowNames: string[] | null) {
+// delete, with an ExtensionInUse detail naming flows and queues (or no
+// detail when flowNames is null).
+function inUse(flowNames: string[] | null, queueNames: string[] = []) {
   const details =
     flowNames === null
       ? []
-      : [errorDetail(ExtensionInUseSchema, { flowNames })];
+      : [errorDetail(ExtensionInUseSchema, { flowNames, queueNames })];
   return HttpResponse.json({ code: "failed_precondition", message: "extension is used by an active IVR flow", details }, { status: 400 });
 }
 

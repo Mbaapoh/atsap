@@ -27,8 +27,8 @@ const (
 )
 
 // AgentDeps are the ports AgentService orchestrates. Waker defaults to
-// Agents when the store also implements ports.AcdWaker; Memberships is
-// nil until queue members exist (task 2.3), see ports.AgentMemberships.
+// Agents when the store also implements ports.AcdWaker; Memberships is the
+// queue store in production (task 2.3), see ports.AgentMemberships.
 type AgentDeps struct {
 	Agents        ports.AgentStore
 	Waker         ports.AcdWaker
@@ -356,13 +356,26 @@ func (s *AgentService) GetMyAgent(ctx context.Context, tenantID shareddomain.Ten
 		if err != nil {
 			return err
 		}
-		view, err = s.viewTx(ctx, tx, tenantID, rec)
+		if view, err = s.viewTx(ctx, tx, tenantID, rec); err != nil {
+			return err
+		}
+		view.Queues, err = s.agentQueues(ctx, tx, tenantID, principal)
 		return err
 	})
 	if err != nil {
 		return ports.AgentView{}, err
 	}
 	return s.named(ctx, tenantID, view), nil
+}
+
+// agentQueues lists the agent's member queues for GetMyAgent; empty when
+// the memberships port cannot name them.
+func (s *AgentService) agentQueues(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, principal shareddomain.PrincipalID) ([]ports.AgentQueueView, error) {
+	r, ok := s.d.Memberships.(ports.AgentQueueReader)
+	if !ok {
+		return nil, nil
+	}
+	return r.AgentQueues(ctx, tx, tenantID, principal)
 }
 
 // change applies a console event and, for a force that changed the row,

@@ -27,6 +27,9 @@ type GraphRefs interface {
 	// ExternalAllowed reports whether the tenant's outbound policy lets a
 	// flow dial number.
 	ExternalAllowed(ctx context.Context, number string) (bool, error)
+	// Queue reports whether the queue is enabled (pbx-queues design D3),
+	// holding a key-share lock on it until the write commits.
+	Queue(ctx context.Context, id uuid.UUID) (enabled bool, err error)
 }
 
 // MaxFlowLookups caps the active-flow lookups one validation makes while
@@ -127,8 +130,68 @@ func (v GraphValidator) checkDestination(ctx context.Context, refs GraphRefs, ho
 		if !ok {
 			return refusal{domain.ErrGraphExternalRefused}
 		}
+	case domain.FlowDestQueue:
+		return checkQueue(ctx, refs, d.Ref)
 	}
 	return nil
+}
+
+// checkQueue requires the entered queue to be the tenant's and enabled
+// (pbx-queues design D3). The registry has already parsed the ref.
+func checkQueue(ctx context.Context, refs GraphRefs, raw string) error {
+	ref, err := domain.ParseQueueRef(raw)
+	if err != nil {
+		return refusal{err}
+	}
+	enabled, err := refs.Queue(ctx, ref.QueueID)
+	if err != nil {
+		return notFoundAs(err, domain.ErrGraphQueueNotFound)
+	}
+	if !enabled {
+		return refusal{domain.ErrGraphQueueDisabled}
+	}
+	return nil
+}
+
+// CheckQueueDestination applies the cross-aggregate checks of a flow's
+// goto to one of a queue's destinations (pbx-queues design D3): the
+// extension, flow or queue must be the tenant's (a queue also enabled),
+// and an external number must pass the outbound policy. The destination
+// has already passed the domain's QueueConfig rules. A refusal is
+// returned as its domain.ErrGraph* cause; any other error is a lookup
+// failure.
+func CheckQueueDestination(ctx context.Context, refs GraphRefs, d domain.FlowDestination) error {
+	var err error
+	switch d.Kind {
+	case domain.FlowDestExtension:
+		id, perr := shareddomain.ParseExtensionID(d.Ref)
+		if perr != nil {
+			return domain.ErrGraphExtensionNotFound
+		}
+		err = notFoundAs(refs.Extension(ctx, id), domain.ErrGraphExtensionNotFound)
+	case domain.FlowDestFlow:
+		id, perr := shareddomain.ParseFlowID(d.Ref)
+		if perr != nil {
+			return domain.ErrGraphFlowNotFound
+		}
+		_, ferr := refs.ActiveFlow(ctx, id)
+		err = notFoundAs(ferr, domain.ErrGraphFlowNotFound)
+	case domain.FlowDestExternal:
+		ok, eerr := refs.ExternalAllowed(ctx, d.Ref)
+		switch {
+		case eerr != nil:
+			err = eerr
+		case !ok:
+			err = refusal{domain.ErrGraphExternalRefused}
+		}
+	case domain.FlowDestQueue:
+		err = checkQueue(ctx, refs, d.Ref)
+	}
+	var cause refusal
+	if errors.As(err, &cause) {
+		return cause.err
+	}
+	return err
 }
 
 // checkFlowHop requires the entered flow to exist, not to lead back to a

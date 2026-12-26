@@ -489,18 +489,26 @@ message DeleteExtensionResponse {}
 
 // ExtensionInUse is the error detail on DeleteExtension's
 // FAILED_PRECONDITION when active IVR flow revisions still route to the
-// extension (pbx-ivr-flow-graph design D7). flow_names are the caller's own
-// tenant's flows, sorted; the error message itself names none.
+// extension (pbx-ivr-flow-graph design D7), or queues send callers to it
+// (pbx-queues design D3). flow_names are the caller's own tenant's flows,
+// sorted; the error message itself names none.
 message ExtensionInUse {
   repeated string flow_names = 1;
+  // The caller's tenant's queues whose overflow, no-agents or full
+  // destination is this extension, sorted (pbx-queues design D3).
+  repeated string queue_names = 2;
 }
 
 // FlowInUse is the error detail on DeleteFlow's FAILED_PRECONDITION when
 // other flows' active revisions still enter the flow (pbx-ivr-flow-graph
-// design D7). flow_names are the caller's own tenant's flows, sorted; the
-// error message itself names none.
+// design D7), or queues send callers to it (pbx-queues design D3).
+// flow_names are the caller's own tenant's flows, sorted; the error message
+// itself names none.
 message FlowInUse {
   repeated string flow_names = 1;
+  // The caller's tenant's queues whose overflow, no-agents or full
+  // destination is this flow, sorted (pbx-queues design D3).
+  repeated string queue_names = 2;
 }
 
 // ScheduleInUse is the error detail on DeleteSchedule's FAILED_PRECONDITION
