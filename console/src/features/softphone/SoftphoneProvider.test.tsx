@@ -727,3 +727,52 @@ describe("the shell's in-call region", () => {
     expect(screen.queryByRole("region", { name: "Browser phone call" })).not.toBeInTheDocument();
   });
 });
+
+// --- softphone-call-presence 2.1: closing or reloading the page ends a
+// browser call best-effort, with no prompt (OQ-2: also on bfcache).
+
+describe("leaving the page during a call", () => {
+  async function start() {
+    rigHandlers();
+    const user = userEvent.setup();
+    const view = renderApp(routes, "/phone");
+    const phone = await connect1001(user);
+    const hangup = vi.spyOn(phone as unknown as { hangup(): Promise<void> }, "hangup").mockResolvedValue();
+    return { phone, hangup, ...view };
+  }
+
+  it("ends the call once on pagehide, however it is persisted, and never prompts", async () => {
+    const { phone, hangup } = await start();
+    act(() => phone.delegate.onCall("in-call", "1002"));
+    await screen.findByText("In call with 1002");
+    const before = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(before);
+    expect(before.defaultPrevented).toBe(false);
+    const hide = new PageTransitionEvent("pagehide", { persisted: true });
+    window.dispatchEvent(hide);
+    expect(hangup).toHaveBeenCalledTimes(1);
+    // A second event of the same leave does not hang up twice.
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+    expect(hangup).toHaveBeenCalledTimes(1);
+  });
+
+  it("registers no page listener while idle, and drops it when the call ends", async () => {
+    const { phone, hangup } = await start();
+    window.dispatchEvent(new PageTransitionEvent("pagehide"));
+    expect(hangup).not.toHaveBeenCalled();
+    act(() => phone.delegate.onCall("in-call", "1002"));
+    await screen.findByText("In call with 1002");
+    act(() => phone.delegate.onCall("ended"));
+    window.dispatchEvent(new PageTransitionEvent("pagehide"));
+    expect(hangup).not.toHaveBeenCalled();
+  });
+
+  it("removes its listeners on unmount", async () => {
+    const { phone, hangup, unmount } = await start();
+    act(() => phone.delegate.onCall("in-call", "1002"));
+    await screen.findByText("In call with 1002");
+    unmount();
+    window.dispatchEvent(new PageTransitionEvent("pagehide"));
+    expect(hangup).not.toHaveBeenCalled();
+  });
+});

@@ -105,3 +105,12 @@ test.describe("phone width", () => {
     }
   });
 });
+
+test("closing the page during a call sends the far end a BYE", async ({ page }) => {
+  await mockPhoneApi(page);
+  const sip = await mockSip(page);
+  await callFromPhonePage(page);
+  expect(sip.requests).not.toContain("BYE");
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => sip.requests).toContain("BYE");
+});

@@ -182,6 +182,27 @@ export function SoftphoneProvider({
     if (active.current) void disconnect().catch(() => undefined);
   }, [scope, disconnect]);
 
+  // Leaving the page (close, reload, navigating away, bfcache) ends a call
+  // in progress best-effort, so the far end gets a BYE instead of silence
+  // (OQ-2). The hang-up is only started, never awaited, and nothing is
+  // asked. The listeners exist only while a call does.
+  const calling = callInProgress(call);
+  useEffect(() => {
+    if (!calling) return undefined;
+    let ended = false;
+    const leave = () => {
+      if (ended) return;
+      ended = true;
+      void current.current?.hangup().catch(() => undefined);
+    };
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("beforeunload", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("beforeunload", leave);
+    };
+  }, [calling]);
+
   const callNumber = useCallback(
     async (destination: string) => {
       setError(null);
