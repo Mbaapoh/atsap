@@ -435,3 +435,28 @@ tests also need `E2E_DISRUPTIVE=1`.
 | `go test -tags integration -count=1 -p 1 ./...` on `atsapbx_test_claude` | rc=0, 45 `ok` |
 | race (HANDOFF §6 container) `go test ./... -race -cover -count=1` | rc=0, 35 `ok`, no FAIL or DATA RACE |
 | Go e2e | **not run**: the rig app is the slice-2 build (schema 33). A deploy of HEAD (0034/0035 on the live DB, which freezes them) and the owner's consent for 1001/1002 come first |
+
+## Slice-4 gate (task 4.4): PARTIAL, E written, not run, pending deploy + owner consent for 1001/1002
+
+The E tests are in `api/internal/pbx/e2e/queues_test.go` (harness of the
+slice-3 gate: carrier container `callerScript`, agents on
+`E2E_AGENT_A_PORT`/`E2E_AGENT_B_PORT`, default 5070/5071, so owner consent
+applies). None was run: the rig app is not deployed at HEAD.
+
+| Test | Scenario |
+|---|---|
+| `TestQueues_MaxWaitThirtySecondsReachesOverflowExtension` | the maximum wait sends the caller to the overflow destination (30 s, overflow extension rings, `EXITWITHTIMEOUT`) |
+| `TestQueues_AllAgentsLogOutCallerReachesNoAgentsAfterGrace` | every agent logging out moves waiting callers after the grace (held at 15 s, moved after 30 s, `EXITEMPTY`) |
+| `TestQueues_MaxWaitingOneSecondCallGets486AtCarrier` | a full queue with no full destination gives busy (ringing first caller holds the place; second call gets 486) |
+| `TestQueues_PositionAnnouncementPlaysOnCallerChannel` | the first announcement comes after the configured delay (ARI `PlaybackStarted` of `sound:queue-thereare` on the caller's channel, observed on a second events connection) |
+
+| Command | Result |
+|---|---|
+| `go vet -tags e2e ./internal/pbx/e2e/` | clean |
+| `golangci-lint run --build-tags integration,e2e ./internal/pbx/e2e/...` | `0 issues.` |
+| Go e2e, full I, race | not run in this pass (full-tier run happens with E) |
+
+Risks to check on first run: the 486 test assumes the engine refuses before
+answering when a direct-queue flow joins (if the call was answered first,
+the carrier sees 200 then BYE, per design D6); the ARI events WebSocket
+assumes a second connection to `voip-app` also receives the app's events.

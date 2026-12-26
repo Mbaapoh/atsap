@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -967,4 +968,178 @@ func (p *queueRig) agentRPCStatus(t *testing.T, a *queueAgent, procedure string,
 	}
 	_ = resp.Body.Close()
 	return resp.StatusCode
+}
+
+// extensionDestination is a queue destination that rings extension id.
+func extensionDestination(id string) map[string]any {
+	return map[string]any{"kind": "extension", "ref": id}
+}
+
+// Scenario (queues): "The maximum wait sends the caller to the overflow
+// destination". max_wait_seconds is 30 and nobody is ready; the caller is
+// still held at 20 s and, once 30 s have passed, is sent to the overflow
+// extension (B's phone rings and answers); the entry is closed
+// overflowed with max_wait and EXITWITHTIMEOUT.
+func TestQueues_MaxWaitThirtySecondsReachesOverflowExtension(t *testing.T) {
+	p := newQueueRig(t, "QUEUE_STRATEGY_LONGEST_IDLE", nil)
+	p.login(t, p.a, false)
+	p.updateQueue(t, map[string]any{"maxWaitSeconds": 30, "overflowDestination": extensionDestination(p.b.ext.ExtensionID)})
+	p.enterQueueFlow(t, 0)
+
+	caller := p.startCaller(nil, 50*time.Second)
+	e := p.awaitEntry(t, nil, 15*time.Second, "the caller waits", func(e queueEntryRow) bool { return e.status == "waiting" })
+	time.Sleep(max(0, 20*time.Second-time.Since(caller.started)))
+	cur, _ := p.latestEntry(t)
+	assert.Equal(t, "waiting", cur.status, "the caller is still held before the maximum wait")
+	assert.Zero(t, invites(p.b), "the overflow extension is not rung early")
+
+	e = p.awaitEntry(t, nil, 25*time.Second, "the maximum wait closes the entry", func(x queueEntryRow) bool { return x.id == e.id && x.status == "overflowed" })
+	assert.GreaterOrEqual(t, time.Since(caller.started).Seconds(), 28.0, "not before the 30 s maximum wait")
+	assert.Equal(t, "max_wait", e.endReason)
+	assert.Contains(t, eventNames(p.entryEvents(t, e.id)), "EXITWITHTIMEOUT")
+	require.Eventually(t, func() bool { return invites(p.b) == 1 }, 10*time.Second, 200*time.Millisecond, "the caller reaches the overflow extension")
+	assert.Zero(t, invites(p.a), "the logged-in agent was never offered the call")
+	_, _ = caller.wait(t)
+}
+
+// Scenario (queues): "Every agent logging out moves waiting callers after
+// the grace period". leave_when is unstaffed with a 30 s grace. A is
+// logged in, not ready; the caller waits; A logs out. The caller is still
+// held 15 s later and, 30 s after the logout, reaches the no-agents
+// destination (A's extension, now free to ring).
+func TestQueues_AllAgentsLogOutCallerReachesNoAgentsAfterGrace(t *testing.T) {
+	p := newQueueRig(t, "QUEUE_STRATEGY_LONGEST_IDLE", nil)
+	p.login(t, p.a, false)
+	p.updateQueue(t, map[string]any{"leaveWhen": "QUEUE_LEAVE_WHEN_UNSTAFFED", "leaveGraceSeconds": 30,
+		"noAgentsDestination": extensionDestination(p.a.ext.ExtensionID)})
+	p.enterQueueFlow(t, 0)
+
+	caller := p.startCaller(nil, 60*time.Second)
+	e := p.awaitEntry(t, nil, 15*time.Second, "the caller waits", func(e queueEntryRow) bool { return e.status == "waiting" })
+	p.agentRPC(t, p.a, "LogoutAgent", map[string]any{})
+	loggedOut := time.Now()
+	require.Equal(t, "LoggedOut", p.agentRow(t, p.a).state)
+
+	time.Sleep(15 * time.Second)
+	cur, _ := p.latestEntry(t)
+	assert.Equal(t, "waiting", cur.status, "the grace period holds the caller")
+	assert.Zero(t, invites(p.a), "the no-agents destination is not rung during the grace")
+
+	e = p.awaitEntry(t, nil, 30*time.Second, "the empty queue closes the entry after the grace",
+		func(x queueEntryRow) bool { return x.id == e.id && x.status == "overflowed" })
+	assert.GreaterOrEqual(t, time.Since(loggedOut).Seconds(), 28.0, "not before the 30 s grace")
+	assert.Equal(t, "leave_empty", e.endReason)
+	assert.Contains(t, eventNames(p.entryEvents(t, e.id)), "EXITEMPTY")
+	require.Eventually(t, func() bool { return invites(p.a) == 1 }, 10*time.Second, 200*time.Millisecond, "the caller reaches the no-agents destination")
+	_, _ = caller.wait(t)
+}
+
+// Scenario (queues): "A full queue with no full destination gives busy".
+// max_waiting is 1 and A rings (no answer): the ringing caller still holds
+// the place (waiting plus offered), so a second carrier call to the DID
+// gets 486 at the carrier, the first caller keeps ringing the agent, and
+// no second entry is made.
+func TestQueues_MaxWaitingOneSecondCallGets486AtCarrier(t *testing.T) {
+	p := newQueueRig(t, "QUEUE_STRATEGY_LONGEST_IDLE", map[string]any{"maxWaiting": 1, "ringSeconds": 60})
+	p.login(t, p.a, true)
+	p.a.phone.ringOnly.Store(true)
+	p.enterQueueFlow(t, 0)
+
+	first := p.startCaller(nil, 30*time.Second)
+	e := p.awaitEntry(t, nil, 20*time.Second, "A is offered the first call", func(e queueEntryRow) bool { return e.status == "offered" })
+
+	status := p.carrier.dial(t, p.number)
+	assert.Equal(t, "SIP/2.0 486 Busy Here", status, "the second caller is refused busy at the carrier")
+	cur, _ := p.latestEntry(t)
+	assert.Equal(t, e.id, cur.id, "the refused call made no entry")
+	assert.Equal(t, "offered", cur.status, "the first caller keeps its place")
+	assert.Equal(t, 1, invites(p.a), "A is rung once, for the first call")
+
+	p.hangupCaller(t)
+	_, _ = first.wait(t)
+}
+
+// Scenario (queues): "The first announcement comes after the configured
+// delay" (the E row). The queue announces the position 10 s after joining;
+// a second ARI events connection to the Stasis application (the app's own
+// is not touched) sees PlaybackStarted of sound:queue-thereare on the
+// caller's channel, which is in the entry's holding bridge.
+func TestQueues_PositionAnnouncementPlaysOnCallerChannel(t *testing.T) {
+	p := newQueueRig(t, "QUEUE_STRATEGY_LONGEST_IDLE", map[string]any{
+		"announceMode": "QUEUE_ANNOUNCE_MODE_POSITION", "announceFirstSeconds": 10,
+	})
+	p.login(t, p.a, false)
+	p.enterQueueFlow(t, 0)
+
+	app := os.Getenv("ARI_APP_NAME")
+	if app == "" {
+		app = "voip-app"
+	}
+	user, pass := ariCreds()
+	conn, resp, err := websocket.DefaultDialer.Dial("ws://localhost:8088/ari/events?app="+app+"&api_key="+user+":"+pass, nil)
+	require.NoError(t, err, "observe the engine's ARI events")
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	type playback struct{ media, target string }
+	started := make(chan playback, 16)
+	go func() {
+		for {
+			var ev struct {
+				Type     string `json:"type"`
+				Playback struct {
+					MediaURI  string `json:"media_uri"`
+					TargetURI string `json:"target_uri"`
+				} `json:"playback"`
+			}
+			if conn.ReadJSON(&ev) != nil {
+				return
+			}
+			if ev.Type == "PlaybackStarted" {
+				select {
+				case started <- playback{ev.Playback.MediaURI, ev.Playback.TargetURI}:
+				default:
+				}
+			}
+		}
+	}()
+
+	caller := p.startCaller(nil, 40*time.Second)
+	e := p.awaitEntry(t, nil, 15*time.Second, "the caller waits", func(e queueEntryRow) bool { return e.status == "waiting" })
+	var got *playback
+	deadline := time.After(35 * time.Second)
+	for got == nil {
+		select {
+		case pb := <-started:
+			if strings.Contains(pb.media, "queue-thereare") {
+				got = &pb
+			}
+		case <-deadline:
+			t.Fatal("no position announcement (sound:queue-thereare) was played on the engine")
+		}
+	}
+	channelID := strings.TrimPrefix(got.target, "channel:")
+	assert.NotEqual(t, got.target, channelID, "the playback targets a channel, not the bridge (SPIKE-Q2)")
+	chans, ok := holdingBridgeChannels(t, e.id)
+	require.True(t, ok, "the caller is still in the holding bridge")
+	assert.Contains(t, chans, channelID, "the announcement plays on the waiting caller's channel")
+	p.hangupCaller(t)
+	_, _ = caller.wait(t)
+}
+
+// updateQueue replaces the queue's settings with the slice-3 defaults plus
+// overrides (UpdateQueue takes the whole settings message and the etag).
+func (p *queueRig) updateQueue(t *testing.T, overrides map[string]any) {
+	t.Helper()
+	var got struct {
+		Queue struct {
+			Etag string `json:"etag"`
+		} `json:"queue"`
+	}
+	p.call(t, "PbxService/GetQueue", p.token, map[string]any{"tenantId": p.tenant.String(), "queueId": p.queueID}, &got, http.StatusOK)
+	p.call(t, "PbxService/UpdateQueue", p.token, map[string]any{
+		"tenantId": p.tenant.String(), "queueId": p.queueID, "etag": got.Queue.Etag,
+		"settings": queueSettings("E2E queue "+uniqueNumber(), "QUEUE_STRATEGY_LONGEST_IDLE", overrides),
+	}, nil, http.StatusOK)
 }
