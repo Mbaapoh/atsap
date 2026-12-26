@@ -11,6 +11,7 @@ import { QueueInUse, describeFailure, useQueueChanges, useQueues, type QueueRow 
 import { AgentAdmin } from "./AgentAdmin";
 import { MembersDialog } from "./MembersDialog";
 import { QueueDialog, strategyLabels } from "./QueueDialog";
+import { QueueStatusPanel } from "./QueueStatusPanel";
 
 const description = "Queues hold callers on music and offer them to their members. Members, order and penalty decide who is offered a call first.";
 
@@ -116,6 +117,8 @@ function QueuesScreen() {
           empty={<p>No queues yet.</p>}
         />
       ) : null}
+
+      <QueueStatusPanel />
 
       {open?.kind === "add" ? (
         <QueueDialog

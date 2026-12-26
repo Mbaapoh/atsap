@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { QueueInUseSchema } from "../src/api/gen/atsapbx/v1/pbx_pb";
 import { errorDetail } from "../src/api/testing";
-import { expect, test } from "./support/test";
+import { expect, expectAccessible, test } from "./support/test";
 import { mockSession } from "./support/session";
 
 // pbx-queues task 2.6, the browser tier on mocked transport (coverage.md,
@@ -78,6 +78,7 @@ async function mockQueues(page: Page, roles = ["TENANT_ADMIN"]): Promise<Held> {
   await page.route(PBX + "ListFlows", (r) => r.fulfill(json({ flows: [] })));
   await page.route(PBX + "ListReasonCodes", (r) => r.fulfill(json({ reasonCodes: [] })));
   await page.route(PBX + "GetAgentSettings", (r) => r.fulfill(json({ settings: { loginState: "AGENT_LOGIN_STATE_READY", offlineGraceSeconds: 60 } })));
+  await page.route(PBX + "GetQueueLive", (r) => r.fulfill(json({ snapshots: [supportLive()] })));
   await page.route(PBX + "GetQueue", (r) => {
     const { queueId } = r.request().postDataJSON() as { queueId: string };
     return r.fulfill(json({ queue: held.queues.find((q) => q.queueId === queueId), members: held.members[queueId] ?? [] }));
@@ -99,6 +100,27 @@ async function mockQueues(page: Page, roles = ["TENANT_ADMIN"]): Promise<Held> {
   });
   return held;
 }
+
+// The Support queue's status snapshot (GetQueueLive, the 5.0c contract's
+// wire form), built at LIVE_AT: two callers holding, Ana ringing, Ben on
+// lunch.
+const LIVE_AT = "2026-12-26T10:00:00Z";
+const supportLive = (generatedAt = LIVE_AT) => ({
+  queueId: SUPPORT,
+  name: "Support",
+  generatedAt,
+  waiting: 2,
+  longestWaitMs: "95000",
+  agentsByState: { reserved: 1, notReady: 1 },
+  entries: [
+    { entryId: "00000000-0000-4000-8000-000000000e01", position: 1, waitedMs: "95000", callerNumber: "+237670000001", status: "QUEUE_ENTRY_STATUS_OFFERED", priority: 5 },
+    { entryId: "00000000-0000-4000-8000-000000000e02", position: 2, waitedMs: "40000", status: "QUEUE_ENTRY_STATUS_WAITING" },
+  ],
+  agents: [
+    { principalId: ANA, displayName: "Ana Ndip", state: "AGENT_STATE_RESERVED", stateSince: "2026-12-26T09:59:55Z", enabled: true },
+    { principalId: BEN, displayName: "Ben Tabi", state: "AGENT_STATE_NOT_READY", reasonCode: "LUNCH", reasonLabel: "Lunch", stateSince: "2026-12-26T09:30:00Z", enabled: true },
+  ],
+});
 
 function row(page: Page, name: string): Locator {
   return page.getByRole("table", { name: "Queues of this tenant" }).getByRole("row", { name: new RegExp(name) });
@@ -259,4 +281,63 @@ test("queues: an administrator manages reason codes and agent settings here", as
   await page.goto("/queues");
   await expect(page.getByRole("region", { name: "Reason codes" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Agent settings" }).getByLabel("Offline grace (seconds)")).toHaveValue("60");
+});
+
+// pbx-queues task 5.2 (coverage.md, "Queue status is readable by permitted
+// roles"): the status panel on mocked transport, on a pinned clock.
+test("queues: the status panel shows waiting callers and agent states and re-reads every 5 s", async ({ page }) => {
+  await mockQueues(page, ["SUPERVISOR"]);
+  let reads = 0;
+  await page.route(PBX + "GetQueueLive", (r) => {
+    reads++;
+    return r.fulfill(json({ snapshots: [supportLive()] }));
+  });
+  await page.clock.install({ time: new Date(Date.parse(LIVE_AT) + 7_000) });
+  await page.goto("/queues");
+  const panel = page.getByRole("region", { name: "Queue status" });
+  await expect(panel.getByText(/^Updated \d+ s ago$/)).toBeVisible();
+  await expect(panel.getByRole("table", { name: "Status by queue" }).getByRole("row", { name: /Support/ })).toContainText("1 min 35 s");
+  const callers = panel.getByRole("table", { name: "Waiting callers in Support" });
+  await expect(callers.getByRole("row", { name: /\+237670000001/ })).toContainText("Ringing an agent");
+  await expect(callers.getByRole("row", { name: /Withheld/ })).toContainText("40 s");
+  await expect(panel.getByRole("table", { name: "Agents in Support" }).getByRole("row", { name: /Ben Tabi/ })).toContainText("Not ready: Lunch");
+  const live = panel.getByRole("status");
+  await expect(live).toHaveAttribute("aria-live", "polite");
+  await expect(live).toContainText("Support: 2 waiting, longest 1 min 35 s. Agents: 0 ready, 1 ringing");
+  await expectAccessible(page, "the Queues screen with the status panel");
+
+  // Paused 40 s after the snapshot was built, timers run only when the test
+  // runs them: the age moves and the panel re-reads after 5 s.
+  await page.clock.pauseAt(new Date(Date.parse(LIVE_AT) + 40_000));
+  await expect(panel.getByText("Updated 40 s ago")).toBeVisible();
+  const before = reads;
+  await page.clock.runFor(5_000);
+  await expect.poll(() => reads).toBeGreaterThan(before);
+  await expect(panel.getByText("Updated 45 s ago")).toBeVisible();
+  // The end-of-test scan needs timers running.
+  await page.clock.resume();
+});
+
+test("queues: a failed status read is reported in plain words, never the server's text", async ({ page }) => {
+  await mockQueues(page, ["SUPERVISOR"]);
+  await page.route(PBX + "GetQueueLive", (r) => r.fulfill(json({ code: "internal", message: "pq: leaked" }, 500)));
+  await page.goto("/queues");
+  const panel = page.getByRole("region", { name: "Queue status" });
+  await expect(panel.getByRole("alert")).toContainText("Queue status could not be loaded");
+  await expect(page.getByText(/pq:/)).toHaveCount(0);
+});
+
+test("queues: an agent is not offered the status panel and it is never read", async ({ page }) => {
+  await mockSession(page, ["AGENT"]);
+  await page.route(PBX + "GetMyAgent", (r) => r.fulfill(json({ agent: { principalId: "p", displayName: "Ana Ndip", state: "AGENT_STATE_LOGGED_OUT", version: "1" } })));
+  let reads = 0;
+  await page.route(PBX + "GetQueueLive", (r) => {
+    reads++;
+    return r.fulfill(json({ snapshots: [] }));
+  });
+  await page.goto("/queues");
+  await expect(page.getByText(/needs administrator or supervisor rights/)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Queue status" })).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(reads).toBe(0);
 });

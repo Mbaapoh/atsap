@@ -169,3 +169,57 @@ async function flowIdOf(call: (s: string, n: string, d: object) => Promise<{ jso
   const list = (await (await call("PbxService", "ListFlows", {})).json()) as { flows: { flowId: string; name: string }[] };
   return list.flows.find((f) => f.name === name)!.flowId;
 }
+
+// pbx-queues task 5.2 (coverage.md, "Queue status is readable by permitted
+// roles"): the status panel against the real GetQueueLive. A fresh tenant
+// has a queue and nobody calling, so the panel must agree with the API's
+// own snapshot (no one waiting, the queue listed, "updated N s ago"). The
+// waiting-caller half needs a call held in the queue, which the slice-5 gate
+// (task 5.3) places; with no caller waiting it skips with that reason.
+test("queues: status panel shows a waiting caller on the rig", async ({ page, request }) => {
+  user = seedUser(["Acme"]);
+  const tenantId = user.tenants[0]!.id;
+  const admin = await apiToken(request, user.email);
+  const auth = { Authorization: `Bearer ${admin.token}` };
+  const call = (service: string, name: string, data: object) =>
+    request.post(`/atsapbx.v1.${service}/${name}`, { data: { tenantId, ...data }, headers: auth });
+
+  const probe = await call("PbxService", "GetQueueLive", {});
+  const unimplemented = probe.status() === 501 || ((await probe.json().catch(() => ({}))) as { code?: string }).code === "unimplemented";
+  test.skip(unimplemented, "GetQueueLive is not implemented yet (task 5.1)");
+  expect(probe.status()).toBe(200);
+
+  const stamp = String(Date.now()).slice(-4);
+  const name = `Status queue ${stamp}`;
+  const created = await call("PbxService", "CreateQueue", {
+    settings: {
+      name, strategy: "QUEUE_STRATEGY_LONGEST_IDLE", ringSeconds: 15, retrySeconds: 5, autopauseAfterMissed: 2, wrapupSeconds: 15,
+      maxWaitSeconds: 600, maxWaiting: 50, joinWhen: "QUEUE_JOIN_WHEN_STAFFED", leaveWhen: "QUEUE_LEAVE_WHEN_UNSTAFFED", leaveGraceSeconds: 30,
+      overflowDestination: { kind: "hangup" }, announceMode: "QUEUE_ANNOUNCE_MODE_BOTH", announceFirstSeconds: 15, announceEverySeconds: 60,
+      slThresholdSeconds: 20, shortAbandonSeconds: 5, enabled: true,
+    },
+  });
+  expect(created.status()).toBe(200);
+
+  await signIn(page, user.email);
+  await page.goto("/queues");
+  const panel = page.getByRole("region", { name: "Queue status" });
+  await expect(panel.getByText(/^Updated \d+ (s|min) ago$/)).toBeVisible();
+  const row = panel.getByRole("table", { name: "Status by queue" }).getByRole("row", { name: new RegExp(name) });
+  await expect(row).toBeVisible();
+
+  type Snapshot = { name: string; waiting?: number; entries?: { position: number; callerNumber?: string }[] };
+  const read = (await (await call("PbxService", "GetQueueLive", {})).json()) as { snapshots: Snapshot[] };
+  const snap = read.snapshots.find((s) => s.name === name)!;
+  expect(snap).toBeDefined();
+  // The panel shows what the API returned: no engine identifier anywhere.
+  await expect(row.getByRole("cell").nth(1)).toHaveText(String(snap.waiting ?? 0));
+  await expect(panel).not.toContainText(/PJSIP\/|e_[0-9a-f]{32}|t_[0-9a-f]{32}/);
+
+  const waiting = read.snapshots.find((s) => (s.waiting ?? 0) > 0);
+  test.skip(!waiting, "no caller is waiting in a queue of this tenant (the slice-5 gate, task 5.3, places one)");
+  await panel.getByLabel("Show details for").selectOption({ label: waiting!.name });
+  const callers = panel.getByRole("table", { name: `Waiting callers in ${waiting!.name}` });
+  await expect(callers.getByRole("row")).toHaveCount((waiting!.entries ?? []).length + 1);
+  await expect(panel.getByRole("status")).toContainText(`${waiting!.name}: ${String(waiting!.waiting)} waiting`);
+});

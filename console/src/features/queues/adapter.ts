@@ -1,10 +1,13 @@
 import { create } from "@bufbuild/protobuf";
+import { timestampDate, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApiClients } from "../../api/ApiProvider";
 import { callApi, errorDetail, findErrorDetails, toApiError, type ApiError, type ApiErrorKind } from "../../api/errors";
 import {
+  AgentState,
   FlowDestinationSchema,
   QueueAnnounceMode,
+  QueueEntryStatus,
   QueueInUseSchema,
   QueueJoinWhen,
   QueueLeaveWhen,
@@ -14,11 +17,12 @@ import {
   type Queue as WireQueue,
   type QueueMember as WireMember,
   type QueueSettings as WireSettings,
+  type QueueSnapshot as WireSnapshot,
 } from "../../api/gen/atsapbx/v1/pbx_pb";
 import { PrincipalStatus } from "../../api/gen/atsapbx/v1/identity_pb";
 import { useSession } from "../auth/adapter";
 
-export { QueueAnnounceMode, QueueJoinWhen, QueueLeaveWhen, QueueStrategy };
+export { AgentState, QueueAnnounceMode, QueueJoinWhen, QueueLeaveWhen, QueueStrategy };
 
 // The queue feature adapter (pbx-queues task 2.6, the frozen 2.0c contract):
 // queues and their members as view models, and every refusal as console
@@ -368,6 +372,101 @@ export function usePeople(enabled: boolean) {
           .map((p) => ({ principalId: p.principalId, name: p.displayName || p.email }));
       }),
     enabled: enabled && tenantId !== "",
+  });
+}
+
+// ---- Queue status (task 5.2, the frozen 5.0c GetQueueLive contract) ----
+
+// QUEUE_LIVE_POLL_MS is how often the status panel re-reads the snapshots
+// while the page is visible (design D8: a snapshot, not a stream).
+export const QUEUE_LIVE_POLL_MS = 5_000;
+
+export interface AgentCounts {
+  ready: number;
+  reserved: number;
+  busy: number;
+  wrapUp: number;
+  notReady: number;
+  loggedOut: number;
+}
+
+export interface LiveCaller {
+  id: string;
+  position: number;
+  waitedMs: number;
+  // number is the caller ID as received; "" when withheld.
+  number: string;
+  priority: number;
+  // ringing: an agent is being offered the call (OFFERED).
+  ringing: boolean;
+}
+
+export interface LiveAgent {
+  principalId: string;
+  name: string;
+  state: AgentState;
+  reason: string;
+  since: Date | null;
+  pending: AgentState;
+  enabled: boolean;
+}
+
+export interface QueueLive {
+  queueId: string;
+  name: string;
+  // generatedAt is when the server built the snapshot (null if absent).
+  generatedAt: Date | null;
+  waiting: number;
+  longestWaitMs: number;
+  counts: AgentCounts;
+  callers: LiveCaller[];
+  agents: LiveAgent[];
+}
+
+const dateOf = (t: Timestamp | undefined): Date | null => (t ? timestampDate(t) : null);
+
+function toLive(s: WireSnapshot): QueueLive {
+  const c = s.agentsByState;
+  return {
+    queueId: s.queueId,
+    name: s.name,
+    generatedAt: dateOf(s.generatedAt),
+    waiting: s.waiting,
+    longestWaitMs: Number(s.longestWaitMs),
+    counts: { ready: c?.ready ?? 0, reserved: c?.reserved ?? 0, busy: c?.busy ?? 0, wrapUp: c?.wrapUp ?? 0, notReady: c?.notReady ?? 0, loggedOut: c?.loggedOut ?? 0 },
+    callers: s.entries.map((e) => ({
+      id: e.entryId,
+      position: e.position,
+      waitedMs: Number(e.waitedMs),
+      number: e.callerNumber,
+      priority: e.priority,
+      ringing: e.status === QueueEntryStatus.OFFERED,
+    })),
+    agents: s.agents.map((a) => ({
+      principalId: a.principalId,
+      name: a.displayName,
+      state: a.state,
+      reason: a.reasonLabel || a.reasonCode,
+      since: dateOf(a.stateSince),
+      pending: a.pendingState,
+      enabled: a.enabled,
+    })),
+  };
+}
+
+// useQueueLive reads every queue's status snapshot and re-reads it every
+// QUEUE_LIVE_POLL_MS while the tab is visible; polling stops when the tab
+// is hidden (refetchIntervalInBackground false) and when the last screen
+// using it unmounts. Only call it for a member with pbx.queue.read.
+export function useQueueLive() {
+  const { pbx } = useApiClients();
+  const tenantId = useTenantId();
+  return useQuery<QueueLive[], ApiError>({
+    queryKey: ["queue-live", tenantId],
+    queryFn: () => callApi(async () => (await pbx.getQueueLive({ tenantId, queueIds: [] })).snapshots.map(toLive)),
+    enabled: tenantId !== "",
+    refetchInterval: QUEUE_LIVE_POLL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 

@@ -1,9 +1,9 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PbxService, QueueAnnounceMode, QueueInUseSchema, QueueJoinWhen, QueueLeaveWhen, QueueStrategy } from "../../api/gen/atsapbx/v1/pbx_pb";
 import { ConnectRefusal, pbxHandler } from "../../api/mocks/agent";
-import { principalIds, queueFixtures, queueIds } from "../../api/mocks/queue";
+import { principalIds, queueFixtures, queueIds, queueLiveFixtures, queueLiveGeneratedAt } from "../../api/mocks/queue";
 import { errorDetail } from "../../api/testing";
 import { routes } from "../../app/routes";
 import { server } from "../../test/msw";
@@ -632,5 +632,204 @@ describe("deleting a queue", () => {
     const dialog = await openDialog(user, "Support", "Delete");
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+});
+
+// pbx-queues task 5.2 (coverage.md, "Queue status is readable by permitted
+// roles"): the status panel on the Queues screen against the frozen 5.0c
+// GetQueueLive contract, answered by api/mocks/queue.ts.
+//
+// UI contract the tests drive:
+// - a region "Queue status" with "Updated N s ago" (from the snapshot's
+//   generated_at), a table "Status by queue" (Queue, Waiting, Longest wait
+//   and the agents per state), a "Show details for" picker, and for the
+//   chosen queue a polite live line with its counts, the table "Waiting
+//   callers in <name>" (Position, Caller, Waited, Priority, Status) and
+//   the table "Agents in <name>" (Agent, State, For, In this queue);
+// - it is re-read every 5 s while the page is visible, not while the tab
+//   is hidden or after the screen is left;
+// - a member without pbx.queue.read (AGENT) gets no panel and no request.
+describe("queue status panel", () => {
+  const GET_QUEUE_LIVE = "http://localhost:3000/atsapbx.v1.PbxService/GetQueueLive";
+  const supervisor = () => signedIn({ memberships: [{ ...tenantA, roles: ["SUPERVISOR"] }] });
+
+  // countLive answers GetQueueLive with the default fixtures and counts the
+  // requests.
+  function countLive() {
+    const seen = { reads: 0 };
+    server.use(pbxHandler(m.getQueueLive, () => {
+      seen.reads++;
+      return { snapshots: [queueLiveFixtures.billing, queueLiveFixtures.sales, queueLiveFixtures.support] };
+    }));
+    return seen;
+  }
+
+  // atClock fakes the intervals and the clock (not timeouts, which MSW and
+  // the transport use), pinned `seconds` after the fixtures were built.
+  function atClock(seconds: number) {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(new Date(queueLiveGeneratedAt.getTime() + seconds * 1000));
+  }
+
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  function setVisibility(state: DocumentVisibilityState) {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+    window.dispatchEvent(new Event("visibilitychange"));
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+  });
+
+  async function panel() {
+    return within(await screen.findByRole("region", { name: "Queue status" }));
+  }
+
+  it("shows waiting, positions, agent states and 'updated N s ago'", async () => {
+    atClock(7);
+    renderApp(routes, "/queues", supervisor());
+    const p = await panel();
+    expect(await p.findByText("Updated 7 s ago")).toBeInTheDocument();
+
+    const byQueue = within(p.getByRole("table", { name: "Status by queue" }));
+    const support = within(byQueue.getByRole("row", { name: /Support/ }));
+    expect(support.getByRole("cell", { name: "2" })).toBeInTheDocument();
+    expect(support.getByText("1 min 35 s")).toBeInTheDocument();
+
+    // Support is shown first: it is the queue with callers waiting.
+    expect(p.getByLabelText("Show details for")).toHaveDisplayValue("Support");
+    const callers = within(p.getByRole("table", { name: "Waiting callers in Support" }));
+    const first = within(callers.getByRole("row", { name: /\+237670000001/ }));
+    expect(first.getByText("1")).toBeInTheDocument();
+    expect(first.getByText("1 min 35 s")).toBeInTheDocument();
+    expect(first.getByText("5")).toBeInTheDocument();
+    expect(first.getByText("Ringing an agent")).toBeInTheDocument();
+    const second = within(callers.getByRole("row", { name: /Withheld/ }));
+    expect(second.getByText("2")).toBeInTheDocument();
+    expect(second.getByText("40 s")).toBeInTheDocument();
+    expect(second.getByText("Waiting")).toBeInTheDocument();
+
+    const agents = within(p.getByRole("table", { name: "Agents in Support" }));
+    expect(within(agents.getByRole("row", { name: /Ana Ndip/ })).getByText("Ringing")).toBeInTheDocument();
+    const ben = within(agents.getByRole("row", { name: /Ben Tabi/ }));
+    expect(ben.getByText("Not ready: Lunch")).toBeInTheDocument();
+    expect(ben.getByText("30 min 7 s")).toBeInTheDocument();
+
+    // The counts are a polite live region; the ticking age is not in it.
+    const live = p.getByRole("status");
+    expect(live).toHaveAttribute("aria-live", "polite");
+    expect(live).toHaveTextContent("Support: 2 waiting, longest 1 min 35 s. Agents: 0 ready, 1 ringing, 0 on a call, 0 in wrap-up, 1 not ready, 0 logged out.");
+    expect(live).not.toHaveTextContent(/Updated/);
+
+    await advance(3000);
+    expect(p.getByText("Updated 10 s ago")).toBeInTheDocument();
+  });
+
+  it("shows another queue's details on request", async () => {
+    const user = userEvent.setup();
+    renderApp(routes, "/queues", supervisor());
+    const p = await panel();
+    await user.selectOptions(await p.findByLabelText("Show details for"), "Sales");
+    expect(p.getByText("No callers waiting.")).toBeInTheDocument();
+    expect(p.getByText("No members.")).toBeInTheDocument();
+    expect(p.getByRole("status")).toHaveTextContent("Sales: 0 waiting.");
+  });
+
+  it("re-reads every 5 s while the page is visible", async () => {
+    atClock(0);
+    const seen = countLive();
+    renderApp(routes, "/queues", supervisor());
+    await panel();
+    await waitFor(() => expect(seen.reads).toBe(1));
+    await advance(4900);
+    expect(seen.reads).toBe(1);
+    await advance(200);
+    await waitFor(() => expect(seen.reads).toBe(2));
+    await advance(5000);
+    await waitFor(() => expect(seen.reads).toBe(3));
+  });
+
+  it("stops while the tab is hidden and reads again when it is shown", async () => {
+    atClock(0);
+    const seen = countLive();
+    renderApp(routes, "/queues", supervisor());
+    await panel();
+    await waitFor(() => expect(seen.reads).toBe(1));
+    act(() => setVisibility("hidden"));
+    await advance(20_000);
+    expect(seen.reads).toBe(1);
+    // Shown again: read at once (the tab regained focus) and on the next tick.
+    act(() => setVisibility("visible"));
+    await advance(5000);
+    await waitFor(() => expect(seen.reads).toBeGreaterThanOrEqual(2));
+  });
+
+  it("stops when the screen is left", async () => {
+    atClock(0);
+    const seen = countLive();
+    const view = renderApp(routes, "/queues", supervisor());
+    await panel();
+    await waitFor(() => expect(seen.reads).toBe(1));
+    view.unmount();
+    await advance(20_000);
+    expect(seen.reads).toBe(1);
+  });
+
+  it("is shown to an administrator, who reads pbx.queue.read through the wildcard", async () => {
+    await openQueues();
+    expect(await (await panel()).findByRole("table", { name: "Status by queue" })).toBeInTheDocument();
+  });
+
+  it("is not offered to an agent: no panel, no error and no request", async () => {
+    const seen = countLive();
+    renderApp(routes, "/queues", signedIn({ memberships: [{ ...tenantA, roles: ["AGENT"] }] }));
+    expect(await screen.findByText(/needs administrator or supervisor rights/)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Queue status" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(seen.reads).toBe(0);
+  });
+
+  it("says it is loading until the first answer", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => { release = r; });
+    server.use(http.post(GET_QUEUE_LIVE, async () => { await gate; return HttpResponse.json({ snapshots: [{ queueId: queueIds.support, name: "Support" }] }); }));
+    renderApp(routes, "/queues", supervisor());
+    const p = await panel();
+    expect(await p.findByText("Loading queue status…")).toBeInTheDocument();
+    release();
+    expect(await p.findByRole("table", { name: "Status by queue" })).toBeInTheDocument();
+    expect(p.queryByText("Loading queue status…")).not.toBeInTheDocument();
+  });
+
+  it("says when there are no queues to show", async () => {
+    server.use(pbxHandler(m.getQueueLive, () => ({ snapshots: [] })));
+    renderApp(routes, "/queues", supervisor());
+    expect(await (await panel()).findByText("No queues to show yet.")).toBeInTheDocument();
+  });
+
+  it("reports an unreadable status in console words, never the server's text", async () => {
+    server.use(http.post(GET_QUEUE_LIVE, () => HttpResponse.json({ code: "internal", message: "pq: leaked" }, { status: 500 })));
+    renderApp(routes, "/queues", supervisor());
+    const p = await panel();
+    expect(await p.findByText("Queue status could not be loaded")).toBeInTheDocument();
+    expect(screen.queryByText(/pq:/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the last status and says so when a re-read fails", async () => {
+    atClock(2);
+    let fail = false;
+    server.use(pbxHandler(m.getQueueLive, () => ({ snapshots: [queueLiveFixtures.support] })));
+    server.use(http.post(GET_QUEUE_LIVE, () => (fail ? HttpResponse.json({ code: "unavailable", message: "pq: down" }, { status: 503 }) : undefined)));
+    renderApp(routes, "/queues", supervisor());
+    const p = await panel();
+    expect(await p.findByRole("table", { name: "Waiting callers in Support" })).toBeInTheDocument();
+    fail = true;
+    await advance(5000);
+    expect(await p.findByText("Queue status could not be refreshed")).toBeInTheDocument();
+    expect(p.getByRole("table", { name: "Waiting callers in Support" })).toBeInTheDocument();
+    expect(p.getByText("Updated 7 s ago")).toBeInTheDocument();
+    expect(screen.queryByText(/pq:/)).not.toBeInTheDocument();
   });
 });
