@@ -6,6 +6,7 @@ import { DataTable, type Column } from "../../components/DataTable";
 import { EmptyState } from "../../components/EmptyState";
 import { PageHeader } from "../../components/PageHeader";
 import { ToneIcon } from "../../components/icons";
+import { usePermissions } from "../auth/permissions";
 import { useLicenceStatus, type LicenceSummary } from "../licence/adapter";
 import { licencePresentation } from "../licence/LicenceStatusPill";
 import { RECENT_CALLS, useHasCompletedCall, useHasExtension, useHasRoute, useRecentCalls, useTrunks, useUserCount, type RecentCall, type TrunkHealthRow } from "./adapter";
@@ -77,6 +78,7 @@ export function OverviewPage() {
   const route = useHasRoute();
   const completed = useHasCompletedCall();
   const calls = useRecentCalls();
+  const { seesTenantCalls } = usePermissions();
 
   const items: ChecklistItem[] = [
     {
@@ -133,6 +135,7 @@ export function OverviewPage() {
 
       <section aria-labelledby="calls-title" className="overview-section">
         <h2 id="calls-title">Recent calls</h2>
+        {seesTenantCalls ? null : <p>Calls you took part in</p>}
         {calls.isPending ? <p role="status">Loading recent calls…</p> : null}
         {calls.isError ? <p>Recent calls could not be loaded. {calls.error.kind === "forbidden" ? "Your role cannot see them." : ""}</p> : null}
         {calls.data ? (
@@ -142,7 +145,13 @@ export function OverviewPage() {
             columns={callColumns}
             rows={calls.data}
             rowKey={(c) => c.id}
-            empty={<EmptyState title="No calls yet" action={<Link to="/calls">Call history</Link>}>Calls appear here once your phones start using the platform.</EmptyState>}
+            empty={
+              seesTenantCalls ? (
+                <EmptyState title="No calls yet" action={<Link to="/calls">Call history</Link>}>Calls appear here once your phones start using the platform.</EmptyState>
+              ) : (
+                <EmptyState title="You have not taken part in any calls yet" action={<Link to="/calls">Call history</Link>}>Calls you take part in appear here.</EmptyState>
+              )
+            }
           />
         ) : null}
       </section>

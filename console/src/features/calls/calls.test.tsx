@@ -4,7 +4,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { routes } from "../../app/routes";
 import { OVERVIEW_URLS, server } from "../../test/msw";
-import { renderApp, tenantA } from "../../test/session";
+import { renderApp, signedIn, tenantA } from "../../test/session";
 import { localMidnight } from "./filters";
 
 // console-admin-screens task 5.1: call history (HLD-18 A5).
@@ -30,6 +30,33 @@ function calls(list: object[], bodies?: unknown[]) {
     return HttpResponse.json({ calls: list });
   });
 }
+
+describe("call history for an agent (calls-role-scoping 3.1)", () => {
+  const agent = () => signedIn({ memberships: [{ ...tenantA, roles: ["AGENT"] }] });
+
+  it("shows exactly what the server returns, worded as the agent's own calls", async () => {
+    server.use(calls([answered]));
+    renderApp(routes, "/calls", agent());
+    const table = within(await screen.findByRole("table", { name: "Calls of this tenant" }));
+    expect(table.getAllByRole("row")).toHaveLength(2);
+    expect(screen.getByText("Calls you took part in, newest first, as the platform recorded them.")).toBeInTheDocument();
+    expect(screen.queryByText(/Calls of this tenant, newest first/)).not.toBeInTheDocument();
+  });
+
+  it("says the agent has taken part in no calls when the server returns none", async () => {
+    server.use(calls([]));
+    renderApp(routes, "/calls", agent());
+    expect(await screen.findByText("You have not taken part in any calls yet")).toBeInTheDocument();
+    expect(screen.queryByText("No calls yet")).not.toBeInTheDocument();
+  });
+
+  it("keeps the tenant wording for a supervisor", async () => {
+    server.use(calls([]));
+    renderApp(routes, "/calls", signedIn({ memberships: [{ ...tenantA, roles: ["SUPERVISOR"] }] }));
+    expect(await screen.findByText("No calls yet")).toBeInTheDocument();
+    expect(screen.getByText("Calls of this tenant, newest first, as the platform recorded them.")).toBeInTheDocument();
+  });
+});
 
 describe("call history", () => {
   it("shows time, direction, numbers, the state verbatim, duration and termination reason", async () => {

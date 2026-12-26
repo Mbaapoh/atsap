@@ -69,7 +69,7 @@ function RowHangup({ row }: { row: CallRow }) {
 export function CallsPage() {
   const [params, setParams] = useSearchParams();
   const applied = readFilters(params);
-  const { canAdminister } = usePermissions();
+  const { canAdminister, seesTenantCalls } = usePermissions();
   const { session, phase } = useCallSession();
   const live = session !== null && phase !== "ended";
   const calls = useCallHistory(applied, live);
@@ -114,7 +114,7 @@ export function CallsPage() {
     <section className="page" aria-labelledby="page-title">
       <PageHeader
         title="Call history"
-        description="Calls of this tenant, newest first, as the platform recorded them."
+        description={`${seesTenantCalls ? "Calls of this tenant" : "Calls you took part in"}, newest first, as the platform recorded them.`}
         action={<NewCallAction label="Place a call" />}
       />
       {live ? (
@@ -184,8 +184,10 @@ export function CallsPage() {
             empty={
               filtered ? (
                 <EmptyState title="No calls match these filters">Widen the dates or clear a filter.</EmptyState>
-              ) : (
+              ) : seesTenantCalls ? (
                 <EmptyState title="No calls yet">Calls appear here once your phones start using the platform.</EmptyState>
+              ) : (
+                <EmptyState title="You have not taken part in any calls yet">Calls you take part in appear here.</EmptyState>
               )
             }
           />

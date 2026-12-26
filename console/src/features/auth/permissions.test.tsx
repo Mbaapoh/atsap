@@ -28,6 +28,18 @@ describe("permissionsFor", () => {
     expect(p.grantableRoles.map((r) => r.role)).toEqual(grantable);
   });
 
+  it.each([
+    [["AGENT"], false],
+    [[], false],
+    [["SOMETHING_NEW"], false],
+    [["SUPERVISOR"], true],
+    [["TENANT_ADMIN"], true],
+    [["PLATFORM_ADMIN"], true],
+    [["AGENT", "SUPERVISOR"], true],
+  ])("%j: sees the tenant's calls %s (words only)", (roles, sees) => {
+    expect(permissionsFor(roles).seesTenantCalls).toBe(sees);
+  });
+
   it("offers the platform-administrator role only to a platform administrator", () => {
     expect(permissionsFor(["TENANT_ADMIN"]).grantableRoles.some((r) => r.scope === "system")).toBe(false);
     expect(permissionsFor(["PLATFORM_ADMIN"]).grantableRoles.find((r) => r.role === "PLATFORM_ADMIN")?.scope).toBe("system");

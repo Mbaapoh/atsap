@@ -25,7 +25,7 @@ component, B Playwright mocked, R real API (rig), A UAT. Test plan:
 
 ## 3. Slice: the console follows the server
 
-- [ ] 3.1 Copy: `permissionsFor` gains `seesTenantCalls` (words only); Call history and Overview recent calls read "Calls you took part in" and the agent empty state; the session bar shows a `NotFound` in words — C (agent vs supervisor session; the list shows exactly what the mock server returns), B (mocked agent session: own call only, wording, axe clean)
+- [x] 3.1 Copy: `permissionsFor` gains `seesTenantCalls` (words only); Call history and Overview recent calls read "Calls you took part in" and the agent empty state; the session bar shows a `NotFound` in words — C (agent vs supervisor session; the list shows exactly what the mock server returns), B (mocked agent session: own call only, wording, axe clean)
 - [ ] 3.2 R: on the rig, sign in as an agent who owns an extension with one call and see only that call in Call history; a supervisor sees the tenant — R (`calls.rig.spec.ts`)
 
 ## 4. Change end

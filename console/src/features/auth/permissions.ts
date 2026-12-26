@@ -38,6 +38,9 @@ export interface Permissions {
   // isPlatformAdmin: show installation-wide controls (licence) and offer
   // the platform-administrator role.
   isPlatformAdmin: boolean;
+  // seesTenantCalls mirrors identity's SeesTenantCalls (administrators
+  // and supervisors). Words only: the server decides which calls return.
+  seesTenantCalls: boolean;
   // grantableRoles are the roles this person may be offered to grant.
   grantableRoles: readonly RoleInfo[];
 }
@@ -49,6 +52,7 @@ export function permissionsFor(roles: readonly string[]): Permissions {
   const canAdminister = isPlatformAdmin || roles.includes(TENANT_ADMIN);
   return {
     roles: [...roles],
+    seesTenantCalls: canAdminister || roles.includes("SUPERVISOR"),
     canAdminister,
     isPlatformAdmin,
     grantableRoles: canAdminister ? ROLE_CATALOGUE.filter((r) => r.scope === "tenant" || isPlatformAdmin) : [],

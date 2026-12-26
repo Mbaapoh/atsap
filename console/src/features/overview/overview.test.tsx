@@ -3,7 +3,7 @@ import { http, HttpResponse, type JsonBodyType } from "msw";
 import { describe, expect, it } from "vitest";
 import { routes } from "../../app/routes";
 import { LICENCE_STATUS_URL, OVERVIEW_URLS, server, validLicence } from "../../test/msw";
-import { renderApp, tenantA } from "../../test/session";
+import { renderApp, signedIn, tenantA } from "../../test/session";
 import { checkedAt } from "../telephony/copy";
 import { COMPLETED_WINDOW, RECENT_CALLS } from "./adapter";
 
@@ -146,5 +146,19 @@ describe("summaries", () => {
     renderApp(routes, "/");
     await screen.findByText("No calls yet");
     expect(screen.queryByRole("region", { name: "Trunk health" })).not.toBeInTheDocument();
+  });
+});
+
+describe("recent calls wording by role (calls-role-scoping 3.1)", () => {
+  it("tells an agent these are the calls they took part in, and the empty state says so", async () => {
+    renderApp(routes, "/", signedIn({ memberships: [{ ...tenantA, roles: ["AGENT"] }] }));
+    expect(await screen.findByText("Calls you took part in")).toBeInTheDocument();
+    expect(await screen.findByText("You have not taken part in any calls yet")).toBeInTheDocument();
+  });
+
+  it("keeps the tenant wording for an administrator", async () => {
+    renderApp(routes, "/");
+    expect(await screen.findByText("No calls yet")).toBeInTheDocument();
+    expect(screen.queryByText("Calls you took part in")).not.toBeInTheDocument();
   });
 });

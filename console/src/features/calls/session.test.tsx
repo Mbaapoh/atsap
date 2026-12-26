@@ -4,7 +4,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { routes } from "../../app/routes";
 import { GET_CALL_URL, HANGUP_CALL_URL, OVERVIEW_URLS, server } from "../../test/msw";
-import { renderApp, tenantA, tenantB } from "../../test/session";
+import { renderApp, signedIn, tenantA, tenantB } from "../../test/session";
 
 // console-call-session: the shell call bar and its states, driven by a
 // stored session and a mocked GetCall.
@@ -129,6 +129,18 @@ describe("call session bar", () => {
     await screen.findByText("No calls yet");
     expect(screen.queryByRole("region", { name: "Current call" })).not.toBeInTheDocument();
     expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("an agent whose stored call is a NotFound sees no bar and no raw code", async () => {
+    startStored();
+    server.use(
+      http.post(OVERVIEW_URLS.calls, () => HttpResponse.json({ calls: [] })),
+      http.post(GET_CALL_URL, () => HttpResponse.json({ code: "not_found", message: "call not found" }, { status: 404 })),
+    );
+    renderApp(routes, "/calls", signedIn({ memberships: [{ ...tenantA, roles: ["AGENT"] }] }));
+    expect(await screen.findByText("You have not taken part in any calls yet")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Current call" })).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/not_found|NotFound|call not found/);
   });
 
   it("ignores a corrupt stored session", async () => {
