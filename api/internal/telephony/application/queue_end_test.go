@@ -479,6 +479,44 @@ func TestQueueMedia_LeaveRacingTheCallerHangingUp(t *testing.T) {
 	})
 }
 
+// The task 5.3 gate's race tier: Leave adds the destination participant
+// to the live call while the caller's hang-up reads its participants.
+// Leave is held inside the destination's origination, after the add; the
+// hang-up must wait for the call's lock until Leave is done. Without the
+// lock it runs at once (this test fails) and `go test -race` reports
+// AddParticipant against ParticipantLeft.
+func TestQueueMedia_LeaveAndHangupShareTheCallLock(t *testing.T) {
+	ctx := context.Background()
+	q := queuedCaller(t, ports.IVRQueueJoin{}, true)
+	caller := q.call.Participants[0].ID.String() // read before Leave runs
+	reached, release := make(chan struct{}), make(chan struct{})
+	q.mediaGW.onOriginate = func(req ports.OriginateRequest) {
+		if req.EndpointURI == "PJSIP/2001" {
+			close(reached)
+			<-release
+		}
+	}
+	leaveErr := make(chan error, 1)
+	go func() {
+		leaveErr <- q.svc.Leave(ctx, q.entry, ports.IVRResolution{Destination: &ports.IVRDestination{EndpointURI: "PJSIP/2001"}})
+	}()
+	<-reached
+
+	leftErr := make(chan error, 1)
+	go func() {
+		leftErr <- q.svc.ParticipantLeft(ctx, q.tenant.String(), q.call.ID.String(), caller)
+	}()
+	select {
+	case err := <-leftErr:
+		t.Fatalf("the hang-up ran while Leave was still changing the call (err %v)", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	require.NoError(t, <-leaveErr)
+	require.NoError(t, <-leftErr)
+	assert.Equal(t, domain.CallTerminated, q.callStore.get(q.call.ID).State)
+}
+
 // --- Refuse -----------------------------------------------------------------------
 
 // refusingFlow is a flow whose goto queue is refused busy (a full queue

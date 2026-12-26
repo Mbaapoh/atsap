@@ -242,6 +242,7 @@ func (q *outcomeQueues) drain(key string) {
 // Hold puts the caller of call into the entry's holding bridge
 // (QueueMedia). A call of another tenant reads as gone (INV-10).
 func (s *Service) Hold(ctx context.Context, entry ports.QueueEntryID, callID shareddomain.CallID, hold ports.QueueHold) error {
+	defer s.lockCall(callID)()
 	return s.hold(ctx, entry, callID, &hold.TenantID, hold.JoinPrompt, hold.MOHClass)
 }
 
@@ -533,6 +534,7 @@ func (s *Service) Announce(ctx context.Context, entry ports.QueueEntryID, prompt
 // OfferID; a device whose leg already exists (ErrOfferExists) counts as
 // rung. Every device failing is an engine failure pbx-core retries.
 func (s *Service) Offer(ctx context.Context, o ports.QueueOffer) error {
+	defer s.lockCall(o.CallID)()
 	s.queueMu.Lock()
 	defer s.queueMu.Unlock()
 
@@ -793,6 +795,12 @@ func (s *Service) askAnswered(ctx context.Context, offer ports.OfferID, agent sh
 // for the agent already connected is a no-op.
 func (s *Service) Connect(ctx context.Context, offerID ports.OfferID, agent shareddomain.PrincipalID) error {
 	s.mu.Lock()
+	known, ok := s.offers[offerID.String()]
+	s.mu.Unlock()
+	if ok {
+		defer s.lockCall(known.callID)()
+	}
+	s.mu.Lock()
 	offer, ok := s.offers[offerID.String()]
 	_, ended := s.endedOffers[offerID.String()]
 	var leg *offerLeg
@@ -982,6 +990,12 @@ func (s *Service) Leave(ctx context.Context, entry ports.QueueEntryID, next port
 	if ivrResolutionEmpty(next) {
 		return fmt.Errorf("leave %s: %w", entry, errEmptyIVRResolution)
 	}
+	// The call lock is held across the resolution too: what follows adds
+	// a destination participant, which ParticipantLeft must not read
+	// meanwhile (the race found by the task 5.3 gate).
+	if callID, ok := s.entryCall(entry); ok {
+		defer s.lockCall(callID)()
+	}
 	s.queueMu.Lock()
 	q, _, err := s.leaveQueue(ctx, entry)
 	if err == nil && next.Refused == "" {
@@ -1005,6 +1019,9 @@ func (s *Service) Refuse(ctx context.Context, entry ports.QueueEntryID, reason s
 	if reason == "" {
 		reason = queueFullReason
 	}
+	if callID, ok := s.entryCall(entry); ok {
+		defer s.lockCall(callID)()
+	}
 	s.queueMu.Lock()
 	q, call, err := s.leaveQueue(ctx, entry)
 	s.queueMu.Unlock()
@@ -1012,6 +1029,18 @@ func (s *Service) Refuse(ctx context.Context, entry ports.QueueEntryID, reason s
 		return fmt.Errorf("refuse: %w", err)
 	}
 	return s.busyThenHangup(ctx, call, q.callerRef, reason)
+}
+
+// entryCall is the call of a queued entry, if it is still queued. The
+// entry is checked again under the call lock.
+func (s *Service) entryCall(entry ports.QueueEntryID) (shareddomain.CallID, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	q, ok := s.queued[entry.String()]
+	if !ok {
+		return shareddomain.CallID{}, false
+	}
+	return q.callID, true
 }
 
 // leaveQueue takes the waiting caller of entry out of the queue: the
@@ -1362,28 +1391,30 @@ func (s *Service) mainBridge(callID shareddomain.CallID) (ports.BridgeID, bool) 
 // List returns the tenant's in-flight calls with their queue entry and the
 // participants that have not left (LiveCalls; INV-10: one tenant only).
 // It reads memory only: one instance owns each call today (design Risks).
+//
+// It takes no call lock, only mu, briefly: each call is read from its
+// snapshot, published when its lock was last released (Live-call
+// concurrency), so the dispatcher's tick and recovery never wait behind
+// a call's lock holder. The queue entry and offers are joined from the
+// queue maps as they are now.
 func (s *Service) List(_ context.Context, tenant shareddomain.TenantID) ([]ports.LiveCall, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []ports.LiveCall
-	for id, call := range s.calls {
-		if call.TenantID != tenant || call.State == domain.CallTerminated {
+	for id, snap := range s.snapshots {
+		if snap.tenant != tenant {
 			continue
 		}
-		live := ports.LiveCall{CallID: call.ID}
+		live := ports.LiveCall{CallID: snap.callID}
 		if entry, ok := s.queueByCall[id]; ok {
 			e := s.queued[entry].entry
 			live.QueueEntry = &e
 		}
-		for _, p := range call.Participants {
-			if p.State == domain.ParticipantDisconnected {
-				continue
-			}
-			lp := ports.LiveParticipant{
-				ParticipantID: p.ID, Role: p.Role, State: p.State,
-				ExtensionID: p.ExtensionID, PrincipalID: p.PrincipalID, AnsweredAt: p.AnsweredAt,
-			}
-			if leg, ok := s.offerLegs[p.ID.String()]; ok {
+		for _, lp := range snap.participants {
+			// The reader gets its own copies: the snapshot stays immutable.
+			lp.ExtensionID, lp.PrincipalID = clonePtr(lp.ExtensionID), clonePtr(lp.PrincipalID)
+			lp.AnsweredAt = clonePtr(lp.AnsweredAt)
+			if leg, ok := s.offerLegs[lp.ParticipantID.String()]; ok {
 				offer := leg.offer.id
 				lp.QueueOffer = &offer
 			}

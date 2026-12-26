@@ -58,6 +58,12 @@ type fakeMediaGateway struct {
 	// and before it returns, outside the fake's lock: it models the
 	// engine's PlaybackFinished overtaking the play response.
 	onPlayback func(playbackID string)
+	// onOriginate, when set, runs first in Originate, outside the fake's
+	// lock: a test can hold a leg's origination open.
+	onOriginate func(req ports.OriginateRequest)
+	// onCreateBridge, when set, runs first in CreateBridge, outside the
+	// fake's lock: a test can hold a bridge's creation open.
+	onCreateBridge func()
 
 	// Queue media (pbx-queues task 3.3): ops is every engine step in
 	// order, as "verb arg..." strings, so a test can assert a sequence.
@@ -84,6 +90,9 @@ type addedChannel struct {
 }
 
 func (f *fakeMediaGateway) Originate(_ context.Context, req ports.OriginateRequest) (ports.ChannelRef, error) {
+	if f.onOriginate != nil {
+		f.onOriginate(req)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failOriginate != nil {
@@ -96,6 +105,9 @@ func (f *fakeMediaGateway) Originate(_ context.Context, req ports.OriginateReque
 }
 
 func (f *fakeMediaGateway) CreateBridge(_ context.Context, _ string) (ports.BridgeID, error) {
+	if f.onCreateBridge != nil {
+		f.onCreateBridge()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failCreateBridge != nil {

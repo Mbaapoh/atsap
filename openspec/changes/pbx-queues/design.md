@@ -1070,3 +1070,66 @@ never made, and its stray-leg check reads the (empty) in-memory live calls.
   `QueueEntryID`/`OfferID`, identity `UserID`/`SessionID`/
   `IdentityProviderID`) now implements `slog.LogValuer`, so every existing
   and future log site prints the canonical string.
+
+## Corrected during apply (task 5.3 gate): one lock per live call
+
+The slice-5 race tier (`go test -race ./internal/telephony/application/`)
+failed in `TestQueueMedia_LeaveRacingTheCallerHangingUp`: `QueueMedia.Leave`
+released `queueMu` and then, following the resolution, added the
+destination participant to the live call (`connectArrived`) while the
+event loop's `ParticipantLeft` read the call's participants. The design
+assumed the event loop serialised every change to a live call; it does
+not serialise the off-loop paths (pbx-core's dispatcher, the IVR and
+placement timers, RPCs), and `queueMu` covers only the queue operations.
+
+- **A live call's `*domain.Call` is read and written only under that
+  call's lock** (`Service.lockCall`, a ref-counted mutex per call id,
+  dropped when nobody holds or waits for it). It is taken at the entry
+  points: `CallArrived`, `ParticipantAnswered`, `ParticipantLeft`,
+  `IVRDigit`, `IVRPlaybackFinished` (event loop), `callerTimedOut`,
+  `ivrTimeout` (timers), `InitiateCall`, `HangupCall` (RPCs), and the QueueMedia operations that touch the call (`Hold`,
+  `Offer`, `Connect`, `Leave`, `Refuse`). `Leave` holds it across the
+  resolution it follows. Internal helpers assume it is held; it is not
+  reentrant. `Cancel`, `Announce` and the queue media steps touch no call
+  aggregate and take none.
+- **Lock order: call lock, then `queueMu`, then `mu`.** One call lock at a
+  time; `mu` is held only briefly, never across an engine or store call
+  and never while waiting. `askAnswered` waits for
+  pbx-core's `Answered` under the call lock, which is safe because
+  `Answered` never calls telephony; the other outcomes are still delivered
+  off the caller's path, in order per entry (the 3.3/4.2 guarantees are
+  unchanged).
+- **`InitiateCall` holds the lock from before it stores the call until
+  the call is Presenting.** (An earlier draft said it needed none because
+  nothing reached its call before the first leg existed; review showed
+  `List` and `HangupCall` reach it as soon as it is stored, while
+  `InitiateCall` moves it through Screening to Presenting.) It releases
+  the lock before creating the bridge and originating the legs, which it
+  captured under the lock: holding it across origination would delay a
+  leg's StasisStart past the engine's SDP window.
+- **`List` takes no call lock.** A holder may keep one for seconds
+  (`askAnswered` up to the answered deadline; `Offer`, `Leave`, `Hold`
+  across ARI calls), and `List` is read by the dispatcher every tick and
+  by recovery. Each call's immutable snapshot (`liveSnapshot`: its live
+  participants) is published under `mu` when the call is stored and on
+  every release of its lock, before the next holder gets in, so `List`
+  sees the call as last committed; the queue entry and offers are joined
+  from the queue maps at read time.
+- **`ensureBridge` creates the bridge outside `mu`.** Under `mu` it looks
+  up, reserves a per-call creation slot (`bridgeSlot`) or publishes; a
+  concurrent caller for the same call waits on that slot, not on `mu`.
+  Termination marks the call closed (`bridgeClosed`), so a bridge whose
+  creation finishes after the call ended (a hang-up while `InitiateCall`
+  creates it) is destroyed by its creator, and `InitiateCall` returns the
+  call without originating, as for a screened-out call.
+- Regression test `TestQueueMedia_LeaveAndHangupShareTheCallLock` holds
+  `Leave` inside the destination's origination and asserts the hang-up
+  waits; without the lock it fails (and `-race` reports the race).
+  `live_calls_lock_test.go` covers the review fixes: `List` racing
+  `InitiateCall` under `-race`, a hang-up waiting for screening, `List`
+  returning within 100 ms while a call's lock is held, and bridge creation
+  holding no service lock, shared by concurrent callers, and destroyed
+  when the call is hung up meanwhile.
+- **Known gap.** A hang-up landing after `InitiateCall` released the lock
+  but before it originates may still let the legs be originated for an
+  ended call (as before this change); closing it is call-control work.

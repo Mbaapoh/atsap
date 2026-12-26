@@ -101,6 +101,7 @@ func (s *Service) IVRDigit(ctx context.Context, channelID, digit string) error {
 	if session == nil {
 		return nil // not an IVR channel, or a digit after the flow moved on
 	}
+	defer s.lockCall(session.callID)()
 	session.hops = 0
 	return s.stepIVR(ctx, session, ports.IVREvent{Kind: ports.IVREventDigit, Digit: digit, Collected: session.collected})
 }
@@ -116,6 +117,7 @@ func (s *Service) IVRPlaybackFinished(ctx context.Context, channelID, playbackID
 	if session == nil {
 		return nil
 	}
+	defer s.lockCall(session.callID)()
 	return s.runIVR(ctx, session, step)
 }
 
@@ -155,6 +157,7 @@ func (s *Service) ivrTimeout(ctx context.Context, channelID string, gen uint64) 
 	if session == nil {
 		return
 	}
+	defer s.lockCall(session.callID)()
 	var ev ports.IVREvent
 	switch session.timerEvent {
 	case ports.IVREventPlaybackFinished:
