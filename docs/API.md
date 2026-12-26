@@ -91,6 +91,8 @@ as gRPC, gRPC-Web, or plain HTTP+JSON at
 | `CreateInboundNumber` | `atsapbx.v1.PbxService` | `pbx-inbound-and-emergency` (LLD-03) | Console DID assignment: a carrier call to the number rings the extension |
 | `ListInboundNumbers` | `atsapbx.v1.PbxService` | `pbx-inbound-and-emergency` (LLD-03) | Console DID list |
 | `DeleteInboundNumber` | `atsapbx.v1.PbxService` | `pbx-inbound-and-emergency` (LLD-03) | Console DID release |
+| `LoginAgent`, `LogoutAgent`, `SetAgentState`, `FinishWrapUp`, `GetMyAgent` | `atsapbx.v1.PbxService` | `pbx-queues` (LLD-03 §3.1.1; design D1, D9, D10). **Contract; implemented in 1.5**: until then each answers `UNIMPLEMENTED` | Console Agent page (`/agent`): one state across all queues (`AgentState`: `LOGGED_OUT`, `READY`, `RESERVED`, `BUSY`, `WRAP_UP`, `NOT_READY` with a reason). Login at an owned extension with a registered device; `NOT_READY` needs an enabled tenant reason; logout or `NOT_READY` during a call is returned as `pending_state` and never ends the call (INV-03). A tenant administrator (`pbx.agent.manage`) may force another agent logged out or `NOT_READY`, never `READY` (audited). Refusals carry the LLD-03 console texts: `FAILED_PRECONDITION` "You are not in any queue" / "Extension 1001 has no phone connected" / "You are logged out" / "You are on a call" / "You are not in wrap-up"; `ALREADY_EXISTS` "Extension 1001 is in use by Ana Ndip"; `INVALID_ARGUMENT` "Choose a reason from the list" (and a state other than `READY`/`NOT_READY`); `PERMISSION_DENIED`; `NOT_FOUND` for another tenant's or a missing agent; `ABORTED` "The agent's state changed; refresh" on an `expected_version` mismatch. `Agent` names the extension by number, never an engine identifier |
+| `ListReasonCodes`, `UpsertReasonCode`, `DisableReasonCode`, `UpdateAgentSettings`, `GetAgentSettings` | `atsapbx.v1.PbxService` | `pbx-queues` (LLD-03 §3.1.1 catalogue and item 8). **Contract; implemented in 1.5**: until then each answers `UNIMPLEMENTED` | Reason codes under Queues settings and the Agent page's reason list. Any member lists codes (`include_system` adds the fixed lower-case system reasons); writing needs `pbx.queue.write` and is audited. A code is disabled, never deleted. Refusals: `INVALID_ARGUMENT` "Use capital letters, digits and _"; `ALREADY_EXISTS` "Digits 2 are used by LUNCH"; `RESOURCE_EXHAUSTED` "A tenant can have 30 reason codes"; `FAILED_PRECONDITION` "System reasons can't be changed". `GetAgentSettings` reads the policy (`pbx.queue.read` or `pbx.queue.write`). Settings: `login_state` (`READY` or `NOT_READY`; `UNSPECIFIED` refused) and `offline_grace_seconds` (15-600) |
 
 ### Authentication
 
@@ -202,7 +204,7 @@ of it lands on a new **`PbxService`**, not on `TelephonyService`:
 |---|---|---|
 | `AssignExtension`, `UnassignExtension` (and "assigned to" on `ListExtensions`) | B | Console Extensions and Users screens: `pbx-extension-assignment` (D-65) |
 | `IvrFlow*` (including publish, version, rollback) | B | Visual IVR builder |
-| `AgentLogin`, `AgentLogout`, `SetAgentState`, queue CRUD | B | Agent UI and supervisor wallboard: `pbx-queues` |
+| Queue CRUD and members (the agent RPCs are in §1, contract first) | B | Agent UI and supervisor wallboard: `pbx-queues` |
 
 **This resolves the `InitiateCall`/`HangupCall` question §2 left open**:
 they stay ports on `telephony-core`, and `PbxService.PlaceCall` becomes

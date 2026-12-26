@@ -506,3 +506,11 @@ at the slice gate. The slice gate still re-runs everything. DDD and every
 recorded decision are unchanged: contexts, ports, RLS, the API-first
 console (HLD-19, D-68) and the reviews stay as they are; only the order
 in which work starts changes.
+
+**Contract notes (1.2c review).** `GetAgentSettings` joins the slice-1
+contract (the admin form must read what `UpdateAgentSettings` replaces
+whole). `GetMyAgentResponse` keeps field 2 free for the agent's member
+queues with waiting counts (LLD-03 §3.1.1), added additively in slice 2.
+The slice-5 `GetQueueLive` agent row carries the agent's `principal_id`,
+so an administrator can force a named agent out (`LogoutAgent`) without a
+separate `ListAgents`.

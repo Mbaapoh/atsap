@@ -185,6 +185,115 @@ service PbxService {
   // DeleteInboundNumber releases an inbound number. The extension keeps
   // working; only the public number stops ringing it.
   rpc DeleteInboundNumber(DeleteInboundNumberRequest) returns (DeleteInboundNumberResponse);
+
+  // ---- Agents (pbx-queues design D1, D9, D10; LLD-03 §3.1.1) ----------
+  //
+  // An agent is a queue member's profile with ONE state across all queues
+  // (AgentState). Only a READY agent is offered queue calls. A logout or
+  // NOT_READY asked for while RESERVED, BUSY or in WRAP_UP is stored as the
+  // agent's pending_state and applied when that work ends: no agent RPC
+  // ever ends a call (INV-03).
+  //
+  // Every agent RPC answers UNAVAILABLE "Agent state can't be changed
+  // right now; calls are not affected" when the state store is down.
+  // Another tenant's agent answers exactly as one that does not exist.
+  // Messages are the fixed console texts quoted below.
+
+  // LoginAgent logs the caller in as an agent at an extension they own
+  // that has a registered device, READY (or NOT_READY with the system
+  // reason "login" when the tenant's login_state is NOT_READY). Needs
+  // pbx.agent.self.
+  //
+  // Errors: FAILED_PRECONDITION "You are not in any queue";
+  // FAILED_PRECONDITION "Extension 1001 has no phone connected";
+  // FAILED_PRECONDITION "Choose which of your extensions to use" (no
+  // extension_id and the caller owns several); ALREADY_EXISTS "Extension
+  // 1001 is in use by Ana Ndip"; PERMISSION_DENIED "You don't own extension
+  // 1001", or the membership is not active; INVALID_ARGUMENT for a
+  // malformed extension_id; NOT_FOUND "You are not an agent" when the
+  // caller has no agent profile.
+  rpc LoginAgent(LoginAgentRequest) returns (LoginAgentResponse);
+
+  // LogoutAgent logs an agent out: the caller (principal_id empty) with
+  // pbx.agent.self, or another agent of the tenant with pbx.agent.manage
+  // (a forced logout, audited with actor, target, from and to). While the
+  // agent is RESERVED, BUSY or in WRAP_UP the response carries
+  // pending_state LOGGED_OUT and the call continues.
+  //
+  // Errors: FAILED_PRECONDITION "You are logged out"; PERMISSION_DENIED
+  // "You don't supervise this agent" (another agent without
+  // pbx.agent.manage); NOT_FOUND "No such agent" (unknown, foreign, or not
+  // an agent); INVALID_ARGUMENT for a malformed principal_id.
+  rpc LogoutAgent(LogoutAgentRequest) returns (LogoutAgentResponse);
+
+  // SetAgentState sets an agent READY or NOT_READY with a reason. The
+  // caller sets their own state (principal_id empty) with pbx.agent.self;
+  // with pbx.agent.manage a caller may force another agent NOT_READY,
+  // never READY (audited). NOT_READY while RESERVED, BUSY or in WRAP_UP is
+  // stored as the pending state ("Not ready after this call").
+  //
+  // Errors: INVALID_ARGUMENT for a state other than READY or NOT_READY
+  // (UNSPECIFIED included), or a malformed principal_id; INVALID_ARGUMENT
+  // "Choose a reason from the list" (a NOT_READY reason that is missing,
+  // unknown, disabled or a system reason); FAILED_PRECONDITION "You are
+  // logged out"; FAILED_PRECONDITION "You are on a call" (READY while
+  // RESERVED or BUSY; READY during WRAP_UP is also refused, FinishWrapUp
+  // ends it); PERMISSION_DENIED "A supervisor can't make an agent ready";
+  // PERMISSION_DENIED "You don't supervise this agent"; NOT_FOUND "No such
+  // agent"; ABORTED "The agent's state changed; refresh" when
+  // expected_version is set and the agent has moved on.
+  rpc SetAgentState(SetAgentStateRequest) returns (SetAgentStateResponse);
+
+  // FinishWrapUp ends the caller's wrap-up early: READY, or the pending
+  // state if one is stored. Needs pbx.agent.self.
+  //
+  // Errors: FAILED_PRECONDITION "You are not in wrap-up"; NOT_FOUND "You
+  // are not an agent".
+  rpc FinishWrapUp(FinishWrapUpRequest) returns (FinishWrapUpResponse);
+
+  // GetMyAgent reads the caller's own agent. The console offers the Agent
+  // page only when this succeeds. Needs pbx.agent.self.
+  //
+  // Errors: NOT_FOUND "You are not an agent".
+  rpc GetMyAgent(GetMyAgentRequest) returns (GetMyAgentResponse);
+
+  // ListReasonCodes lists the tenant's reason codes ordered by code,
+  // disabled ones included (marked), and with include_system the fixed
+  // system reasons (marked system, never selectable). Any member of the
+  // tenant may read them. No refusal beyond authentication and tenancy.
+  rpc ListReasonCodes(ListReasonCodesRequest) returns (ListReasonCodesResponse);
+
+  // UpsertReasonCode creates a tenant reason code, or replaces the one with
+  // the same code; the saved code is enabled. Making it the default moves
+  // the default from the previous one. Needs pbx.queue.write; audited.
+  //
+  // Errors: INVALID_ARGUMENT "Use capital letters, digits and _" (code not
+  // ^[A-Z][A-Z0-9_]{1,23}$), or a label empty or over 60 characters,
+  // phone_digits not 1-2 digits, alert_after_minutes outside 0 (none) or
+  // 1-480; ALREADY_EXISTS "Digits 2 are used by LUNCH"; RESOURCE_EXHAUSTED
+  // "A tenant can have 30 reason codes"; FAILED_PRECONDITION "System
+  // reasons can't be changed"; ABORTED when a concurrent change moved the
+  // default (retry).
+  rpc UpsertReasonCode(UpsertReasonCodeRequest) returns (UpsertReasonCodeResponse);
+
+  // DisableReasonCode disables a tenant reason code: no longer selectable,
+  // kept for reports (a code is never deleted). Agents already NOT_READY
+  // with it keep it. Needs pbx.queue.write; audited.
+  //
+  // Errors: NOT_FOUND for a code the tenant does not have;
+  // FAILED_PRECONDITION "System reasons can't be changed".
+  rpc DisableReasonCode(DisableReasonCodeRequest) returns (DisableReasonCodeResponse);
+
+  // UpdateAgentSettings sets the tenant's agent policy (complete value:
+  // both fields) and returns it as saved. Needs pbx.queue.write; audited.
+  //
+  // Errors: INVALID_ARGUMENT naming the field: login_state UNSPECIFIED, or
+  // offline_grace_seconds outside 15-600.
+  rpc UpdateAgentSettings(UpdateAgentSettingsRequest) returns (UpdateAgentSettingsResponse);
+
+  // GetAgentSettings reads the tenant's agent policy (the defaults when
+  // never saved). Needs pbx.queue.read or pbx.queue.write.
+  rpc GetAgentSettings(GetAgentSettingsRequest) returns (GetAgentSettingsResponse);
 }
 
 // DeviceType is how a device attaches to an extension.
@@ -894,3 +1003,197 @@ message DeleteInboundNumberRequest {
 }
 
 message DeleteInboundNumberResponse {}
+
+// AgentState is an agent's one availability across every queue (LLD-03
+// §3.1.1). Only READY is offered queue calls.
+enum AgentState {
+  // In a response's pending_state: nothing is pending. Refused in a
+  // request.
+  AGENT_STATE_UNSPECIFIED = 0;
+  // Not working.
+  AGENT_STATE_LOGGED_OUT = 1;
+  // Waiting for work; offered queue calls.
+  AGENT_STATE_READY = 2;
+  // Held by exactly one offer that is ringing or about to.
+  AGENT_STATE_RESERVED = 3;
+  // Connected to the offered call.
+  AGENT_STATE_BUSY = 4;
+  // After-call work until wrapup_until, or until FinishWrapUp.
+  AGENT_STATE_WRAP_UP = 5;
+  // Logged in and unavailable, with a reason code.
+  AGENT_STATE_NOT_READY = 6;
+}
+
+// Agent is what a caller sees of one agent. It names the login extension
+// by its number and carries no engine identifier.
+message Agent {
+  string principal_id = 1;
+  string display_name = 2;
+  AgentState state = 3;
+  // Set only when state is NOT_READY: a tenant code (upper case) or a
+  // system reason (lower case, e.g. "missed" after an autopause, "offline"
+  // after the device stayed unregistered).
+  string reason_code = 4;
+  string reason_label = 5;
+  // LOGGED_OUT or NOT_READY when a request waits for the current work to
+  // end; UNSPECIFIED when nothing is pending.
+  AgentState pending_state = 6;
+  // The reason the pending NOT_READY will carry; empty otherwise.
+  string pending_reason_code = 7;
+  // The login extension's number; empty when LOGGED_OUT.
+  string extension_number = 8;
+  google.protobuf.Timestamp state_since = 9;
+  // When an inbound wrap-up ends by itself; unset outside WRAP_UP.
+  google.protobuf.Timestamp wrapup_until = 10;
+  int32 calls_since_login = 11;
+  // Optimistic version: send it back as SetAgentState.expected_version.
+  int64 version = 12;
+}
+
+message LoginAgentRequest {
+  string tenant_id = 1;
+  // One of the caller's own extensions. Empty: the only extension the
+  // caller owns.
+  string extension_id = 2;
+}
+
+message LoginAgentResponse {
+  Agent agent = 1;
+}
+
+message LogoutAgentRequest {
+  string tenant_id = 1;
+  // Empty: the caller. Another agent needs pbx.agent.manage.
+  string principal_id = 2;
+}
+
+message LogoutAgentResponse {
+  Agent agent = 1;
+}
+
+message SetAgentStateRequest {
+  string tenant_id = 1;
+  // Empty: the caller. Another agent needs pbx.agent.manage and NOT_READY.
+  string principal_id = 2;
+  // READY or NOT_READY; every other value is refused.
+  AgentState state = 3;
+  // Required with NOT_READY: an enabled tenant code. Ignored with READY.
+  string reason_code = 4;
+  // When set, the change applies only if the agent is still at this
+  // version (Agent.version); otherwise ABORTED.
+  optional int64 expected_version = 5;
+}
+
+message SetAgentStateResponse {
+  Agent agent = 1;
+}
+
+message FinishWrapUpRequest {
+  string tenant_id = 1;
+}
+
+message FinishWrapUpResponse {
+  Agent agent = 1;
+}
+
+message GetMyAgentRequest {
+  string tenant_id = 1;
+}
+
+message GetMyAgentResponse {
+  Agent agent = 1;
+  // Field 2 is kept for the caller's member queues, added in slice 2.
+}
+
+// ReasonCode is one reason an agent may be NOT_READY (LLD-03 §3.1.1
+// catalogue). Tenant codes are upper case and managed by the tenant;
+// system codes are lower case, fixed and never selectable.
+message ReasonCode {
+  string code = 1;
+  string label = 2;
+  // Digits a phone feature code would use; empty when none.
+  string phone_digits = 3;
+  // Reporting: counted as paid work time.
+  bool productive = 4;
+  // Minutes after which the live view marks the agent; 0 when unset. It
+  // never changes state.
+  int32 alert_after_minutes = 5;
+  // The tenant's default reason (at most one).
+  bool is_default = 6;
+  // A disabled code is kept for reports and is not selectable.
+  bool enabled = 7;
+  // A fixed system reason (missed, offline, login, ...); never selectable.
+  bool system = 8;
+}
+
+message ListReasonCodesRequest {
+  string tenant_id = 1;
+  // Also list the fixed system reasons, for labelling agents' states.
+  bool include_system = 2;
+}
+
+message ListReasonCodesResponse {
+  repeated ReasonCode reason_codes = 1;
+}
+
+message UpsertReasonCodeRequest {
+  string tenant_id = 1;
+  // Upper case: ^[A-Z][A-Z0-9_]{1,23}$.
+  string code = 2;
+  // 1-60 characters, shown to agents.
+  string label = 3;
+  // Empty, or 1-2 digits unique in the tenant.
+  string phone_digits = 4;
+  bool productive = 5;
+  // 0 (none) or 1-480.
+  int32 alert_after_minutes = 6;
+  bool is_default = 7;
+}
+
+message UpsertReasonCodeResponse {
+  ReasonCode reason_code = 1;
+}
+
+message DisableReasonCodeRequest {
+  string tenant_id = 1;
+  string code = 2;
+}
+
+message DisableReasonCodeResponse {
+  ReasonCode reason_code = 1;
+}
+
+// AgentLoginState is the state a login lands in (tenant setting).
+enum AgentLoginState {
+  // Refused in a request.
+  AGENT_LOGIN_STATE_UNSPECIFIED = 0;
+  AGENT_LOGIN_STATE_READY = 1;
+  // NOT_READY with the system reason "login".
+  AGENT_LOGIN_STATE_NOT_READY = 2;
+}
+
+// AgentSettings is the tenant's agent policy (LLD-03 §3.1.1 item 8).
+message AgentSettings {
+  AgentLoginState login_state = 1;
+  // How long a READY agent's extension may have no registered device
+  // before the agent becomes NOT_READY with the reason "offline"; 15-600.
+  int32 offline_grace_seconds = 2;
+}
+
+message UpdateAgentSettingsRequest {
+  string tenant_id = 1;
+  AgentLoginState login_state = 2;
+  int32 offline_grace_seconds = 3;
+}
+
+message UpdateAgentSettingsResponse {
+  AgentSettings settings = 1;
+}
+
+message GetAgentSettingsRequest {
+  string tenant_id = 1;
+}
+
+message GetAgentSettingsResponse {
+  AgentSettings settings = 1;
+}

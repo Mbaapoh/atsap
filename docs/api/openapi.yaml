@@ -2796,6 +2796,442 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/atsapbx.v1.DeleteInboundNumberResponse'
+  /atsapbx.v1.PbxService/LoginAgent:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: LoginAgent
+      description: |-
+        LoginAgent logs the caller in as an agent at an extension they own
+         that has a registered device, READY (or NOT_READY with the system
+         reason "login" when the tenant's login_state is NOT_READY). Needs
+         pbx.agent.self.
+
+         Errors: FAILED_PRECONDITION "You are not in any queue";
+         FAILED_PRECONDITION "Extension 1001 has no phone connected";
+         FAILED_PRECONDITION "Choose which of your extensions to use" (no
+         extension_id and the caller owns several); ALREADY_EXISTS "Extension
+         1001 is in use by Ana Ndip"; PERMISSION_DENIED "You don't own extension
+         1001", or the membership is not active; INVALID_ARGUMENT for a
+         malformed extension_id; NOT_FOUND "You are not an agent" when the
+         caller has no agent profile.
+      operationId: atsapbx.v1.PbxService.LoginAgent
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.LoginAgentRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.LoginAgentResponse'
+  /atsapbx.v1.PbxService/LogoutAgent:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: LogoutAgent
+      description: |-
+        LogoutAgent logs an agent out: the caller (principal_id empty) with
+         pbx.agent.self, or another agent of the tenant with pbx.agent.manage
+         (a forced logout, audited with actor, target, from and to). While the
+         agent is RESERVED, BUSY or in WRAP_UP the response carries
+         pending_state LOGGED_OUT and the call continues.
+
+         Errors: FAILED_PRECONDITION "You are logged out"; PERMISSION_DENIED
+         "You don't supervise this agent" (another agent without
+         pbx.agent.manage); NOT_FOUND "No such agent" (unknown, foreign, or not
+         an agent); INVALID_ARGUMENT for a malformed principal_id.
+      operationId: atsapbx.v1.PbxService.LogoutAgent
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.LogoutAgentRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.LogoutAgentResponse'
+  /atsapbx.v1.PbxService/SetAgentState:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: SetAgentState
+      description: |-
+        SetAgentState sets an agent READY or NOT_READY with a reason. The
+         caller sets their own state (principal_id empty) with pbx.agent.self;
+         with pbx.agent.manage a caller may force another agent NOT_READY,
+         never READY (audited). NOT_READY while RESERVED, BUSY or in WRAP_UP is
+         stored as the pending state ("Not ready after this call").
+
+         Errors: INVALID_ARGUMENT for a state other than READY or NOT_READY
+         (UNSPECIFIED included), or a malformed principal_id; INVALID_ARGUMENT
+         "Choose a reason from the list" (a NOT_READY reason that is missing,
+         unknown, disabled or a system reason); FAILED_PRECONDITION "You are
+         logged out"; FAILED_PRECONDITION "You are on a call" (READY while
+         RESERVED or BUSY; READY during WRAP_UP is also refused, FinishWrapUp
+         ends it); PERMISSION_DENIED "A supervisor can't make an agent ready";
+         PERMISSION_DENIED "You don't supervise this agent"; NOT_FOUND "No such
+         agent"; ABORTED "The agent's state changed; refresh" when
+         expected_version is set and the agent has moved on.
+      operationId: atsapbx.v1.PbxService.SetAgentState
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.SetAgentStateRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.SetAgentStateResponse'
+  /atsapbx.v1.PbxService/FinishWrapUp:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: FinishWrapUp
+      description: |-
+        FinishWrapUp ends the caller's wrap-up early: READY, or the pending
+         state if one is stored. Needs pbx.agent.self.
+
+         Errors: FAILED_PRECONDITION "You are not in wrap-up"; NOT_FOUND "You
+         are not an agent".
+      operationId: atsapbx.v1.PbxService.FinishWrapUp
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.FinishWrapUpRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.FinishWrapUpResponse'
+  /atsapbx.v1.PbxService/GetMyAgent:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: GetMyAgent
+      description: |-
+        GetMyAgent reads the caller's own agent. The console offers the Agent
+         page only when this succeeds. Needs pbx.agent.self.
+
+         Errors: NOT_FOUND "You are not an agent".
+      operationId: atsapbx.v1.PbxService.GetMyAgent
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.GetMyAgentRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.GetMyAgentResponse'
+  /atsapbx.v1.PbxService/ListReasonCodes:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: ListReasonCodes
+      description: |-
+        ListReasonCodes lists the tenant's reason codes ordered by code,
+         disabled ones included (marked), and with include_system the fixed
+         system reasons (marked system, never selectable). Any member of the
+         tenant may read them. No refusal beyond authentication and tenancy.
+      operationId: atsapbx.v1.PbxService.ListReasonCodes
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.ListReasonCodesRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.ListReasonCodesResponse'
+  /atsapbx.v1.PbxService/UpsertReasonCode:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: UpsertReasonCode
+      description: |-
+        UpsertReasonCode creates a tenant reason code, or replaces the one with
+         the same code; the saved code is enabled. Making it the default moves
+         the default from the previous one. Needs pbx.queue.write; audited.
+
+         Errors: INVALID_ARGUMENT "Use capital letters, digits and _" (code not
+         ^[A-Z][A-Z0-9_]{1,23}$), or a label empty or over 60 characters,
+         phone_digits not 1-2 digits, alert_after_minutes outside 0 (none) or
+         1-480; ALREADY_EXISTS "Digits 2 are used by LUNCH"; RESOURCE_EXHAUSTED
+         "A tenant can have 30 reason codes"; FAILED_PRECONDITION "System
+         reasons can't be changed"; ABORTED when a concurrent change moved the
+         default (retry).
+      operationId: atsapbx.v1.PbxService.UpsertReasonCode
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.UpsertReasonCodeRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.UpsertReasonCodeResponse'
+  /atsapbx.v1.PbxService/DisableReasonCode:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: DisableReasonCode
+      description: |-
+        DisableReasonCode disables a tenant reason code: no longer selectable,
+         kept for reports (a code is never deleted). Agents already NOT_READY
+         with it keep it. Needs pbx.queue.write; audited.
+
+         Errors: NOT_FOUND for a code the tenant does not have;
+         FAILED_PRECONDITION "System reasons can't be changed".
+      operationId: atsapbx.v1.PbxService.DisableReasonCode
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.DisableReasonCodeRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.DisableReasonCodeResponse'
+  /atsapbx.v1.PbxService/UpdateAgentSettings:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: UpdateAgentSettings
+      description: |-
+        UpdateAgentSettings sets the tenant's agent policy (complete value:
+         both fields) and returns it as saved. Needs pbx.queue.write; audited.
+
+         Errors: INVALID_ARGUMENT naming the field: login_state UNSPECIFIED, or
+         offline_grace_seconds outside 15-600.
+      operationId: atsapbx.v1.PbxService.UpdateAgentSettings
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.UpdateAgentSettingsRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.UpdateAgentSettingsResponse'
+  /atsapbx.v1.PbxService/GetAgentSettings:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: GetAgentSettings
+      description: |-
+        GetAgentSettings reads the tenant's agent policy (the defaults when
+         never saved). Needs pbx.queue.read or pbx.queue.write.
+      operationId: atsapbx.v1.PbxService.GetAgentSettings
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.GetAgentSettingsRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.GetAgentSettingsResponse'
   /atsapbx.v1.ReportingService/ListCallRecords:
     post:
       tags:
@@ -4007,6 +4443,28 @@ components:
           $ref: '#/components/schemas/atsapbx.v1.CapacityLevel'
       title: LicenseStatus
       additionalProperties: false
+    atsapbx.v1.AgentLoginState:
+      type: string
+      title: AgentLoginState
+      enum:
+        - AGENT_LOGIN_STATE_UNSPECIFIED
+        - AGENT_LOGIN_STATE_READY
+        - AGENT_LOGIN_STATE_NOT_READY
+      description: AgentLoginState is the state a login lands in (tenant setting).
+    atsapbx.v1.AgentState:
+      type: string
+      title: AgentState
+      enum:
+        - AGENT_STATE_UNSPECIFIED
+        - AGENT_STATE_LOGGED_OUT
+        - AGENT_STATE_READY
+        - AGENT_STATE_RESERVED
+        - AGENT_STATE_BUSY
+        - AGENT_STATE_WRAP_UP
+        - AGENT_STATE_NOT_READY
+      description: |-
+        AgentState is an agent's one availability across every queue (LLD-03
+         §3.1.1). Only READY is offered queue calls.
     atsapbx.v1.DeviceType:
       type: string
       title: DeviceType
@@ -4090,6 +4548,81 @@ components:
           title: name
       title: AddHolidayRequest
       additionalProperties: false
+    atsapbx.v1.Agent:
+      type: object
+      properties:
+        principalId:
+          type: string
+          title: principal_id
+        displayName:
+          type: string
+          title: display_name
+        state:
+          title: state
+          $ref: '#/components/schemas/atsapbx.v1.AgentState'
+        reasonCode:
+          type: string
+          title: reason_code
+          description: |-
+            Set only when state is NOT_READY: a tenant code (upper case) or a
+             system reason (lower case, e.g. "missed" after an autopause, "offline"
+             after the device stayed unregistered).
+        reasonLabel:
+          type: string
+          title: reason_label
+        pendingState:
+          title: pending_state
+          description: |-
+            LOGGED_OUT or NOT_READY when a request waits for the current work to
+             end; UNSPECIFIED when nothing is pending.
+          $ref: '#/components/schemas/atsapbx.v1.AgentState'
+        pendingReasonCode:
+          type: string
+          title: pending_reason_code
+          description: The reason the pending NOT_READY will carry; empty otherwise.
+        extensionNumber:
+          type: string
+          title: extension_number
+          description: The login extension's number; empty when LOGGED_OUT.
+        stateSince:
+          title: state_since
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        wrapupUntil:
+          title: wrapup_until
+          description: When an inbound wrap-up ends by itself; unset outside WRAP_UP.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        callsSinceLogin:
+          type: integer
+          title: calls_since_login
+          format: int32
+        version:
+          type:
+            - integer
+            - string
+          title: version
+          format: int64
+          description: 'Optimistic version: send it back as SetAgentState.expected_version.'
+      title: Agent
+      additionalProperties: false
+      description: |-
+        Agent is what a caller sees of one agent. It names the login extension
+         by its number and carries no engine identifier.
+    atsapbx.v1.AgentSettings:
+      type: object
+      properties:
+        loginState:
+          title: login_state
+          $ref: '#/components/schemas/atsapbx.v1.AgentLoginState'
+        offlineGraceSeconds:
+          type: integer
+          title: offline_grace_seconds
+          format: int32
+          description: |-
+            How long a READY agent's extension may have no registered device
+             before the agent becomes NOT_READY with the reason "offline"; 15-600.
+      title: AgentSettings
+      additionalProperties: false
+      description: AgentSettings is the tenant's agent policy (LLD-03 §3.1.1 item 8).
     atsapbx.v1.AssignExtensionRequest:
       type: object
       properties:
@@ -4444,6 +4977,25 @@ components:
       type: object
       title: DeleteTrunkResponse
       additionalProperties: false
+    atsapbx.v1.DisableReasonCodeRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        code:
+          type: string
+          title: code
+      title: DisableReasonCodeRequest
+      additionalProperties: false
+    atsapbx.v1.DisableReasonCodeResponse:
+      type: object
+      properties:
+        reasonCode:
+          title: reason_code
+          $ref: '#/components/schemas/atsapbx.v1.ReasonCode'
+      title: DisableReasonCodeResponse
+      additionalProperties: false
     atsapbx.v1.EmergencyNumber:
       type: object
       properties:
@@ -4523,6 +5075,22 @@ components:
          FAILED_PRECONDITION when active IVR flow revisions still route to the
          extension (pbx-ivr-flow-graph design D7). flow_names are the caller's own
          tenant's flows, sorted; the error message itself names none.
+    atsapbx.v1.FinishWrapUpRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+      title: FinishWrapUpRequest
+      additionalProperties: false
+    atsapbx.v1.FinishWrapUpResponse:
+      type: object
+      properties:
+        agent:
+          title: agent
+          $ref: '#/components/schemas/atsapbx.v1.Agent'
+      title: FinishWrapUpResponse
+      additionalProperties: false
     atsapbx.v1.Flow:
       type: object
       properties:
@@ -4840,6 +5408,22 @@ components:
           $ref: '#/components/schemas/atsapbx.v1.FlowGraph'
       title: FlowVersion
       additionalProperties: false
+    atsapbx.v1.GetAgentSettingsRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+      title: GetAgentSettingsRequest
+      additionalProperties: false
+    atsapbx.v1.GetAgentSettingsResponse:
+      type: object
+      properties:
+        settings:
+          title: settings
+          $ref: '#/components/schemas/atsapbx.v1.AgentSettings'
+      title: GetAgentSettingsResponse
+      additionalProperties: false
     atsapbx.v1.GetEmergencyProfileRequest:
       type: object
       properties:
@@ -4900,6 +5484,23 @@ components:
           type: string
           title: flow_id
       title: GetFlowRequest
+      additionalProperties: false
+    atsapbx.v1.GetMyAgentRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+      title: GetMyAgentRequest
+      additionalProperties: false
+    atsapbx.v1.GetMyAgentResponse:
+      type: object
+      properties:
+        agent:
+          title: agent
+          description: Field 2 is kept for the caller's member queues, added in slice 2.
+          $ref: '#/components/schemas/atsapbx.v1.Agent'
+      title: GetMyAgentResponse
       additionalProperties: false
     atsapbx.v1.GetOutboundPolicyRequest:
       type: object
@@ -5161,6 +5762,28 @@ components:
           title: numbers
       title: ListInboundNumbersResponse
       additionalProperties: false
+    atsapbx.v1.ListReasonCodesRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        includeSystem:
+          type: boolean
+          title: include_system
+          description: Also list the fixed system reasons, for labelling agents' states.
+      title: ListReasonCodesRequest
+      additionalProperties: false
+    atsapbx.v1.ListReasonCodesResponse:
+      type: object
+      properties:
+        reasonCodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/atsapbx.v1.ReasonCode'
+          title: reason_codes
+      title: ListReasonCodesResponse
+      additionalProperties: false
     atsapbx.v1.ListRoutesRequest:
       type: object
       properties:
@@ -5230,6 +5853,48 @@ components:
             $ref: '#/components/schemas/atsapbx.v1.Trunk'
           title: trunks
       title: ListTrunksResponse
+      additionalProperties: false
+    atsapbx.v1.LoginAgentRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        extensionId:
+          type: string
+          title: extension_id
+          description: |-
+            One of the caller's own extensions. Empty: the only extension the
+             caller owns.
+      title: LoginAgentRequest
+      additionalProperties: false
+    atsapbx.v1.LoginAgentResponse:
+      type: object
+      properties:
+        agent:
+          title: agent
+          $ref: '#/components/schemas/atsapbx.v1.Agent'
+      title: LoginAgentResponse
+      additionalProperties: false
+    atsapbx.v1.LogoutAgentRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        principalId:
+          type: string
+          title: principal_id
+          description: 'Empty: the caller. Another agent needs pbx.agent.manage.'
+      title: LogoutAgentRequest
+      additionalProperties: false
+    atsapbx.v1.LogoutAgentResponse:
+      type: object
+      properties:
+        agent:
+          title: agent
+          $ref: '#/components/schemas/atsapbx.v1.Agent'
+      title: LogoutAgentResponse
       additionalProperties: false
     atsapbx.v1.NumberTaken:
       type: object
@@ -5344,6 +6009,48 @@ components:
         PublishFlowRequest appends a revision and makes it active: graph, or
          the deprecated v1 config, which is translated into its graph. Exactly
          one is set.
+    atsapbx.v1.ReasonCode:
+      type: object
+      properties:
+        code:
+          type: string
+          title: code
+        label:
+          type: string
+          title: label
+        phoneDigits:
+          type: string
+          title: phone_digits
+          description: Digits a phone feature code would use; empty when none.
+        productive:
+          type: boolean
+          title: productive
+          description: 'Reporting: counted as paid work time.'
+        alertAfterMinutes:
+          type: integer
+          title: alert_after_minutes
+          format: int32
+          description: |-
+            Minutes after which the live view marks the agent; 0 when unset. It
+             never changes state.
+        isDefault:
+          type: boolean
+          title: is_default
+          description: The tenant's default reason (at most one).
+        enabled:
+          type: boolean
+          title: enabled
+          description: A disabled code is kept for reports and is not selectable.
+        system:
+          type: boolean
+          title: system
+          description: A fixed system reason (missed, offline, login, ...); never selectable.
+      title: ReasonCode
+      additionalProperties: false
+      description: |-
+        ReasonCode is one reason an agent may be NOT_READY (LLD-03 §3.1.1
+         catalogue). Tenant codes are upper case and managed by the tenant;
+         system codes are lower case, fixed and never selectable.
     atsapbx.v1.RegenerateSecretRequest:
       type: object
       properties:
@@ -5501,6 +6208,44 @@ components:
          start_minute (0-1439) and closes at end_minute (0-1440), local time in
          the schedule's zone. end_minute below start_minute crosses midnight
          into the next weekday.
+    atsapbx.v1.SetAgentStateRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        principalId:
+          type: string
+          title: principal_id
+          description: 'Empty: the caller. Another agent needs pbx.agent.manage and NOT_READY.'
+        state:
+          title: state
+          description: READY or NOT_READY; every other value is refused.
+          $ref: '#/components/schemas/atsapbx.v1.AgentState'
+        reasonCode:
+          type: string
+          title: reason_code
+          description: 'Required with NOT_READY: an enabled tenant code. Ignored with READY.'
+        expectedVersion:
+          type:
+            - integer
+            - string
+          title: expected_version
+          format: int64
+          description: |-
+            When set, the change applies only if the agent is still at this
+             version (Agent.version); otherwise ABORTED.
+          nullable: true
+      title: SetAgentStateRequest
+      additionalProperties: false
+    atsapbx.v1.SetAgentStateResponse:
+      type: object
+      properties:
+        agent:
+          title: agent
+          $ref: '#/components/schemas/atsapbx.v1.Agent'
+      title: SetAgentStateResponse
+      additionalProperties: false
     atsapbx.v1.SetEmergencyProfileRequest:
       type: object
       properties:
@@ -5621,6 +6366,29 @@ components:
           title: extension
           $ref: '#/components/schemas/atsapbx.v1.Extension'
       title: UnassignExtensionResponse
+      additionalProperties: false
+    atsapbx.v1.UpdateAgentSettingsRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        loginState:
+          title: login_state
+          $ref: '#/components/schemas/atsapbx.v1.AgentLoginState'
+        offlineGraceSeconds:
+          type: integer
+          title: offline_grace_seconds
+          format: int32
+      title: UpdateAgentSettingsRequest
+      additionalProperties: false
+    atsapbx.v1.UpdateAgentSettingsResponse:
+      type: object
+      properties:
+        settings:
+          title: settings
+          $ref: '#/components/schemas/atsapbx.v1.AgentSettings'
+      title: UpdateAgentSettingsResponse
       additionalProperties: false
     atsapbx.v1.UpdateExtensionRequest:
       type: object
@@ -5782,6 +6550,45 @@ components:
           title: trunk
           $ref: '#/components/schemas/atsapbx.v1.Trunk'
       title: UpdateTrunkResponse
+      additionalProperties: false
+    atsapbx.v1.UpsertReasonCodeRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        code:
+          type: string
+          title: code
+          description: 'Upper case: ^[A-Z][A-Z0-9_]{1,23}$.'
+        label:
+          type: string
+          title: label
+          description: 1-60 characters, shown to agents.
+        phoneDigits:
+          type: string
+          title: phone_digits
+          description: Empty, or 1-2 digits unique in the tenant.
+        productive:
+          type: boolean
+          title: productive
+        alertAfterMinutes:
+          type: integer
+          title: alert_after_minutes
+          format: int32
+          description: 0 (none) or 1-480.
+        isDefault:
+          type: boolean
+          title: is_default
+      title: UpsertReasonCodeRequest
+      additionalProperties: false
+    atsapbx.v1.UpsertReasonCodeResponse:
+      type: object
+      properties:
+        reasonCode:
+          title: reason_code
+          $ref: '#/components/schemas/atsapbx.v1.ReasonCode'
+      title: UpsertReasonCodeResponse
       additionalProperties: false
     atsapbx.v1.CallRecord:
       type: object

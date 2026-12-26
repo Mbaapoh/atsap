@@ -1,5 +1,6 @@
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
+import { agentHandlers } from "../api/mocks/agent";
 
 // LICENCE_STATUS_URL is the call the shell makes on every page (the
 // top-bar licence pill).
@@ -67,4 +68,6 @@ export const server = setupServer(
   http.post(SIGN_IN_OPTIONS_URL, () => HttpResponse.json({ googleEnabled: false })),
   http.post(LIST_SCHEDULES_URL, () => HttpResponse.json({})),
   http.post(TENANT_TIME_ZONE_URL, () => HttpResponse.json({ timeZone: "UTC" })),
+  // The agent contract (pbx-queues 1.2c), typed by the generated client.
+  ...agentHandlers,
 );
