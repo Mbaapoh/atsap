@@ -1,0 +1,83 @@
+-- pbx-queues task 3.2 (design D4, D5; LLD-03 §3.3.1 item 5): one row per
+-- caller in a queue, from join to its end. The callback columns, the
+-- callback states, origin 'api' and the one-callback index are
+-- pbx-queue-callback's and come with it (design D3: no column without
+-- behaviour). The CHECKs are a backstop for NextEntryState (pbx/domain):
+-- every store change is also conditional on the current state.
+--
+-- call_id is telephony's call; it is not a foreign key (D-20: no
+-- cross-context table access). routing_hops is the D4/D5 loop guard: the
+-- queues the call passed through before this entry; a join at 5 is
+-- refused, so a stored entry carries at most 4. A queue delete is refused
+-- while it has an open entry (design D3), so the cascade only removes
+-- ended rows; reporting reads queue_events, not this table.
+CREATE TABLE IF NOT EXISTS queue_entries (
+    id UUID PRIMARY KEY,
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    queue_id UUID NOT NULL,
+    call_id UUID NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    priority SMALLINT NOT NULL DEFAULT 0,
+    entered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    caller_number VARCHAR(32) NOT NULL DEFAULT '',
+    dialled_number VARCHAR(32) NOT NULL DEFAULT '',
+    routing_hops SMALLINT NOT NULL DEFAULT 0,
+    offer_id UUID,
+    offered_count INT NOT NULL DEFAULT 0,
+    last_offer_at TIMESTAMPTZ,
+    -- The agents of the latest offer (one, or several for ring_all), kept
+    -- after a miss for the retry rule (PlanDispatch). An array cannot carry
+    -- a foreign key; the ids are only compared with the queue's members.
+    last_offered_to UUID[] NOT NULL DEFAULT '{}',
+    agent_principal_id UUID,
+    connected_at TIMESTAMPTZ,
+    ended_at TIMESTAMPTZ,
+    end_reason VARCHAR(32),
+    overflow_destination JSONB,
+    last_announced_at TIMESTAMPTZ,
+    last_periodic_at TIMESTAMPTZ,
+    version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT queue_entries_tenant_id_key UNIQUE (tenant_id, id),
+    CONSTRAINT queue_entries_queue_fkey FOREIGN KEY (tenant_id, queue_id)
+        REFERENCES queues (tenant_id, id) ON DELETE CASCADE,
+    CONSTRAINT queue_entries_agent_fkey FOREIGN KEY (tenant_id, agent_principal_id)
+        REFERENCES agents (tenant_id, principal_id) ON DELETE SET NULL (agent_principal_id),
+    CONSTRAINT queue_entries_status_check
+        CHECK (status IN ('waiting', 'offered', 'connected', 'abandoned', 'overflowed', 'completed')),
+    CONSTRAINT queue_entries_priority_check CHECK (priority BETWEEN 0 AND 9),
+    CONSTRAINT queue_entries_routing_hops_check CHECK (routing_hops BETWEEN 0 AND 4),
+    CONSTRAINT queue_entries_offered_count_check CHECK (offered_count >= 0),
+    CONSTRAINT queue_entries_version_check CHECK (version >= 0),
+    -- An offered entry has its offer; a connected or completed one was
+    -- connected; an entry is ended, with a reason, exactly when terminal.
+    CONSTRAINT queue_entries_offer_check CHECK (status <> 'offered' OR offer_id IS NOT NULL),
+    CONSTRAINT queue_entries_last_offered_to_check
+        CHECK (cardinality(last_offered_to) <= 500 AND array_position(last_offered_to, NULL) IS NULL),
+    CONSTRAINT queue_entries_connected_check
+        CHECK (status NOT IN ('connected', 'completed') OR connected_at IS NOT NULL),
+    CONSTRAINT queue_entries_ended_check
+        CHECK ((status IN ('abandoned', 'overflowed', 'completed')) = (ended_at IS NOT NULL)),
+    CONSTRAINT queue_entries_end_reason_check
+        CHECK ((status IN ('abandoned', 'overflowed', 'completed')) = (end_reason IS NOT NULL))
+);
+-- One live entry per call (a second join is overflow, design D5).
+CREATE UNIQUE INDEX IF NOT EXISTS queue_entries_live_call ON queue_entries (tenant_id, call_id)
+    WHERE status IN ('waiting', 'offered', 'connected');
+-- The dispatcher's plan order (LLD-03 §3.3.1 item 7). Its predicate is
+-- OpenEntries' (every non-terminal entry: the plan skips offered entries,
+-- and recovery and the waiting count need connected ones too), so that
+-- read and the delete guard's count are served by it; claims go by id.
+CREATE INDEX IF NOT EXISTS queue_entries_dispatch ON queue_entries (tenant_id, queue_id, priority DESC, entered_at)
+    WHERE status IN ('waiting', 'offered', 'connected');
+-- Answered, Missed and the sweeper find the entry by its offer.
+CREATE INDEX IF NOT EXISTS queue_entries_offer ON queue_entries (tenant_id, offer_id)
+    WHERE status = 'offered';
+-- The agent foreign key's ON DELETE action.
+CREATE INDEX IF NOT EXISTS queue_entries_agent ON queue_entries (tenant_id, agent_principal_id)
+    WHERE agent_principal_id IS NOT NULL;
+ALTER TABLE queue_entries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE queue_entries FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation_queue_entries ON queue_entries
+    USING (tenant_id = (NULLIF(current_setting('app.tenant_id', true), ''))::uuid)
+    WITH CHECK (tenant_id = (NULLIF(current_setting('app.tenant_id', true), ''))::uuid);
+GRANT SELECT, INSERT, UPDATE, DELETE ON queue_entries TO atsapbx_app;

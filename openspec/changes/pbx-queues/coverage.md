@@ -409,3 +409,10 @@ Rig: app rebuilt from HEAD, schema 33 not dirty, licence Valid, "agent sweeper s
 Test-only fixes: `queues.rig.spec.ts` gained "queues: deleting a queue a flow uses is refused" (R row 2.7). `agent.rig.spec.ts` failed once (login stayed "Logged out") because login now needs a queue membership (2.3); the spec now creates a queue and adds the agent through the API; passes. Publish to a missing/disabled queue refused naming the node is proven at I/W/C/B (2.4-2.6 rows).
 
 Verdict: PASS.
+
+**Commit note (task 3.2).** The D7 "Corrected during apply (task 3.2)"
+note in design.md landed in the 3.3 commit (b93793e), which was made
+while 3.2 was still in the working tree; the 3.2 code is in its own
+commit. Verified on a freshly recreated atsapbx_test (an agent had run
+on the shared scratch DB and left it dirty at version 11): unit 35,
+lint 0, integration pbx/... and postgres/... all ok.

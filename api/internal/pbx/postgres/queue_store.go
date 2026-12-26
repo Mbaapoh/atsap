@@ -376,9 +376,15 @@ func (s *QueueStore) ListMembers(ctx context.Context, tx pgx.Tx, tenantID shared
 	return out, nil
 }
 
-// WaitingCallers is 0 until queue_entries exists (task 3.2).
-func (s *QueueStore) WaitingCallers(context.Context, pgx.Tx, shareddomain.TenantID, uuid.UUID) (int, error) {
-	return 0, nil
+// WaitingCallers counts the queue's open (non-terminal) entries.
+func (s *QueueStore) WaitingCallers(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, queueID uuid.UUID) (int, error) {
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM queue_entries
+		WHERE tenant_id = $1 AND queue_id = $2 AND status IN ('waiting', 'offered', 'connected')`,
+		tenantID.String(), queueID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("waiting callers: %w", err)
+	}
+	return n, nil
 }
 
 // MemberQueues names, ordered, every queue the principal is a member of,

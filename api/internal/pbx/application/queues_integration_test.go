@@ -526,9 +526,52 @@ func TestCreateQueue_LimitCountSerializesOnTheTenantLock(t *testing.T) {
 }
 
 // Scenario "A queue with waiting callers cannot be deleted": the count of
-// live entries refuses the delete. Entries arrive with task 3.2.
+// live (waiting or offered) entries refuses the delete; an ended entry
+// does not count; once none is live the delete goes through.
 func TestDeleteQueue_LiveEntriesRefusedWithCount(t *testing.T) {
-	t.Skip("queue_entries arrive with pbx-queues task 3.2; this turns green there (coverage.md)")
+	h := newQueueHarness(t)
+	q := h.createQueue(t, newQueueConfig("Support"))
+	entries := pbxpg.NewQueueEntryStore()
+	join := func() uuid.UUID {
+		id := uuid.New()
+		require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			e := ports.QueueEntry{QueueID: q.ID, CallID: uuid.New()}
+			e.ID = id
+			_, err := entries.JoinEntry(ctx, tx, h.tenant, e)
+			return err
+		}))
+		return id
+	}
+	closeEntry := func(id uuid.UUID) {
+		require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			_, err := entries.CloseEntry(ctx, tx, h.tenant, id, ports.QueueEntryClose{Status: domain.EntryAbandoned, EndReason: domain.EndReasonAbandoned})
+			return err
+		}))
+	}
+	waiting, offered, ended := join(), join(), join()
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := entries.ClaimEntry(ctx, tx, h.tenant, offered, uuid.New(), []shareddomain.PrincipalID{shareddomain.NewPrincipalID()})
+		return err
+	}))
+	closeEntry(ended)
+	other := join()
+
+	err := h.svc.DeleteQueue(h.ctx, h.tenant, q.ID)
+	require.ErrorIs(t, err, ports.ErrQueueInUse)
+	var inUse *ports.QueueInUseError
+	require.True(t, errors.As(err, &inUse), "%v", err)
+	assert.Equal(t, 3, inUse.Waiting, "waiting and offered entries count; the ended one does not")
+	assert.Empty(t, inUse.Flows)
+	assert.Empty(t, inUse.Queues)
+	_, _, err = h.svc.GetQueue(h.ctx, h.tenant, q.ID)
+	require.NoError(t, err, "the queue remains")
+	assert.Zero(t, h.auditCount(t, "queue.deleted"))
+
+	for _, id := range []uuid.UUID{waiting, offered, other} {
+		closeEntry(id)
+	}
+	require.NoError(t, h.svc.DeleteQueue(h.ctx, h.tenant, q.ID))
+	assert.Equal(t, 1, h.auditCount(t, "queue.deleted"))
 }
 
 // A deleted queue keeps its members' agent profiles, and an unknown or

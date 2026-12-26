@@ -154,8 +154,7 @@ type QueueStore interface {
 	GetMember(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, queueID uuid.UUID, principal shareddomain.PrincipalID) (QueueMemberRecord, error)
 	// ListMembers returns the queue's members ordered by position.
 	ListMembers(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, queueID uuid.UUID) ([]QueueMemberRecord, error)
-	// WaitingCallers counts the queue's non-terminal entries. Entries
-	// arrive with task 3.2; until then it is always 0.
+	// WaitingCallers counts the queue's non-terminal entries.
 	WaitingCallers(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, queueID uuid.UUID) (int, error)
 
 	AgentMemberships

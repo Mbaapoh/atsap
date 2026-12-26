@@ -39,7 +39,10 @@ type AgentDeps struct {
 	Authz         Authorizer
 	Audit         AuditAppender
 	Memberships   ports.AgentMemberships
-	Now           func() time.Time
+	// Events is the queue event log every transition appends to (design
+	// D7); nil appends nothing.
+	Events ports.QueueEventStore
+	Now    func() time.Time
 }
 
 // AgentService runs every agent transition as one lock-compute-write-
@@ -108,6 +111,9 @@ func (s *AgentService) applyTx(ctx context.Context, tx pgx.Tx, tenantID shareddo
 	if _, err := s.d.Agents.SaveAgent(ctx, tx, tenantID, next); err != nil {
 		return before, before, err
 	}
+	if err := s.appendEvent(ctx, tx, tenantID, principal, before.Agent, tr); err != nil {
+		return before, before, err
+	}
 	if tr.Next.State == domain.AgentReady && before.Agent.State != domain.AgentReady {
 		if err := s.wake(ctx, tx, tenantID, principal); err != nil {
 			return before, before, err
@@ -115,6 +121,41 @@ func (s *AgentService) applyTx(ctx context.Context, tx pgx.Tx, tenantID shareddo
 	}
 	after, err = s.d.Agents.GetAgent(ctx, tx, tenantID, principal)
 	return before, after, err
+}
+
+// appendEvent appends the transition's queue_events row in its
+// transaction (design D7). The kind is the domain's effect (LLD-03
+// §3.1.1 item 4), else AGENT_WRAPUP on entering wrap-up and AGENT_READY on
+// becoming Ready from Not ready or wrap-up; a reservation, an answer or a
+// cancelled offer is the entry's event (OFFER, CONNECT), not the agent's.
+func (s *AgentService) appendEvent(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, principal shareddomain.PrincipalID, from domain.AgentSnapshot, tr domain.AgentTransition) error {
+	if s.d.Events == nil {
+		return nil
+	}
+	kind, ok := agentEventKind(from, tr)
+	if !ok {
+		return nil
+	}
+	ev := ports.QueueEvent{Kind: kind, PrincipalID: principal}
+	switch kind {
+	case ports.EventAgentPause:
+		ev.Data.ReasonCode = tr.Next.Reason
+	case ports.EventRingNoAnswer, ports.EventReservationExpired:
+		ev.Data.OfferID = from.ReservedRef
+	}
+	return s.d.Events.AppendEvent(ctx, tx, tenantID, ev)
+}
+
+func agentEventKind(from domain.AgentSnapshot, tr domain.AgentTransition) (ports.QueueEventKind, bool) {
+	switch {
+	case tr.Effect != "":
+		return ports.QueueEventKind(tr.Effect), true
+	case tr.Next.State == domain.AgentWrapUp && from.State != domain.AgentWrapUp:
+		return ports.EventAgentWrapUp, true
+	case tr.Next.State == domain.AgentReady && (from.State == domain.AgentNotReady || from.State == domain.AgentWrapUp):
+		return ports.EventAgentReady, true
+	}
+	return "", false
 }
 
 func (s *AgentService) policy(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, opts ApplyOptions) (domain.AgentPolicy, error) {

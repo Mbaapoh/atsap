@@ -108,6 +108,7 @@ func newAgentHarness(t *testing.T) *agentHarness {
 		Principals:    h.identity,
 		Authz:         roles,
 		Audit:         h.identity,
+		Events:        pbxpg.NewQueueEventStore(),
 		Now:           clock.Now,
 	})
 	return &agentHarness{harness: h, agents: svc, store: store, roles: roles, regs: regs, clock: clock}
