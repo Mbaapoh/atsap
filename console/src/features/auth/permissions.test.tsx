@@ -40,6 +40,17 @@ describe("permissionsFor", () => {
     expect(permissionsFor(roles).seesTenantCalls).toBe(sees);
   });
 
+  // pbx.queue.read: administrators and supervisors read queues (pbx-queues 2.6).
+  it.each([
+    [["AGENT"], false],
+    [[], false],
+    [["SUPERVISOR"], true],
+    [["TENANT_ADMIN"], true],
+    [["PLATFORM_ADMIN"], true],
+  ])("%j: reads queues %s", (roles, reads) => {
+    expect(permissionsFor(roles).readsQueues).toBe(reads);
+  });
+
   it("offers the platform-administrator role only to a platform administrator", () => {
     expect(permissionsFor(["TENANT_ADMIN"]).grantableRoles.some((r) => r.scope === "system")).toBe(false);
     expect(permissionsFor(["PLATFORM_ADMIN"]).grantableRoles.find((r) => r.role === "PLATFORM_ADMIN")?.scope).toBe("system");

@@ -83,7 +83,7 @@ describe("draft", () => {
     expect(thenOf(draft, w, { from: "main", branch: 2 })).toBe("hangup");
     expect(thenOf(draft, w, { from: "hours", branch: "closed" })).toBe("hangup");
     expect(thenOf(draft, w, { from: "nowhere", branch: "open" })).toBe("");
-    const reserved: Draft = { entry: "q", nodes: { q: { type: "goto", kind: "queue", value: "q1" } } };
+    const reserved: Draft = { entry: "q", nodes: { q: { type: "goto", kind: "ring_group", value: "q1" } } };
     expect(thenOf(reserved, walk(reserved), entrySlot)).toBe("");
     expect(valueOf(draft, { from: "main", branch: 2 })).toBe("");
     expect(valueOf(draft, { from: "main", branch: 1 })).toBe("main");

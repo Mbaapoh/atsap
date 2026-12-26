@@ -552,3 +552,7 @@ another queue sends callers to cannot be deleted (owner direction via
 D-104's "industry-standard" instruction, consistent with the delete
 guards). `ExtensionInUse` and `FlowInUse` may gain `queue_names`
 additively when queues reference them (2.3/2.4).
+
+### Refusal texts are contract
+
+The refusal texts documented in docs/API.md for the queue and agent RPCs are part of the frozen contract. The server pins them with W tests (task 2.5); the console maps them from one table, keyed by Connect code and text, and falls back to generic copy by code for any other wording, never the raw text. Where data is carried (QueueInUse, in-use details), a typed detail is used instead of text.

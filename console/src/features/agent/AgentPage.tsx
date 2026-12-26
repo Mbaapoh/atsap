@@ -3,8 +3,6 @@ import { Alert } from "../../components/Alert";
 import { PageHeader } from "../../components/PageHeader";
 import { StatusBadge } from "../../components/StatusBadge";
 import { useToast } from "../../components/Toast";
-import { usePermissions } from "../auth/permissions";
-import { AgentAdmin } from "./AgentAdmin";
 import { AgentState, useAgentChanges, useMyAgent, useOwnExtensions, useReasonCodes, describeFailure, type MyAgent } from "./adapter";
 
 const description = "Your availability for queue calls. Only Ready agents are offered calls.";
@@ -59,7 +57,6 @@ function clock(seconds: number): string {
 }
 
 export function AgentPage() {
-  const { canAdminister } = usePermissions();
   const mine = useMyAgent(true);
   useAutopauseToast(mine.data);
   return (
@@ -74,7 +71,6 @@ export function AgentPage() {
         </div>
       ) : null}
       {mine.data ? <AgentPanel agent={mine.data} /> : null}
-      {canAdminister ? <AgentAdmin /> : null}
     </section>
   );
 }

@@ -21,7 +21,7 @@ export { NumberTaken };
 export type GraphInit = MessageInitShape<typeof FlowGraphSchema>;
 
 // RefusalReason is the console's reading of why the server refused a node.
-export type RefusalReason = "dead-end" | "too-deep" | "prompt" | "policy" | "missing" | "timeout" | "retries" | "other";
+export type RefusalReason = "dead-end" | "too-deep" | "prompt" | "policy" | "missing" | "disabled" | "timeout" | "retries" | "other";
 
 // A flow is read as its graph (pbx-ivr-flow-graph task 3.4); a revision
 // written before the graph arrives converted by the server (design D5),
@@ -42,7 +42,9 @@ export interface FlowVersion {
 
 export interface Holiday { day: string; name: string }
 
-export function useFlows() {
+// useFlows lists the tenant's call flows; enabled false reads nothing (the
+// Queues screen needs them for administrators only).
+export function useFlows(enabled = true) {
   const { pbx } = useApiClients();
   const tenantId = useSession().access?.tenantId ?? "";
   return useQuery<Flow[], ApiError>({
@@ -54,7 +56,7 @@ export function useFlows() {
           id: f.flowId, number: f.number, name: f.name, activeVersion: f.activeVersion, graph: f.graph,
         }));
       }),
-    enabled: tenantId !== "",
+    enabled: enabled && tenantId !== "",
   });
 }
 
@@ -77,7 +79,19 @@ export class FlowRefusal extends Error {
 
 const NODE = /node "([^"]+)"/;
 
+// The documented node-refusal format is `invalid input: node "<id>": <cause>`
+// (pbx-ivr-flow-graph 3.4). A queue destination's causes are matched whole,
+// from this table, never by a word in the message.
+const NODE_REFUSAL = /^invalid input: node "[^"]+": (.+)$/;
+const causes: Readonly<Record<string, RefusalReason>> = {
+  "queue is disabled": "disabled",
+  "queue not found": "missing",
+};
+
 function reasonOf(raw: string): RefusalReason {
+  const cause = NODE_REFUSAL.exec(raw)?.[1];
+  const known = cause === undefined ? undefined : causes[cause];
+  if (known) return known;
   const m = raw.toLowerCase();
   if (m.includes("dead end")) return "dead-end";
   if (m.includes("too deep")) return "too-deep";

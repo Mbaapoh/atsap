@@ -1,5 +1,6 @@
 import type { FlowGraph } from "../../api/gen/atsapbx/v1/pbx_pb";
 import type { GraphInit, RefusalReason } from "./adapter";
+import { parseQueueRef } from "../queues/adapter";
 
 // The Call flows tree editor's model (pbx-ivr-flow-graph task 3.4, design
 // D1). The editor edits a Draft: the flow graph with the node ids it was
@@ -13,7 +14,7 @@ import type { GraphInit, RefusalReason } from "./adapter";
 
 // ThenKind is what a branch's "Then" picker offers: a new step, an
 // in-scope destination kind (design D2), or another existing step.
-export type ThenKind = "" | "menu" | "schedule" | "play" | "extension" | "flow" | "external" | "hangup" | "step";
+export type ThenKind = "" | "menu" | "schedule" | "play" | "extension" | "flow" | "external" | "queue" | "hangup" | "step";
 
 export interface DirectoryEntry {
   id: string;
@@ -65,6 +66,8 @@ function destinationProblem(
       return value === "" ? { field: "value", text: "choose a call flow." } : null;
     case "external":
       return value === "" ? { field: "value", text: "enter an external number." } : null;
+    case "queue":
+      return parseQueueRef(value).queueId === "" ? { field: "value", text: "choose a queue." } : null;
     case "step":
       return value === "" ? { field: "value", text: "choose a step." } : null;
     case "menu":
@@ -231,6 +234,7 @@ export function thenOf(d: Draft, w: Walk, s: Slot): ThenKind {
     case "extension":
     case "flow":
     case "external":
+    case "queue":
     case "hangup":
       return n.kind;
     default:
@@ -278,6 +282,7 @@ export function chooseThen(d: Draft, w: Walk, s: Slot, kind: ThenKind): Draft {
     case "extension":
     case "flow":
     case "external":
+    case "queue":
     case "hangup":
     default: {
       const id = freshId(d, "to");
@@ -553,6 +558,7 @@ const reasons: Record<RefusalReason, string> = {
   prompt: "a menu needs a prompt.",
   policy: "the outbound policy refuses this number.",
   missing: "what it points to no longer exists; choose another.",
+  disabled: "what it points to is disabled; choose another or enable it.",
   timeout: limits.timeout.text,
   retries: limits.retries.text,
   other: "this step was refused; check its fields.",
