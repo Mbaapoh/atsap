@@ -34,6 +34,9 @@ type fakeQueues struct {
 	config  domain.QueueConfig
 	etag    string
 	member  ports.QueueMemberCommand
+	// live is what GetQueueLive answers; liveIDs records the ids asked.
+	live    []domain.QueueSnapshot
+	liveIDs []uuid.UUID
 }
 
 func newFakeQueues() *fakeQueues { return &fakeQueues{} }

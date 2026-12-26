@@ -338,6 +338,13 @@ state change is not audited (D-65). Its history is in `queue_events`.
 
 ## Risks
 
+- **Status panel name lookups (task 5.1 review).** `GetQueueLive` looks
+  up each member's display name with one identity `GetPrincipal` call,
+  outside the transaction, on every 5 s poll per open panel (N+1 on the
+  identity port). Bounded today by queue membership size; add a batch
+  principal lookup to the identity port before large queues or many
+  supervisors (a follow-up outside this change's bounded context).
+
 - **Dispatcher connections against `max_connections` (task 3.5).** Each
   held queue lock keeps one dedicated connection, outside the pool and
   uncapped; each instance also opens and closes a connection every 5 s
@@ -955,3 +962,70 @@ or leaks a resource; revisit if the slice-4 E tests or the UAT hear it.
 - **No engine identifiers** is pinned by a W test walking every snapshot
   field. Mock fixtures are built at `queueLiveGeneratedAt` (fixed), so a
   console test pins its clock to show "updated N s ago".
+
+## As built (task 5.1): the queue status snapshot
+
+- **Domain.** `BuildQueueSnapshot(queueID, name, callers, members, now)`
+  is pure. It takes `SnapshotCaller` (entry view + caller number) and
+  `SnapshotMember` (`MemberSnapshot` + display name + reason label, both
+  resolved by the application, so the domain stays free of identity and
+  reason-code reads). Holding callers are re-sorted priority DESC, join
+  time, entry id (the store's `ORDER BY priority DESC, entered_at, id`), so
+  positions are stable between polls; a wait never runs below zero (clock
+  skew). A reason code and label are emitted only in `NotReady`.
+- **Clock.** `now` is injected into the domain; the application passes
+  the database clock (`statement_timestamp()`, read in the same
+  transaction as the rows), as the contract's `generated_at` says, not the
+  service's `now`: `entered_at` is set by the database, so waits never mix
+  clocks.
+- **Reads.** A new `ports.QueueLiveReader` (`LiveClock`, `HoldingEntries`,
+  `LiveMembers`), embedded in `QueueStore` and implemented by the queue
+  store over `queue_entries`, `queue_members` and `agents` (all pbx tables,
+  tenant RLS plus `tenant_id` filters), batch-reads every asked queue with
+  `= ANY($2)` instead of one query per queue. The queue set comes from
+  `ListQueues`, so the name order and the not-found rule (any id absent
+  from the tenant's list fails the call) share one read. A member with no
+  agent profile is left out, as `DispatchMembers` does (AddQueueMember
+  always creates one).
+- **Names.** Display names go through the existing principal reader once
+  per principal (de-duplicated across queues); tenant reason labels are
+  read once, only when a member is `NotReady` with a non-system reason.
+- **Handler.** It parses and de-duplicates `queue_ids` and refuses more
+  than 200 (`INVALID_ARGUMENT` "at most 200 queue_ids") before asking the
+  service; errors go through `mapQueueErr` (`NOT_FOUND` "No such queue",
+  `PERMISSION_DENIED` "not permitted"). The 5.0c `UNIMPLEMENTED` W test is
+  replaced by `TestGetQueueLive_NoEngineIdentifiers` (values on the wire)
+  and `TestGetQueueLive_AgentRoleIsPermissionDenied`; the descriptor walk
+  `TestQueueSnapshot_CarriesNoEngineIdentifier` is unchanged. Without the
+  queue service wired the RPC still answers `UNIMPLEMENTED`. The contract
+  is unchanged.
+
+## As built (task 5.2): the queue status panel
+
+- **One read for every queue.** The panel calls `GetQueueLive` with empty
+  `queue_ids` (every queue of the tenant, at most 200) and shows a
+  "Status by queue" table (waiting, longest wait, agents per state), plus
+  the details of one queue chosen with "Show details for" (default: the
+  first queue with callers waiting, else the first): its waiting callers
+  (position, caller or "Withheld", waited, priority, waiting or ringing an
+  agent) and its agents (state with reason and pending state, time in
+  state, membership enabled).
+- **Polling.** React Query `refetchInterval` 5 s with
+  `refetchIntervalInBackground: false`: no read while the tab is hidden,
+  none after the screen unmounts. "Updated N s ago" counts from the
+  snapshot's `generated_at` on a 1 s clock; a caller's "Waited" is as of
+  the snapshot, not advanced by the clock.
+- **Accessibility.** The chosen queue's counts are one sentence in a polite,
+  atomic live region; the ticking age is outside it, so it announces only
+  when a figure changes.
+- **Gating.** The panel renders only with `pbx.queue.read` (administrator
+  or supervisor); an agent gets no panel, no error and no request (the
+  Queues screen itself already shows them the rights notice).
+- **Failures.** A first read that fails shows "Queue status could not be
+  loaded" with the generic copy for its code; a failed re-read keeps the
+  last snapshot with a "could not be refreshed" warning (the age shows how
+  old it is). No server text is shown.
+- **R spec.** A seeded tenant never has a held caller, so the rig spec
+  checks the panel against the API's snapshot and skips the waiting-caller
+  assertions with the reason; the slice-5 gate (5.3) must hold a caller in
+  the spec's tenant (or extend the spec) for that half to run.

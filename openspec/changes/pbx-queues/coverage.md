@@ -245,8 +245,9 @@ checks the bridge and its MOH state over ARI).
 | A supervisor reads a queue's status | U | `queue_snapshot_test.go` : `TestBuildQueueSnapshot_CountsPositionsWaits` | 5.1 |
 | | I | `api/internal/pbx/application/queue_live_integration_test.go` *(new)* : `TestGetQueueLive_SnapshotUnderRLS` | 5.1 |
 | | W | `TestGetQueueLive_NoEngineIdentifiers` | 5.1 |
-| | C | `queues.test.tsx` : it `"shows waiting, positions, agent states and 'updated N s ago'"` | 5.2 |
-| | R | `console/e2e/queues.rig.spec.ts` *(new)* : `"queues: status panel shows a waiting caller on the rig"` | 5.2 |
+| | C | `queues.test.tsx` : it `"shows waiting, positions, agent states and 'updated N s ago'"`; `"re-reads every 5 s while the page is visible"`; `"stops while the tab is hidden and reads again when it is shown"`; `"stops when the screen is left"`; `"is not offered to an agent: no panel, no error and no request"`; loading, empty, error and failed re-read (describe `"queue status panel"`) | 5.2 |
+| | B | `console/e2e/queues.spec.ts` : `"queues: the status panel shows waiting callers and agent states and re-reads every 5 s"` (with a mid-test axe scan); `"queues: a failed status read is reported in plain words, never the server's text"`; `"queues: an agent is not offered the status panel and it is never read"` | 5.2 |
+| | R | `console/e2e/queues.rig.spec.ts` : `"queues: status panel shows a waiting caller on the rig"` (the panel agrees with the API's snapshot; the waiting-caller half skips until a caller is held, task 5.3) | 5.2 |
 | An agent cannot read queue status | W | `TestGetQueueLive_AgentRoleIsPermissionDenied` | 5.1 |
 
 ## Requirement: Queues and agent state are managed in the console by role

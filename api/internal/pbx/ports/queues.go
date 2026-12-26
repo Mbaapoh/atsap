@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -158,6 +159,33 @@ type QueueStore interface {
 	WaitingCallers(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, queueID uuid.UUID) (int, error)
 
 	AgentMemberships
+	QueueLiveReader
+}
+
+// MaxQueueLiveIDs bounds GetQueueLive's queue_ids (the queue cap).
+const MaxQueueLiveIDs = domain.MaxQueuesPerTenant
+
+// QueueLiveMember is one membership with its agent row, for a status
+// snapshot.
+type QueueLiveMember struct {
+	QueueID uuid.UUID
+	domain.MemberSnapshot
+}
+
+// QueueLiveReader reads what GetQueueLive builds its snapshots from
+// (pbx-queues design D8), under RLS on the caller's tenant-scoped
+// transaction.
+type QueueLiveReader interface {
+	// LiveClock is the database clock: the snapshots' generated_at and the
+	// instant their waits run to, on the clock entered_at was set by.
+	LiveClock(ctx context.Context, tx pgx.Tx) (time.Time, error)
+	// HoldingEntries lists the waiting and offered entries of the queues in
+	// dispatch order (priority, then age, then id).
+	HoldingEntries(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, queueIDs []uuid.UUID) ([]QueueEntry, error)
+	// LiveMembers lists the queues' members, enabled or not, with their
+	// agent rows (Position, Enabled, Agent, StateSince), by queue and
+	// position. A member with no agent profile is left out.
+	LiveMembers(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, queueIDs []uuid.UUID) ([]QueueLiveMember, error)
 }
 
 // CreateQueueCommand creates a queue from complete settings.
@@ -209,4 +237,9 @@ type QueueService interface {
 	AddQueueMember(ctx context.Context, cmd QueueMemberCommand) (QueueMemberView, error)
 	UpdateQueueMember(ctx context.Context, cmd QueueMemberCommand) (QueueMemberView, error)
 	RemoveQueueMember(ctx context.Context, tenantID shareddomain.TenantID, queueID uuid.UUID, principal shareddomain.PrincipalID) error
+	// GetQueueLive builds a status snapshot of each queue in ids (design
+	// D8), ordered by name; empty ids means every queue of the tenant. Any
+	// id the tenant has no queue for is ErrQueueNotFound for the whole
+	// call. Needs pbx.queue.read (or pbx.queue.write).
+	GetQueueLive(ctx context.Context, tenantID shareddomain.TenantID, ids []uuid.UUID) ([]domain.QueueSnapshot, error)
 }
