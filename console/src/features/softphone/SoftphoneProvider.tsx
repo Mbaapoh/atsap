@@ -16,6 +16,10 @@ export interface SoftphoneApi {
   registration: RegistrationState;
   call: CallState;
   remote: string | null;
+  // answeredAt is when the call in progress was answered (ms since the
+  // epoch), set on its first in-call and null otherwise, so a timer shown
+  // anywhere in the shell survives navigation.
+  answeredAt: number | null;
   number: string | null;
   muted: boolean;
   error: string | null;
@@ -71,6 +75,7 @@ export function SoftphoneProvider({
   const [registration, setRegistration] = useState<RegistrationState>("idle");
   const [call, setCall] = useState<CallState>("idle");
   const [remote, setRemote] = useState<string | null>(null);
+  const [answeredAt, setAnsweredAt] = useState<number | null>(null);
   const [number, setNumber] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,6 +89,9 @@ export function SoftphoneProvider({
       onCall(state, who, message) {
         setCall(state);
         if (who !== undefined) setRemote(who);
+        // A repeated in-call (a re-INVITE) keeps the moment of answer.
+        if (state === "in-call") setAnsweredAt((at) => at ?? Date.now());
+        else setAnsweredAt(null);
         if (state === "idle" || state === "ended") setMuted(false);
         if (message) setError(message);
       },
@@ -154,6 +162,7 @@ export function SoftphoneProvider({
     setRegistration("idle");
     setCall("idle");
     setRemote(null);
+    setAnsweredAt(null);
     setNumber(null);
     setMuted(false);
     setError(null);
@@ -198,12 +207,13 @@ export function SoftphoneProvider({
   const dismiss = useCallback(() => {
     setCall("idle");
     setRemote(null);
+    setAnsweredAt(null);
     setError(null);
   }, []);
 
   const value = useMemo<SoftphoneApi>(
-    () => ({ registration, call, remote, number, muted, error, connect, disconnect, callNumber, answer, reject, hangup, toggleMute, dismiss }),
-    [registration, call, remote, number, muted, error, connect, disconnect, callNumber, answer, reject, hangup, toggleMute, dismiss],
+    () => ({ registration, call, remote, answeredAt, number, muted, error, connect, disconnect, callNumber, answer, reject, hangup, toggleMute, dismiss }),
+    [registration, call, remote, answeredAt, number, muted, error, connect, disconnect, callNumber, answer, reject, hangup, toggleMute, dismiss],
   );
   return <SoftphoneContext.Provider value={value}>{children}</SoftphoneContext.Provider>;
 }

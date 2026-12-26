@@ -9,12 +9,12 @@ two Playwright browsers with fake media devices, never the owner's phones.
 
 ## 0. Test plan
 
-- [ ] 0.1 `coverage.md` and `acceptance.md` reviewed; every delta scenario mapped to tiers and named tests (qa-engineer, product-owner); OQ-1 and OQ-2 answered by the owner
+- [x] 0.1 `coverage.md` and `acceptance.md` reviewed; every delta scenario mapped to tiers and named tests (qa-engineer, product-owner); OQ-1 and OQ-2 answered by the owner
 
 ## 1. Slice: a call is visible and endable from every page
 
-- [ ] 1.1 Provider: `answeredAt` in `SoftphoneApi`, set on first `in-call`, cleared on idle/ended; unit tests of the transitions — C
-- [ ] 1.2 `InCallIndicator` in the shell (`phoneCall` slot in `AppShell`, wired in `routes.tsx`): who, ticking duration, Return to call, Hang up/Cancel, region + polite status, no focus steal, hidden on /phone and with no call — C, B (mocked, a11y scan)
+- [x] 1.1 Provider: `answeredAt` in `SoftphoneApi`, set on first `in-call`, cleared on idle/ended; unit tests of the transitions — C
+- [x] 1.2 `InCallIndicator` in the shell (`phoneCall` slot in `AppShell`, wired in `routes.tsx`): who, ticking duration, Return to call, Hang up/Cancel, region + polite status, no focus steal, hidden on /phone and with no call — C, B (mocked, a11y scan)
 - [ ] 1.3 R: on the rig, two browsers call, A navigates to another page, sees the region, B sees the call; A hangs up from the region and B's call ends — R
 
 ## 2. Slice: a vanished page does not leave the far end up

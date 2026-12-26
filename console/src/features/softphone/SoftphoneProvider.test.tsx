@@ -598,3 +598,132 @@ describe("softphone follows the session when the unregister fails", () => {
     expect(phone.connection).toBeNull();
   });
 });
+
+// --- softphone-call-presence 1.1: the provider says when the call was
+// answered, so the shell's in-call region keeps its timer across pages.
+
+function CallProbe() {
+  const phone = useSoftphone();
+  return (
+    <div>
+      <p data-testid="call">{phone.call}</p>
+      <p data-testid="remote">{phone.remote ?? "nobody"}</p>
+      <p data-testid="answered">{phone.answeredAt === null ? "unanswered" : String(phone.answeredAt)}</p>
+      <button type="button" onClick={() => void phone.connect({ url: "ws://x", username: "u", password: "p", domain: "d" })}>
+        connect
+      </button>
+      <button type="button" onClick={() => void phone.disconnect()}>
+        disconnect
+      </button>
+      <button type="button" onClick={phone.dismiss}>
+        dismiss
+      </button>
+    </div>
+  );
+}
+
+describe("softphone answeredAt", () => {
+  async function connected() {
+    const user = userEvent.setup();
+    render(
+      withSession(
+        <SoftphoneProvider>
+          <CallProbe />
+        </SoftphoneProvider>,
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "connect" }));
+    await waitFor(() => expect(phones.instances.at(-1)?.connects).toBe(1));
+    const phone = phones.instances.at(-1);
+    if (!phone) throw new Error("no SIP client was created");
+    return { user, phone };
+  }
+  const answered = () => screen.getByTestId("answered").textContent;
+
+  it("is null while calling and set, with who, on the first in-call", async () => {
+    const { phone } = await connected();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    act(() => phone.delegate.onCall("calling", "1002"));
+    expect(screen.getByTestId("call")).toHaveTextContent("calling");
+    expect(screen.getByTestId("remote")).toHaveTextContent("1002");
+    expect(answered()).toBe("unanswered");
+
+    now.mockReturnValue(5_000);
+    act(() => phone.delegate.onCall("in-call", "1002"));
+    expect(screen.getByTestId("call")).toHaveTextContent("in-call");
+    expect(screen.getByTestId("remote")).toHaveTextContent("1002");
+    expect(answered()).toBe("5000");
+
+    // A repeated in-call (a re-INVITE) keeps the moment it was answered.
+    now.mockReturnValue(9_000);
+    act(() => phone.delegate.onCall("in-call", "1002"));
+    expect(answered()).toBe("5000");
+  });
+
+  it("is set when an incoming call is answered", async () => {
+    const { phone } = await connected();
+    vi.spyOn(Date, "now").mockReturnValue(7_000);
+    act(() => phone.delegate.onCall("incoming", "1003"));
+    expect(answered()).toBe("unanswered");
+    act(() => phone.delegate.onCall("in-call", "1003"));
+    expect(answered()).toBe("7000");
+  });
+
+  it("is cleared when the call ends, and a new call starts its own clock", async () => {
+    const { phone } = await connected();
+    const now = vi.spyOn(Date, "now").mockReturnValue(2_000);
+    act(() => phone.delegate.onCall("in-call", "1002"));
+    expect(answered()).toBe("2000");
+    act(() => phone.delegate.onCall("ended", "1002"));
+    expect(answered()).toBe("unanswered");
+
+    now.mockReturnValue(8_000);
+    act(() => phone.delegate.onCall("in-call", "1004"));
+    expect(answered()).toBe("8000");
+    act(() => phone.delegate.onCall("idle"));
+    expect(answered()).toBe("unanswered");
+  });
+
+  it("is cleared by dismiss and by disconnect", async () => {
+    const { user, phone } = await connected();
+    vi.spyOn(Date, "now").mockReturnValue(3_000);
+    act(() => phone.delegate.onCall("in-call", "1002"));
+    expect(answered()).toBe("3000");
+    await user.click(screen.getByRole("button", { name: "dismiss" }));
+    expect(answered()).toBe("unanswered");
+
+    act(() => phone.delegate.onCall("in-call", "1002"));
+    expect(answered()).toBe("3000");
+    await user.click(screen.getByRole("button", { name: "disconnect" }));
+    await waitFor(() => expect(answered()).toBe("unanswered"));
+    expect(screen.getByTestId("remote")).toHaveTextContent("nobody");
+  });
+});
+
+// --- softphone-call-presence 1.2: the app shell carries the in-call
+// region on every page but the phone page.
+
+describe("the shell's in-call region", () => {
+  it("follows a browser call onto other pages, not the phone page, and hangs it up", async () => {
+    rigHandlers();
+    const user = userEvent.setup();
+    const { router } = renderApp(routes, "/phone");
+    const phone = await connect1001(user);
+    const hangup = vi.spyOn(phone as unknown as { hangup(): Promise<void> }, "hangup").mockImplementation(async () => {
+      phone.delegate.onCall("ended");
+    });
+    act(() => phone.delegate.onCall("in-call", "1002"));
+    expect(await screen.findByText("In call with 1002")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Browser phone call" })).not.toBeInTheDocument();
+
+    await act(() => router.navigate("/users"));
+    const region = await screen.findByRole("region", { name: "Browser phone call" });
+    expect(within(region).getByText("In call with 1002")).toBeInTheDocument();
+    // The top-bar entry stays as the way back and the incoming-call cue.
+    expect(screen.getByRole("link", { name: "Phone: in call" })).toBeInTheDocument();
+
+    await user.click(within(region).getByRole("button", { name: "Hang up" }));
+    expect(hangup).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("region", { name: "Browser phone call" })).not.toBeInTheDocument();
+  });
+});

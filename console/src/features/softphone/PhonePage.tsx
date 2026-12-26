@@ -7,14 +7,11 @@ import { usePermissions } from "../auth/permissions";
 import { useExtensionDirectory, useRegistrar, type ExtensionEntry } from "../extensions/adapter";
 import { useSoftphone } from "./SoftphoneProvider";
 import { DIALLED } from "../calls/copy";
+import { extensionLabel, remoteLabel } from "./remote";
 
 // The browser phone page (D-81). An administrator chooses a WEBRTC
 // extension and enters its one-time SIP password; the password is held in
 // this form and then by SIP.js, never in storage or a URL.
-
-function extensionLabel(e: ExtensionEntry): string {
-  return e.name ? `${e.number} · ${e.name}` : e.number;
-}
 
 export function PhonePage() {
   const { canAdminister } = usePermissions();
@@ -154,17 +151,6 @@ function ConnectForm({
       </form>
     </div>
   );
-}
-
-// remoteLabel never shows an engine endpoint id: the browser sees the
-// caller as sip:e_…, and only the extension directory can turn that into a
-// number. An unknown remote is "Unknown caller".
-function remoteLabel(remote: string | null, extensions: ExtensionEntry[]): string {
-  if (!remote) return "Unknown caller";
-  const match = extensions.find((e) => e.sipUsername === remote || e.number === remote);
-  if (match) return extensionLabel(match);
-  if (/^\+?[0-9]{1,32}$/.test(remote)) return remote;
-  return "Unknown caller";
 }
 
 function Connected({ phone, extensions }: { phone: ReturnType<typeof useSoftphone>; extensions: ExtensionEntry[] }) {

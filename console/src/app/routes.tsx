@@ -21,6 +21,7 @@ import { CallsPage } from "../features/calls/CallsPage";
 import { CallSessionBar } from "../features/calls/CallSessionBar";
 import { NewCallAction } from "../features/calls/NewCall";
 import { CallSessionProvider } from "../features/calls/session";
+import { InCallIndicator } from "../features/softphone/InCallIndicator";
 import { PhoneIndicator } from "../features/softphone/PhoneIndicator";
 import { PhonePage } from "../features/softphone/PhonePage";
 import { SoftphoneProvider } from "../features/softphone/SoftphoneProvider";
@@ -55,6 +56,7 @@ const appRoutes: RouteObject[] = [
             callAction={<NewCallAction />}
             callBar={<CallSessionBar />}
             phoneAction={<PhoneIndicator />}
+            phoneCall={<InCallIndicator />}
           />
         </CallSessionProvider>
       </RequireSession>
