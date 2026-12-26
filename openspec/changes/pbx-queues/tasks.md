@@ -41,6 +41,10 @@ after `calls-role-scoping`.
 
 ## 0. Test plan and spikes
 
+> Migration numbers renumbered 2026-12-26 (+2): 0030 and 0031 were taken by
+> softphone-call-presence and softphone-keypad-ringtone; this change uses
+> 0032-0035.
+
 - [ ] 0.1 `coverage.md` and `acceptance.md` reviewed against the final delta specs. Every scenario is mapped to tiers and named tests, and gaps carry reasons (qa-engineer, product-owner).
 - [ ] 0.2 SPIKE-Q2, on the rig, throwaway code. A channel in a holding bridge with bridge MOH: stop MOH, play two prompts, restart MOH. Measure the gap (target < 300 ms) and confirm that DTMF arrives during MOH and during playback. Record the result and the fallback taken (design D4) in `design.md`. No product commit beyond the note.
 - [ ] 0.3 SPIKE-Q3, on the rig. Send `POST /channels/{channelId}` twice with the same id on Asterisk 22. Record whether the second call returns 409 and creates nothing, and the fallback taken (design D4).
@@ -48,7 +52,7 @@ after `calls-role-scoping`.
 ## 1. Slice: agents log in and set their state (console only)
 
 - [ ] 1.1 Domain: `NextAgentState` with every in-scope row of LLD-03 §3.1.1 item 4 and every refused pair (`ErrIllegalTransition`); autopause after N; pending logout and pending not-ready; `ResolveReasonDigits` is not built (no phone codes) (design D1). Tier: U.
-- [ ] 1.2 Migration 0030 (`agents`, `agent_reason_codes`, `tenant_agent_settings`, RLS and grants; the principal reference per OQ-3) and `pbx/postgres` agent store, including the reservation SQL and the release (design D2). Also lazy seeding of the five reason codes and the settings row (D1). Tier: I (two goroutines reserve one agent and exactly one wins; RLS; a foreign key refuses another tenant's extension).
+- [ ] 1.2 Migration 0032 (`agents`, `agent_reason_codes`, `tenant_agent_settings`, RLS and grants; the principal reference per OQ-3) and `pbx/postgres` agent store, including the reservation SQL and the release (design D2). Also lazy seeding of the five reason codes and the settings row (D1). Tier: I (two goroutines reserve one agent and exactly one wins; RLS; a foreign key refuses another tenant's extension).
 - [ ] 1.3 Application: `AgentService.Apply` (lock, compute, write, `acd_wake` notify; `queue_events` rows are appended from 3.2 on). Permissions `pbx.agent.self`, `pbx.queue.read`, `pbx.queue.write` and `pbx.agent.manage` added to identity `DefaultPermissions` (D10). Administrator force is audited. Tiers: U, I.
 - [ ] 1.4 Application: the sweeper. It expires reservations (and returns their entry later, in 3.6), expires wrap-up, applies the offline grace from the observed registration, and logs out an agent whose membership is no longer active, through a flag-guarded cross-tenant id read (0016 pattern, D-101). Tier: I.
 - [ ] 1.5 API: `LoginAgent`, `LogoutAgent`, `SetAgentState`, `FinishWrapUp`, `GetMyAgent`, `ListReasonCodes`, `UpsertReasonCode`, `DisableReasonCode` and `UpdateAgentSettings`, with the LLD refusal texts. Also proto, OpenAPI, TS clients and `docs/API.md`. Tier: W.
@@ -58,7 +62,7 @@ after `calls-role-scoping`.
 ## 2. Slice: queues are configured and can be a flow destination
 
 - [ ] 2.1 Domain: `QueueConfig` validation (ranges, overflow required, strategy names); the queue destination ref `{queue_id, priority}` parsed by `DestinationRegistry.Check`; the overflow-cycle check over a queue graph (design D3). Tier: U.
-- [ ] 2.2 Migration 0031 (`queues`, `queue_members`, RLS, composite foreign keys) and the `pbx/postgres` queue store with members and etag. Tier: I (round trip; RLS; one position per queue).
+- [ ] 2.2 Migration 0033 (`queues`, `queue_members`, RLS, composite foreign keys) and the `pbx/postgres` queue store with members and etag. Tier: I (round trip; RLS; one position per queue).
 - [ ] 2.3 Application: queue and member CRUD with audit. `AddQueueMember` creates the agent profile and refuses a member who owns no extension. Self-overflow and cycles are refused at save. Tiers: U, I.
 - [ ] 2.4 Application: enable the `queue` kind at start-up. `GraphValidator` refuses a missing, disabled or other-tenant queue and locks it `FOR KEY SHARE`. `DeleteQueue` refuses while an active revision enters it or entries are live (design D3). Tier: I.
 - [ ] 2.5 API: `CreateQueue`, `UpdateQueue`, `GetQueue`, `ListQueues`, `DeleteQueue`, `AddQueueMember`, `UpdateQueueMember` and `RemoveQueueMember`, plus the `queue` destination on flow messages. Also proto, OpenAPI, TS clients and `docs/API.md`. Tier: W.
@@ -68,7 +72,7 @@ after `calls-role-scoping`.
 ## 3. Slice: a caller waits on music and reaches an agent
 
 - [ ] 3.1 Domain: `Eligible`, `SelectCandidates` (six strategies inside penalty tiers, seeded random), `PlanDispatch` (priority then age, one offer per entry) and `NextEntryState` (every row of LLD-03 §3.3.1 item 4 except the callback rows). Tier: U.
-- [ ] 3.2 Migrations 0032 (`queue_entries` with the live-call and dispatch indexes; `routing_hops`) and 0033 (`queue_events`, monthly partitions plus `DEFAULT`, INSERT-only grant), the stores, and partition creation at start-up. Agent transitions from 1.3 now append events (design D7). Tier: I (one live entry per call; UPDATE and DELETE on `queue_events` refused for the app role).
+- [ ] 3.2 Migrations 0034 (`queue_entries` with the live-call and dispatch indexes; `routing_hops`) and 0035 (`queue_events`, monthly partitions plus `DEFAULT`, INSERT-only grant), the stores, and partition creation at start-up. Agent transitions from 1.3 now append events (design D7). Tier: I (one live entry per call; UPDATE and DELETE on `queue_events` refused for the app role).
 - [ ] 3.3 Telephony: the `QueueMedia`, `QueueOutcome` and `LiveCalls` ports; `IVRResolution.Queue`; `MediaGateway` bridge MOH and explicit-id originate; `Hold`, `Offer`, `Cancel` and `Connect` over the fake ARI. The caller goes into the holding bridge and then the call's main bridge; siblings stop with "answered elsewhere"; the 2 s `Answered` deadline counts as Reject (design D4). Tier: U.
 - [ ] 3.4 Application: `QueueService.Join` behind `IVRFlow.Resolve` for kind `queue`, and the `QueueOutcome` implementation. `Answered` runs under a 1.5 s statement timeout. `Missed` triggers autopause. `Ended` triggers `WorkEnded` and wrap-up. `CallerLeft` abandons the entry and cancels the offer. Outbox `pbx.queue_entry_*` events (design D5). Tiers: U, I.
 - [ ] 3.5 Application: the dispatcher. It holds a session advisory lock per queue on a dedicated connection, with the manager retrying every 5 s. It listens on `LISTEN acd_wake` with a 1 s tick, plans, reserves, marks the entry offered, commits, then calls `Offer`. On no answer it re-offers or waits `retry_seconds`. The in-use filter reads `LiveCalls.List` (design D5). Tier: I (two dispatchers, one lock; takeover after the connection is killed; the notify arrives only after commit).
@@ -94,7 +98,7 @@ after `calls-role-scoping`.
 - [ ] 6.2 Product-owner acceptance as the PRD personas: a verdict per row of `acceptance.md`. AC-03.18 is judged (adopted, D-104).
 - [ ] 6.3 Docs:
   - mark LLD-03 §3.1.1 and §3.3 as implemented;
-  - replace the provisional 0045–0048 with 0030–0033 (D-100) and record the design departures in the LLD;
+  - replace the provisional 0045–0048 with 0032–0035 (D-100) and record the design departures in the LLD;
   - update LLD-01 §23.1 with what is built;
   - update PROGRESS, HANDOFF and HLD-20 (IC-01 to IC-04);
   - run `make docs` and `openspec validate --specs --strict` (docs-steward);

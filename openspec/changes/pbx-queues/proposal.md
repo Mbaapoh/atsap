@@ -102,7 +102,7 @@ is blocked.** The options are kept below as the record.
 - **OQ-2 (DECIDED, option (a), D-104): telephony prerequisite (LLD-01 §24 handoff item 8).** LLD-01
   delivers queue media after `telephony-call-control` items 1–2, which
   bring the Participant `OnHold(queue)` state, the
-  `hold_origin` column (LLD-01's provisional 0030), `InboundRouter.Continue` and the Program runner. HANDOFF
+  `hold_origin` column (LLD-01's provisional 0032), `InboundRouter.Continue` and the Program runner. HANDOFF
   §1 row 4 says the owner has not yet ordered call control. Options:
   - **(a, recommended)** this change builds only the queue media it needs,
     as design D4 describes. The caller's Participant keeps its current
@@ -116,7 +116,7 @@ is blocked.** The options are kept below as the record.
   `agents` should reference `(tenant_id, principal_id)` (INV-10). That
   needs `UNIQUE (tenant_id, id)` on identity's table, which is a
   cross-context schema change. Options:
-  - **(a)** accept A24: migration 0030 adds the key idempotently (the
+  - **(a)** accept A24: migration 0032 adds the key idempotently (the
     LLD-03 rule);
   - (b) identity ships the key in its own migration first, and this
     change's numbers move up by one;
@@ -150,10 +150,10 @@ they are tasks 0.2 and 0.3, and design D4 states the fallback for each.
     covers queues.
 - **Database:** migrations take the next free numbers (D-100) in task
   order:
-  - 0030 `agents`, `agent_reason_codes`, `tenant_agent_settings`;
-  - 0031 `queues`, `queue_members`;
-  - 0032 `queue_entries`;
-  - 0033 `queue_events`.
+  - 0032 `agents`, `agent_reason_codes`, `tenant_agent_settings`;
+  - 0033 `queues`, `queue_members`;
+  - 0034 `queue_entries`;
+  - 0035 `queue_events`.
 
   All have RLS and composite foreign keys. LLD-03's provisional labels
   0045–0048 are updated in the same change. Under OQ-3 option (b), not taken, every
