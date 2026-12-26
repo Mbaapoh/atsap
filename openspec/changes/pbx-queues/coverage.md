@@ -416,3 +416,22 @@ while 3.2 was still in the working tree; the 3.2 code is in its own
 commit. Verified on a freshly recreated atsapbx_test (an agent had run
 on the shared scratch DB and left it dirty at version 11): unit 35,
 lint 0, integration pbx/... and postgres/... all ok.
+
+## Slice-3 gate (task 3.7), 2026-12-26, HEAD f218a28 plus test-only edits: IN PROGRESS, E NOT RUN
+
+The E tests are written in `api/internal/pbx/e2e/queues_test.go` (one per
+3.7 scenario, names as in the rows above, plus `TestQueues_CallerHearsMOHInHoldingBridge`).
+The caller is a carrier container that runs `callerScript` from `ivr_test.go`.
+The agents are Go UASes on host UDP 5070/5071 by default, which are the
+owner's phone ports, so the tests need consent. `E2E_AGENT_A_PORT` and
+`E2E_AGENT_B_PORT` move them to other ports. The restart and Postgres-stop
+tests also need `E2E_DISRUPTIVE=1`.
+
+| Command | Result |
+|---|---|
+| `golangci-lint run --build-tags integration,e2e ./...` | `0 issues.` |
+| `go vet -tags e2e ./internal/pbx/e2e/` | clean |
+| `go test -count=1 ./...` | rc=0, 35 `ok` |
+| `go test -tags integration -count=1 -p 1 ./...` on `atsapbx_test_claude` | rc=0, 45 `ok` |
+| race (HANDOFF §6 container) `go test ./... -race -cover -count=1` | rc=0, 35 `ok`, no FAIL or DATA RACE |
+| Go e2e | **not run**: the rig app is the slice-2 build (schema 33). A deploy of HEAD (0034/0035 on the live DB, which freezes them) and the owner's consent for 1001/1002 come first |
