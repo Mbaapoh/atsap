@@ -19,7 +19,6 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `collab-ci-workflow` D-105 | Antigravity | `fix/collab-ci-workflow` | 2026-12-26T20:20Z | in progress: extend workflow to full D-105 CI pipeline |
 | `pbx-queues` 3.7 (slice-3 gate) | Claude Code | `change/pbx-queues` | 2026-12-27T05:00Z | in progress: rig deploy + E (owner approved, spare ports) |
 | `pbx-queues` 4.4 (slice-4 gate) | Claude Code | `change/pbx-queues` | 2026-12-27T05:00Z | in progress: E on the rig |
 
