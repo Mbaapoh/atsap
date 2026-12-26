@@ -294,6 +294,91 @@ service PbxService {
   // GetAgentSettings reads the tenant's agent policy (the defaults when
   // never saved). Needs pbx.queue.read or pbx.queue.write.
   rpc GetAgentSettings(GetAgentSettingsRequest) returns (GetAgentSettingsResponse);
+
+  // ---- Queues and members (pbx-queues design D3, D9; LLD-03 §3.3 item 7) --
+  //
+  // A queue holds callers on music and offers them to its READY members by
+  // its strategy, inside penalty tiers. A change applies to the next offer
+  // and the next announcement; a caller already waiting keeps their place.
+  // Every write is audited. Reading needs pbx.queue.read (or
+  // pbx.queue.write); writing needs pbx.queue.write. Another tenant's queue,
+  // or a principal of another tenant, answers NOT_FOUND exactly as one that
+  // does not exist: no refusal reveals that it exists. Messages are the
+  // fixed console texts quoted below; a range refusal names the field and
+  // its range. Every RPC answers INVALID_ARGUMENT for a malformed id.
+
+  // CreateQueue creates a queue from complete settings and returns it with
+  // its first etag.
+  //
+  // Errors: INVALID_ARGUMENT "Choose where calls go after the maximum wait"
+  // (no overflow_destination); INVALID_ARGUMENT naming the field and its
+  // range, e.g. "Announcements every 20 s are too frequent (30-600)";
+  // INVALID_ARGUMENT for an UNSPECIFIED strategy, join_when, leave_when or
+  // announce_mode, an empty or over-100-character name, or a destination
+  // whose kind is not accepted or whose ref is malformed;
+  // FAILED_PRECONDITION naming the destination when it names a missing or
+  // disabled extension, flow or queue; FAILED_PRECONDITION "A queue can't
+  // overflow to itself" / "These queues overflow into each other" (a cycle,
+  // or a chain deeper than 5); ALREADY_EXISTS "A queue called Support
+  // exists", or the number is already used in the tenant; RESOURCE_EXHAUSTED
+  // "A tenant can have 200 queues".
+  rpc CreateQueue(CreateQueueRequest) returns (CreateQueueResponse);
+
+  // UpdateQueue replaces a queue's settings whole, only when etag is still
+  // the queue's current one, and returns the queue with its new etag.
+  // Members are changed with the member RPCs and do not change the etag.
+  //
+  // Errors: every CreateQueue refusal except RESOURCE_EXHAUSTED; NOT_FOUND
+  // "No such queue"; INVALID_ARGUMENT for an empty etag; ABORTED "Someone
+  // else changed this queue; reload" when etag is stale.
+  rpc UpdateQueue(UpdateQueueRequest) returns (UpdateQueueResponse);
+
+  // GetQueue reads one queue with its members ordered by position.
+  //
+  // Errors: NOT_FOUND "No such queue".
+  rpc GetQueue(GetQueueRequest) returns (GetQueueResponse);
+
+  // ListQueues lists the tenant's queues ordered by name, each with its
+  // member count (at most 200, unpaged). No refusal beyond authentication,
+  // tenancy and permission.
+  rpc ListQueues(ListQueuesRequest) returns (ListQueuesResponse);
+
+  // DeleteQueue removes a queue and its memberships. Agents keep their
+  // profiles.
+  //
+  // Errors: NOT_FOUND "No such queue"; FAILED_PRECONDITION "queue is
+  // entered by an active IVR flow" with a QueueInUse detail listing the
+  // flows; FAILED_PRECONDITION "3 callers are waiting" with a QueueInUse
+  // detail carrying the count; FAILED_PRECONDITION "Other queues send
+  // callers here" with a QueueInUse detail listing them (their overflow,
+  // no-agents or full destination is this queue).
+  rpc DeleteQueue(DeleteQueueRequest) returns (DeleteQueueResponse);
+
+  // AddQueueMember adds a tenant member to a queue at a position with a
+  // penalty, creating their agent profile (LOGGED_OUT) when they have none.
+  //
+  // Errors: NOT_FOUND "No such queue" / "No such user"; FAILED_PRECONDITION
+  // "Ana Ndip has no extension" (the member owns no extension);
+  // ALREADY_EXISTS "Ana Ndip is already in this queue" / "Position 2 is
+  // taken"; INVALID_ARGUMENT naming the field: penalty outside 0-9 or
+  // position outside 1-500; RESOURCE_EXHAUSTED "A queue can have 500
+  // members".
+  rpc AddQueueMember(AddQueueMemberRequest) returns (AddQueueMemberResponse);
+
+  // UpdateQueueMember replaces a member's position, penalty and enabled
+  // flag. Needs pbx.queue.write; a change of enabled alone is also allowed
+  // with pbx.agent.manage. A disabled member is not offered calls from
+  // this queue; their call in progress continues.
+  //
+  // Errors: NOT_FOUND "No such member" (the queue, or the principal in it);
+  // ALREADY_EXISTS "Position 2 is taken"; INVALID_ARGUMENT naming the field.
+  rpc UpdateQueueMember(UpdateQueueMemberRequest) returns (UpdateQueueMemberResponse);
+
+  // RemoveQueueMember removes a member from a queue. A call in progress
+  // continues; an agent left in no queue is logged out when idle.
+  //
+  // Errors: NOT_FOUND "No such member".
+  rpc RemoveQueueMember(RemoveQueueMemberRequest) returns (RemoveQueueMemberResponse);
 }
 
 // DeviceType is how a device attaches to an extension.
@@ -1102,7 +1187,20 @@ message GetMyAgentRequest {
 
 message GetMyAgentResponse {
   Agent agent = 1;
-  // Field 2 is kept for the caller's member queues, added in slice 2.
+  // The queues the caller is a member of, ordered by name, each with the
+  // callers waiting in it now (LLD-03 §3.1.1).
+  repeated AgentQueue queues = 2;
+}
+
+// AgentQueue is one of an agent's member queues as the agent sees it.
+message AgentQueue {
+  string queue_id = 1;
+  string name = 2;
+  // Callers waiting in the queue now (not yet connected).
+  int32 waiting = 3;
+  // False when the agent's membership in this queue is disabled: no calls
+  // are offered from it.
+  bool enabled = 4;
 }
 
 // ReasonCode is one reason an agent may be NOT_READY (LLD-03 §3.1.1
@@ -1197,3 +1295,251 @@ message GetAgentSettingsRequest {
 message GetAgentSettingsResponse {
   AgentSettings settings = 1;
 }
+
+// QueueStrategy orders a penalty tier's eligible members for an offer
+// (LLD-03 §3.3). UNSPECIFIED is refused, never read as a default.
+enum QueueStrategy {
+  QUEUE_STRATEGY_UNSPECIFIED = 0;
+  // Every eligible member at once (at most 32); the first answer wins.
+  QUEUE_STRATEGY_RING_ALL = 1;
+  // The member whose last queue call ended earliest (never since login
+  // first), then the longest in their state. The console's default.
+  QUEUE_STRATEGY_LONGEST_IDLE = 2;
+  // The next member by position after the one offered last.
+  QUEUE_STRATEGY_ROUND_ROBIN = 3;
+  // The fewest calls since login, then longest idle.
+  QUEUE_STRATEGY_FEWEST_CALLS = 4;
+  // The lowest position always first (a fixed hunt).
+  QUEUE_STRATEGY_LINEAR = 5;
+  // A shuffle seeded per entry.
+  QUEUE_STRATEGY_RANDOM = 6;
+}
+
+// QueueJoinWhen says when a caller may join (LLD-03 §3.3.2). A refused
+// join goes to no_agents_destination, or overflow_destination when unset.
+// UNSPECIFIED is refused.
+enum QueueJoinWhen {
+  QUEUE_JOIN_WHEN_UNSPECIFIED = 0;
+  // Always, even with no member logged in.
+  QUEUE_JOIN_WHEN_ALWAYS = 1;
+  // When at least one member is logged in. The console's default.
+  QUEUE_JOIN_WHEN_STAFFED = 2;
+  // When at least one member is READY.
+  QUEUE_JOIN_WHEN_READY = 3;
+}
+
+// QueueLeaveWhen says whether waiting callers leave when nobody is logged
+// in for leave_grace_seconds. UNSPECIFIED is refused.
+enum QueueLeaveWhen {
+  QUEUE_LEAVE_WHEN_UNSPECIFIED = 0;
+  QUEUE_LEAVE_WHEN_NEVER = 1;
+  // To no_agents_destination, or overflow_destination when unset. The
+  // console's default.
+  QUEUE_LEAVE_WHEN_UNSTAFFED = 2;
+}
+
+// QueueAnnounceMode is what a waiting caller hears announced (design D6).
+// UNSPECIFIED is refused.
+enum QueueAnnounceMode {
+  QUEUE_ANNOUNCE_MODE_UNSPECIFIED = 0;
+  QUEUE_ANNOUNCE_MODE_NONE = 1;
+  QUEUE_ANNOUNCE_MODE_POSITION = 2;
+  // The expected wait, spoken only when it can be estimated.
+  QUEUE_ANNOUNCE_MODE_EWT = 3;
+  // Position, then the expected wait. The console's default.
+  QUEUE_ANNOUNCE_MODE_BOTH = 4;
+}
+
+// QueueSettings is a queue's complete configuration (LLD-03 §3.3 DDL,
+// narrowed by design D3). Create and update send every field: a zero is a
+// value, not "keep" or "default", so the console starts a new queue from
+// the defaults quoted here. Ranges are inclusive.
+message QueueSettings {
+  // 1-100 characters, unique in the tenant.
+  string name = 1;
+  // Optional, unique in the tenant, shown in the console only: it is not
+  // dialled until the numbering plan exists (design D3).
+  string number = 2;
+  // Default LONGEST_IDLE.
+  QueueStrategy strategy = 3;
+  // 0-9, default 0: a member of a higher-weight queue with a waiting caller
+  // is offered that queue's caller first.
+  int32 weight = 4;
+  // How long an offer rings: 5-120, default 15.
+  int32 ring_seconds = 5;
+  // Pause before re-offering after an unanswered offer: 0-60, default 5.
+  int32 retry_seconds = 6;
+  // Offer to an agent whose extension is already in a call; default false.
+  bool ring_in_use = 7;
+  // Consecutive missed offers that pause an agent (NOT_READY "missed"):
+  // 0 (off)-10, default 2.
+  int32 autopause_after_missed = 8;
+  // After-call work before the agent is READY again: 0-600, default 15.
+  int32 wrapup_seconds = 9;
+  // The longest a caller waits before overflow_destination: 30-7200,
+  // default 600.
+  int32 max_wait_seconds = 10;
+  // Most callers waiting at once; one more goes to full_destination:
+  // 1-500, default 50.
+  int32 max_waiting = 11;
+  // Default STAFFED.
+  QueueJoinWhen join_when = 12;
+  // Default UNSTAFFED.
+  QueueLeaveWhen leave_when = 13;
+  // How long nobody may be logged in before waiting callers leave: 0-300,
+  // default 30.
+  int32 leave_grace_seconds = 14;
+  // Required: where a caller goes after max_wait_seconds. A flow
+  // destination of kind extension, flow, external, hangup or queue; a
+  // queue ref is the JSON {"queue_id": "<uuid>", "priority": 0-9}.
+  FlowDestination overflow_destination = 15;
+  // Optional: where a refused join or an unstaffed queue sends the caller;
+  // unset uses overflow_destination.
+  FlowDestination no_agents_destination = 16;
+  // Optional: where a caller goes when max_waiting is reached; unset
+  // refuses the caller busy.
+  FlowDestination full_destination = 17;
+  // Optional sound name, played once when the caller joins (before music).
+  string join_prompt = 18;
+  // Default BOTH.
+  QueueAnnounceMode announce_mode = 19;
+  // First announcement after joining: 0-120, default 15.
+  int32 announce_first_seconds = 20;
+  // Repeat interval: 0 (once) or 30-600, default 60.
+  int32 announce_every_seconds = 21;
+  // Optional sound name, played every periodic_every_seconds.
+  string periodic_prompt = 22;
+  // 0 (off) or 30-600, default 0.
+  int32 periodic_every_seconds = 23;
+  // Optional sound name played to the agent only, on answer.
+  string agent_announce_prompt = 24;
+  // Service level threshold for reporting: 5-600, default 20.
+  int32 sl_threshold_seconds = 25;
+  // Abandons shorter than this are reported apart: 0-30, default 5.
+  int32 short_abandon_seconds = 26;
+  // A disabled queue takes no callers; publishing a flow into it is
+  // refused. Default true.
+  bool enabled = 27;
+  // Field 28 is kept for the music on hold class, added by
+  // pbx-moh-classes (design D3: no field ships without its behaviour; the
+  // installation's default music plays until then).
+}
+
+// Queue is a queue as a caller reads it. It carries no engine identifier.
+message Queue {
+  string queue_id = 1;
+  QueueSettings settings = 2;
+  int32 member_count = 3;
+  // Opaque; send it back as UpdateQueueRequest.etag. Changes on every
+  // settings change.
+  string etag = 4;
+}
+
+// QueueMember is one person's membership of a queue.
+message QueueMember {
+  string principal_id = 1;
+  // The member's name; read-only.
+  string display_name = 2;
+  // Order in the queue, used by linear and round_robin: 1-500, unique in
+  // the queue.
+  int32 position = 3;
+  // Penalty tier: 0-9; lower tiers are offered first.
+  int32 penalty = 4;
+  // A disabled member is not offered this queue's calls.
+  bool enabled = 5;
+}
+
+// QueueInUse is the error detail on DeleteQueue's FAILED_PRECONDITION
+// (design D3). flow_names, set when active IVR flow revisions enter the
+// queue, are the caller's own tenant's flows, sorted; waiting_callers,
+// set when callers are waiting, is their number. The flows refusal's
+// message names none.
+message QueueInUse {
+  repeated string flow_names = 1;
+  int32 waiting_callers = 2;
+  // The caller's tenant's other queues whose overflow, no-agents or full
+  // destination names this queue, sorted.
+  repeated string queue_names = 3;
+}
+
+message CreateQueueRequest {
+  string tenant_id = 1;
+  QueueSettings settings = 2;
+}
+
+message CreateQueueResponse {
+  Queue queue = 1;
+}
+
+message UpdateQueueRequest {
+  string tenant_id = 1;
+  string queue_id = 2;
+  QueueSettings settings = 3;
+  // Required: Queue.etag as last read.
+  string etag = 4;
+}
+
+message UpdateQueueResponse {
+  Queue queue = 1;
+}
+
+message GetQueueRequest {
+  string tenant_id = 1;
+  string queue_id = 2;
+}
+
+message GetQueueResponse {
+  Queue queue = 1;
+  // Ordered by position.
+  repeated QueueMember members = 2;
+}
+
+message ListQueuesRequest {
+  string tenant_id = 1;
+}
+
+message ListQueuesResponse {
+  repeated Queue queues = 1;
+}
+
+message DeleteQueueRequest {
+  string tenant_id = 1;
+  string queue_id = 2;
+}
+
+message DeleteQueueResponse {}
+
+message AddQueueMemberRequest {
+  string tenant_id = 1;
+  string queue_id = 2;
+  // A member of the tenant who owns at least one extension.
+  string principal_id = 3;
+  int32 position = 4;
+  int32 penalty = 5;
+  bool enabled = 6;
+}
+
+message AddQueueMemberResponse {
+  QueueMember member = 1;
+}
+
+message UpdateQueueMemberRequest {
+  string tenant_id = 1;
+  string queue_id = 2;
+  string principal_id = 3;
+  int32 position = 4;
+  int32 penalty = 5;
+  bool enabled = 6;
+}
+
+message UpdateQueueMemberResponse {
+  QueueMember member = 1;
+}
+
+message RemoveQueueMemberRequest {
+  string tenant_id = 1;
+  string queue_id = 2;
+  string principal_id = 3;
+}
+
+message RemoveQueueMemberResponse {}

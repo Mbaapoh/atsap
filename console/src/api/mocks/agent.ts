@@ -39,11 +39,21 @@ export function pbxUrl(name: PbxMethodName): string {
   return `${base}/${PbxService.typeName}/${PbxService.method[name].name}`;
 }
 
-// ConnectRefusal is a Connect error a mock answers instead of a response.
+// ConnectRefusal is a Connect error a mock answers instead of a response,
+// optionally with Connect error details (built with errorDetail from
+// ../testing).
 export class ConnectRefusal {
   constructor(
-    readonly code: "invalid_argument" | "not_found" | "failed_precondition" | "permission_denied" | "already_exists" | "aborted",
+    readonly code:
+      | "invalid_argument"
+      | "not_found"
+      | "failed_precondition"
+      | "permission_denied"
+      | "already_exists"
+      | "aborted"
+      | "resource_exhausted",
     readonly message: string,
+    readonly details: readonly { type: string; value: string }[] = [],
   ) {}
 }
 
@@ -54,6 +64,7 @@ const httpStatus: Record<ConnectRefusal["code"], number> = {
   permission_denied: 403,
   already_exists: 409,
   aborted: 409,
+  resource_exhausted: 429,
 };
 
 // pbxHandler answers one PbxService method (its generated descriptor,
@@ -67,7 +78,8 @@ export function pbxHandler<I extends DescMessage, O extends DescMessage>(
   return http.post<never, JsonObject>(`${base}/${PbxService.typeName}/${method.name}`, async ({ request }) => {
     const out = answer(fromJson(method.input, await request.json()));
     if (out instanceof ConnectRefusal) {
-      return HttpResponse.json({ code: out.code, message: out.message }, { status: httpStatus[out.code] });
+      const body = out.details.length > 0 ? { code: out.code, message: out.message, details: out.details } : { code: out.code, message: out.message };
+      return HttpResponse.json(body, { status: httpStatus[out.code] });
     }
     return HttpResponse.json(toJson(method.output, create(method.output, out)));
   });
