@@ -11,6 +11,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 | `ci-github-actions-gitflow` (D-105) | Claude Code | `fix/ci-github-actions-gitflow` | none | none (docs: DECISIONS, COLLABORATION, TOOLSET, TESTING) | in progress |
 | `pbx-queues` | Claude Code | `change/pbx-queues` | 0032 (agents), 0033 (queues), 0034 (queue entries), 0035 (queue events) | `api/proto/atsapbx/v1/pbx.proto` (agent, queue and queue-status RPCs) | Slices 1 (#6) merged; PR #7 (slices 2-5) awaiting cross-agent review; all code built (32/37); gates 3.7/4.4 running on the rig (owner approved deploy, spare ports) |
 | `collab-ci-workflow` | Antigravity | `fix/collab-ci-workflow` | none | none (`.github/workflows/collab-checks.yml`) | PR #5 open — awaiting review |
+| `ivr-menu-shortcuts` | Antigravity | `change/ivr-menu-shortcuts` | none (JSONB flow graph) | `api/proto/atsapbx/v1/pbx.proto` (`FlowMenuNode.direct_dial_allow = 8`) | in progress: OpenSpec proposal + design |
 
 ## Task locks
 
@@ -20,6 +21,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
+| `ivr-menu-shortcuts` proposal | Antigravity | `change/ivr-menu-shortcuts` | 2026-12-26T20:32Z | in progress: proposal, design, tasks, delta spec |
 | `pbx-queues` 3.7 (slice-3 gate) | Claude Code | `change/pbx-queues` | 2026-12-27T05:00Z | in progress: rig deploy + E (owner approved, spare ports) |
 | `pbx-queues` 4.4 (slice-4 gate) | Claude Code | `change/pbx-queues` | 2026-12-27T05:00Z | in progress: E on the rig |
 
