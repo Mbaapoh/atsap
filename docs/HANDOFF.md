@@ -35,7 +35,7 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
 | 2 | **`pbx-voicemail`**, then recording governance (LLD-03 §3.4, LLD-09) | Designed | After #1 |
 | 3 | **`reporting-cdr-ledger`**: an event-fed, INSERT-only CDR replaces the read over telephony tables | Flagged (D-92) | Before the R1.0 gate |
 | 4 | **Call control**: hold, transfer, park, conference (FBR-R1-01); `HoldParticipant` and `TransferParticipant` are stubs | Not ordered by the owner yet | Ask the owner where it goes |
-| 5 | **`ListCalls`/`GetCall` role scoping**, as Reports does | Open gap (Medium); Q1 decided (D-104) | Proposed as `calls-role-scoping`; apply it before #1 |
+| ✓ | **`calls-role-scoping`**: `ListCalls`/`GetCall` follow Reports' role rule (PROGRESS R3) | **Done** 2026-12-26; archive pending | `/opsx:archive calls-role-scoping` |
 | 5b | **`ivr-menu-shortcuts`**: "Repeat this menu" and "Back to previous menu" editor shortcuts compiling to `goto` nodes (F2), and an optional per-menu direct-dial allow list (F4); D-104 | Decided, not yet proposed | Small change, any time; propose first |
 | 6 | **MFA and company-domain SSO** (LLD-02 revision 4) | Designed | Before GA |
 
@@ -118,6 +118,19 @@ media over ARI) should be scheduled before R1.0. Ask the owner when.
 ---
 
 ## 2. What was done this week
+
+### 2026-12-26 — calls follow the caller's role (`calls-role-scoping`, PROGRESS R3)
+
+Done (archive pending). `identityapp.SeesTenantCalls` is the one rule
+(administrators and supervisors see the tenant, everyone else only calls
+they took part in); reporting and a new telephony `CallQueries` both use
+it. `ListCalls` narrows by participant in the store; `GetCall` answers
+`NotFound` "call not found" for unknown, foreign and not-a-participant ids
+alike (no store text). In-flight calls stay in an agent's history (D-104).
+The console words it ("Calls you took part in"); the server decides.
+- **Proof:** Go e2e `TestCalls_AgentSeesOwnCallsOnly` on the running app,
+  rig spec `calls.rig.spec.ts` (agent who owns an extension; administrator).
+  Gate results are in the change's `coverage.md`.
 
 ### 2026-12-26 — IVR caller feedback (`ivr-caller-feedback`)
 

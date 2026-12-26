@@ -11,7 +11,7 @@
       }
     },
     "unit": {
-      "total": 82.8,
+      "total": 83.2,
       "packages": {
         "atsap-api/internal/identity/domain": 95.5,
         "atsap-api/internal/licensing/domain": 98,

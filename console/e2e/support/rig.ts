@@ -248,6 +248,19 @@ ${calls
 COMMIT;`);
 }
 
+// seedParticipantCall writes a terminated call with one participant
+// attributed to a principal (and the extension they own), as the telephony
+// core records it at call creation. seedUser's cleanup removes it.
+export function seedParticipantCall(tenantId: string, call: { from: string; to: string; principalId: string; extensionId: string; startedAt: string }): void {
+  const callId = randomUUID();
+  psql(`
+BEGIN;
+SELECT set_config('app.tenant_id', '${tenantId}', true);
+INSERT INTO calls (id, tenant_id, direction, state, source_number, dest_number, started_at, ended_at, termination_reason) VALUES ('${callId}', '${tenantId}', 'INTERNAL', 'Terminated', '${call.from}', '${call.to}', '${call.startedAt}', '${call.startedAt}'::timestamptz + interval '30 seconds', 'normal clearing');
+INSERT INTO call_participants (tenant_id, call_id, role, endpoint_uri, extension_id, principal_id, state, joined_at) VALUES ('${tenantId}', '${callId}', 'CALLER', 'PJSIP/e_x', '${call.extensionId}', '${call.principalId}', 'Disconnected', '${call.startedAt}');
+COMMIT;`);
+}
+
 // signIn signs a seeded person in through the console and waits for the
 // overview, so a test never navigates away mid-sign-in.
 export async function signIn(page: Page, email: string, password = FIXTURE_PASSWORD) {

@@ -1,6 +1,7 @@
 import type { APIRequestContext } from "@playwright/test";
 import { expect, test } from "./support/test";
-import { FIXTURE_PASSWORD, forgetContact, rigAvailable, seedCalls, seedContact, seedUser, signIn, type RigUser } from "./support/rig";
+import { randomUUID } from "node:crypto";
+import { FIXTURE_PASSWORD, forgetContact, forgetUser, seedParticipantCall, rigAvailable, seedCalls, seedContact, seedUser, signIn, type RigUser } from "./support/rig";
 
 // console-admin-screens: HLD-18 A5 (call history) against the real API on
 // the dev rig. Call records are seeded as the telephony core stores them;
@@ -21,7 +22,9 @@ test.afterEach(async () => {
   teardown = undefined;
   user?.cleanup();
   user = undefined;
+  for (const email of extraUsers.splice(0)) forgetUser(email);
 });
+const extraUsers: string[] = [];
 
 test("A5: filters are sent together, kept in the address across reload and Back, and states are verbatim", async ({ page }) => {
   user = seedUser(["Acme"]);
@@ -123,4 +126,63 @@ test("A5: place a call from the console, see it ringing, and cancel it", async (
   await bar.getByRole("button", { name: `Cancel call to ${calleeNumber}` }).click();
   await expect(bar.getByText("Call ended — ended from the console")).toBeVisible();
   await expect(row).toContainText("Terminated", { timeout: 5000 });
+});
+
+// calls-role-scoping 3.2: an agent who owns an extension sees only the
+// calls they took part in; an administrator sees the tenant. Real API.
+test("calls-role-scoping: an agent's history holds only their call; an administrator sees both", async ({ page, request }) => {
+  user = seedUser(["Acme"]);
+  const tenantId = user.tenants[0]!.id;
+  const adminToken = await apiToken(request, user.email);
+  const auth = { Authorization: `Bearer ${adminToken}` };
+
+  const agentEmail = `console-e2e-agent-${Date.now()}@example.test`;
+  const agentPassword = "agent passphrase 1";
+  const provisioned = await request.post("/atsapbx.v1.IdentityService/ProvisionPrincipal", {
+    data: { tenantId, email: agentEmail, displayName: "Scoped Agent", role: "AGENT", password: agentPassword },
+    headers: auth,
+  });
+  expect(provisioned.status()).toBe(200);
+  const agentPrincipal = ((await provisioned.json()) as { principal: { principalId?: string; id?: string } }).principal;
+  const agentPrincipalId = (agentPrincipal.principalId ?? agentPrincipal.id)!;
+
+  const create = async (number: string, name: string) => {
+    const res = await request.post("/atsapbx.v1.PbxService/CreateExtension", {
+      data: { tenantId, number, displayName: name, deviceType: "DEVICE_TYPE_SIP" },
+      headers: auth,
+    });
+    expect(res.status()).toBe(200);
+    return ((await res.json()) as { extension: { extensionId: string } }).extension.extensionId;
+  };
+  const mine = `71${String(Date.now()).slice(-4)}`;
+  const theirs = `72${String(Date.now()).slice(-4)}`;
+  const mineId = await create(mine, "Agent line");
+  const theirsId = await create(theirs, "Colleague line");
+  const assigned = await request.post("/atsapbx.v1.PbxService/AssignExtension", {
+    data: { tenantId, extensionId: mineId, principalId: agentPrincipalId },
+    headers: auth,
+  });
+  expect(assigned.status()).toBe(200);
+  const colleaguePrincipalId = randomUUID();
+  seedParticipantCall(tenantId, { from: mine, to: "1999", principalId: agentPrincipalId, extensionId: mineId, startedAt: "2026-10-05T09:00:00Z" });
+  seedParticipantCall(tenantId, { from: theirs, to: "1998", principalId: colleaguePrincipalId, extensionId: theirsId, startedAt: "2026-10-06T09:00:00Z" });
+  extraUsers.push(agentEmail);
+
+  const table = page.getByRole("table", { name: "Calls of this tenant" });
+  await signIn(page, agentEmail, agentPassword);
+  await page.goto("/calls");
+  await expect(page.getByText("Calls you took part in, newest first, as the platform recorded them.")).toBeVisible();
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await expect(table).toContainText(mine);
+  await expect(table).not.toContainText(theirs);
+
+  const admin = await page.context().browser()!.newContext();
+  const adminPage = await admin.newPage();
+  await signIn(adminPage, user.email);
+  await adminPage.goto("/calls");
+  const adminTable = adminPage.getByRole("table", { name: "Calls of this tenant" });
+  await expect(adminTable.getByRole("row")).toHaveCount(3);
+  await expect(adminTable).toContainText(mine);
+  await expect(adminTable).toContainText(theirs);
+  await admin.close();
 });

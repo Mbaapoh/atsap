@@ -14,3 +14,13 @@
    `report.export` entry naming the exporting person and row count.
 6. An in-progress call must not appear in Reports; it remains in Call
    history.
+7. Call history follows the same rule (`calls-role-scoping`). Assign an
+   extension to an agent, let it place or take one call, and let a
+   colleague's extension have another. Sign in as the agent and open
+   **Call history**: the subtitle reads "Calls you took part in" and only
+   the agent's call is listed (an agent with no calls reads "You have not
+   taken part in any calls yet"). Sign in as a supervisor or an
+   administrator: both calls are listed.
+8. As the agent, request the colleague's call by its address
+   (`/calls/<id>` or the public `GetCall`): it answers exactly as an
+   unknown id does ("call not found"), never "forbidden".
