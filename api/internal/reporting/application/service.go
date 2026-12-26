@@ -93,10 +93,8 @@ func scopeFilter(tc *identityports.TenantContext, f domain.Filter) (domain.Filte
 	if tc.PrincipalID.IsZero() {
 		return f, fmt.Errorf("reporting: no principal")
 	}
-	for _, role := range tc.Roles {
-		if role == "TENANT_ADMIN" || role == "PLATFORM_ADMIN" || role == "SUPERVISOR" {
-			return f, nil
-		}
+	if identityapp.SeesTenantCalls(tc) {
+		return f, nil
 	}
 	own := tc.PrincipalID
 	f.PrincipalID = &own

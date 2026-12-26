@@ -9,11 +9,11 @@ component, B Playwright mocked, R real API (rig), A UAT. Test plan:
 
 ## 0. Test plan
 
-- [ ] 0.1 `coverage.md` and `acceptance.md` reviewed against the final delta spec; every scenario mapped to tiers and named tests; owner question Q1 (design) decided in D-104 (qa-engineer, product-owner)
+- [x] 0.1 `coverage.md` and `acceptance.md` reviewed against the final delta spec; every scenario mapped to tiers and named tests; owner question Q1 (design) decided in D-104 (qa-engineer, product-owner)
 
 ## 1. Slice: the rule, server side
 
-- [ ] 1.1 Identity: `identityapp.SeesTenantCalls(tc)` (true for `TENANT_ADMIN`, `PLATFORM_ADMIN`, `SUPERVISOR`); reporting's `scopeFilter` uses it, behaviour unchanged — U (role table incl. no roles and unknown role), existing reporting U/I green
+- [x] 1.1 Identity: `identityapp.SeesTenantCalls(tc)` (true for `TENANT_ADMIN`, `PLATFORM_ADMIN`, `SUPERVISOR`); reporting's `scopeFilter` uses it, behaviour unchanged — U (role table incl. no roles and unknown role), existing reporting U/I green
 - [ ] 1.2 Store: `CallFilter.Participant`; `CallStore.ListCalls` narrows by `call_participants.principal_id` as a bound parameter; `CallStore.GetCall` returns `ports.ErrCallNotFound` for no rows — I (`atsapbx_test`: own call, colleague's call, unattributed carrier call, filters within scope)
 - [ ] 1.3 Application: `telephony/application.CallQueries` (`ListCalls`, `GetCall`) applies D1 from the context; a narrowed caller's requested participant is overwritten; not-a-participant `GetCall` is `ErrCallNotFound`; no principal is an error — U (fake store)
 - [ ] 1.4 Handler: `TelephonyHandler` calls `CallQueries` (wired in `main.go`); `GetCall` answers `NotFound` "call not found" for unknown, foreign and not-a-participant ids, `Internal` for other store errors, no store text — W (identical bodies), I (handler through the real interceptor with agent, supervisor and admin tokens on `atsapbx_test`)

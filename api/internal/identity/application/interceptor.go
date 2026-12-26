@@ -36,6 +36,25 @@ func TenantContextFrom(ctx context.Context) (*ports.TenantContext, bool) {
 	return tc, ok
 }
 
+// SeesTenantCalls reports whether tc may read every call of its tenant:
+// a membership holding TENANT_ADMIN, PLATFORM_ADMIN or SUPERVISOR. Anyone
+// else is narrowed to the calls they took part in (D-88). It is the one
+// definition reporting and telephony both apply, so the call history and
+// Reports cannot drift (calls-role-scoping design D1). A nil identity sees
+// nothing.
+func SeesTenantCalls(tc *ports.TenantContext) bool {
+	if tc == nil {
+		return false
+	}
+	for _, role := range tc.Roles {
+		switch role {
+		case "TENANT_ADMIN", "PLATFORM_ADMIN", "SUPERVISOR":
+			return true
+		}
+	}
+	return false
+}
+
 // withTenantContext attaches an authenticated identity to ctx.
 func withTenantContext(ctx context.Context, tc *ports.TenantContext) context.Context {
 	return context.WithValue(ctx, tenantContextKey{}, tc)
