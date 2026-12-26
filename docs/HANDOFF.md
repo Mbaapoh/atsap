@@ -520,7 +520,7 @@ There were 39 commits on `develop`, all pushed. Each change below was specified,
 - **Stop and ask the owner** for any new dependency, security trade-off, or scope change.
 - **New decisions** are recorded as the next D-number with alternatives, context and traceability to the BRD and PRD.
 - **On archive, update PROGRESS.md** (Done row, gaps, *Last updated*).
-- **Commits:** end every commit message with the co-author line the tooling asks for. Work on `develop`; `main` is the PR base.
+- **Commits:** end every commit message with the co-author line the tooling asks for. Work on a `change/<name>` branch and merge into `develop` through a PR ([COLLABORATION.md](COLLABORATION.md)); `main` is the release line, merged only by the owner.
 
 ### 3.2 Tests are proof (owner rule)
 A task is done only when its **proof ran green**: unit, integration, e2e and UAT for the backend, and the same four tiers for the console (component, browser e2e, rig integration, UAT). "Code merged" is not proof. Real defects keep turning up in the live tiers (this week: silent ringing, the licence leak, the registrar regression), so never skip them.

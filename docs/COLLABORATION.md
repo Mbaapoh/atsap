@@ -1,0 +1,113 @@
+# Working together: several AI agents (and people) on one repo
+
+This file is for every agent that works on AtsaPBX: Claude Code,
+Antigravity, DeepSeek, or a person. Read [AGENTS.md](../AGENTS.md) and
+[HANDOFF.md](HANDOFF.md) first; this file says how to share the repo,
+the rig and the test databases without stepping on each other.
+
+The short version: **one OpenSpec change = one feature branch = one pull
+request into `develop`. Claim it on the [workboard](WORKBOARD.md) before
+you start. Never commit straight to `develop` or `main`.**
+
+## 1. Branches and pull requests
+
+| Branch | Purpose | Who writes to it |
+|---|---|---|
+| `main` | Release line | Only the owner, by merging a release PR from `develop` |
+| `develop` | Integration: every finished change lands here | Only through a merged PR |
+| `change/<openspec-change-name>` | One OpenSpec change, start to archive | The agent that claimed the change |
+| `fix/<short-name>` | A small fix with no OpenSpec change (test, tooling, docs) | Whoever claimed it on the workboard |
+
+Rules:
+
+1. **Start from fresh `develop`:** `git fetch origin && git switch -c change/<name> origin/develop`.
+2. **One commit per OpenSpec task**, message `"<change> <task>: <what>"`, ending with your tool's co-author line. Push the branch after every commit (`git push -u origin change/<name>`), so others can see the work in progress.
+3. **Stay close to `develop`:** `git fetch origin && git rebase origin/develop` at least once a day and before opening the PR. Never rebase a branch someone else has pushed to; merge `origin/develop` into it instead.
+4. **Open a PR when the change is ready** (all tasks ticked, change end green, archived in the same branch), or earlier as a **draft PR** to share progress: `gh pr create --base develop --head change/<name> --draft`.
+5. **Merge** with `gh pr merge --merge` (a merge commit keeps the one-commit-per-task history). Never squash a change's tasks into one commit. Never force-push `develop` or `main`.
+6. **Big changes may merge per slice**: a PR per slice gate is fine if the slice is green on its own (the change is archived only in the last PR).
+
+## 2. Claiming work
+
+Before you write anything, add a row to [WORKBOARD.md](WORKBOARD.md)
+(commit it on its own to `develop`, through a tiny PR or as the first
+commit of your branch, pushed immediately):
+
+- the change (or fix) name, your agent name, your branch;
+- the **migration numbers** you reserve (next free numbers after the
+  highest in `api/migrations/` and on the workboard);
+- the **contract files** you will change (`api/proto/**/*.proto`), so two
+  agents do not edit the same RPCs at once.
+
+Every OpenSpec proposal also carries an **Ownership** section with the same
+facts (see `openspec/config.yaml`). Release the claim (delete the row) when
+the PR is merged.
+
+## 3. Shared things that collide, and how to avoid it
+
+| Shared thing | Rule |
+|---|---|
+| **Migration numbers** (`api/migrations/NNNN_*.sql`) | Reserve on the workboard first. If two branches still collide, the one that merges second renumbers before merging (and updates its tasks/design). |
+| **Proto contracts** (`api/proto/atsapbx/v1/*.proto`) | Additive changes only (`buf breaking` must pass). On a conflict, merge the `.proto` by hand, then **regenerate** (`cd api && buf generate`, `cd console && npm run gen`); never hand-merge generated files (`api/internal/genproto/**`, `console/src/api/gen/**`, `docs/api/openapi.yaml`). |
+| **Coverage floors** (`quality/coverage-floors.json`) | Floors only rise. On a conflict keep the higher value per key. |
+| **Docs** (`docs/PROGRESS.md`, `docs/HANDOFF.md`) | Add your own rows and dated entries; do not rewrite another change's rows. On a conflict keep both sides. |
+| **Living specs** (`openspec/specs/**`) | Changed only by `openspec archive` in your branch. If two changes MODIFY the same requirement, the second to merge re-syncs its delta (`openspec validate --strict` tells you). |
+| **Integration-test database** | Each agent uses **its own** scratch database, never `atsapbx_test` at the same time as another agent and never the rig's live `atsapbx`. See §4. |
+| **The rig** (the running app, Asterisk, the live `atsapbx` DB, the browser rig specs, Go e2e) | One agent at a time: take the rig lock (§5). |
+| **The owner's baresip phones** (UDP 5070/5071) | Never stop them without the owner's consent. |
+
+## 4. Your own integration-test database
+
+Integration tests migrate their database down and up, so two agents on the
+same database corrupt each other's runs. Each agent creates its own:
+
+```sh
+AGENT=antigravity   # or deepseek, claude, ...
+docker exec deploy-postgres-1 psql -U asterisk -d postgres \
+  -c "CREATE DATABASE atsapbx_test_${AGENT} OWNER atsapbx_app"
+export DATABASE_URL="postgres://atsapbx_app:devpassword123@localhost:15432/atsapbx_test_${AGENT}?sslmode=disable"
+export ENGINE_DATABASE_URL="postgres://asterisk_engine:devpassword123@localhost:15432/atsapbx_test_${AGENT}?sslmode=disable"
+cd api && go test -tags integration -count=1 -p 1 ./...
+```
+
+Always set both URLs explicitly. Test files never name the live database
+(`TestNoLiveDatabaseURLInTests` fails the build if they do).
+
+## 5. The rig lock (one gate at a time)
+
+Deploying the app, `make rig-restore`, the Go e2e tier, the console rig (R)
+specs and the phone UATs all change shared state. Before any of them:
+
+```sh
+exec 9>/tmp/atsapbx-rig.lock
+flock -w 3600 9 || { echo "rig busy"; exit 1; }   # waits up to an hour
+echo "$AGENT $(date -Is) <change>" > /tmp/atsapbx-rig.owner
+# ... deploy, rig-restore, e2e, R specs ...
+rm -f /tmp/atsapbx-rig.owner   # the lock is released when the shell exits
+```
+
+`cat /tmp/atsapbx-rig.owner` tells you who holds it. Deploy only your
+branch's build, and record in your PR which commit was on the rig for
+each gate.
+
+## 6. What a PR must show before it is merged
+
+- Every task of the change ticked, the change archived in the branch, and
+  `openspec validate --specs --strict` passing.
+- Every test tier green, with the result lines in the change's
+  `coverage.md` (lint, unit, integration on your own scratch DB, race,
+  Go e2e and console B/R on the rig under the lock, `make quality`,
+  `make secrets`, `./scripts/check-docs.sh`).
+- A review by a different agent or a person (comment on the PR). Any
+  blocking finding is fixed before merge.
+- Rebased on (or merged with) the current `develop`, with generated code
+  regenerated after the rebase and the tiers that the rebase could affect
+  re-run.
+
+## 7. Traps every agent should know
+
+The rig traps live in [HANDOFF.md](HANDOFF.md) §6: console commands need
+Node 24 (`console/mise.toml`); `mise exec` can hang (call the pinned tools
+directly); the machine crashes under parallel load (run heavy tiers one at
+a time); the Go e2e tier needs `E2E_DATABASE_URL` set to the rig's database;
+never run `atsap-api` bare inside the app container.
