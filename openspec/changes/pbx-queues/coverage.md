@@ -292,7 +292,7 @@ checks the bridge and its MOH state over ARI).
 | Deleting a queue a flow uses | I | `queues_integration_test.go` : `TestDeleteQueue_UsedByActiveRevisionRefusedNamingFlow` | 2.4 |
 | | W | `TestDeleteQueue_InUseIsFailedPreconditionWithFlowNames` | 2.5 |
 | | C | `queues.test.tsx` : it `"shows 'Used by: Main menu' when deleting a queue in use"` | 2.6 |
-| | R | `queues.rig.spec.ts` : `"queues: deleting a queue a flow uses is refused"` | 2.7 |
+| | R | `queues.rig.spec.ts` : `"queues: deleting a queue a flow uses is refused"` | 2.7 | (written and passing, 2.7)
 
 ## Regression rows: unchanged scenarios inside the modified requirements
 
@@ -389,3 +389,23 @@ Verdict: slice 1 gate GREEN.
 domain, migration 0033, store, application and handlers were built
 together across the same files (and resumed by a second agent after a
 usage-limit cut-off), so per-task commits would not build on their own.
+
+## Slice-2 gate (task 2.7), 2026-12-26, HEAD 65e2d84 plus test-only edits
+
+Rig: app rebuilt from HEAD, schema 33 not dirty, licence Valid, "agent sweeper started". E (calls): none new, no call path yet (recorded). B and R axe run in the shared `support/test.ts` fixture.
+
+| Command | Result |
+|---|---|
+| `make lint` (integration,e2e tags) | `0 issues.` |
+| `go test -count=1 ./...` | 35 `ok` packages, no FAIL |
+| `go test -tags integration -count=1 -p 1 ./...` on atsapbx_test | 45 `ok` packages, rc=0 |
+| race (HANDOFF §6 container) `go test ./... -race -cover -count=1` | 35 `ok`, 0 FAIL / DATA RACE |
+| `make rig-restore` then `go test -tags e2e -count=1 -p 1 ./...` | 38 `ok` packages, rc=0 |
+| `vitest run --coverage --maxWorkers=2` | `Test Files 54 passed (54)`, `Tests 861 passed (861)` |
+| `playwright test --project e2e` (B) | `91 passed (2.3m)` |
+| `ATSAPBX_RIG_REQUIRED=1 playwright test --project=integration --workers=1` (R) | `53 passed (4.5m)` (queues.rig.spec.ts ran, 2 tests) |
+| `make quality` | rc=0, no leaks, `found 0 vulnerabilities` |
+
+Test-only fixes: `queues.rig.spec.ts` gained "queues: deleting a queue a flow uses is refused" (R row 2.7). `agent.rig.spec.ts` failed once (login stayed "Logged out") because login now needs a queue membership (2.3); the spec now creates a queue and adds the agent through the API; passes. Publish to a missing/disabled queue refused naming the node is proven at I/W/C/B (2.4-2.6 rows).
+
+Verdict: PASS.

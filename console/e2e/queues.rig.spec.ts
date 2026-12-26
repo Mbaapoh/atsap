@@ -119,3 +119,53 @@ test("queues: an administrator creates a queue and publishes a flow option to it
   const to = Object.values(published.graph.nodes).find((n) => n.goto?.destination.kind === "queue");
   expect(JSON.parse(to!.goto!.destination.ref)).toEqual({ queue_id: owner.queueId, priority: 2 });
 });
+
+// pbx-queues task 2.7, "An object used by a flow cannot be deleted
+// silently": the real API refuses the delete, names the flow, and the
+// dialog stays open.
+test("queues: deleting a queue a flow uses is refused", async ({ page, request }) => {
+  user = seedUser(["Acme"]);
+  const tenantId = user.tenants[0]!.id;
+  const admin = await apiToken(request, user.email);
+  const auth = { Authorization: `Bearer ${admin.token}` };
+  const call = (service: string, name: string, data: object) =>
+    request.post(`/atsapbx.v1.${service}/${name}`, { data: { tenantId, ...data }, headers: auth });
+  const stamp = String(Date.now()).slice(-4);
+  const name = `Used queue ${stamp}`;
+
+  const created = await call("PbxService", "CreateQueue", {
+    settings: {
+      name, strategy: "QUEUE_STRATEGY_LONGEST_IDLE", ringSeconds: 15, retrySeconds: 5, autopauseAfterMissed: 2, wrapupSeconds: 15,
+      maxWaitSeconds: 600, maxWaiting: 50, joinWhen: "QUEUE_JOIN_WHEN_STAFFED", leaveWhen: "QUEUE_LEAVE_WHEN_UNSTAFFED", leaveGraceSeconds: 30,
+      overflowDestination: { kind: "hangup" }, announceMode: "QUEUE_ANNOUNCE_MODE_BOTH", announceFirstSeconds: 15, announceEverySeconds: 60,
+      slThresholdSeconds: 20, shortAbandonSeconds: 5, enabled: true,
+    },
+  });
+  expect(created.status()).toBe(200);
+  const queueId = ((await created.json()) as { queue: { queueId: string } }).queue.queueId;
+  const graph = {
+    entry: "main",
+    nodes: {
+      main: { goto: { destination: { kind: "queue", ref: JSON.stringify({ queue_id: queueId, priority: 1 }) } } },
+    },
+  };
+  const flowName = `Uses queue ${stamp}`;
+  expect((await call("PbxService", "CreateFlow", { number: `45${stamp}`, name: flowName, graph })).status()).toBe(200);
+  expect((await call("PbxService", "PublishFlow", { flowId: await flowIdOf(call, flowName), graph })).status()).toBe(200);
+
+  await signIn(page, user.email);
+  await page.goto("/queues");
+  const row = page.getByRole("table", { name: "Queues of this tenant" }).getByRole("row", { name: new RegExp(name) });
+  await row.getByRole("button", { name: `Delete ${name}` }).click();
+  const dialog = page.getByRole("dialog", { name: `Delete queue ${name}?` });
+  await dialog.getByRole("button", { name: "Delete queue" }).click();
+  await expect(dialog.getByRole("alert")).toContainText(`Used by: ${flowName}`);
+  await expect(dialog).toBeVisible();
+  const still = await call("PbxService", "GetQueue", { queueId });
+  expect(still.status()).toBe(200);
+});
+
+async function flowIdOf(call: (s: string, n: string, d: object) => Promise<{ json(): Promise<unknown> }>, name: string): Promise<string> {
+  const list = (await (await call("PbxService", "ListFlows", {})).json()) as { flows: { flowId: string; name: string }[] };
+  return list.flows.find((f) => f.name === name)!.flowId;
+}
