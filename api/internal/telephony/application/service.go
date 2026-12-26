@@ -95,6 +95,22 @@ type Service struct {
 	// finished before the session treats it as finished
 	// (maxIVRPromptDuration; tests shorten it).
 	ivrPromptBound time.Duration
+
+	// Queue media (pbx-queues design D4, queue.go). The maps are guarded
+	// by mu; queueMu serialises the queue operations themselves and is
+	// never held while pbx-core is called.
+	queueMu               sync.Mutex
+	queueOutcome          ports.QueueOutcome
+	queueAnsweredDeadline time.Duration
+	queued                map[string]*queuedCall // by entry id
+	queueByCall           map[string]string      // call id -> entry id
+	offers                map[string]*queueOffer // by offer id
+	offerLegs             map[string]*offerLeg   // by participant id
+	endedOffers           map[string]struct{}
+	endedOfferOrder       []string
+	outcomes              *outcomeQueues
+	outcomeRetryFirst     time.Duration
+	outcomeRetryBudget    time.Duration
 }
 
 // orderedCall is the per-call state for an ordered (caller-first)
@@ -143,6 +159,16 @@ func NewService(
 		ivr:            make(map[string]*ivrSession),
 		ivrPlaying:     make(map[string]*ivrPlaying),
 		ivrPromptBound: maxIVRPromptDuration,
+
+		queueAnsweredDeadline: ports.QueueAnsweredDeadline,
+		queued:                make(map[string]*queuedCall),
+		queueByCall:           make(map[string]string),
+		offers:                make(map[string]*queueOffer),
+		offerLegs:             make(map[string]*offerLeg),
+		endedOffers:           make(map[string]struct{}),
+		outcomes:              &outcomeQueues{},
+		outcomeRetryFirst:     outcomeRetryFirst,
+		outcomeRetryBudget:    outcomeRetryBudget,
 	}
 }
 
@@ -803,6 +829,12 @@ func (s *Service) ParticipantAnswered(ctx context.Context, _, callIDStr, partici
 		return fmt.Errorf("parse participant id: %w", err)
 	}
 
+	// An offer leg of a queued caller answering is the queue's to decide
+	// (pbx-queues design D4): it is put to pbx-core, never bridged here.
+	if handled, err := s.queueLegAnswered(ctx, participantID); handled {
+		return err
+	}
+
 	call, ok := s.loadCall(callID)
 	if !ok {
 		return fmt.Errorf("participant answered for call %s: %w", callID, ErrCallNotFound)
@@ -884,6 +916,13 @@ func (s *Service) ParticipantLeft(ctx context.Context, _, callIDStr, participant
 		s.logger.Debug("participant left a call no longer in flight",
 			"call_id", callID, "participant_id", participantID)
 		return nil
+	}
+
+	// A queue participant first: an offer leg that never connected leaves
+	// without touching the call, and a queued caller's offers and holding
+	// bridge go before the ordinary path ends the call.
+	if handled, err := s.queueParticipantLeft(ctx, call, participantID); handled {
+		return err
 	}
 
 	if call.State != domain.CallActive && call.State != domain.CallDegraded {
@@ -1076,6 +1115,7 @@ func (s *Service) finalizeTermination(ctx context.Context, call *domain.Call, re
 			s.logger.Error("destroy bridge on termination", "error", err, "call_id", call.ID, "bridge_id", bridgeID)
 		}
 	}
+	s.releaseQueue(ctx, call.ID)
 
 	terminateEvents, err := call.Terminate(reason, time.Now().UTC())
 	if err != nil {

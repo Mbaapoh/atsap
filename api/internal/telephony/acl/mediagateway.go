@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"atsap-api/internal/telephony/acl/ari"
 	"atsap-api/internal/telephony/ports"
@@ -121,6 +122,63 @@ func (a *MediaGatewayAdapter) RejectChannel(ctx context.Context, channelRef port
 	}
 	if err := a.ari.HangupChannel(ctx, string(channelRef), reason); err != nil {
 		return fmt.Errorf("acl: reject channel: %w", err)
+	}
+	return nil
+}
+
+// CreateBridgeWithID creates a bridge under a caller-chosen id (a queue's
+// holding bridge, pbx-queues design D4).
+func (a *MediaGatewayAdapter) CreateBridgeWithID(ctx context.Context, bridgeID ports.BridgeID, bridgeType string) error {
+	if err := a.ari.CreateBridgeWithID(ctx, string(bridgeID), bridgeType); err != nil {
+		return fmt.Errorf("acl: create bridge with id: %w", err)
+	}
+	return nil
+}
+
+// RemoveChannelFromBridge takes a channel out of a bridge.
+func (a *MediaGatewayAdapter) RemoveChannelFromBridge(ctx context.Context, bridgeID ports.BridgeID, channelRef ports.ChannelRef) error {
+	if err := a.ari.RemoveChannelFromBridge(ctx, string(bridgeID), string(channelRef)); err != nil {
+		return fmt.Errorf("acl: remove channel from bridge: %w", err)
+	}
+	return nil
+}
+
+// StartBridgeMOH plays music on hold to a bridge.
+func (a *MediaGatewayAdapter) StartBridgeMOH(ctx context.Context, bridgeID ports.BridgeID, class string) error {
+	if err := a.ari.StartBridgeMOH(ctx, string(bridgeID), class); err != nil {
+		return fmt.Errorf("acl: start bridge moh: %w", err)
+	}
+	return nil
+}
+
+// StopBridgeMOH stops a bridge's music on hold.
+func (a *MediaGatewayAdapter) StopBridgeMOH(ctx context.Context, bridgeID ports.BridgeID) error {
+	if err := a.ari.StopBridgeMOH(ctx, string(bridgeID)); err != nil {
+		return fmt.Errorf("acl: stop bridge moh: %w", err)
+	}
+	return nil
+}
+
+// OriginateWithID places a leg under the request's explicit channel id.
+// ARI answers 409 while a channel with that id lives (SPIKE-Q3), which is
+// ports.ErrOfferExists: the leg is already out.
+func (a *MediaGatewayAdapter) OriginateWithID(ctx context.Context, req ports.OriginateRequest) (ports.ChannelRef, error) {
+	if req.ChannelID == "" {
+		return "", errors.New("acl: originate with id: the channel id is required")
+	}
+	ref, err := a.Originate(ctx, req)
+	var status *ari.StatusError
+	if errors.As(err, &status) && status.Code == http.StatusConflict {
+		return "", fmt.Errorf("acl: originate %s: %w", req.ChannelID, ports.ErrOfferExists)
+	}
+	return ref, err
+}
+
+// SetChannelVariable sets a variable on a live channel (a queued caller's
+// ATSA_QUEUE_ENTRY, LLD-01 §23.1).
+func (a *MediaGatewayAdapter) SetChannelVariable(ctx context.Context, channelRef ports.ChannelRef, name, value string) error {
+	if err := a.ari.SetChannelVariable(ctx, string(channelRef), name, value); err != nil {
+		return fmt.Errorf("acl: set channel variable %s: %w", name, err)
 	}
 	return nil
 }

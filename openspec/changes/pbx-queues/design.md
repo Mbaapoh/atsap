@@ -260,6 +260,19 @@ created two months ahead at start-up and daily by the sweeper. A
 `DEFAULT` partition catches a missed month, so an insert never fails.
 The 13-month retention drop and `ComputeQueueStats` are LLD-09's.
 
+**Corrected during apply (task 3.2).** Start-up runs
+`EnsureQueueEventPartitions` under a transaction-scoped advisory lock, so
+instances starting together serialize; a failure is logged and the app
+starts anyway (events land in `DEFAULT`). The daily re-run lands with the
+3.4/3.5 sweeper. Agent rows: the domain's effect (`AGENT_LOGIN`,
+`AGENT_LOGOUT`, `AGENT_PAUSE` with `reason_code`, `RINGNOANSWER` and
+`RESERVATION_EXPIRED` with `offer_id`), plus `AGENT_WRAPUP` on entering
+wrap-up and `AGENT_READY` on Ready from Not ready or wrap-up (the
+wrap-up end AHT needs). Reserve, answer and a cancelled offer append
+nothing for the agent: they are the entry's `OFFER`/`CONNECT`. Agent rows
+name no queue. The `queue_entries_dispatch` index predicate is widened to
+`OpenEntries`' (waiting, offered, connected).
+
 ## D8. Snapshot, not stream
 
 `GetQueueLive{queue_ids}` returns a `QueueSnapshot` that is a subset of
@@ -562,3 +575,36 @@ higher-weight flag from the member rather than taking it as an argument;
 `PlanDispatch` takes the round-robin cursor (`rrLast`) explicitly. The
 retry rule needs the last agent an entry was offered to, so
 `queue_entries` carries `last_offered_to` (task 3.2).
+
+## Corrected during apply (task 3.3 review): queue media failure paths
+
+- **A connect that fails half-way is undone.** Telephony runs the engine
+  steps (caller out of `atsa-q-<entry>` into the main bridge, then the
+  agent) before the call records the agent `Connected`. If a step fails,
+  the caller goes back into the holding bridge and its MOH restarts, every
+  leg of that agent in the offer is hung up, and pbx-core is told
+  `Missed(offer, agent, "connect_failed")` (`ports.QueueMissedConnectFailed`).
+  The caller keeps waiting and the dispatcher offers it again; the
+  offer's other agents keep ringing. The main bridge can't be missing on
+  this path: an arriving call's is made on arrival, and only an arriving
+  caller is queued.
+- **Outcome delivery is retried.** `Missed`, `Ended` and `CallerLeft` are
+  delivered off the call path, in order per entry. Each entry has its own
+  queue, so one entry's retries never hold up another's. A failed
+  delivery is retried with backoff (250 ms doubling, at most 5 s apart)
+  for about 30 s. After that it is logged as an error and dropped, and
+  the sweeper and recovery repair the entry. **So pbx-core's
+  `QueueOutcome` handling (task 3.4) must be idempotent:** the same
+  `Missed`, `Ended` or `CallerLeft` can arrive more than once, and a
+  `Missed` can arrive for an offer that is already closed.
+- **The 3.5 dispatcher closes an entry when `Offer` returns
+  `ErrCallGone`.** The caller left (or the call is not the tenant's), and
+  `CallerLeft` may not have been delivered yet, or at all.
+- **Hold tags the caller's channel.** It sets `ATSA_QUEUE_ENTRY=<entry>` on
+  the caller channel (LLD-01 §23.1), through the new
+  `MediaGateway.SetChannelVariable`. A failure is logged and never fails
+  the hold.
+- **Connect stops the entry's other offers.** When a caller connects, the
+  live legs of the entry's other offers are hung up "answered elsewhere"
+  and those offers are marked cancelled. So they are never reported as
+  false misses, and a later `Connect` on them is `ErrOfferGone`.

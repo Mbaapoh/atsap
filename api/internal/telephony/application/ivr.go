@@ -106,6 +106,9 @@ func (s *Service) IVRDigit(ctx context.Context, channelID, digit string) error {
 // prompt finished, so a play node moves on. Another playback's finish, or
 // one on a channel with no waiting session, steps nothing.
 func (s *Service) IVRPlaybackFinished(ctx context.Context, channelID, playbackID string) error {
+	if s.queueJoinPromptFinished(ctx, channelID, playbackID) {
+		return nil // a queued caller's join prompt: its music starts
+	}
 	session, step := s.claimIVRPlayback(channelID, playbackID)
 	if session == nil {
 		return nil
@@ -403,6 +406,10 @@ func (s *Service) routeIVRTarget(ctx context.Context, session *ivrSession, targe
 		s.logger.Info("IVR route target refused at call time; ending the call",
 			"call_id", session.callID, "target_kind", target.Kind, "reason", res.Refused)
 		return s.hangupIVR(ctx, session, res.Refused)
+	case err == nil && res.Queue != nil:
+		// pbx-core joined the caller to a queue (design D4 item 1): the
+		// session ends here and the caller waits in the entry.
+		return s.holdFromIVR(ctx, session, *res.Queue)
 	case err == nil && res.Destination != nil:
 		return s.routeIVR(ctx, session, *res.Destination)
 	case err == nil:

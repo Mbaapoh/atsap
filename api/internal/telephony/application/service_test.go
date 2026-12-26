@@ -58,6 +58,19 @@ type fakeMediaGateway struct {
 	// and before it returns, outside the fake's lock: it models the
 	// engine's PlaybackFinished overtaking the play response.
 	onPlayback func(playbackID string)
+
+	// Queue media (pbx-queues task 3.3): ops is every engine step in
+	// order, as "verb arg..." strings, so a test can assert a sequence.
+	ops                    []string
+	failCreateBridgeWithID error
+	failStartMOH           error
+	// originateWithIDErr answers OriginateWithID for a channel id with an
+	// error instead of a channel (ErrOfferExists models SPIKE-Q3's 409).
+	originateWithIDErr map[string]error
+	// addToBridgeErr fails AddChannelToBridge for one "bridge channel"
+	// pair, so a test can fail one step of a queue connect.
+	addToBridgeErr map[string]error
+	failSetVar     error
 }
 
 type rejectedChannel struct {
@@ -98,7 +111,11 @@ func (f *fakeMediaGateway) AddChannelToBridge(_ context.Context, bridgeID ports.
 	if f.failAddToBridge != nil {
 		return f.failAddToBridge
 	}
+	if err := f.addToBridgeErr[fmt.Sprintf("%s %s", bridgeID, channelRef)]; err != nil {
+		return err
+	}
 	f.addedToBridge = append(f.addedToBridge, addedChannel{bridgeID, channelRef})
+	f.ops = append(f.ops, fmt.Sprintf("add %s %s", bridgeID, channelRef))
 	return nil
 }
 
@@ -109,10 +126,11 @@ func (f *fakeMediaGateway) DestroyBridge(_ context.Context, bridgeID ports.Bridg
 		return f.failDestroyBridge
 	}
 	f.destroyedBridges = append(f.destroyedBridges, bridgeID)
+	f.ops = append(f.ops, fmt.Sprintf("destroy-bridge %s", bridgeID))
 	return nil
 }
 
-func (f *fakeMediaGateway) StartPlayback(_ context.Context, _ ports.ChannelRef, media ...string) (string, error) {
+func (f *fakeMediaGateway) StartPlayback(_ context.Context, ref ports.ChannelRef, media ...string) (string, error) {
 	f.mu.Lock()
 	if f.failPlayback != nil {
 		f.mu.Unlock()
@@ -126,6 +144,7 @@ func (f *fakeMediaGateway) StartPlayback(_ context.Context, _ ports.ChannelRef, 
 	if f.numberPlaybacks {
 		id = fmt.Sprintf("pb-%d", len(f.playbacks))
 	}
+	f.ops = append(f.ops, fmt.Sprintf("play %s %s", ref, strings.Join(media, ",")))
 	hook := f.onPlayback
 	f.mu.Unlock()
 	if hook != nil {
@@ -152,6 +171,7 @@ func (f *fakeMediaGateway) DestroyChannel(_ context.Context, ref ports.ChannelRe
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.destroyedChans = append(f.destroyedChans, ref)
+	f.ops = append(f.ops, fmt.Sprintf("hangup %s", ref))
 	return nil
 }
 
@@ -166,6 +186,7 @@ func (f *fakeMediaGateway) AnswerChannel(_ context.Context, ref ports.ChannelRef
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.answeredChans = append(f.answeredChans, ref)
+	f.ops = append(f.ops, fmt.Sprintf("answer %s", ref))
 	return nil
 }
 
