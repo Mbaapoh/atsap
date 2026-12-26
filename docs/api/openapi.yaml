@@ -3232,6 +3232,351 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/atsapbx.v1.GetAgentSettingsResponse'
+  /atsapbx.v1.PbxService/CreateQueue:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: CreateQueue
+      description: |-
+        CreateQueue creates a queue from complete settings and returns it with
+         its first etag.
+
+         Errors: INVALID_ARGUMENT "Choose where calls go after the maximum wait"
+         (no overflow_destination); INVALID_ARGUMENT naming the field and its
+         range, e.g. "Announcements every 20 s are too frequent (30-600)";
+         INVALID_ARGUMENT for an UNSPECIFIED strategy, join_when, leave_when or
+         announce_mode, an empty or over-100-character name, or a destination
+         whose kind is not accepted or whose ref is malformed;
+         FAILED_PRECONDITION naming the destination when it names a missing or
+         disabled extension, flow or queue; FAILED_PRECONDITION "A queue can't
+         overflow to itself" / "These queues overflow into each other" (a cycle,
+         or a chain deeper than 5); ALREADY_EXISTS "A queue called Support
+         exists", or the number is already used in the tenant; RESOURCE_EXHAUSTED
+         "A tenant can have 200 queues".
+      operationId: atsapbx.v1.PbxService.CreateQueue
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.CreateQueueRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.CreateQueueResponse'
+  /atsapbx.v1.PbxService/UpdateQueue:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: UpdateQueue
+      description: |-
+        UpdateQueue replaces a queue's settings whole, only when etag is still
+         the queue's current one, and returns the queue with its new etag.
+         Members are changed with the member RPCs and do not change the etag.
+
+         Errors: every CreateQueue refusal except RESOURCE_EXHAUSTED; NOT_FOUND
+         "No such queue"; INVALID_ARGUMENT for an empty etag; ABORTED "Someone
+         else changed this queue; reload" when etag is stale.
+      operationId: atsapbx.v1.PbxService.UpdateQueue
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.UpdateQueueRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.UpdateQueueResponse'
+  /atsapbx.v1.PbxService/GetQueue:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: GetQueue
+      description: |-
+        GetQueue reads one queue with its members ordered by position.
+
+         Errors: NOT_FOUND "No such queue".
+      operationId: atsapbx.v1.PbxService.GetQueue
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.GetQueueRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.GetQueueResponse'
+  /atsapbx.v1.PbxService/ListQueues:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: ListQueues
+      description: |-
+        ListQueues lists the tenant's queues ordered by name, each with its
+         member count (at most 200, unpaged). No refusal beyond authentication,
+         tenancy and permission.
+      operationId: atsapbx.v1.PbxService.ListQueues
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.ListQueuesRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.ListQueuesResponse'
+  /atsapbx.v1.PbxService/DeleteQueue:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: DeleteQueue
+      description: |-
+        DeleteQueue removes a queue and its memberships. Agents keep their
+         profiles.
+
+         Errors: NOT_FOUND "No such queue"; FAILED_PRECONDITION "queue is
+         entered by an active IVR flow" with a QueueInUse detail listing the
+         flows; FAILED_PRECONDITION "3 callers are waiting" with a QueueInUse
+         detail carrying the count; FAILED_PRECONDITION "Other queues send
+         callers here" with a QueueInUse detail listing them (their overflow,
+         no-agents or full destination is this queue).
+      operationId: atsapbx.v1.PbxService.DeleteQueue
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.DeleteQueueRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.DeleteQueueResponse'
+  /atsapbx.v1.PbxService/AddQueueMember:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: AddQueueMember
+      description: |-
+        AddQueueMember adds a tenant member to a queue at a position with a
+         penalty, creating their agent profile (LOGGED_OUT) when they have none.
+
+         Errors: NOT_FOUND "No such queue" / "No such user"; FAILED_PRECONDITION
+         "Ana Ndip has no extension" (the member owns no extension);
+         ALREADY_EXISTS "Ana Ndip is already in this queue" / "Position 2 is
+         taken"; INVALID_ARGUMENT naming the field: penalty outside 0-9 or
+         position outside 1-500; RESOURCE_EXHAUSTED "A queue can have 500
+         members".
+      operationId: atsapbx.v1.PbxService.AddQueueMember
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.AddQueueMemberRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.AddQueueMemberResponse'
+  /atsapbx.v1.PbxService/UpdateQueueMember:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: UpdateQueueMember
+      description: |-
+        UpdateQueueMember replaces a member's position, penalty and enabled
+         flag. Needs pbx.queue.write; a change of enabled alone is also allowed
+         with pbx.agent.manage. A disabled member is not offered calls from
+         this queue; their call in progress continues.
+
+         Errors: NOT_FOUND "No such member" (the queue, or the principal in it);
+         ALREADY_EXISTS "Position 2 is taken"; INVALID_ARGUMENT naming the field.
+      operationId: atsapbx.v1.PbxService.UpdateQueueMember
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.UpdateQueueMemberRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.UpdateQueueMemberResponse'
+  /atsapbx.v1.PbxService/RemoveQueueMember:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: RemoveQueueMember
+      description: |-
+        RemoveQueueMember removes a member from a queue. A call in progress
+         continues; an agent left in no queue is logged out when idle.
+
+         Errors: NOT_FOUND "No such member".
+      operationId: atsapbx.v1.PbxService.RemoveQueueMember
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.RemoveQueueMemberRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.RemoveQueueMemberResponse'
   /atsapbx.v1.ReportingService/ListCallRecords:
     post:
       tags:
@@ -4487,6 +4832,54 @@ components:
          whether or not anything has registered to it — there is no "pending"
          state, because there is nothing to apply.
          OutboundClass is how far an extension may dial (LLD-03 §10.2).
+    atsapbx.v1.QueueAnnounceMode:
+      type: string
+      title: QueueAnnounceMode
+      enum:
+        - QUEUE_ANNOUNCE_MODE_UNSPECIFIED
+        - QUEUE_ANNOUNCE_MODE_NONE
+        - QUEUE_ANNOUNCE_MODE_POSITION
+        - QUEUE_ANNOUNCE_MODE_EWT
+        - QUEUE_ANNOUNCE_MODE_BOTH
+      description: |-
+        QueueAnnounceMode is what a waiting caller hears announced (design D6).
+         UNSPECIFIED is refused.
+    atsapbx.v1.QueueJoinWhen:
+      type: string
+      title: QueueJoinWhen
+      enum:
+        - QUEUE_JOIN_WHEN_UNSPECIFIED
+        - QUEUE_JOIN_WHEN_ALWAYS
+        - QUEUE_JOIN_WHEN_STAFFED
+        - QUEUE_JOIN_WHEN_READY
+      description: |-
+        QueueJoinWhen says when a caller may join (LLD-03 §3.3.2). A refused
+         join goes to no_agents_destination, or overflow_destination when unset.
+         UNSPECIFIED is refused.
+    atsapbx.v1.QueueLeaveWhen:
+      type: string
+      title: QueueLeaveWhen
+      enum:
+        - QUEUE_LEAVE_WHEN_UNSPECIFIED
+        - QUEUE_LEAVE_WHEN_NEVER
+        - QUEUE_LEAVE_WHEN_UNSTAFFED
+      description: |-
+        QueueLeaveWhen says whether waiting callers leave when nobody is logged
+         in for leave_grace_seconds. UNSPECIFIED is refused.
+    atsapbx.v1.QueueStrategy:
+      type: string
+      title: QueueStrategy
+      enum:
+        - QUEUE_STRATEGY_UNSPECIFIED
+        - QUEUE_STRATEGY_RING_ALL
+        - QUEUE_STRATEGY_LONGEST_IDLE
+        - QUEUE_STRATEGY_ROUND_ROBIN
+        - QUEUE_STRATEGY_FEWEST_CALLS
+        - QUEUE_STRATEGY_LINEAR
+        - QUEUE_STRATEGY_RANDOM
+      description: |-
+        QueueStrategy orders a penalty tier's eligible members for an offer
+         (LLD-03 §3.3). UNSPECIFIED is refused, never read as a default.
     atsapbx.v1.RegistrationStatus:
       type: string
       title: RegistrationStatus
@@ -4548,6 +4941,40 @@ components:
           title: name
       title: AddHolidayRequest
       additionalProperties: false
+    atsapbx.v1.AddQueueMemberRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        queueId:
+          type: string
+          title: queue_id
+        principalId:
+          type: string
+          title: principal_id
+          description: A member of the tenant who owns at least one extension.
+        position:
+          type: integer
+          title: position
+          format: int32
+        penalty:
+          type: integer
+          title: penalty
+          format: int32
+        enabled:
+          type: boolean
+          title: enabled
+      title: AddQueueMemberRequest
+      additionalProperties: false
+    atsapbx.v1.AddQueueMemberResponse:
+      type: object
+      properties:
+        member:
+          title: member
+          $ref: '#/components/schemas/atsapbx.v1.QueueMember'
+      title: AddQueueMemberResponse
+      additionalProperties: false
     atsapbx.v1.Agent:
       type: object
       properties:
@@ -4607,6 +5034,29 @@ components:
       description: |-
         Agent is what a caller sees of one agent. It names the login extension
          by its number and carries no engine identifier.
+    atsapbx.v1.AgentQueue:
+      type: object
+      properties:
+        queueId:
+          type: string
+          title: queue_id
+        name:
+          type: string
+          title: name
+        waiting:
+          type: integer
+          title: waiting
+          format: int32
+          description: Callers waiting in the queue now (not yet connected).
+        enabled:
+          type: boolean
+          title: enabled
+          description: |-
+            False when the agent's membership in this queue is disabled: no calls
+             are offered from it.
+      title: AgentQueue
+      additionalProperties: false
+      description: AgentQueue is one of an agent's member queues as the agent sees it.
     atsapbx.v1.AgentSettings:
       type: object
       properties:
@@ -4745,6 +5195,25 @@ components:
           title: inbound_number
           $ref: '#/components/schemas/atsapbx.v1.InboundNumber'
       title: CreateInboundNumberResponse
+      additionalProperties: false
+    atsapbx.v1.CreateQueueRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        settings:
+          title: settings
+          $ref: '#/components/schemas/atsapbx.v1.QueueSettings'
+      title: CreateQueueRequest
+      additionalProperties: false
+    atsapbx.v1.CreateQueueResponse:
+      type: object
+      properties:
+        queue:
+          title: queue
+          $ref: '#/components/schemas/atsapbx.v1.Queue'
+      title: CreateQueueResponse
       additionalProperties: false
     atsapbx.v1.CreateRouteRequest:
       type: object
@@ -4931,6 +5400,21 @@ components:
     atsapbx.v1.DeleteInboundNumberResponse:
       type: object
       title: DeleteInboundNumberResponse
+      additionalProperties: false
+    atsapbx.v1.DeleteQueueRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        queueId:
+          type: string
+          title: queue_id
+      title: DeleteQueueRequest
+      additionalProperties: false
+    atsapbx.v1.DeleteQueueResponse:
+      type: object
+      title: DeleteQueueResponse
       additionalProperties: false
     atsapbx.v1.DeleteRouteRequest:
       type: object
@@ -5498,8 +5982,15 @@ components:
       properties:
         agent:
           title: agent
-          description: Field 2 is kept for the caller's member queues, added in slice 2.
           $ref: '#/components/schemas/atsapbx.v1.Agent'
+        queues:
+          type: array
+          items:
+            $ref: '#/components/schemas/atsapbx.v1.AgentQueue'
+          title: queues
+          description: |-
+            The queues the caller is a member of, ordered by name, each with the
+             callers waiting in it now (LLD-03 §3.1.1).
       title: GetMyAgentResponse
       additionalProperties: false
     atsapbx.v1.GetOutboundPolicyRequest:
@@ -5517,6 +6008,31 @@ components:
           title: policy
           $ref: '#/components/schemas/atsapbx.v1.OutboundPolicy'
       title: GetOutboundPolicyResponse
+      additionalProperties: false
+    atsapbx.v1.GetQueueRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        queueId:
+          type: string
+          title: queue_id
+      title: GetQueueRequest
+      additionalProperties: false
+    atsapbx.v1.GetQueueResponse:
+      type: object
+      properties:
+        queue:
+          title: queue
+          $ref: '#/components/schemas/atsapbx.v1.Queue'
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/atsapbx.v1.QueueMember'
+          title: members
+          description: Ordered by position.
+      title: GetQueueResponse
       additionalProperties: false
     atsapbx.v1.GetScheduleRequest:
       type: object
@@ -5761,6 +6277,24 @@ components:
             $ref: '#/components/schemas/atsapbx.v1.InboundNumber'
           title: numbers
       title: ListInboundNumbersResponse
+      additionalProperties: false
+    atsapbx.v1.ListQueuesRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+      title: ListQueuesRequest
+      additionalProperties: false
+    atsapbx.v1.ListQueuesResponse:
+      type: object
+      properties:
+        queues:
+          type: array
+          items:
+            $ref: '#/components/schemas/atsapbx.v1.Queue'
+          title: queues
+      title: ListQueuesResponse
       additionalProperties: false
     atsapbx.v1.ListReasonCodesRequest:
       type: object
@@ -6009,6 +6543,239 @@ components:
         PublishFlowRequest appends a revision and makes it active: graph, or
          the deprecated v1 config, which is translated into its graph. Exactly
          one is set.
+    atsapbx.v1.Queue:
+      type: object
+      properties:
+        queueId:
+          type: string
+          title: queue_id
+        settings:
+          title: settings
+          $ref: '#/components/schemas/atsapbx.v1.QueueSettings'
+        memberCount:
+          type: integer
+          title: member_count
+          format: int32
+        etag:
+          type: string
+          title: etag
+          description: |-
+            Opaque; send it back as UpdateQueueRequest.etag. Changes on every
+             settings change.
+      title: Queue
+      additionalProperties: false
+      description: Queue is a queue as a caller reads it. It carries no engine identifier.
+    atsapbx.v1.QueueInUse:
+      type: object
+      properties:
+        flowNames:
+          type: array
+          items:
+            type: string
+          title: flow_names
+        waitingCallers:
+          type: integer
+          title: waiting_callers
+          format: int32
+        queueNames:
+          type: array
+          items:
+            type: string
+          title: queue_names
+          description: |-
+            The caller's tenant's other queues whose overflow, no-agents or full
+             destination names this queue, sorted.
+      title: QueueInUse
+      additionalProperties: false
+      description: |-
+        QueueInUse is the error detail on DeleteQueue's FAILED_PRECONDITION
+         (design D3). flow_names, set when active IVR flow revisions enter the
+         queue, are the caller's own tenant's flows, sorted; waiting_callers,
+         set when callers are waiting, is their number. The flows refusal's
+         message names none.
+    atsapbx.v1.QueueMember:
+      type: object
+      properties:
+        principalId:
+          type: string
+          title: principal_id
+        displayName:
+          type: string
+          title: display_name
+          description: The member's name; read-only.
+        position:
+          type: integer
+          title: position
+          format: int32
+          description: |-
+            Order in the queue, used by linear and round_robin: 1-500, unique in
+             the queue.
+        penalty:
+          type: integer
+          title: penalty
+          format: int32
+          description: 'Penalty tier: 0-9; lower tiers are offered first.'
+        enabled:
+          type: boolean
+          title: enabled
+          description: A disabled member is not offered this queue's calls.
+      title: QueueMember
+      additionalProperties: false
+      description: QueueMember is one person's membership of a queue.
+    atsapbx.v1.QueueSettings:
+      type: object
+      properties:
+        name:
+          type: string
+          title: name
+          description: 1-100 characters, unique in the tenant.
+        number:
+          type: string
+          title: number
+          description: |-
+            Optional, unique in the tenant, shown in the console only: it is not
+             dialled until the numbering plan exists (design D3).
+        strategy:
+          title: strategy
+          description: Default LONGEST_IDLE.
+          $ref: '#/components/schemas/atsapbx.v1.QueueStrategy'
+        weight:
+          type: integer
+          title: weight
+          format: int32
+          description: |-
+            0-9, default 0: a member of a higher-weight queue with a waiting caller
+             is offered that queue's caller first.
+        ringSeconds:
+          type: integer
+          title: ring_seconds
+          format: int32
+          description: 'How long an offer rings: 5-120, default 15.'
+        retrySeconds:
+          type: integer
+          title: retry_seconds
+          format: int32
+          description: 'Pause before re-offering after an unanswered offer: 0-60, default 5.'
+        ringInUse:
+          type: boolean
+          title: ring_in_use
+          description: Offer to an agent whose extension is already in a call; default false.
+        autopauseAfterMissed:
+          type: integer
+          title: autopause_after_missed
+          format: int32
+          description: |-
+            Consecutive missed offers that pause an agent (NOT_READY "missed"):
+             0 (off)-10, default 2.
+        wrapupSeconds:
+          type: integer
+          title: wrapup_seconds
+          format: int32
+          description: 'After-call work before the agent is READY again: 0-600, default 15.'
+        maxWaitSeconds:
+          type: integer
+          title: max_wait_seconds
+          format: int32
+          description: |-
+            The longest a caller waits before overflow_destination: 30-7200,
+             default 600.
+        maxWaiting:
+          type: integer
+          title: max_waiting
+          format: int32
+          description: |-
+            Most callers waiting at once; one more goes to full_destination:
+             1-500, default 50.
+        joinWhen:
+          title: join_when
+          description: Default STAFFED.
+          $ref: '#/components/schemas/atsapbx.v1.QueueJoinWhen'
+        leaveWhen:
+          title: leave_when
+          description: Default UNSTAFFED.
+          $ref: '#/components/schemas/atsapbx.v1.QueueLeaveWhen'
+        leaveGraceSeconds:
+          type: integer
+          title: leave_grace_seconds
+          format: int32
+          description: |-
+            How long nobody may be logged in before waiting callers leave: 0-300,
+             default 30.
+        overflowDestination:
+          title: overflow_destination
+          description: |-
+            Required: where a caller goes after max_wait_seconds. A flow
+             destination of kind extension, flow, external, hangup or queue; a
+             queue ref is the JSON {"queue_id": "<uuid>", "priority": 0-9}.
+          $ref: '#/components/schemas/atsapbx.v1.FlowDestination'
+        noAgentsDestination:
+          title: no_agents_destination
+          description: |-
+            Optional: where a refused join or an unstaffed queue sends the caller;
+             unset uses overflow_destination.
+          $ref: '#/components/schemas/atsapbx.v1.FlowDestination'
+        fullDestination:
+          title: full_destination
+          description: |-
+            Optional: where a caller goes when max_waiting is reached; unset
+             refuses the caller busy.
+          $ref: '#/components/schemas/atsapbx.v1.FlowDestination'
+        joinPrompt:
+          type: string
+          title: join_prompt
+          description: Optional sound name, played once when the caller joins (before music).
+        announceMode:
+          title: announce_mode
+          description: Default BOTH.
+          $ref: '#/components/schemas/atsapbx.v1.QueueAnnounceMode'
+        announceFirstSeconds:
+          type: integer
+          title: announce_first_seconds
+          format: int32
+          description: 'First announcement after joining: 0-120, default 15.'
+        announceEverySeconds:
+          type: integer
+          title: announce_every_seconds
+          format: int32
+          description: 'Repeat interval: 0 (once) or 30-600, default 60.'
+        periodicPrompt:
+          type: string
+          title: periodic_prompt
+          description: Optional sound name, played every periodic_every_seconds.
+        periodicEverySeconds:
+          type: integer
+          title: periodic_every_seconds
+          format: int32
+          description: 0 (off) or 30-600, default 0.
+        agentAnnouncePrompt:
+          type: string
+          title: agent_announce_prompt
+          description: Optional sound name played to the agent only, on answer.
+        slThresholdSeconds:
+          type: integer
+          title: sl_threshold_seconds
+          format: int32
+          description: 'Service level threshold for reporting: 5-600, default 20.'
+        shortAbandonSeconds:
+          type: integer
+          title: short_abandon_seconds
+          format: int32
+          description: 'Abandons shorter than this are reported apart: 0-30, default 5.'
+        enabled:
+          type: boolean
+          title: enabled
+          description: |-
+            A disabled queue takes no callers; publishing a flow into it is
+             refused. Default true. Field 28 is kept for the music on hold class, added by
+             pbx-moh-classes (design D3: no field ships without its behaviour; the
+             installation's default music plays until then).
+      title: QueueSettings
+      additionalProperties: false
+      description: |-
+        QueueSettings is a queue's complete configuration (LLD-03 §3.3 DDL,
+         narrowed by design D3). Create and update send every field: a zero is a
+         value, not "keep" or "default", so the console starts a new queue from
+         the defaults quoted here. Ranges are inclusive.
     atsapbx.v1.ReasonCode:
       type: object
       properties:
@@ -6073,6 +6840,24 @@ components:
           title: secret
           description: The new secret, returned exactly once, as at creation.
       title: RegenerateSecretResponse
+      additionalProperties: false
+    atsapbx.v1.RemoveQueueMemberRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        queueId:
+          type: string
+          title: queue_id
+        principalId:
+          type: string
+          title: principal_id
+      title: RemoveQueueMemberRequest
+      additionalProperties: false
+    atsapbx.v1.RemoveQueueMemberResponse:
+      type: object
+      title: RemoveQueueMemberResponse
       additionalProperties: false
     atsapbx.v1.ResumeOutboundRequest:
       type: object
@@ -6466,6 +7251,65 @@ components:
           title: policy
           $ref: '#/components/schemas/atsapbx.v1.OutboundPolicy'
       title: UpdateOutboundPolicyResponse
+      additionalProperties: false
+    atsapbx.v1.UpdateQueueMemberRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        queueId:
+          type: string
+          title: queue_id
+        principalId:
+          type: string
+          title: principal_id
+        position:
+          type: integer
+          title: position
+          format: int32
+        penalty:
+          type: integer
+          title: penalty
+          format: int32
+        enabled:
+          type: boolean
+          title: enabled
+      title: UpdateQueueMemberRequest
+      additionalProperties: false
+    atsapbx.v1.UpdateQueueMemberResponse:
+      type: object
+      properties:
+        member:
+          title: member
+          $ref: '#/components/schemas/atsapbx.v1.QueueMember'
+      title: UpdateQueueMemberResponse
+      additionalProperties: false
+    atsapbx.v1.UpdateQueueRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        queueId:
+          type: string
+          title: queue_id
+        settings:
+          title: settings
+          $ref: '#/components/schemas/atsapbx.v1.QueueSettings'
+        etag:
+          type: string
+          title: etag
+          description: 'Required: Queue.etag as last read.'
+      title: UpdateQueueRequest
+      additionalProperties: false
+    atsapbx.v1.UpdateQueueResponse:
+      type: object
+      properties:
+        queue:
+          title: queue
+          $ref: '#/components/schemas/atsapbx.v1.Queue'
+      title: UpdateQueueResponse
       additionalProperties: false
     atsapbx.v1.UpdateScheduleRequest:
       type: object

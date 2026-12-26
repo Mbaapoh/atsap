@@ -62,7 +62,7 @@ after `calls-role-scoping`.
 
 ## 2. Slice: queues are configured and can be a flow destination
 
-- [ ] 2.0c **Contract (slice 2).** The queue and member RPCs task 2.5 names, regenerated Go, OpenAPI and TS, `docs/API.md` rows, handlers `Unimplemented` until 2.5, console MSW handlers — W
+- [x] 2.0c **Contract (slice 2).** The queue and member RPCs task 2.5 names, regenerated Go, OpenAPI and TS, `docs/API.md` rows, handlers `Unimplemented` until 2.5, console MSW handlers — W
 - [ ] 2.1 Domain: `QueueConfig` validation (ranges, overflow required, strategy names); the queue destination ref `{queue_id, priority}` parsed by `DestinationRegistry.Check`; the overflow-cycle check over a queue graph (design D3). Tier: U.
 - [ ] 2.2 Migration 0033 (`queues`, `queue_members`, RLS, composite foreign keys) and the `pbx/postgres` queue store with members and etag. Tier: I (round trip; RLS; one position per queue).
 - [ ] 2.3 Application: queue and member CRUD with audit. `AddQueueMember` creates the agent profile and refuses a member who owns no extension. Self-overflow and cycles are refused at save. Tiers: U, I.

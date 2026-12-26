@@ -175,6 +175,25 @@ const (
 	// PbxServiceGetAgentSettingsProcedure is the fully-qualified name of the PbxService's
 	// GetAgentSettings RPC.
 	PbxServiceGetAgentSettingsProcedure = "/atsapbx.v1.PbxService/GetAgentSettings"
+	// PbxServiceCreateQueueProcedure is the fully-qualified name of the PbxService's CreateQueue RPC.
+	PbxServiceCreateQueueProcedure = "/atsapbx.v1.PbxService/CreateQueue"
+	// PbxServiceUpdateQueueProcedure is the fully-qualified name of the PbxService's UpdateQueue RPC.
+	PbxServiceUpdateQueueProcedure = "/atsapbx.v1.PbxService/UpdateQueue"
+	// PbxServiceGetQueueProcedure is the fully-qualified name of the PbxService's GetQueue RPC.
+	PbxServiceGetQueueProcedure = "/atsapbx.v1.PbxService/GetQueue"
+	// PbxServiceListQueuesProcedure is the fully-qualified name of the PbxService's ListQueues RPC.
+	PbxServiceListQueuesProcedure = "/atsapbx.v1.PbxService/ListQueues"
+	// PbxServiceDeleteQueueProcedure is the fully-qualified name of the PbxService's DeleteQueue RPC.
+	PbxServiceDeleteQueueProcedure = "/atsapbx.v1.PbxService/DeleteQueue"
+	// PbxServiceAddQueueMemberProcedure is the fully-qualified name of the PbxService's AddQueueMember
+	// RPC.
+	PbxServiceAddQueueMemberProcedure = "/atsapbx.v1.PbxService/AddQueueMember"
+	// PbxServiceUpdateQueueMemberProcedure is the fully-qualified name of the PbxService's
+	// UpdateQueueMember RPC.
+	PbxServiceUpdateQueueMemberProcedure = "/atsapbx.v1.PbxService/UpdateQueueMember"
+	// PbxServiceRemoveQueueMemberProcedure is the fully-qualified name of the PbxService's
+	// RemoveQueueMember RPC.
+	PbxServiceRemoveQueueMemberProcedure = "/atsapbx.v1.PbxService/RemoveQueueMember"
 )
 
 // PbxServiceClient is a client for the atsapbx.v1.PbxService service.
@@ -392,6 +411,71 @@ type PbxServiceClient interface {
 	// GetAgentSettings reads the tenant's agent policy (the defaults when
 	// never saved). Needs pbx.queue.read or pbx.queue.write.
 	GetAgentSettings(context.Context, *connect.Request[v1.GetAgentSettingsRequest]) (*connect.Response[v1.GetAgentSettingsResponse], error)
+	// CreateQueue creates a queue from complete settings and returns it with
+	// its first etag.
+	//
+	// Errors: INVALID_ARGUMENT "Choose where calls go after the maximum wait"
+	// (no overflow_destination); INVALID_ARGUMENT naming the field and its
+	// range, e.g. "Announcements every 20 s are too frequent (30-600)";
+	// INVALID_ARGUMENT for an UNSPECIFIED strategy, join_when, leave_when or
+	// announce_mode, an empty or over-100-character name, or a destination
+	// whose kind is not accepted or whose ref is malformed;
+	// FAILED_PRECONDITION naming the destination when it names a missing or
+	// disabled extension, flow or queue; FAILED_PRECONDITION "A queue can't
+	// overflow to itself" / "These queues overflow into each other" (a cycle,
+	// or a chain deeper than 5); ALREADY_EXISTS "A queue called Support
+	// exists", or the number is already used in the tenant; RESOURCE_EXHAUSTED
+	// "A tenant can have 200 queues".
+	CreateQueue(context.Context, *connect.Request[v1.CreateQueueRequest]) (*connect.Response[v1.CreateQueueResponse], error)
+	// UpdateQueue replaces a queue's settings whole, only when etag is still
+	// the queue's current one, and returns the queue with its new etag.
+	// Members are changed with the member RPCs and do not change the etag.
+	//
+	// Errors: every CreateQueue refusal except RESOURCE_EXHAUSTED; NOT_FOUND
+	// "No such queue"; INVALID_ARGUMENT for an empty etag; ABORTED "Someone
+	// else changed this queue; reload" when etag is stale.
+	UpdateQueue(context.Context, *connect.Request[v1.UpdateQueueRequest]) (*connect.Response[v1.UpdateQueueResponse], error)
+	// GetQueue reads one queue with its members ordered by position.
+	//
+	// Errors: NOT_FOUND "No such queue".
+	GetQueue(context.Context, *connect.Request[v1.GetQueueRequest]) (*connect.Response[v1.GetQueueResponse], error)
+	// ListQueues lists the tenant's queues ordered by name, each with its
+	// member count (at most 200, unpaged). No refusal beyond authentication,
+	// tenancy and permission.
+	ListQueues(context.Context, *connect.Request[v1.ListQueuesRequest]) (*connect.Response[v1.ListQueuesResponse], error)
+	// DeleteQueue removes a queue and its memberships. Agents keep their
+	// profiles.
+	//
+	// Errors: NOT_FOUND "No such queue"; FAILED_PRECONDITION "queue is
+	// entered by an active IVR flow" with a QueueInUse detail listing the
+	// flows; FAILED_PRECONDITION "3 callers are waiting" with a QueueInUse
+	// detail carrying the count; FAILED_PRECONDITION "Other queues send
+	// callers here" with a QueueInUse detail listing them (their overflow,
+	// no-agents or full destination is this queue).
+	DeleteQueue(context.Context, *connect.Request[v1.DeleteQueueRequest]) (*connect.Response[v1.DeleteQueueResponse], error)
+	// AddQueueMember adds a tenant member to a queue at a position with a
+	// penalty, creating their agent profile (LOGGED_OUT) when they have none.
+	//
+	// Errors: NOT_FOUND "No such queue" / "No such user"; FAILED_PRECONDITION
+	// "Ana Ndip has no extension" (the member owns no extension);
+	// ALREADY_EXISTS "Ana Ndip is already in this queue" / "Position 2 is
+	// taken"; INVALID_ARGUMENT naming the field: penalty outside 0-9 or
+	// position outside 1-500; RESOURCE_EXHAUSTED "A queue can have 500
+	// members".
+	AddQueueMember(context.Context, *connect.Request[v1.AddQueueMemberRequest]) (*connect.Response[v1.AddQueueMemberResponse], error)
+	// UpdateQueueMember replaces a member's position, penalty and enabled
+	// flag. Needs pbx.queue.write; a change of enabled alone is also allowed
+	// with pbx.agent.manage. A disabled member is not offered calls from
+	// this queue; their call in progress continues.
+	//
+	// Errors: NOT_FOUND "No such member" (the queue, or the principal in it);
+	// ALREADY_EXISTS "Position 2 is taken"; INVALID_ARGUMENT naming the field.
+	UpdateQueueMember(context.Context, *connect.Request[v1.UpdateQueueMemberRequest]) (*connect.Response[v1.UpdateQueueMemberResponse], error)
+	// RemoveQueueMember removes a member from a queue. A call in progress
+	// continues; an agent left in no queue is logged out when idle.
+	//
+	// Errors: NOT_FOUND "No such member".
+	RemoveQueueMember(context.Context, *connect.Request[v1.RemoveQueueMemberRequest]) (*connect.Response[v1.RemoveQueueMemberResponse], error)
 }
 
 // NewPbxServiceClient constructs a client for the atsapbx.v1.PbxService service. By default, it
@@ -735,6 +819,54 @@ func NewPbxServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(pbxServiceMethods.ByName("GetAgentSettings")),
 			connect.WithClientOptions(opts...),
 		),
+		createQueue: connect.NewClient[v1.CreateQueueRequest, v1.CreateQueueResponse](
+			httpClient,
+			baseURL+PbxServiceCreateQueueProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("CreateQueue")),
+			connect.WithClientOptions(opts...),
+		),
+		updateQueue: connect.NewClient[v1.UpdateQueueRequest, v1.UpdateQueueResponse](
+			httpClient,
+			baseURL+PbxServiceUpdateQueueProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("UpdateQueue")),
+			connect.WithClientOptions(opts...),
+		),
+		getQueue: connect.NewClient[v1.GetQueueRequest, v1.GetQueueResponse](
+			httpClient,
+			baseURL+PbxServiceGetQueueProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("GetQueue")),
+			connect.WithClientOptions(opts...),
+		),
+		listQueues: connect.NewClient[v1.ListQueuesRequest, v1.ListQueuesResponse](
+			httpClient,
+			baseURL+PbxServiceListQueuesProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("ListQueues")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteQueue: connect.NewClient[v1.DeleteQueueRequest, v1.DeleteQueueResponse](
+			httpClient,
+			baseURL+PbxServiceDeleteQueueProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("DeleteQueue")),
+			connect.WithClientOptions(opts...),
+		),
+		addQueueMember: connect.NewClient[v1.AddQueueMemberRequest, v1.AddQueueMemberResponse](
+			httpClient,
+			baseURL+PbxServiceAddQueueMemberProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("AddQueueMember")),
+			connect.WithClientOptions(opts...),
+		),
+		updateQueueMember: connect.NewClient[v1.UpdateQueueMemberRequest, v1.UpdateQueueMemberResponse](
+			httpClient,
+			baseURL+PbxServiceUpdateQueueMemberProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("UpdateQueueMember")),
+			connect.WithClientOptions(opts...),
+		),
+		removeQueueMember: connect.NewClient[v1.RemoveQueueMemberRequest, v1.RemoveQueueMemberResponse](
+			httpClient,
+			baseURL+PbxServiceRemoveQueueMemberProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("RemoveQueueMember")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -795,6 +927,14 @@ type pbxServiceClient struct {
 	disableReasonCode     *connect.Client[v1.DisableReasonCodeRequest, v1.DisableReasonCodeResponse]
 	updateAgentSettings   *connect.Client[v1.UpdateAgentSettingsRequest, v1.UpdateAgentSettingsResponse]
 	getAgentSettings      *connect.Client[v1.GetAgentSettingsRequest, v1.GetAgentSettingsResponse]
+	createQueue           *connect.Client[v1.CreateQueueRequest, v1.CreateQueueResponse]
+	updateQueue           *connect.Client[v1.UpdateQueueRequest, v1.UpdateQueueResponse]
+	getQueue              *connect.Client[v1.GetQueueRequest, v1.GetQueueResponse]
+	listQueues            *connect.Client[v1.ListQueuesRequest, v1.ListQueuesResponse]
+	deleteQueue           *connect.Client[v1.DeleteQueueRequest, v1.DeleteQueueResponse]
+	addQueueMember        *connect.Client[v1.AddQueueMemberRequest, v1.AddQueueMemberResponse]
+	updateQueueMember     *connect.Client[v1.UpdateQueueMemberRequest, v1.UpdateQueueMemberResponse]
+	removeQueueMember     *connect.Client[v1.RemoveQueueMemberRequest, v1.RemoveQueueMemberResponse]
 }
 
 // CreateExtension calls atsapbx.v1.PbxService.CreateExtension.
@@ -1072,6 +1212,46 @@ func (c *pbxServiceClient) GetAgentSettings(ctx context.Context, req *connect.Re
 	return c.getAgentSettings.CallUnary(ctx, req)
 }
 
+// CreateQueue calls atsapbx.v1.PbxService.CreateQueue.
+func (c *pbxServiceClient) CreateQueue(ctx context.Context, req *connect.Request[v1.CreateQueueRequest]) (*connect.Response[v1.CreateQueueResponse], error) {
+	return c.createQueue.CallUnary(ctx, req)
+}
+
+// UpdateQueue calls atsapbx.v1.PbxService.UpdateQueue.
+func (c *pbxServiceClient) UpdateQueue(ctx context.Context, req *connect.Request[v1.UpdateQueueRequest]) (*connect.Response[v1.UpdateQueueResponse], error) {
+	return c.updateQueue.CallUnary(ctx, req)
+}
+
+// GetQueue calls atsapbx.v1.PbxService.GetQueue.
+func (c *pbxServiceClient) GetQueue(ctx context.Context, req *connect.Request[v1.GetQueueRequest]) (*connect.Response[v1.GetQueueResponse], error) {
+	return c.getQueue.CallUnary(ctx, req)
+}
+
+// ListQueues calls atsapbx.v1.PbxService.ListQueues.
+func (c *pbxServiceClient) ListQueues(ctx context.Context, req *connect.Request[v1.ListQueuesRequest]) (*connect.Response[v1.ListQueuesResponse], error) {
+	return c.listQueues.CallUnary(ctx, req)
+}
+
+// DeleteQueue calls atsapbx.v1.PbxService.DeleteQueue.
+func (c *pbxServiceClient) DeleteQueue(ctx context.Context, req *connect.Request[v1.DeleteQueueRequest]) (*connect.Response[v1.DeleteQueueResponse], error) {
+	return c.deleteQueue.CallUnary(ctx, req)
+}
+
+// AddQueueMember calls atsapbx.v1.PbxService.AddQueueMember.
+func (c *pbxServiceClient) AddQueueMember(ctx context.Context, req *connect.Request[v1.AddQueueMemberRequest]) (*connect.Response[v1.AddQueueMemberResponse], error) {
+	return c.addQueueMember.CallUnary(ctx, req)
+}
+
+// UpdateQueueMember calls atsapbx.v1.PbxService.UpdateQueueMember.
+func (c *pbxServiceClient) UpdateQueueMember(ctx context.Context, req *connect.Request[v1.UpdateQueueMemberRequest]) (*connect.Response[v1.UpdateQueueMemberResponse], error) {
+	return c.updateQueueMember.CallUnary(ctx, req)
+}
+
+// RemoveQueueMember calls atsapbx.v1.PbxService.RemoveQueueMember.
+func (c *pbxServiceClient) RemoveQueueMember(ctx context.Context, req *connect.Request[v1.RemoveQueueMemberRequest]) (*connect.Response[v1.RemoveQueueMemberResponse], error) {
+	return c.removeQueueMember.CallUnary(ctx, req)
+}
+
 // PbxServiceHandler is an implementation of the atsapbx.v1.PbxService service.
 type PbxServiceHandler interface {
 	// CreateExtension provisions an extension and makes it registrable by
@@ -1287,6 +1467,71 @@ type PbxServiceHandler interface {
 	// GetAgentSettings reads the tenant's agent policy (the defaults when
 	// never saved). Needs pbx.queue.read or pbx.queue.write.
 	GetAgentSettings(context.Context, *connect.Request[v1.GetAgentSettingsRequest]) (*connect.Response[v1.GetAgentSettingsResponse], error)
+	// CreateQueue creates a queue from complete settings and returns it with
+	// its first etag.
+	//
+	// Errors: INVALID_ARGUMENT "Choose where calls go after the maximum wait"
+	// (no overflow_destination); INVALID_ARGUMENT naming the field and its
+	// range, e.g. "Announcements every 20 s are too frequent (30-600)";
+	// INVALID_ARGUMENT for an UNSPECIFIED strategy, join_when, leave_when or
+	// announce_mode, an empty or over-100-character name, or a destination
+	// whose kind is not accepted or whose ref is malformed;
+	// FAILED_PRECONDITION naming the destination when it names a missing or
+	// disabled extension, flow or queue; FAILED_PRECONDITION "A queue can't
+	// overflow to itself" / "These queues overflow into each other" (a cycle,
+	// or a chain deeper than 5); ALREADY_EXISTS "A queue called Support
+	// exists", or the number is already used in the tenant; RESOURCE_EXHAUSTED
+	// "A tenant can have 200 queues".
+	CreateQueue(context.Context, *connect.Request[v1.CreateQueueRequest]) (*connect.Response[v1.CreateQueueResponse], error)
+	// UpdateQueue replaces a queue's settings whole, only when etag is still
+	// the queue's current one, and returns the queue with its new etag.
+	// Members are changed with the member RPCs and do not change the etag.
+	//
+	// Errors: every CreateQueue refusal except RESOURCE_EXHAUSTED; NOT_FOUND
+	// "No such queue"; INVALID_ARGUMENT for an empty etag; ABORTED "Someone
+	// else changed this queue; reload" when etag is stale.
+	UpdateQueue(context.Context, *connect.Request[v1.UpdateQueueRequest]) (*connect.Response[v1.UpdateQueueResponse], error)
+	// GetQueue reads one queue with its members ordered by position.
+	//
+	// Errors: NOT_FOUND "No such queue".
+	GetQueue(context.Context, *connect.Request[v1.GetQueueRequest]) (*connect.Response[v1.GetQueueResponse], error)
+	// ListQueues lists the tenant's queues ordered by name, each with its
+	// member count (at most 200, unpaged). No refusal beyond authentication,
+	// tenancy and permission.
+	ListQueues(context.Context, *connect.Request[v1.ListQueuesRequest]) (*connect.Response[v1.ListQueuesResponse], error)
+	// DeleteQueue removes a queue and its memberships. Agents keep their
+	// profiles.
+	//
+	// Errors: NOT_FOUND "No such queue"; FAILED_PRECONDITION "queue is
+	// entered by an active IVR flow" with a QueueInUse detail listing the
+	// flows; FAILED_PRECONDITION "3 callers are waiting" with a QueueInUse
+	// detail carrying the count; FAILED_PRECONDITION "Other queues send
+	// callers here" with a QueueInUse detail listing them (their overflow,
+	// no-agents or full destination is this queue).
+	DeleteQueue(context.Context, *connect.Request[v1.DeleteQueueRequest]) (*connect.Response[v1.DeleteQueueResponse], error)
+	// AddQueueMember adds a tenant member to a queue at a position with a
+	// penalty, creating their agent profile (LOGGED_OUT) when they have none.
+	//
+	// Errors: NOT_FOUND "No such queue" / "No such user"; FAILED_PRECONDITION
+	// "Ana Ndip has no extension" (the member owns no extension);
+	// ALREADY_EXISTS "Ana Ndip is already in this queue" / "Position 2 is
+	// taken"; INVALID_ARGUMENT naming the field: penalty outside 0-9 or
+	// position outside 1-500; RESOURCE_EXHAUSTED "A queue can have 500
+	// members".
+	AddQueueMember(context.Context, *connect.Request[v1.AddQueueMemberRequest]) (*connect.Response[v1.AddQueueMemberResponse], error)
+	// UpdateQueueMember replaces a member's position, penalty and enabled
+	// flag. Needs pbx.queue.write; a change of enabled alone is also allowed
+	// with pbx.agent.manage. A disabled member is not offered calls from
+	// this queue; their call in progress continues.
+	//
+	// Errors: NOT_FOUND "No such member" (the queue, or the principal in it);
+	// ALREADY_EXISTS "Position 2 is taken"; INVALID_ARGUMENT naming the field.
+	UpdateQueueMember(context.Context, *connect.Request[v1.UpdateQueueMemberRequest]) (*connect.Response[v1.UpdateQueueMemberResponse], error)
+	// RemoveQueueMember removes a member from a queue. A call in progress
+	// continues; an agent left in no queue is logged out when idle.
+	//
+	// Errors: NOT_FOUND "No such member".
+	RemoveQueueMember(context.Context, *connect.Request[v1.RemoveQueueMemberRequest]) (*connect.Response[v1.RemoveQueueMemberResponse], error)
 }
 
 // NewPbxServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -1626,6 +1871,54 @@ func NewPbxServiceHandler(svc PbxServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(pbxServiceMethods.ByName("GetAgentSettings")),
 		connect.WithHandlerOptions(opts...),
 	)
+	pbxServiceCreateQueueHandler := connect.NewUnaryHandler(
+		PbxServiceCreateQueueProcedure,
+		svc.CreateQueue,
+		connect.WithSchema(pbxServiceMethods.ByName("CreateQueue")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceUpdateQueueHandler := connect.NewUnaryHandler(
+		PbxServiceUpdateQueueProcedure,
+		svc.UpdateQueue,
+		connect.WithSchema(pbxServiceMethods.ByName("UpdateQueue")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceGetQueueHandler := connect.NewUnaryHandler(
+		PbxServiceGetQueueProcedure,
+		svc.GetQueue,
+		connect.WithSchema(pbxServiceMethods.ByName("GetQueue")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceListQueuesHandler := connect.NewUnaryHandler(
+		PbxServiceListQueuesProcedure,
+		svc.ListQueues,
+		connect.WithSchema(pbxServiceMethods.ByName("ListQueues")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceDeleteQueueHandler := connect.NewUnaryHandler(
+		PbxServiceDeleteQueueProcedure,
+		svc.DeleteQueue,
+		connect.WithSchema(pbxServiceMethods.ByName("DeleteQueue")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceAddQueueMemberHandler := connect.NewUnaryHandler(
+		PbxServiceAddQueueMemberProcedure,
+		svc.AddQueueMember,
+		connect.WithSchema(pbxServiceMethods.ByName("AddQueueMember")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceUpdateQueueMemberHandler := connect.NewUnaryHandler(
+		PbxServiceUpdateQueueMemberProcedure,
+		svc.UpdateQueueMember,
+		connect.WithSchema(pbxServiceMethods.ByName("UpdateQueueMember")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceRemoveQueueMemberHandler := connect.NewUnaryHandler(
+		PbxServiceRemoveQueueMemberProcedure,
+		svc.RemoveQueueMember,
+		connect.WithSchema(pbxServiceMethods.ByName("RemoveQueueMember")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/atsapbx.v1.PbxService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case PbxServiceCreateExtensionProcedure:
@@ -1738,6 +2031,22 @@ func NewPbxServiceHandler(svc PbxServiceHandler, opts ...connect.HandlerOption) 
 			pbxServiceUpdateAgentSettingsHandler.ServeHTTP(w, r)
 		case PbxServiceGetAgentSettingsProcedure:
 			pbxServiceGetAgentSettingsHandler.ServeHTTP(w, r)
+		case PbxServiceCreateQueueProcedure:
+			pbxServiceCreateQueueHandler.ServeHTTP(w, r)
+		case PbxServiceUpdateQueueProcedure:
+			pbxServiceUpdateQueueHandler.ServeHTTP(w, r)
+		case PbxServiceGetQueueProcedure:
+			pbxServiceGetQueueHandler.ServeHTTP(w, r)
+		case PbxServiceListQueuesProcedure:
+			pbxServiceListQueuesHandler.ServeHTTP(w, r)
+		case PbxServiceDeleteQueueProcedure:
+			pbxServiceDeleteQueueHandler.ServeHTTP(w, r)
+		case PbxServiceAddQueueMemberProcedure:
+			pbxServiceAddQueueMemberHandler.ServeHTTP(w, r)
+		case PbxServiceUpdateQueueMemberProcedure:
+			pbxServiceUpdateQueueMemberHandler.ServeHTTP(w, r)
+		case PbxServiceRemoveQueueMemberProcedure:
+			pbxServiceRemoveQueueMemberHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1965,4 +2274,36 @@ func (UnimplementedPbxServiceHandler) UpdateAgentSettings(context.Context, *conn
 
 func (UnimplementedPbxServiceHandler) GetAgentSettings(context.Context, *connect.Request[v1.GetAgentSettingsRequest]) (*connect.Response[v1.GetAgentSettingsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.GetAgentSettings is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) CreateQueue(context.Context, *connect.Request[v1.CreateQueueRequest]) (*connect.Response[v1.CreateQueueResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.CreateQueue is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) UpdateQueue(context.Context, *connect.Request[v1.UpdateQueueRequest]) (*connect.Response[v1.UpdateQueueResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.UpdateQueue is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) GetQueue(context.Context, *connect.Request[v1.GetQueueRequest]) (*connect.Response[v1.GetQueueResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.GetQueue is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) ListQueues(context.Context, *connect.Request[v1.ListQueuesRequest]) (*connect.Response[v1.ListQueuesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.ListQueues is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) DeleteQueue(context.Context, *connect.Request[v1.DeleteQueueRequest]) (*connect.Response[v1.DeleteQueueResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.DeleteQueue is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) AddQueueMember(context.Context, *connect.Request[v1.AddQueueMemberRequest]) (*connect.Response[v1.AddQueueMemberResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.AddQueueMember is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) UpdateQueueMember(context.Context, *connect.Request[v1.UpdateQueueMemberRequest]) (*connect.Response[v1.UpdateQueueMemberResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.UpdateQueueMember is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) RemoveQueueMember(context.Context, *connect.Request[v1.RemoveQueueMemberRequest]) (*connect.Response[v1.RemoveQueueMemberResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.RemoveQueueMember is not implemented"))
 }

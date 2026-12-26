@@ -542,3 +542,13 @@ separate `ListAgents`.
 - **Errors.** UNAVAILABLE only for genuine connectivity and timeout
   errors; anything else is Internal with a fixed text and the cause logged
   (review fix).
+
+**Contract notes (2.0c review).** Queue settings sit in a nested
+`QueueSettings` message; no music-on-hold field yet (D3 defers it to
+`pbx-moh-classes`; field 28 kept free). `QueueInUse` carries the flows
+that enter the queue, the waiting-caller count, and the other queues
+whose overflow, no-agents or full destination is this queue: a queue
+another queue sends callers to cannot be deleted (owner direction via
+D-104's "industry-standard" instruction, consistent with the delete
+guards). `ExtensionInUse` and `FlowInUse` may gain `queue_names`
+additively when queues reference them (2.3/2.4).
