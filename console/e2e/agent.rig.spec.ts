@@ -1,5 +1,5 @@
 import { expect, test } from "./support/test";
-import { forgetContact, rigAvailable, seedContact, seedUser, signIn, FIXTURE_PASSWORD, type RigUser } from "./support/rig";
+import { forgetContact, rigAvailable, seedAgentProfile, seedContact, seedUser, signIn, FIXTURE_PASSWORD, type RigUser } from "./support/rig";
 
 // pbx-queues task 1.6 against the real API (coverage.md, "An agent has one
 // state"): a person logs in at an extension they own that has a registered
@@ -41,7 +41,11 @@ test("agent: logs in at an owned extension and changes state on the real API", a
   const call = (name: string, data: object) => request.post(`/atsapbx.v1.PbxService/${name}`, { data: { tenantId, ...data }, headers: auth });
 
   // The agent RPCs exist only from task 1.5, and a member is an agent only
-  // with a profile: skip with the reason rather than fail before then.
+  // with a profile (made by queue membership from task 2.3, so seeded
+  // here) and a tenant reason list: skip with the reason rather than fail
+  // before then.
+  seedAgentProfile(tenantId, access.principalId);
+  expect((await call("UpsertReasonCode", { code: "LUNCH", label: "Lunch" })).status()).toBe(200);
   const mine = await call("GetMyAgent", {});
   // Skip only when the server says the RPC does not exist; anything else
   // (500, auth, missing profile) is a real failure.
@@ -72,7 +76,7 @@ test("agent: logs in at an owned extension and changes state on the real API", a
   const agentNow = async () => ((await (await call("GetMyAgent", {})).json()) as { agent: AgentWire }).agent;
   expect(await agentNow()).toMatchObject({ state: "AGENT_STATE_READY", extensionNumber: number });
 
-  await page.getByLabel("Reason").selectOption("LUNCH");
+  await page.getByLabel("Reason", { exact: true }).selectOption("LUNCH");
   await page.getByRole("button", { name: "Not ready" }).click();
   await expect(status).toContainText("Not ready: Lunch");
   expect(await agentNow()).toMatchObject({ state: "AGENT_STATE_NOT_READY", reasonCode: "LUNCH" });

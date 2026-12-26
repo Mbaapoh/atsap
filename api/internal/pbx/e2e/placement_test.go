@@ -180,6 +180,13 @@ func (a *agent) invited() []string {
 // agent, so Asterisk sends that extension's INVITEs to it.
 func registerAgent(t *testing.T, a *agent, user, secret string) {
 	t.Helper()
+	registerAgentExpires(t, a, user, secret, "300")
+}
+
+// registerAgentExpires is registerAgent with the Expires header given;
+// "0" removes the registration (an unregister).
+func registerAgentExpires(t *testing.T, a *agent, user, secret, expires string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	ua, err := sipgo.NewUA()
@@ -198,7 +205,7 @@ func registerAgent(t *testing.T, a *agent, user, secret string) {
 	req.AppendHeader(sip.NewHeader("To", fmt.Sprintf("<sip:%s@%s>", user, sipServer)))
 	req.RemoveHeader("Contact")
 	req.AppendHeader(sip.NewHeader("Contact", fmt.Sprintf("<sip:%s@%s:%d>", user, a.host, a.port)))
-	req.AppendHeader(sip.NewHeader("Expires", "300"))
+	req.AppendHeader(sip.NewHeader("Expires", expires))
 	req.SetTransport("UDP")
 
 	tx, err := client.TransactionRequest(ctx, req, sipgo.ClientRequestRegisterBuild)

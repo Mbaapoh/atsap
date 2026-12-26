@@ -58,7 +58,7 @@ after `calls-role-scoping`.
 - [x] 1.4 Application: the sweeper. It expires reservations (and returns their entry later, in 3.6), expires wrap-up, applies the offline grace from the observed registration, and logs out an agent whose membership is no longer active, through a flag-guarded cross-tenant id read (0016 pattern, D-101). Tier: I.
 - [x] 1.5 API (implements the 1.2c contract): `LoginAgent`, `LogoutAgent`, `SetAgentState`, `FinishWrapUp`, `GetMyAgent`, `ListReasonCodes`, `UpsertReasonCode`, `DisableReasonCode` and `UpdateAgentSettings`, with the LLD refusal texts. Also proto, OpenAPI, TS clients and `docs/API.md`. Tier: W.
 - [x] 1.6 Console (against the 1.2c contract and MSW, in parallel with 1.3-1.5): the Agent page (`/agent`), with state picker, reasons, pending badge, wrap-up countdown with Finish, and the autopause toast, offered only to members with an agent profile. Reason codes are managed under Queues settings for administrators. Tiers: C, B, R.
-- [ ] 1.7 **Slice-1 gate.** Full I on `atsapbx_test`; E: log in at 1001 and go not ready, ready and logged out through the API; unregister for 60 s, which gives `NotReady(offline)` (needs owner consent for 1001); B and R for the Agent page; lint, unit, race. Tier: E.
+- [x] 1.7 **Slice-1 gate.** Full I on `atsapbx_test`; E: log in at 1001 and go not ready, ready and logged out through the API; unregister for 60 s, which gives `NotReady(offline)` (needs owner consent for 1001); B and R for the Agent page; lint, unit, race. Tier: E.
 
 ## 2. Slice: queues are configured and can be a flow destination
 

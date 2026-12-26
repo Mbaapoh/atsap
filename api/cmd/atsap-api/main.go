@@ -352,6 +352,7 @@ func run() int {
 		Authz:         identitySvc,
 		Audit:         identityStore,
 	})
+	logger.Info("agent sweeper started", "interval", agentSweepInterval.String())
 	go pbxapp.NewAgentSweeper(agentSvc, pbxpostgres.NewAgentSweepStore(appPool), logger).Run(ctx, agentSweepInterval)
 	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc),
 		connectrpc.WithInterceptors(authInterceptor))
