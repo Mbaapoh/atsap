@@ -772,3 +772,44 @@ retry rule needs the last agent an entry was offered to, so
   `RESERVATION_EXPIRED` and `acd_wake`. The offer's legs are not
   cancelled there (an answer on one is rejected, as for any moved offer).
   The `agent_sweep_candidates()` function is unchanged.
+
+## As built (task 4.1): announcement, EWT and exit domain
+
+Pure functions in `pbx/domain/queue_wait.go`; the clock is passed in.
+
+- **`DueAnnouncements(q, e, h AnnouncementHistory, ewt, position, now)`**
+  takes the two timestamps as `AnnouncementHistory{LastAnnouncedAt,
+  LastPeriodicAt}`, not on `EntryView` (LLD signature): they already sit
+  on `ports.QueueEntry`, and the same names on the embedded `EntryView`
+  would shadow them. It returns **at most one** announcement. That is how
+  the 10 s spacing works: whichever is due second plays on a later tick,
+  10 s after the first one started. Only a `waiting` entry hears one
+  (not an offered one, which is ringing). A periodic prompt is due
+  `periodic_every_seconds` after entry, then after the last periodic. It
+  plays even when `announce_mode = none`, and the prompt plays as
+  configured, the same as `join_prompt`. `Announcement.Kind` tells the
+  caller which timestamp to set. `Text` is English, for logs and tests,
+  and is empty for a periodic prompt (AC-10.6).
+- **Media.** Position: `queue-thereare`, `number:N`, `queue-callswaiting`.
+  EWT: `queue-holdtime` and `number:N` with `queue-minute(s)`. Under a
+  minute: `queue-less-than`, `number:1`, `queue-minute`. **Gap:** the
+  engine's core sounds have no "more than" and no "please continue to
+  hold" recording (checked on the rig). For now both play
+  `queue-thankyou` ("Thank you for your patience"); `Text` keeps the LLD
+  wording. Fixing this waits on the prompt library follow-up.
+- **`EstimateWait`** rounds up to the nanosecond. The caller picks the
+  samples (the last 20 in 60 min). Position < 1 is unknown.
+- **`JoinAllowed(q, waiting, members) (bool, QueueExit)`.**
+  `QueueExit{Reason, Event, Destination}`. A nil destination with
+  `full` is the busy refusal. An unknown `join_when` refuses as
+  join-empty.
+- **The order table's tick rows** are `DueExit(q, e, members, now)`, and
+  `NextEntryState` applies what it returns: max wait, then leave-empty.
+  Neither applies to a non-waiting entry.
+  - **Leave-empty grace** runs from the later of the latest logout (an
+    enabled member's `StateSince`) and the caller's `entered_at`. So a
+    caller who joined an `always` queue that was already empty still
+    gets the full grace. Task 4.3's loader must therefore supply
+    `StateSince` for logged-out members.
+  - **Disabled memberships** count for nobody in join-empty and
+    leave-empty, since they can never take the queue's call.

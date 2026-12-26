@@ -83,7 +83,7 @@ after `calls-role-scoping`.
 
 ## 4. Slice: announcements and the end of the wait
 
-- [ ] 4.1 Domain: `EstimateWait`, `DueAnnouncements` (first, repeat, collision spacing, rounding texts), `JoinAllowed` and the overflow order table (LLD-03 §3.3.2). Tier: U.
+- [x] 4.1 Domain: `EstimateWait`, `DueAnnouncements` (first, repeat, collision spacing, rounding texts), `JoinAllowed` and the overflow order table (LLD-03 §3.3.2). Tier: U.
 - [ ] 4.2 Telephony: `QueueMedia.Announce` (MOH off, play, MOH on; a failed playback restarts MOH and returns nil), `Leave(entry, IVRResolution)` (continues as the IVR session does for that resolution) and `Refuse` (486 before answer, busy then hang-up after) (design D4, D6). Tier: U.
 - [ ] 4.3 Application: announcement timers in the dispatcher tick (AHT samples from `queue_entries`), join refusals (full, join-empty), max wait, leave-empty after grace, the `routing_hops` loop cut, and the overflow destination resolved through the flow resolver. Tiers: U, I.
 - [ ] 4.4 **Slice-4 gate.** E: with `max_wait_seconds = 30` the caller reaches the overflow extension; all agents log out and after 30 s grace the caller reaches the no-agents destination; `max_waiting = 1` and a second carrier call gets 486 at the carrier; the caller hears the position announcement (the playback is observed on the channel). Also full I, race and lint. Tier: E.
