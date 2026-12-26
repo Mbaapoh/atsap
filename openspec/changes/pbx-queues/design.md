@@ -462,3 +462,14 @@ registered. `Offer` runs inside the registered app, so this holds.
    for SPIKE-Q3 is dropped from the design.
 3. DTMF is not used in this change, as before. The RTP decode on a real
    SIP leg is left to `pbx-queue-callback`.
+
+## As built (task 1.1): agent state machine gaps filled
+
+`NextAgentState` is pure with an injected clock and covers every in-scope
+row of LLD-03 §3.1.1 item 4. Where the table was silent: `Reserve` is a
+transition (ready to reserved); `SetReady` during wrap-up is refused
+(`FinishWrapUp` is the explicit way to end wrap-up early); a pending
+logout is not overwritten by a later `SetNotReady`; extension-deleted and
+membership-ended events behave like `Logout`. Errors: `ErrIllegalTransition`
+(wrapped by `ErrAgentLoggedOut` and `ErrAgentOnCall`),
+`ErrAgentNotInAnyQueue`, `ErrAgentReasonNotSelectable`.

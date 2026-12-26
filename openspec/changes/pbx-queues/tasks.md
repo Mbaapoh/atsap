@@ -51,7 +51,7 @@ after `calls-role-scoping`.
 
 ## 1. Slice: agents log in and set their state (console only)
 
-- [ ] 1.1 Domain: `NextAgentState` with every in-scope row of LLD-03 §3.1.1 item 4 and every refused pair (`ErrIllegalTransition`); autopause after N; pending logout and pending not-ready; `ResolveReasonDigits` is not built (no phone codes) (design D1). Tier: U.
+- [x] 1.1 Domain: `NextAgentState` with every in-scope row of LLD-03 §3.1.1 item 4 and every refused pair (`ErrIllegalTransition`); autopause after N; pending logout and pending not-ready; `ResolveReasonDigits` is not built (no phone codes) (design D1). Tier: U.
 - [ ] 1.2 Migration 0032 (`agents`, `agent_reason_codes`, `tenant_agent_settings`, RLS and grants; the principal reference per OQ-3) and `pbx/postgres` agent store, including the reservation SQL and the release (design D2). Also lazy seeding of the five reason codes and the settings row (D1). Tier: I (two goroutines reserve one agent and exactly one wins; RLS; a foreign key refuses another tenant's extension).
 - [ ] 1.3 Application: `AgentService.Apply` (lock, compute, write, `acd_wake` notify; `queue_events` rows are appended from 3.2 on). Permissions `pbx.agent.self`, `pbx.queue.read`, `pbx.queue.write` and `pbx.agent.manage` added to identity `DefaultPermissions` (D10). Administrator force is audited. Tiers: U, I.
 - [ ] 1.4 Application: the sweeper. It expires reservations (and returns their entry later, in 3.6), expires wrap-up, applies the offline grace from the observed registration, and logs out an agent whose membership is no longer active, through a flag-guarded cross-tenant id read (0016 pattern, D-101). Tier: I.
