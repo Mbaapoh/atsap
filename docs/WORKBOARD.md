@@ -9,6 +9,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 |---|---|---|---|---|---|
 | `pbx-queues` | Claude Code | `change/pbx-queues` | 0032 (agents), 0033 (queues), 0034 (queue entries), 0035 (queue events) | `api/proto/atsapbx/v1/pbx.proto` (agent, queue and queue-status RPCs) | In progress (6/37); branch pushed |
 | `agent-collaboration-enforcement` | Antigravity | `fix/agent-collaboration-enforcement` | none | none (agent prompts, skills, collab check script) | PR #4 open — awaiting review |
+| `collab-ci-workflow` | Antigravity | `fix/collab-ci-workflow` | none | none (`.github/workflows/collab-checks.yml`) | In progress |
 
 ## Task locks
 
@@ -20,6 +21,7 @@ This file is the only one any agent may push straight to `develop`.
 |---|---|---|---|---|
 | `pbx-queues` 1.3–1.5 (agent service, sweeper, API) | Claude Code | `change/pbx-queues` | 2026-12-26T06:45Z | in progress |
 | `pbx-queues` 1.6 (console Agent page) | Claude Code | `change/pbx-queues` | 2026-12-26T06:45Z | in progress |
+| `collab-ci-workflow` (add GitHub Actions collab & docs PR check) | Antigravity | `fix/collab-ci-workflow` | 2026-12-26T07:46Z | in progress |
 
 ## Next free numbers
 
