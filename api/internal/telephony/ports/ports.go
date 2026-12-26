@@ -7,6 +7,7 @@ package ports
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	shareddomain "atsap-api/internal/shared/domain"
@@ -493,7 +494,18 @@ type CallFilter struct {
 	State     domain.CallState
 	Direction domain.Direction
 	From, To  time.Time // started_at in [From, To); zero = unbounded
+	// Participant, when set, keeps only calls in which this principal is
+	// a participant (call_participants.principal_id). The query service
+	// sets it from the caller's identity (calls-role-scoping D2); no wire
+	// field reaches it.
+	Participant *shareddomain.PrincipalID
 }
+
+// ErrCallNotFound is the one answer for a call the caller may not read:
+// it does not exist, belongs to another tenant (RLS returns no row), or —
+// for a caller narrowed by the D-88 role rule — they were not on it
+// (calls-role-scoping design D3).
+var ErrCallNotFound = errors.New("call not found")
 
 // CallSummary is one row of a call listing: platform fields only. It has
 // no participant, channel, bridge or endpoint field, so no engine

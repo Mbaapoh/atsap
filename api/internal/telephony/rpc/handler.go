@@ -1,10 +1,10 @@
 // Package rpc implements telephony-core's public ConnectRPC API
-// (docs/hld/01-architecture.md §3.1). GetCall reads from CallStore
-// directly, not through CallService — a query naturally reads the
-// durable store, not the orchestrator's transient in-flight working set
-// (D-31: scaled-down DDD, no full CQRS, but nothing stops a query from
-// bypassing the command-oriented service when there's no domain
-// invariant to protect on the read path).
+// (docs/hld/01-architecture.md §3.1). Reads go through
+// application.CallQueries, not CallService: a query reads the durable
+// store, not the orchestrator's transient in-flight working set (D-31),
+// and CallQueries is where the D-88 role rule is applied
+// (calls-role-scoping design D2). The handler keeps validation and wire
+// mapping only.
 package rpc
 
 import (
@@ -21,33 +21,40 @@ import (
 	atsapbxv1 "atsap-api/internal/genproto/atsapbx/v1"
 	"atsap-api/internal/genproto/atsapbx/v1/atsapbxv1connect"
 	shareddomain "atsap-api/internal/shared/domain"
+	"atsap-api/internal/telephony/application"
 	"atsap-api/internal/telephony/domain"
 	"atsap-api/internal/telephony/ports"
 )
 
 // TelephonyHandler implements atsapbxv1connect.TelephonyServiceHandler.
 type TelephonyHandler struct {
-	callStore ports.CallStore
-	calls     ports.CallLister
+	queries *application.CallQueries
 }
 
 var _ atsapbxv1connect.TelephonyServiceHandler = (*TelephonyHandler)(nil)
 
-// NewTelephonyHandler returns a handler backed by callStore, listing calls
-// through calls.
-func NewTelephonyHandler(callStore ports.CallStore, calls ports.CallLister) *TelephonyHandler {
-	return &TelephonyHandler{callStore: callStore, calls: calls}
+// NewTelephonyHandler returns a handler reading calls through queries.
+func NewTelephonyHandler(queries *application.CallQueries) *TelephonyHandler {
+	return &TelephonyHandler{queries: queries}
+}
+
+// errUnauthenticated answers a request that reached the handler without
+// an identity; the interceptor normally refuses it first. A fresh error
+// each time, since connect errors carry mutable metadata.
+func errUnauthenticated() error {
+	return connect.NewError(connect.CodeUnauthenticated, errors.New("authentication required"))
 }
 
 // maxCallPage caps a ListCalls page; 50 when the caller names none.
 const maxCallPage = 200
 
 // ListCalls returns the tenant's calls, newest first (console-apis-phase-a
-// design D5). It is guarded exactly as GetCall is — the interceptor
-// authenticates and refuses a body tenant that is not the token's — and
-// adds no role check: the same exposure GetCall has, recorded, not
-// widened. CallSummary has no participant or endpoint field, so no
-// engine identifier can be listed.
+// design D5). The interceptor authenticates and refuses a body tenant
+// that is not the token's; CallQueries narrows a caller without an
+// administrator or supervisor role to the calls they took part in (D-88).
+// No request field names a participant, so nothing on the wire can widen
+// it. CallSummary has no participant or endpoint field, so no engine
+// identifier can be listed.
 func (h *TelephonyHandler) ListCalls(ctx context.Context, req *connect.Request[atsapbxv1.ListCallsRequest]) (*connect.Response[atsapbxv1.ListCallsResponse], error) {
 	tenantID, err := shareddomain.ParseTenantID(req.Msg.GetTenantId())
 	if err != nil {
@@ -72,7 +79,10 @@ func (h *TelephonyHandler) ListCalls(ctx context.Context, req *connect.Request[a
 	}
 	limit = min(limit, maxCallPage)
 
-	calls, err := h.calls.ListCalls(ctx, tenantID, filter, limit, max(int(req.Msg.GetOffset()), 0))
+	calls, err := h.queries.ListCalls(ctx, tenantID, filter, limit, max(int(req.Msg.GetOffset()), 0))
+	if errors.Is(err, application.ErrNoPrincipal) {
+		return nil, errUnauthenticated()
+	}
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.New("call listing failed"))
 	}
@@ -126,9 +136,17 @@ func (h *TelephonyHandler) GetCall(ctx context.Context, req *connect.Request[ats
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid call_id: %w", err))
 	}
 
-	call, err := h.callStore.GetCall(ctx, tenantID, callID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("call not found: %w", err))
+	call, err := h.queries.GetCall(ctx, tenantID, callID)
+	switch {
+	case errors.Is(err, application.ErrNoPrincipal):
+		return nil, errUnauthenticated()
+	case errors.Is(err, ports.ErrCallNotFound):
+		// One fixed answer for an unknown id, another tenant's id and a
+		// call the caller may not read; the store's text is never echoed
+		// (calls-role-scoping design D3).
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("call not found"))
+	case err != nil:
+		return nil, connect.NewError(connect.CodeInternal, errors.New("call lookup failed"))
 	}
 
 	resp := &atsapbxv1.GetCallResponse{

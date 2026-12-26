@@ -15,8 +15,11 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	atsapbxv1 "atsap-api/internal/genproto/atsapbx/v1"
+	identityapp "atsap-api/internal/identity/application"
+	identityports "atsap-api/internal/identity/ports"
 	corepostgres "atsap-api/internal/postgres"
 	shareddomain "atsap-api/internal/shared/domain"
+	"atsap-api/internal/telephony/application"
 	"atsap-api/internal/telephony/domain"
 	"atsap-api/internal/telephony/ports"
 	telephonypostgres "atsap-api/internal/telephony/postgres"
@@ -126,7 +129,8 @@ func TestListCalls_WireCarriesNoEngineIdentifier(t *testing.T) {
 	base := time.Now().UTC().Truncate(time.Second)
 	ended, refused, _ := seedCalls(t, store, tenant, base)
 
-	h := rpc.NewTelephonyHandler(store, store)
+	h := rpc.NewTelephonyHandler(application.NewCallQueries(store, store))
+	ctx = identityapp.WithTenantContext(ctx, &identityports.TenantContext{TenantID: tenant, PrincipalID: shareddomain.NewPrincipalID(), Roles: []string{"TENANT_ADMIN"}})
 	res, err := h.ListCalls(ctx, connect.NewRequest(&atsapbxv1.ListCallsRequest{TenantId: tenant.String()}))
 	require.NoError(t, err)
 	byID := map[string]*atsapbxv1.CallSummary{}

@@ -228,7 +228,7 @@ func run() int {
 	// TelephonyService carries its own tenant matcher, so the interceptor
 	// refuses a body tenant that is not the token's rather than trusting
 	// the caller's word for which tenant they are reading.
-	telephonyHandler := rpc.NewTelephonyHandler(callStore, callStore)
+	telephonyHandler := rpc.NewTelephonyHandler(application.NewCallQueries(callStore, callStore))
 	telephonyInterceptor := newInterceptor(rpc.TenantID)
 	rpcPath, rpcHandler := atsapbxv1connect.NewTelephonyServiceHandler(telephonyHandler,
 		connectrpc.WithInterceptors(telephonyInterceptor))

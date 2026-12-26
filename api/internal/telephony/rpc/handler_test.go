@@ -3,6 +3,7 @@ package rpc_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -15,15 +16,20 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	atsapbxv1 "atsap-api/internal/genproto/atsapbx/v1"
+	identityapp "atsap-api/internal/identity/application"
+	identityports "atsap-api/internal/identity/ports"
 	shareddomain "atsap-api/internal/shared/domain"
 	"atsap-api/internal/shared/event"
+	"atsap-api/internal/telephony/application"
 	"atsap-api/internal/telephony/domain"
 	"atsap-api/internal/telephony/ports"
 	"atsap-api/internal/telephony/rpc"
 )
 
 type fakeCallStore struct {
-	calls map[string]*domain.Call
+	calls  map[string]*domain.Call
+	getErr error
+	listed []ports.CallFilter
 }
 
 var _ ports.CallStore = (*fakeCallStore)(nil)
@@ -37,12 +43,35 @@ func (f *fakeCallStore) SaveCall(_ context.Context, call *domain.Call, _ []event
 	return nil
 }
 
-func (f *fakeCallStore) GetCall(_ context.Context, _ shareddomain.TenantID, id shareddomain.CallID) (*domain.Call, error) {
+func (f *fakeCallStore) GetCall(_ context.Context, tenantID shareddomain.TenantID, id shareddomain.CallID) (*domain.Call, error) {
+	if f.getErr != nil {
+		return nil, f.getErr
+	}
 	c, ok := f.calls[id.String()]
-	if !ok {
-		return nil, fmt.Errorf("call %s not found", id)
+	if !ok || c.TenantID != tenantID {
+		// The real store's wording, so a test can see it is not echoed.
+		return nil, fmt.Errorf("query call %s: no rows in result set: %w", id, ports.ErrCallNotFound)
 	}
 	return c, nil
+}
+
+func (f *fakeCallStore) ListCalls(_ context.Context, _ shareddomain.TenantID, filter ports.CallFilter, _, _ int) ([]ports.CallSummary, error) {
+	f.listed = append(f.listed, filter)
+	return nil, nil
+}
+
+func handlerOver(store *fakeCallStore) *rpc.TelephonyHandler {
+	return rpc.NewTelephonyHandler(application.NewCallQueries(store, store))
+}
+
+// asRole is a context carrying an authenticated identity, as the auth
+// interceptor attaches it.
+func asRole(tenant shareddomain.TenantID, principal shareddomain.PrincipalID, roles ...string) context.Context {
+	return identityapp.WithTenantContext(context.Background(), &identityports.TenantContext{TenantID: tenant, PrincipalID: principal, Roles: roles})
+}
+
+func asAdmin(tenant shareddomain.TenantID) context.Context {
+	return asRole(tenant, shareddomain.NewPrincipalID(), "TENANT_ADMIN")
 }
 
 func (f *fakeCallStore) AddChannelHistory(context.Context, shareddomain.TenantID, shareddomain.ParticipantID, ports.ChannelRef, ports.BridgeID, string) error {
@@ -73,8 +102,8 @@ func TestGetCall_Success(t *testing.T) {
 	call, tenantID := testCall(t)
 	store.calls[call.ID.String()] = call
 
-	handler := rpc.NewTelephonyHandler(store, nil)
-	resp, err := handler.GetCall(context.Background(), connect.NewRequest(&atsapbxv1.GetCallRequest{
+	handler := handlerOver(store)
+	resp, err := handler.GetCall(asAdmin(tenantID), connect.NewRequest(&atsapbxv1.GetCallRequest{
 		CallId: call.ID.String(), TenantId: tenantID.String(),
 	}))
 	require.NoError(t, err)
@@ -103,8 +132,8 @@ func TestGetCall_TerminatedReportsTimesAndReason(t *testing.T) {
 	call.State = domain.CallTerminated
 	store.calls[call.ID.String()] = call
 
-	handler := rpc.NewTelephonyHandler(store, nil)
-	resp, err := handler.GetCall(context.Background(), connect.NewRequest(&atsapbxv1.GetCallRequest{
+	handler := handlerOver(store)
+	resp, err := handler.GetCall(asAdmin(tenantID), connect.NewRequest(&atsapbxv1.GetCallRequest{
 		CallId: call.ID.String(), TenantId: tenantID.String(),
 	}))
 	require.NoError(t, err)
@@ -117,16 +146,17 @@ func TestGetCall_TerminatedReportsTimesAndReason(t *testing.T) {
 }
 
 func TestGetCall_NotFound(t *testing.T) {
-	handler := rpc.NewTelephonyHandler(newFakeCallStore(), nil)
-	_, err := handler.GetCall(context.Background(), connect.NewRequest(&atsapbxv1.GetCallRequest{
-		CallId: shareddomain.NewCallID().String(), TenantId: shareddomain.NewTenantID().String(),
+	handler := handlerOver(newFakeCallStore())
+	tenant := shareddomain.NewTenantID()
+	_, err := handler.GetCall(asAdmin(tenant), connect.NewRequest(&atsapbxv1.GetCallRequest{
+		CallId: shareddomain.NewCallID().String(), TenantId: tenant.String(),
 	}))
 	require.Error(t, err)
 	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 }
 
 func TestGetCall_InvalidTenantID(t *testing.T) {
-	handler := rpc.NewTelephonyHandler(newFakeCallStore(), nil)
+	handler := handlerOver(newFakeCallStore())
 	_, err := handler.GetCall(context.Background(), connect.NewRequest(&atsapbxv1.GetCallRequest{
 		CallId: shareddomain.NewCallID().String(), TenantId: "not-a-uuid",
 	}))
@@ -135,7 +165,7 @@ func TestGetCall_InvalidTenantID(t *testing.T) {
 }
 
 func TestGetCall_InvalidCallID(t *testing.T) {
-	handler := rpc.NewTelephonyHandler(newFakeCallStore(), nil)
+	handler := handlerOver(newFakeCallStore())
 	_, err := handler.GetCall(context.Background(), connect.NewRequest(&atsapbxv1.GetCallRequest{
 		CallId: "not-a-uuid", TenantId: shareddomain.NewTenantID().String(),
 	}))
@@ -185,8 +215,8 @@ func TestGetCall_NoChannelIDInResponseContent(t *testing.T) {
 	call, tenantID := testCall(t)
 	store.calls[call.ID.String()] = call
 
-	handler := rpc.NewTelephonyHandler(store, nil)
-	resp, err := handler.GetCall(context.Background(), connect.NewRequest(&atsapbxv1.GetCallRequest{
+	handler := handlerOver(store)
+	resp, err := handler.GetCall(asAdmin(tenantID), connect.NewRequest(&atsapbxv1.GetCallRequest{
 		CallId: call.ID.String(), TenantId: tenantID.String(),
 	}))
 	require.NoError(t, err)
@@ -227,4 +257,93 @@ func TestTenantID_CoversListCalls(t *testing.T) {
 	id, ok := rpc.TenantID(&atsapbxv1.ListCallsRequest{TenantId: "t-1"})
 	assert.True(t, ok)
 	assert.Equal(t, "t-1", id)
+}
+
+// TestGetCall_NotFoundIsIdentical: an unknown id, another tenant's id and
+// a call the narrowed caller was not on answer the same code and the same
+// fixed message, with no store text (calls-role-scoping design D3).
+func TestGetCall_NotFoundIsIdentical(t *testing.T) {
+	store := newFakeCallStore()
+	tenant, agent, colleague := shareddomain.NewTenantID(), shareddomain.NewPrincipalID(), shareddomain.NewPrincipalID()
+	theirs, _ := testCall(t)
+	theirs.TenantID = tenant
+	theirs.Participants[0].PrincipalID = &colleague
+	store.calls[theirs.ID.String()] = theirs
+	foreign, _ := testCall(t)
+	store.calls[foreign.ID.String()] = foreign
+
+	h := handlerOver(store)
+	get := func(id shareddomain.CallID) error {
+		_, err := h.GetCall(asRole(tenant, agent, "AGENT"), connect.NewRequest(&atsapbxv1.GetCallRequest{
+			CallId: id.String(), TenantId: tenant.String(),
+		}))
+		return err
+	}
+	unknown, foreignErr, notOn := get(shareddomain.NewCallID()), get(foreign.ID), get(theirs.ID)
+	for name, err := range map[string]error{"unknown": unknown, "foreign": foreignErr, "not a participant": notOn} {
+		require.Error(t, err, name)
+		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err), name)
+		var ce *connect.Error
+		require.ErrorAs(t, err, &ce, name)
+		assert.Equal(t, "call not found", ce.Message(), name)
+		assert.NotContains(t, err.Error(), "no rows", name)
+		assert.NotContains(t, err.Error(), "query", name)
+	}
+	assert.Equal(t, unknown.Error(), notOn.Error(), "not-a-participant reads exactly like a miss")
+	assert.Equal(t, unknown.Error(), foreignErr.Error())
+}
+
+func TestGetCall_OtherStoreErrorIsInternal(t *testing.T) {
+	store := newFakeCallStore()
+	store.getErr = errors.New("dial tcp 10.0.0.5:5432: connection refused")
+	tenant := shareddomain.NewTenantID()
+	_, err := handlerOver(store).GetCall(asAdmin(tenant), connect.NewRequest(&atsapbxv1.GetCallRequest{
+		CallId: shareddomain.NewCallID().String(), TenantId: tenant.String(),
+	}))
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+	var ce *connect.Error
+	require.ErrorAs(t, err, &ce)
+	assert.Equal(t, "call lookup failed", ce.Message())
+	assert.NotContains(t, err.Error(), "10.0.0.5", "no store text")
+}
+
+func TestGetCall_AgentReadsOwnCall(t *testing.T) {
+	store := newFakeCallStore()
+	call, tenant := testCall(t)
+	agent := shareddomain.NewPrincipalID()
+	call.Participants[0].PrincipalID = &agent
+	store.calls[call.ID.String()] = call
+	resp, err := handlerOver(store).GetCall(asRole(tenant, agent, "AGENT"), connect.NewRequest(&atsapbxv1.GetCallRequest{
+		CallId: call.ID.String(), TenantId: tenant.String(),
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, agent.String(), resp.Msg.GetParticipants()[0].GetPrincipalId())
+}
+
+func TestCalls_NoPrincipalIsUnauthenticated(t *testing.T) {
+	h := handlerOver(newFakeCallStore())
+	tenant := shareddomain.NewTenantID().String()
+	_, err := h.GetCall(context.Background(), connect.NewRequest(&atsapbxv1.GetCallRequest{
+		CallId: shareddomain.NewCallID().String(), TenantId: tenant,
+	}))
+	assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+	_, err = h.ListCalls(context.Background(), connect.NewRequest(&atsapbxv1.ListCallsRequest{TenantId: tenant}))
+	assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+}
+
+// ListCalls carries the caller's scope to the store: an agent is narrowed
+// to their own principal, a supervisor is not.
+func TestListCalls_ScopeReachesTheStore(t *testing.T) {
+	store := newFakeCallStore()
+	tenant, agent := shareddomain.NewTenantID(), shareddomain.NewPrincipalID()
+	h := handlerOver(store)
+	_, err := h.ListCalls(asRole(tenant, agent, "AGENT"), connect.NewRequest(&atsapbxv1.ListCallsRequest{TenantId: tenant.String()}))
+	require.NoError(t, err)
+	_, err = h.ListCalls(asRole(tenant, shareddomain.NewPrincipalID(), "SUPERVISOR"), connect.NewRequest(&atsapbxv1.ListCallsRequest{TenantId: tenant.String()}))
+	require.NoError(t, err)
+	require.Len(t, store.listed, 2)
+	require.NotNil(t, store.listed[0].Participant)
+	assert.Equal(t, agent, *store.listed[0].Participant)
+	assert.Nil(t, store.listed[1].Participant)
 }

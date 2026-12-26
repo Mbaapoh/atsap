@@ -7,6 +7,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -110,6 +111,9 @@ func (s *CallStore) GetCall(ctx context.Context, tenantID shareddomain.TenantID,
 			SELECT direction, state, source_number, dest_number, started_at, answered_at, ended_at, termination_reason
 			FROM calls WHERE id = $1
 		`, id.String()).Scan(&direction, &state, &sourceNumber, &destNumber, &startedAt, &answeredAt, &endedAt, &terminationReason)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ports.ErrCallNotFound
+		}
 		if err != nil {
 			return fmt.Errorf("query call: %w", err)
 		}
@@ -264,6 +268,14 @@ func (s *CallStore) ListCalls(ctx context.Context, tenantID shareddomain.TenantI
 	if !f.To.IsZero() {
 		to = &f.To
 	}
+	// The participant narrowing is the same EXISTS reporting uses, as a
+	// bound parameter (calls-role-scoping D2); call_participants_principal
+	// (migration 0023) serves it.
+	var participant *string
+	if f.Participant != nil {
+		p := f.Participant.String()
+		participant = &p
+	}
 	var out []ports.CallSummary
 	err := s.pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
@@ -273,9 +285,11 @@ func (s *CallStore) ListCalls(ctx context.Context, tenantID shareddomain.TenantI
 			  AND ($2 = '' OR direction = $2)
 			  AND ($3::timestamptz IS NULL OR started_at >= $3)
 			  AND ($4::timestamptz IS NULL OR started_at < $4)
+			  AND ($7::uuid IS NULL OR EXISTS (
+			        SELECT 1 FROM call_participants cp WHERE cp.call_id = calls.id AND cp.principal_id = $7::uuid))
 			ORDER BY started_at DESC, id
 			LIMIT $5 OFFSET $6
-		`, string(f.State), string(f.Direction), from, to, limit, max(offset, 0))
+		`, string(f.State), string(f.Direction), from, to, limit, max(offset, 0), participant)
 		if err != nil {
 			return fmt.Errorf("list calls: %w", err)
 		}

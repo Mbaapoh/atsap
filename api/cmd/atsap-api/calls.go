@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/jackc/pgx/v5"
-
 	pbxports "atsap-api/internal/pbx/ports"
 	shareddomain "atsap-api/internal/shared/domain"
 	telephonydomain "atsap-api/internal/telephony/domain"
@@ -30,7 +28,7 @@ var _ pbxports.CallStatus = callStatusAdapter{}
 
 func (a callStatusAdapter) Status(ctx context.Context, tenantID shareddomain.TenantID, callID shareddomain.CallID) (pbxports.CallOutcome, error) {
 	call, err := a.calls.GetCall(ctx, tenantID, callID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, telephonyports.ErrCallNotFound) {
 		return pbxports.CallOutcome{}, fmt.Errorf("call %s: %w", callID, pbxports.ErrNotFound)
 	}
 	if err != nil {
