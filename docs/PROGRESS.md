@@ -365,7 +365,7 @@ the usual co-author line.
 |---|---|---|---|---|
 | ~~R1~~ | **Closed 2026-12-25.** IVR model: extension-only destinations, single level, a UTC window for every day | Below 3CX/VitalPBX/FreePBX; contradicts D-22 and FBR-R1-06; blocks queues | `pbx-ivr-flow-graph` (**implemented 2026-12-25**, archived 2026-12-25) | D-91 |
 | R2 | Reporting reads telephony tables; the CDR is not append-only | HLD 04 boundary (D-20/D-31), BR-07 | `reporting-cdr-ledger` | D-92 |
-| ~~R3~~ | **Closed 2026-12-26.** `ListCalls`/`GetCall` had no role check: an agent could read every call in the tenant | Reports' rule (D-88) now applies to call history too | `calls-role-scoping` (**implemented 2026-12-26**, archive pending) | D-88, D-104 |
+| ~~R3~~ | **Closed 2026-12-26.** `ListCalls`/`GetCall` had no role check: an agent could read every call in the tenant | Reports' rule (D-88) now applies to call history too | `calls-role-scoping` (**implemented 2026-12-26**, archived 2026-12-26) | D-88, D-104 |
 | R4 | `pbx` keeps growing (IVR, fraud, TURN, health, ownership; `ports.go` 837 lines) | Fraud rules are pure checks that D-21 would place in `compliance` | Revisit when `compliance` (LLD-04) starts | — |
 
 **Console review** (a `code-reviewer` subagent read the console diffs
