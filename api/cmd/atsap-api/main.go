@@ -411,7 +411,7 @@ func run() int {
 		Logger:        logger,
 	})
 	logger.Info("agent sweeper started", "interval", agentSweepInterval.String())
-	go pbxapp.NewAgentSweeper(agentSvc, pbxpostgres.NewAgentSweepStore(appPool), logger).Run(ctx, agentSweepInterval)
+	go pbxapp.NewAgentSweeper(agentSvc, pbxpostgres.NewAgentSweepStore(appPool), logger).WithQueueOutcomes(queueOutcomes).Run(ctx, agentSweepInterval)
 	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc).WithQueues(pbxSvc),
 		connectrpc.WithInterceptors(authInterceptor))
 	handlers[pbxPath] = pbxRPC

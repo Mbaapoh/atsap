@@ -32,10 +32,11 @@ import (
 // dispatchMedia is telephony's QueueMedia faked at the port: it records
 // every offer, runs an optional hook inside Offer, and returns err.
 type dispatchMedia struct {
-	mu      sync.Mutex
-	offers  []telephonyports.QueueOffer
-	err     error
-	onOffer func(telephonyports.QueueOffer)
+	mu        sync.Mutex
+	offers    []telephonyports.QueueOffer
+	cancelled []string
+	err       error
+	onOffer   func(telephonyports.QueueOffer)
 }
 
 func (f *dispatchMedia) Hold(context.Context, telephonyports.QueueEntryID, shareddomain.CallID, telephonyports.QueueHold) error {
@@ -53,7 +54,18 @@ func (f *dispatchMedia) Offer(_ context.Context, o telephonyports.QueueOffer) er
 	return err
 }
 
-func (f *dispatchMedia) Cancel(context.Context, telephonyports.OfferID, string) error { return nil }
+func (f *dispatchMedia) Cancel(_ context.Context, offer telephonyports.OfferID, reason string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cancelled = append(f.cancelled, offer.String()+":"+reason)
+	return nil
+}
+
+func (f *dispatchMedia) cancels() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.cancelled...)
+}
 func (f *dispatchMedia) Connect(context.Context, telephonyports.OfferID, shareddomain.PrincipalID) error {
 	return nil
 }
@@ -86,6 +98,12 @@ func (f *fakeLiveCalls) List(context.Context, shareddomain.TenantID) ([]telephon
 	return append([]telephonyports.LiveCall(nil), f.calls...), nil
 }
 
+func (f *fakeLiveCalls) add(c telephonyports.LiveCall) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, c)
+}
+
 type dispatchHarness struct {
 	*outcomeHarness
 	sessions *pbxpg.DispatchSessions
@@ -96,6 +114,24 @@ func newDispatchHarness(t *testing.T, configure func(*domain.QueueConfig)) *disp
 	t.Helper()
 	oh := newOutcomeHarness(t, configure)
 	return &dispatchHarness{outcomeHarness: oh, sessions: pbxpg.NewDispatchSessions(oh.pool), live: &fakeLiveCalls{}}
+}
+
+// join joins a caller whose call is live in telephony (LiveCalls), as
+// every real caller's is, so recovery on acquire (task 3.6) keeps it.
+func (h *dispatchHarness) join(t *testing.T) uuid.UUID {
+	t.Helper()
+	id := h.outcomeHarness.join(t)
+	h.liveCall(t, id)
+	return id
+}
+
+// liveCall reports the entry's call live in telephony, holding the
+// caller in the entry.
+func (h *dispatchHarness) liveCall(t *testing.T, entry uuid.UUID, legs ...telephonyports.LiveParticipant) {
+	t.Helper()
+	e := h.entryRow(t, entry)
+	qe := telephonyports.QueueEntryID(entry)
+	h.live.add(telephonyports.LiveCall{CallID: shareddomain.CallID(e.CallID), QueueEntry: &qe, Participants: legs})
 }
 
 func (h *dispatchHarness) dq() ports.DispatchQueue {

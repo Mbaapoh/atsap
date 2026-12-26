@@ -402,15 +402,21 @@ func (o *QueueOutcomes) CallerLeft(ctx context.Context, entry telephonyports.Que
 
 // abandon closes e as abandoned and returns the offers to cancel.
 func (o *QueueOutcomes) abandon(ctx context.Context, tx pgx.Tx, tenant shareddomain.TenantID, e ports.QueueEntry) ([]domain.EntryEffect, error) {
+	return o.abandonAs(ctx, tx, tenant, e, "")
+}
+
+// abandonAs closes e as abandoned with reason ("" for a caller who left,
+// domain.EndReasonLost for recovery) and returns the offers to cancel.
+func (o *QueueOutcomes) abandonAs(ctx context.Context, tx pgx.Tx, tenant shareddomain.TenantID, e ports.QueueEntry, reason string) ([]domain.EntryEffect, error) {
 	q, err := o.d.Queues.GetQueue(ctx, tx, tenant, e.QueueID)
 	if err != nil {
 		return nil, err
 	}
-	_, effects, err := domain.NextEntryState(e.EntryView, domain.EntryEvent{Kind: domain.EvEntryCallerLeft}, q.Config, o.d.Now())
+	next, effects, err := domain.NextEntryState(e.EntryView, domain.EntryEvent{Kind: domain.EvEntryCallerLeft, Reason: reason}, q.Config, o.d.Now())
 	if err != nil {
 		return nil, err
 	}
-	closed, err := o.d.Entries.CloseEntry(ctx, tx, tenant, e.ID, ports.QueueEntryClose{Status: domain.EntryAbandoned, EndReason: domain.EndReasonAbandoned})
+	closed, err := o.d.Entries.CloseEntry(ctx, tx, tenant, e.ID, ports.QueueEntryClose{Status: domain.EntryAbandoned, EndReason: next.EndReason})
 	if err != nil {
 		return nil, err
 	}
@@ -490,4 +496,82 @@ func endReason(reason string) string {
 		return domain.EndReasonTransferred
 	}
 	return domain.EndReasonCaller
+}
+
+// queueReservationKind is reserved_kind of a queue offer's reservations;
+// reserved_ref is the offer id (task 3.4 convention).
+const queueReservationKind = "queue"
+
+// expireReservation releases an agent whose queue reservation under the
+// offer ref passed its deadline (RESERVATION_EXPIRED, the agent sweeper,
+// LLD-03 §3.3.1 item 9), and returns the offer's entry to waiting
+// (RESERVATION_EXPIRED naming the offer, acd_wake) once no other agent of
+// the offer is still reserved under it. Like every outcome it locks the
+// entry before the agent, so it cannot deadlock against one. An agent
+// that is no longer reserved under the offer, or whose deadline moved,
+// is left alone.
+func (o *QueueOutcomes) expireReservation(ctx context.Context, tenant shareddomain.TenantID, agent shareddomain.PrincipalID, ref string, now time.Time) error {
+	offerID, err := uuid.Parse(ref)
+	if err != nil {
+		// Not an offer id: there is no entry to return.
+		_, err := o.d.Agents.Apply(ctx, tenant, agent, domain.AgentEvent{Kind: domain.EvReservationExpired}, ApplyOptions{})
+		return err
+	}
+	err = o.pool.WithTenant(ctx, tenant, func(ctx context.Context, tx pgx.Tx) error {
+		e, err := o.d.Entries.LockEntryByOffer(ctx, tx, tenant, offerID)
+		moved := errors.Is(err, ports.ErrQueueEntryMoved)
+		if err != nil && !moved {
+			return err
+		}
+		rec, err := o.d.Agents.d.Agents.GetAgentForUpdate(ctx, tx, tenant, agent)
+		if errors.Is(err, ports.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		a := rec.Agent
+		if a.State != domain.AgentReserved || a.ReservedRef != ref || a.ReservedUntil.IsZero() || !now.After(a.ReservedUntil) {
+			return nil
+		}
+		if _, _, err := o.d.Agents.applyTx(ctx, tx, tenant, agent, domain.AgentEvent{Kind: domain.EvReservationExpired}, ApplyOptions{}); err != nil {
+			if isStaleAgentOutcome(err) {
+				return nil
+			}
+			return err
+		}
+		if moved || e.Status != domain.EntryOffered {
+			return nil
+		}
+		return o.returnExpired(ctx, tx, tenant, e, offerID, agent)
+	})
+	if err != nil {
+		return fmt.Errorf("queue reservation expired %s: %w", offerID, err)
+	}
+	return nil
+}
+
+// returnExpired returns e, offered under offerID, to waiting after agent's
+// reservation expired, unless another agent of the offer still rings.
+func (o *QueueOutcomes) returnExpired(ctx context.Context, tx pgx.Tx, tenant shareddomain.TenantID, e ports.QueueEntry, offerID uuid.UUID, agent shareddomain.PrincipalID) error {
+	ringing, err := o.stillRinging(ctx, tx, tenant, e, offerID, agent)
+	if err != nil || ringing {
+		return err
+	}
+	q, err := o.d.Queues.GetQueue(ctx, tx, tenant, e.QueueID)
+	if err != nil {
+		return err
+	}
+	_, effects, err := domain.NextEntryState(e.EntryView, domain.EntryEvent{Kind: domain.EvEntryReservationExpired, OfferID: offerID}, q.Config, o.d.Now())
+	if err != nil {
+		return err
+	}
+	back, err := o.d.Entries.ReturnEntry(ctx, tx, tenant, offerID)
+	if err != nil {
+		return err
+	}
+	if err := o.appendEntryEvents(ctx, tx, tenant, back, shareddomain.PrincipalID{}, effects, ports.QueueEventData{OfferID: offerID.String()}); err != nil {
+		return err
+	}
+	return o.d.Waker.NotifyAcdWake(ctx, tx, tenant, []string{back.QueueID.String()})
 }

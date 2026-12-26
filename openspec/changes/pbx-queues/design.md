@@ -735,3 +735,40 @@ retry rule needs the last agent an entry was offered to, so
 - **Not built here:** recovery on acquire (task 3.6), announcements, max
   wait and leave-empty timers (task 4.3), the `pbx_acd_db_unavailable`
   metric and alarm (LLD-03 §3.3.1 item 9 row 7: no metrics stack yet).
+
+## As built (task 3.6): recovery and reservation expiry
+
+- **When.** Recovery runs in the queue's goroutine right after the lock
+  is acquired, before the first plan, on the lock's connection; a failed
+  recovery is retried on the next wake or tick and no plan runs until it
+  succeeds. The open entries are read before `LiveCalls.List`, so a
+  caller who joins meanwhile is never taken for lost. Each entry is its
+  own transaction that locks the entry before its agents.
+- **Lost entries.** A waiting or offered entry whose call (by call id or
+  `QueueEntry`) is not live closes `abandoned`, `end_reason = lost`, with
+  `ABANDON` and `pbx.queue_entry_abandoned` (the 3.4 `abandon`, now taking
+  the reason), its offer's agents released through `OfferCancelled` and
+  the offer cancelled through `QueueMedia.Cancel` after commit. A connected
+  one closes `completed`, `lost`, with `COMPLETECALLER`,
+  `pbx.queue_entry_completed {reason: lost}` and `WorkEnded` (the 3.4
+  `ended`). No migration was needed.
+- **Stray legs.** A live offer leg on a call whose entry is this queue's
+  and is not offered or connected under that offer is cancelled with
+  `answered_elsewhere` (`CancelStrayLeg`). Legs on a call with no entry,
+  or another queue's entry, are left to that queue's recovery.
+- **Not built:** LLD-03 item 9 (b), an offered entry with a live call but
+  no live offer leg returning to waiting at once. The sweeper returns it
+  when the reservation expires (ring_seconds + 10 s). Recovery inherits
+  the in-memory `LiveCalls` limitation (Risks): with two instances owning
+  calls, a takeover would close the other instance's entries `lost`.
+- **Sweeper.** `AgentSweeper.WithQueueOutcomes` (wired in
+  `cmd/atsap-api`) sends an expired reservation with `reserved_kind =
+  'queue'` to `QueueOutcomes.expireReservation`: one transaction that
+  locks the entry by the offer id (`reserved_ref`), then the agent,
+  re-checks the agent is still reserved under that offer and past its
+  deadline, applies `ReservationExpired` (agent `RESERVATION_EXPIRED`
+  naming the offer), and, when no other agent of the offer is still
+  reserved under it, returns the entry to waiting with the entry's
+  `RESERVATION_EXPIRED` and `acd_wake`. The offer's legs are not
+  cancelled there (an answer on one is rejected, as for any moved offer).
+  The `agent_sweep_candidates()` function is unchanged.

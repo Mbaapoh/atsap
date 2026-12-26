@@ -254,13 +254,24 @@ func (d *Dispatcher) route(w ports.AcdWake) {
 	}
 }
 
-// runQueue dispatches q at once, then on every wake and tick, until ctx
-// ends or the lock's connection is lost.
+// runQueue recovers q, then dispatches it at once and on every wake and
+// tick, until ctx ends or the lock's connection is lost.
 func (d *Dispatcher) runQueue(ctx context.Context, q ports.DispatchQueue, session ports.DispatchSession, wake <-chan struct{}) {
 	tick := time.NewTicker(d.d.Tick)
 	defer tick.Stop()
+	recovered := false
 	for {
-		if err := d.dispatch(ctx, q, session); err != nil {
+		var err error
+		if !recovered {
+			// Recovery runs on acquire, before the first plan, and again on
+			// each wake or tick until it succeeds (task 3.6).
+			err = d.recoverQueue(ctx, q, session)
+			recovered = err == nil
+		}
+		if err == nil {
+			err = d.dispatch(ctx, q, session)
+		}
+		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
@@ -462,7 +473,7 @@ func (d *Dispatcher) reserve(ctx context.Context, tx pgx.Tx, tenant shareddomain
 	ttl := time.Duration(cfg.RingSeconds)*time.Second + reservationGrace
 	var reserved []shareddomain.PrincipalID
 	for _, agent := range o.Agents {
-		_, ok, err := d.d.Agents.Reserve(ctx, tx, tenant, agent, ports.AgentReservation{ID: uuid.New(), Kind: "queue", Ref: offerID, TTL: ttl})
+		_, ok, err := d.d.Agents.Reserve(ctx, tx, tenant, agent, ports.AgentReservation{ID: uuid.New(), Kind: queueReservationKind, Ref: offerID, TTL: ttl})
 		if err != nil {
 			return nil, err
 		}

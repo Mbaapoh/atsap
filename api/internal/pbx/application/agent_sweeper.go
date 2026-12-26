@@ -21,15 +21,24 @@ import (
 // grace, and the logout of an agent whose membership is no longer Active.
 // Any instance may run it: each change goes through AgentService.Apply,
 // whose row lock and state machine make a second instance's attempt a
-// refused or no-op transition. Returning a reserved entry to waiting is
-// task 3.6's.
+// refused or no-op transition. An expired queue reservation goes through
+// the queue outcomes, which also return its entry to waiting (task 3.6).
 type AgentSweeper struct {
 	svc        *AgentService
 	candidates ports.AgentSweepCandidates
 	logger     *slog.Logger
 
+	queues *QueueOutcomes
+
 	mu      sync.Mutex
 	offline *domain.OfflineTracker
+}
+
+// WithQueueOutcomes returns the entry of an expired queue reservation to
+// waiting through the queue outcomes (task 3.6).
+func (w *AgentSweeper) WithQueueOutcomes(o *QueueOutcomes) *AgentSweeper {
+	w.queues = o
+	return w
 }
 
 // NewAgentSweeper returns a sweeper over svc.
@@ -98,7 +107,12 @@ func (w *AgentSweeper) Sweep(ctx context.Context, now time.Time) error {
 		if !ok {
 			continue
 		}
-		_, err := w.svc.Apply(ctx, it.key.TenantID, it.key.PrincipalID, ev, ApplyOptions{})
+		var err error
+		if ev.Kind == domain.EvReservationExpired && w.queues != nil && it.rec.Agent.ReservedKind == queueReservationKind {
+			err = w.queues.expireReservation(ctx, it.key.TenantID, it.key.PrincipalID, it.rec.Agent.ReservedRef, now)
+		} else {
+			_, err = w.svc.Apply(ctx, it.key.TenantID, it.key.PrincipalID, ev, ApplyOptions{})
+		}
 		switch {
 		case err == nil, errors.Is(err, domain.ErrIllegalTransition), errors.Is(err, ports.ErrNotFound):
 			// Applied, or the agent moved on since it was read.
