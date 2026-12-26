@@ -44,6 +44,7 @@ func newAgentRig(t *testing.T) *agentRig {
 	t.Cleanup(func() {
 		_ = r.pool.WithTenant(context.Background(), r.tenant, func(ctx context.Context, tx pgx.Tx) error {
 			for _, stmt := range []string{
+				`DELETE FROM queues WHERE tenant_id = $1`,
 				`DELETE FROM agents WHERE tenant_id = $1`,
 				`DELETE FROM agent_reason_codes WHERE tenant_id = $1`,
 				`DELETE FROM tenant_agent_settings WHERE tenant_id = $1`,
@@ -65,15 +66,30 @@ func newAgentRig(t *testing.T) *agentRig {
 	require.NoError(t, r.pool.WithTenant(context.Background(), r.tenant, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT id FROM principals WHERE tenant_id = $1 LIMIT 1`, r.tenant.String()).Scan(&principal)
 	}))
-	// Until task 2.3 wires queue membership, nothing else creates the
-	// agent's profile row (EnsureAgent runs when a member is added), so
-	// the test creates it as 2.3 will.
-	require.NoError(t, r.pool.WithTenant(context.Background(), r.tenant, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO agents (tenant_id, principal_id) VALUES ($1, $2)`, r.tenant.String(), principal)
-		return err
-	}))
 	r.call(t, "PbxService/AssignExtension", r.token, map[string]any{
 		"tenantId": r.tenant.String(), "extensionId": p.ext.ExtensionID, "principalId": principal,
+	}, nil, http.StatusOK)
+	// Queue membership (task 2.3) creates the agent profile: login needs it.
+	var created struct {
+		Queue struct {
+			QueueID string `json:"queueId"`
+		} `json:"queue"`
+	}
+	r.call(t, "PbxService/CreateQueue", r.token, map[string]any{
+		"tenantId": r.tenant.String(),
+		"settings": map[string]any{
+			"name": "E2E agents " + uniqueNumber(), "strategy": "QUEUE_STRATEGY_LONGEST_IDLE",
+			"ringSeconds": 15, "retrySeconds": 5, "autopauseAfterMissed": 2, "wrapupSeconds": 15,
+			"maxWaitSeconds": 600, "maxWaiting": 50, "joinWhen": "QUEUE_JOIN_WHEN_STAFFED",
+			"leaveWhen": "QUEUE_LEAVE_WHEN_UNSTAFFED", "leaveGraceSeconds": 30,
+			"overflowDestination": map[string]any{"kind": "hangup"}, "announceMode": "QUEUE_ANNOUNCE_MODE_BOTH",
+			"announceFirstSeconds": 15, "announceEverySeconds": 60, "slThresholdSeconds": 20,
+			"shortAbandonSeconds": 5, "enabled": true,
+		},
+	}, &created, http.StatusOK)
+	r.call(t, "PbxService/AddQueueMember", r.token, map[string]any{
+		"tenantId": r.tenant.String(), "queueId": created.Queue.QueueID, "principalId": principal,
+		"position": 1, "enabled": true,
 	}, nil, http.StatusOK)
 	r.call(t, "PbxService/UpsertReasonCode", r.token, map[string]any{
 		"tenantId": r.tenant.String(), "code": "LUNCH", "label": "Lunch",

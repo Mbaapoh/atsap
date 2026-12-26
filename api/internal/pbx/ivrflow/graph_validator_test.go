@@ -24,14 +24,26 @@ type fakeRefs struct {
 	exts      map[shareddomain.ExtensionID]bool
 	schedules map[uuid.UUID]bool
 	flows     map[shareddomain.FlowID]domain.FlowGraph
-	blocked   []string // external prefixes the outbound policy refuses
-	fail      error    // an infrastructure failure on every lookup
-	lookups   int      // ActiveFlow calls made
+	queues    map[uuid.UUID]bool // queue id -> enabled
+	blocked   []string           // external prefixes the outbound policy refuses
+	fail      error              // an infrastructure failure on every lookup
+	lookups   int                // ActiveFlow calls made
 }
 
 func newFakeRefs() *fakeRefs {
 	return &fakeRefs{exts: map[shareddomain.ExtensionID]bool{}, schedules: map[uuid.UUID]bool{},
-		flows: map[shareddomain.FlowID]domain.FlowGraph{}}
+		flows: map[shareddomain.FlowID]domain.FlowGraph{}, queues: map[uuid.UUID]bool{}}
+}
+
+func (f *fakeRefs) Queue(_ context.Context, id uuid.UUID) (bool, error) {
+	if f.fail != nil {
+		return false, f.fail
+	}
+	enabled, ok := f.queues[id]
+	if !ok {
+		return false, ports.ErrNotFound
+	}
+	return enabled, nil
 }
 
 func (f *fakeRefs) Extension(_ context.Context, id shareddomain.ExtensionID) error {
@@ -358,4 +370,74 @@ func TestGraphValidator_FlowLookupBudgetRefusesTooDeep(t *testing.T) {
 	err := validator.Validate(context.Background(), refs, shareddomain.NewFlowID(), vgraph("hop", vnodes{"hop": vgoto(domain.FlowDestFlow, top.String())}))
 	requireRefusal(t, err, domain.ErrGraphTooDeep, "hop")
 	assert.LessOrEqual(t, refs.lookups, ivrflow.MaxFlowLookups+1)
+}
+
+// pbx-queues task 2.4 (design D3): with the queue kind enabled, a goto
+// into a missing (or another tenant's) queue is "not found" and a
+// disabled one is refused, each naming the node; an enabled queue at any
+// priority is accepted, and a lookup failure is not the author's fault.
+func TestGraphValidator_QueueMissingOrDisabledRefused(t *testing.T) {
+	reg := domain.NewDestinationRegistry()
+	reg.Enable(domain.FlowDestQueue)
+	v := ivrflow.NewGraphValidator(reg)
+	refs := newFakeRefs()
+	open, closed := uuid.New(), uuid.New()
+	refs.queues[open], refs.queues[closed] = true, false
+	into := func(id uuid.UUID, priority int) domain.FlowGraph {
+		return vgraph("q", vnodes{"q": vgoto(domain.FlowDestQueue, domain.QueueRef{QueueID: id, Priority: priority}.String())})
+	}
+	ctx := context.Background()
+	require.NoError(t, v.Validate(ctx, refs, shareddomain.NewFlowID(), into(open, 9)))
+	missing := uuid.New()
+	err := v.Validate(ctx, refs, shareddomain.NewFlowID(), into(missing, 0))
+	requireRefusal(t, err, domain.ErrGraphQueueNotFound, "q")
+	assert.NotContains(t, err.Error(), missing.String())
+	requireRefusal(t, v.Validate(ctx, refs, shareddomain.NewFlowID(), into(closed, 0)), domain.ErrGraphQueueDisabled, "q")
+	bad := vgraph("q", vnodes{"q": vgoto(domain.FlowDestQueue, `{"queue_id":"x"}`)})
+	requireRefusal(t, v.Validate(ctx, refs, shareddomain.NewFlowID(), bad), domain.ErrDestinationRefInvalid, "q")
+
+	refs.fail = errors.New("database down")
+	err = v.Validate(ctx, refs, shareddomain.NewFlowID(), into(open, 0))
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ports.ErrInvalidInput)
+}
+
+// pbx-queues design D3: a queue's destination gets the goto's
+// cross-aggregate checks, each refusal returned as its cause.
+func TestCheckQueueDestination_SameChecksAsAGoto(t *testing.T) {
+	refs := newFakeRefs()
+	ext, flow, open, closed := shareddomain.NewExtensionID(), shareddomain.NewFlowID(), uuid.New(), uuid.New()
+	refs.exts[ext] = true
+	refs.flows[flow] = vgraph("bye", vnodes{"bye": vhangup()})
+	refs.queues[open], refs.queues[closed] = true, false
+	refs.blocked = []string{"+44"}
+	ctx := context.Background()
+	q := func(id uuid.UUID) domain.FlowDestination {
+		return domain.FlowDestination{Kind: domain.FlowDestQueue, Ref: domain.QueueRef{QueueID: id}.String()}
+	}
+	for _, d := range []domain.FlowDestination{
+		{Kind: domain.FlowDestExtension, Ref: ext.String()},
+		{Kind: domain.FlowDestFlow, Ref: flow.String()},
+		{Kind: domain.FlowDestExternal, Ref: "+237670000000"},
+		{Kind: domain.FlowDestHangup},
+		q(open),
+	} {
+		assert.NoError(t, ivrflow.CheckQueueDestination(ctx, refs, d), string(d.Kind))
+	}
+	for cause, d := range map[error]domain.FlowDestination{
+		domain.ErrGraphExtensionNotFound: {Kind: domain.FlowDestExtension, Ref: shareddomain.NewExtensionID().String()},
+		domain.ErrGraphFlowNotFound:      {Kind: domain.FlowDestFlow, Ref: shareddomain.NewFlowID().String()},
+		domain.ErrGraphExternalRefused:   {Kind: domain.FlowDestExternal, Ref: "+442079460000"},
+		domain.ErrGraphQueueNotFound:     q(uuid.New()),
+		domain.ErrGraphQueueDisabled:     q(closed),
+	} {
+		assert.ErrorIs(t, ivrflow.CheckQueueDestination(ctx, refs, d), cause)
+	}
+	assert.ErrorIs(t, ivrflow.CheckQueueDestination(ctx, refs, domain.FlowDestination{Kind: domain.FlowDestExtension, Ref: "x"}), domain.ErrGraphExtensionNotFound)
+	assert.ErrorIs(t, ivrflow.CheckQueueDestination(ctx, refs, domain.FlowDestination{Kind: domain.FlowDestFlow, Ref: "x"}), domain.ErrGraphFlowNotFound)
+	refs.fail = errors.New("database down")
+	err := ivrflow.CheckQueueDestination(ctx, refs, q(open))
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, domain.ErrGraphQueueNotFound)
+	assert.Error(t, ivrflow.CheckQueueDestination(ctx, refs, domain.FlowDestination{Kind: domain.FlowDestExternal, Ref: "+237670000000"}))
 }

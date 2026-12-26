@@ -245,7 +245,8 @@ func (s *Service) DeleteFlow(ctx context.Context, tenantID shareddomain.TenantID
 			return err
 		}
 		// A flow another active revision hops to stays (design D7); its
-		// own active revision and inactive revisions do not count.
+		// own active revision and inactive revisions do not count. So does
+		// one a queue's destination names (pbx-queues D3).
 		target := domain.FlowDestination{Kind: domain.FlowDestFlow, Ref: id.String()}
 		names, err := s.activeFlowsWhere(ctx, tx, tenantID, func(f shareddomain.FlowID, g domain.FlowGraph) bool {
 			return f != id && g.RoutesTo(target)
@@ -253,8 +254,12 @@ func (s *Service) DeleteFlow(ctx context.Context, tenantID shareddomain.TenantID
 		if err != nil {
 			return err
 		}
-		if len(names) > 0 {
-			return &ports.FlowInUseError{Flows: names}
+		queues, err := s.queuesRoutingTo(ctx, tx, tenantID, target)
+		if err != nil {
+			return err
+		}
+		if len(names)+len(queues) > 0 {
+			return &ports.FlowInUseError{Flows: names, Queues: queues}
 		}
 		if err := s.flows.Delete(ctx, tx, tenantID, id); err != nil {
 			return err
@@ -419,6 +424,20 @@ func (r txGraphRefs) ExternalAllowed(ctx context.Context, number string) (bool, 
 		return false, err
 	}
 	return !policy.Blocks(number), nil
+}
+
+// Queue holds a key-share lock on the queue until the write commits, so a
+// concurrent queue delete waits and then sees the revision or the queue
+// naming it (pbx-queues design D3). Another tenant's queue is not found.
+func (r txGraphRefs) Queue(ctx context.Context, id uuid.UUID) (bool, error) {
+	if r.s.queues == nil {
+		return false, ports.ErrNotFound
+	}
+	q, err := r.s.queues.GetQueueForKeyShare(ctx, r.tx, r.tenant, id)
+	if err != nil {
+		return false, err
+	}
+	return q.Config.Enabled, nil
 }
 
 func flowView(f domain.Flow, v domain.FlowVersion) ports.FlowView {

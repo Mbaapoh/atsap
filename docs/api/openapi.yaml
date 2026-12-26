@@ -5552,13 +5552,22 @@ components:
           items:
             type: string
           title: flow_names
+        queueNames:
+          type: array
+          items:
+            type: string
+          title: queue_names
+          description: |-
+            The caller's tenant's queues whose overflow, no-agents or full
+             destination is this extension, sorted (pbx-queues design D3).
       title: ExtensionInUse
       additionalProperties: false
       description: |-
         ExtensionInUse is the error detail on DeleteExtension's
          FAILED_PRECONDITION when active IVR flow revisions still route to the
-         extension (pbx-ivr-flow-graph design D7). flow_names are the caller's own
-         tenant's flows, sorted; the error message itself names none.
+         extension (pbx-ivr-flow-graph design D7), or queues send callers to it
+         (pbx-queues design D3). flow_names are the caller's own tenant's flows,
+         sorted; the error message itself names none.
     atsapbx.v1.FinishWrapUpRequest:
       type: object
       properties:
@@ -5732,13 +5741,22 @@ components:
           items:
             type: string
           title: flow_names
+        queueNames:
+          type: array
+          items:
+            type: string
+          title: queue_names
+          description: |-
+            The caller's tenant's queues whose overflow, no-agents or full
+             destination is this flow, sorted (pbx-queues design D3).
       title: FlowInUse
       additionalProperties: false
       description: |-
         FlowInUse is the error detail on DeleteFlow's FAILED_PRECONDITION when
          other flows' active revisions still enter the flow (pbx-ivr-flow-graph
-         design D7). flow_names are the caller's own tenant's flows, sorted; the
-         error message itself names none.
+         design D7), or queues send callers to it (pbx-queues design D3).
+         flow_names are the caller's own tenant's flows, sorted; the error message
+         itself names none.
     atsapbx.v1.FlowMenuNode:
       type: object
       properties:

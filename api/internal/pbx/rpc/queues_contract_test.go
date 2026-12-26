@@ -12,17 +12,26 @@ import (
 
 	atsapbxv1 "atsap-api/internal/genproto/atsapbx/v1"
 	"atsap-api/internal/genproto/atsapbx/v1/atsapbxv1connect"
+	identityapp "atsap-api/internal/identity/application"
+	identityports "atsap-api/internal/identity/ports"
+	shareddomain "atsap-api/internal/shared/domain"
 )
 
-// TestQueueContract_EveryRPCIsMountedAndUnimplemented is the contract-shape
-// wire test of pbx-queues task 2.0c: each queue and member RPC is reachable
-// through the generated client at its public procedure path, over HTTP,
-// and answers UNIMPLEMENTED (not NOT_FOUND for an unknown route) until task
-// 2.5 implements it. Task 2.5 replaces each case with its real behaviour.
-func TestQueueContract_EveryRPCIsMountedAndUnimplemented(t *testing.T) {
+// TestQueueContract_EveryRPCIsMountedAndImplemented is the contract wire
+// test of pbx-queues task 2.0c, flipped by task 2.5: each queue and member
+// RPC is reachable through the generated client at its public procedure
+// path, over HTTP, and is served by the queue service (never
+// UNIMPLEMENTED). Without a queue service wired they stay UNIMPLEMENTED.
+func TestQueueContract_EveryRPCIsMountedAndImplemented(t *testing.T) {
 	e := newEnv(t)
+	fq := newFakeQueues()
 	mux := http.NewServeMux()
-	mux.Handle(atsapbxv1connect.NewPbxServiceHandler(e.h))
+	path, served := atsapbxv1connect.NewPbxServiceHandler(e.h.WithQueues(fq))
+	// The caller's tenant context, injected as the auth interceptor would.
+	mux.Handle(path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		served.ServeHTTP(w, r.WithContext(identityapp.WithTenantContext(r.Context(),
+			&identityports.TenantContext{TenantID: e.tenant, PrincipalID: shareddomain.NewPrincipalID()})))
+	}))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	client := atsapbxv1connect.NewPbxServiceClient(srv.Client(), srv.URL)
@@ -96,13 +105,15 @@ func TestQueueContract_EveryRPCIsMountedAndUnimplemented(t *testing.T) {
 
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
-			err := call()
-			require.Error(t, err)
-			assert.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err),
-				"%s must be mounted and answer UNIMPLEMENTED until task 2.5", name)
+			require.NoError(t, call(), "%s is implemented", name)
+			assert.Equal(t, name, fq.called)
 		})
 	}
 	assert.Len(t, calls, 8, "the 2.0c contract has eight queue and member RPCs")
+
+	// Unwired, the RPCs answer UNIMPLEMENTED rather than panicking.
+	_, err := e.h.ListQueues(e.ctx, connect.NewRequest(&atsapbxv1.ListQueuesRequest{TenantId: tenant}))
+	assert.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
 }
 
 // TestGetMyAgentResponse_CarriesMemberQueues pins the additive field 2 the

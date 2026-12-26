@@ -63,11 +63,11 @@ after `calls-role-scoping`.
 ## 2. Slice: queues are configured and can be a flow destination
 
 - [x] 2.0c **Contract (slice 2).** The queue and member RPCs task 2.5 names, regenerated Go, OpenAPI and TS, `docs/API.md` rows, handlers `Unimplemented` until 2.5, console MSW handlers — W
-- [ ] 2.1 Domain: `QueueConfig` validation (ranges, overflow required, strategy names); the queue destination ref `{queue_id, priority}` parsed by `DestinationRegistry.Check`; the overflow-cycle check over a queue graph (design D3). Tier: U.
-- [ ] 2.2 Migration 0033 (`queues`, `queue_members`, RLS, composite foreign keys) and the `pbx/postgres` queue store with members and etag. Tier: I (round trip; RLS; one position per queue).
-- [ ] 2.3 Application: queue and member CRUD with audit. `AddQueueMember` creates the agent profile and refuses a member who owns no extension. Self-overflow and cycles are refused at save. Tiers: U, I.
-- [ ] 2.4 Application: enable the `queue` kind at start-up. `GraphValidator` refuses a missing, disabled or other-tenant queue and locks it `FOR KEY SHARE`. `DeleteQueue` refuses while an active revision enters it or entries are live (design D3). Tier: I.
-- [ ] 2.5 API (implements the 2.0c contract): `CreateQueue`, `UpdateQueue`, `GetQueue`, `ListQueues`, `DeleteQueue`, `AddQueueMember`, `UpdateQueueMember` and `RemoveQueueMember`, plus the `queue` destination on flow messages. Also proto, OpenAPI, TS clients and `docs/API.md`. Tier: W.
+- [x] 2.1 Domain: `QueueConfig` validation (ranges, overflow required, strategy names); the queue destination ref `{queue_id, priority}` parsed by `DestinationRegistry.Check`; the overflow-cycle check over a queue graph (design D3). Tier: U.
+- [x] 2.2 Migration 0033 (`queues`, `queue_members`, RLS, composite foreign keys) and the `pbx/postgres` queue store with members and etag. Tier: I (round trip; RLS; one position per queue).
+- [x] 2.3 Application: queue and member CRUD with audit. `AddQueueMember` creates the agent profile and refuses a member who owns no extension. Self-overflow and cycles are refused at save. Tiers: U, I.
+- [x] 2.4 Application: enable the `queue` kind at start-up. `GraphValidator` refuses a missing, disabled or other-tenant queue and locks it `FOR KEY SHARE`. `DeleteQueue` refuses while an active revision enters it or entries are live (design D3). Tier: I.
+- [x] 2.5 API (implements the 2.0c contract): `CreateQueue`, `UpdateQueue`, `GetQueue`, `ListQueues`, `DeleteQueue`, `AddQueueMember`, `UpdateQueueMember` and `RemoveQueueMember`, plus the `queue` destination on flow messages. Also proto, OpenAPI, TS clients and `docs/API.md`. Tier: W.
 - [x] 2.6 Console (against the 2.0c contract and MSW, in parallel with 2.1-2.5): the Queues screen (list, grouped form with strategy help, members with order, penalty and enabled), and **Queue** in the flow destination picker with a priority field. Refusals stay in the dialog. Tiers: C, B, R.
 - [ ] 2.7 **Slice-2 gate.** Full I; R: an administrator creates a queue with two members and publishes a flow option to it; W/I: publishing to a deleted queue is refused, and deleting a queue in use is refused; B and R axe; lint, unit, race. Tier: E (none new: no call path yet; recorded).
 

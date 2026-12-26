@@ -6,6 +6,7 @@ import { DataTable, type Column } from "../../components/DataTable";
 import { Modal } from "../../components/Modal";
 import { PageHeader } from "../../components/PageHeader";
 import { TextField } from "../../components/TextField";
+import { inUseNames } from "../../components/text";
 import { useToast } from "../../components/Toast";
 import { usePermissions } from "../auth/permissions";
 import { useExtensionDirectory } from "../extensions/adapter";
@@ -17,13 +18,12 @@ import { draftFromWire, draftToWire, localProblem, serverProblem, type Draft, ty
 
 const pageDescription = "A DID enters a call flow: schedules, menus and prompts that end at an extension, another flow, an external number or a hang-up.";
 
-// inUseText names the flows that still enter a flow being deleted, so the
-// administrator knows which to change first.
-function inUseText(name: string, flows: readonly string[]): string {
-  if (flows.length === 0) return `Call flow ${name} is still entered by another call flow. Change that flow first, then delete it.`;
-  const which = flows.length === 1 ? "the call flow" : "the call flows";
-  const those = flows.length === 1 ? "that flow" : "those flows";
-  return `Call flow ${name} is still entered by ${which} ${flows.join(", ")}. Change ${those} first, then delete it.`;
+// inUseText names the flows that still enter a flow being deleted and the
+// queues that send callers to it, so the administrator knows which to
+// change first.
+function inUseText(name: string, flows: readonly string[], queues: readonly string[]): string {
+  if (flows.length === 0 && queues.length === 0) return `Call flow ${name} is still entered by another call flow. Change that flow first, then delete it.`;
+  return `Call flow ${name} is still entered by ${inUseNames(flows, queues)}`;
 }
 
 // Call flows are offered to administrators only (console-review-fixes design
@@ -103,7 +103,7 @@ function FlowsAdmin() {
     if (!window.confirm(`Delete call flow ${flow.name}? Its DID stops routing.`)) return;
     setBusy(true);
     try { await remove(flow.id); toast.show(`Call flow ${flow.name} deleted.`); }
-    catch (err) { pageFailure(err, err instanceof FlowInUse ? inUseText(flow.name, err.flows) : undefined); }
+    catch (err) { pageFailure(err, err instanceof FlowInUse ? inUseText(flow.name, err.flows, err.queues) : undefined); }
     finally { setBusy(false); }
   }
 

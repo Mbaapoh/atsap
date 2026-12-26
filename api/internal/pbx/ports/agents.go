@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	identityports "atsap-api/internal/identity/ports"
@@ -58,6 +59,18 @@ type AgentView struct {
 	// ReasonLabel labels Record.Agent.Reason (a tenant code's label or a
 	// system reason's); empty outside NotReady.
 	ReasonLabel string
+	// Queues are the agent's member queues; GetMyAgent alone fills them
+	// (GetMyAgentResponse.queues), other responses leave them nil.
+	Queues []AgentQueueView
+}
+
+// AgentQueueView is one of the agent's member queues: its name, the
+// callers waiting in it now, and whether the membership is enabled.
+type AgentQueueView struct {
+	QueueID uuid.UUID
+	Name    string
+	Waiting int
+	Enabled bool
 }
 
 // SetAgentStateCommand sets an agent Ready, or Not ready with Reason.
@@ -76,12 +89,20 @@ type RegistrationReader interface {
 	RegistrationStatus(ctx context.Context, ids []shareddomain.ExtensionID) (map[shareddomain.ExtensionID]domain.RegistrationStatus, error)
 }
 
-// AgentMemberships names the queues an agent is an active member of. It
-// is implemented over queue_members from task 2.3; until then an agent
-// profile stands for one membership (a profile is only ever created by
-// AddQueueMember) and the wake-up names every queue of the tenant.
+// AgentMemberships names the queues an agent is a member of, enabled or
+// not (pbx-queues task 2.3, over queue_members): login refuses a person in
+// none, the wake-up names them, and the sweeper logs out an agent left in
+// none. Without it an agent profile stands for one membership and the
+// wake-up names every queue of the tenant ("*").
 type AgentMemberships interface {
 	MemberQueues(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, principal shareddomain.PrincipalID) ([]string, error)
+}
+
+// AgentQueueReader lists an agent's member queues by name, with waiting
+// counts, for GetMyAgent. The queue store implements it beside
+// AgentMemberships; a Memberships without it leaves the list empty.
+type AgentQueueReader interface {
+	AgentQueues(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, principal shareddomain.PrincipalID) ([]AgentQueueView, error)
 }
 
 // AcdWaker sends pg_notify('acd_wake', tenant||':'||queue) inside tx, so

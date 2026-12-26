@@ -120,23 +120,27 @@ async function sendGraph(call: () => Promise<unknown>): Promise<void> {
 }
 
 // FlowInUse is a delete refused because other call flows' active versions
-// still enter the flow (pbx-ivr-flow-graph design D7). flows holds the
-// names from the server's FlowInUse error detail, or is empty when it sent
+// still enter the flow (pbx-ivr-flow-graph design D7) or queues send
+// callers to it (pbx-queues design D3). flows and queues hold the names
+// from the server's FlowInUse error detail, or are empty when it sent
 // none. The server's message is never shown.
 export class FlowInUse extends Error {
   readonly flows: readonly string[];
+  readonly queues: readonly string[];
 
-  constructor(flows: readonly string[]) {
-    super("flow is entered by other call flows");
+  constructor(flows: readonly string[], queues: readonly string[] = []) {
+    super("flow is in use");
     this.name = "FlowInUse";
     this.flows = flows;
+    this.queues = queues;
   }
 }
 
 function flowInUse(err: unknown): FlowInUse | null {
   if (errorDetail(err).kind !== "conflict") return null;
   const [detail] = findErrorDetails(err, FlowInUseSchema);
-  return new FlowInUse(detail ? detail.flowNames.filter((n) => n !== "") : []);
+  if (!detail) return new FlowInUse([]);
+  return new FlowInUse(detail.flowNames.filter((n) => n !== ""), detail.queueNames.filter((n) => n !== ""));
 }
 
 export function useFlowChanges() {

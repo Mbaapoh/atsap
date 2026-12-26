@@ -999,15 +999,40 @@ describe("flow edges", () => {
     await user.click(within(row).getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("Call flow Main line is still entered by another call flow. Change that flow first, then delete it.")).toBeInTheDocument();
   });
+
+  // pbx-queues review: a queue whose overflow, no-agents or full
+  // destination is the flow also refuses the delete; the detail's
+  // queue_names are named, alone or with the flows.
+  it("names the queues that send callers to the flow", async () => {
+    let flows: string[] = [];
+    let queues = ["Sales"];
+    const user = setupDelete(() => inUse(flows, queues));
+    const row = await screen.findByRole("row", { name: /4420/ });
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Call flow Main line is still entered by the queue Sales. Change that queue first, then delete it.")).toBeInTheDocument();
+
+    queues = ["Billing", "Sales"];
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Call flow Main line is still entered by the queues Billing, Sales. Change those queues first, then delete it.")).toBeInTheDocument();
+
+    flows = ["Night line"];
+    queues = ["Sales"];
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    expect(
+      await screen.findByText("Call flow Main line is still entered by the call flow Night line and the queue Sales. Change those first, then delete it."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: /4420/ })).toHaveTextContent("Main line");
+  });
 });
 
 // inUse is the server's FAILED_PRECONDITION refusal of a flow delete, with
-// a FlowInUse detail naming the referring flows (or none when null).
-function inUse(flowNames: string[] | null) {
+// a FlowInUse detail naming the referring flows and queues (or no detail
+// when flowNames is null).
+function inUse(flowNames: string[] | null, queueNames: string[] = []) {
   const details =
     flowNames === null
       ? []
-      : [errorDetail(FlowInUseSchema, { flowNames })];
+      : [errorDetail(FlowInUseSchema, { flowNames, queueNames })];
   return HttpResponse.json({ code: "failed_precondition", message: "flow is entered by another active IVR flow", details }, { status: 400 });
 }
 

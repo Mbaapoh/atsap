@@ -9,7 +9,8 @@ import (
 type FlowDestinationKind string
 
 // The single list of flow destination kinds (design D2). The first four are
-// in scope; the rest are reserved names a later change enables.
+// in scope; the rest are reserved names a later change enables (queue is
+// enabled by the application at start-up, pbx-queues design D3).
 const (
 	FlowDestExtension FlowDestinationKind = "extension"
 	FlowDestFlow      FlowDestinationKind = "flow"
@@ -81,6 +82,11 @@ func (r *DestinationRegistry) Check(d FlowDestination) error {
 	case FlowDestExternal:
 		if !isE164(d.Ref) {
 			return fmt.Errorf("%w: external number %q is not E.164", ErrDestinationRefInvalid, d.Ref)
+		}
+	case FlowDestQueue:
+		// {"queue_id": "<uuid>", "priority": 0-9} (pbx-queues design D3).
+		if _, err := ParseQueueRef(d.Ref); err != nil {
+			return err
 		}
 	default:
 		if d.Ref == "" {

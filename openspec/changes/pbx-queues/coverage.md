@@ -153,6 +153,9 @@ tier. Every UI-visible scenario has a C row and a B or R row.
 | | B | `queues.spec.ts` : `"queues: a member without an extension is refused in the dialog"` | 2.6 |
 | Queues are isolated per tenant | I | `queue_store_integration_test.go` : `TestQueueStore_RLSIsolatesTenants` (list, get, update, delete, members) | 2.2 |
 | | W | `TestGetQueue_OtherTenantIsNotFound` | 2.5 |
+| Login, wake-up and logout follow queue memberships | I | `queues_integration_test.go` : `TestQueueMemberships_DriveLoginWakeAndSweep` (no membership: "not in any queue"; `acd_wake` names each member queue; removed from the last queue: logged out by the sweeper) | 2.3 |
+| An agent sees their member queues | I | `queues_integration_test.go` : `TestGetMyAgent_ListsMemberQueuesByName` (by name; disabled membership shown; waiting 0 until 3.2) | 2.5 |
+| | W | `queues_handler_test.go` : `TestGetMyAgent_ListsMemberQueuesOnTheWire` (`GetMyAgentResponse.queues`, field 2) | 2.5 |
 
 ## Requirement: A waiting caller hears music and is offered to agents by the queue's strategy
 
@@ -381,3 +384,8 @@ Open points for the owner or later tasks (not defects in scope):
   with the reason-code admin region needs `exact`.
 
 Verdict: slice 1 gate GREEN.
+
+**Commit note (main session).** Tasks 2.1-2.5 land in one commit: the
+domain, migration 0033, store, application and handlers were built
+together across the same files (and resumed by a second agent after a
+usage-limit cut-off), so per-task commits would not build on their own.
