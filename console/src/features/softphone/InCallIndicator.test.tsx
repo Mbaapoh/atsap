@@ -40,6 +40,9 @@ class FakeSoftphone implements Softphone {
     this.delegate.onCall("ended");
   }
   mute() {}
+  sendDigits() {
+    return true;
+  }
   callState(state: CallState, remote?: string) {
     this.delegate.onCall(state, remote);
   }

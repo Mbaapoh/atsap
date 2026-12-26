@@ -7,6 +7,7 @@ import { usePermissions } from "../auth/permissions";
 import { useExtensionDirectory, useRegistrar, type ExtensionEntry } from "../extensions/adapter";
 import { useSoftphone } from "./SoftphoneProvider";
 import { DIALLED } from "../calls/copy";
+import { Keypad } from "./Keypad";
 import { extensionLabel, remoteLabel } from "./remote";
 
 // The browser phone page (D-81). An administrator chooses a WEBRTC
@@ -200,6 +201,8 @@ function Connected({ phone, extensions }: { phone: ReturnType<typeof useSoftphon
           </div>
         </div>
       ) : null}
+      {/* Outside the status block above: a live region would announce the readout. */}
+      {phone.call === "in-call" ? <Keypad digits={phone.digits} onSend={phone.sendDigits} /> : null}
       {phone.call === "ended" ? (
         <div className="phone-call" role="status">
           <strong>Call ended</strong>

@@ -46,11 +46,14 @@ export default defineConfig({
     // Coverage (quality-and-supply-chain-gates, D-71). Thresholds are the
     // floors in quality/coverage-floors.json: measured once, then only
     // ever raised. Generated clients and test helpers are not ours to
-    // cover; the entry point is proven by the browser tiers.
+    // cover; the entry point is proven by the browser tiers, and so is the
+    // SIP.js adapter (client.ts). client.ts is excluded to keep the measured
+    // scope unchanged: v8 counts only files a test loads, and it entered the
+    // count only because its sendDigits unit test now loads it.
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
-      exclude: ["src/api/gen/**", "src/test/**", "src/**/*.test.{ts,tsx}", "src/main.tsx", "src/vite-env.d.ts"],
+      exclude: ["src/api/gen/**", "src/test/**", "src/**/*.test.{ts,tsx}", "src/main.tsx", "src/features/softphone/client.ts", "src/vite-env.d.ts"],
       reporter: ["text-summary", "json-summary", "lcov", "cobertura"],
       reportsDirectory: "coverage",
       thresholds: floors.console,

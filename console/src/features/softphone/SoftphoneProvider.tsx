@@ -22,6 +22,9 @@ export interface SoftphoneApi {
   answeredAt: number | null;
   number: string | null;
   muted: boolean;
+  // digits are the DTMF digits sent in the call in progress, cleared when
+  // it ends, so the keypad's readout survives navigation.
+  digits: string;
   error: string | null;
   connect: (connection: SoftphoneConnection) => Promise<void>;
   disconnect: () => Promise<void>;
@@ -30,6 +33,8 @@ export interface SoftphoneApi {
   reject: () => Promise<void>;
   hangup: () => Promise<void>;
   toggleMute: () => void;
+  // sendDigits sends DTMF in the established call; false when it could not.
+  sendDigits: (digits: string) => boolean;
   dismiss: () => void;
 }
 
@@ -78,6 +83,7 @@ export function SoftphoneProvider({
   const [answeredAt, setAnsweredAt] = useState<number | null>(null);
   const [number, setNumber] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
+  const [digits, setDigits] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const bind = useCallback((phone: Softphone) => {
@@ -93,6 +99,7 @@ export function SoftphoneProvider({
         if (state === "in-call") setAnsweredAt((at) => at ?? Date.now());
         else setAnsweredAt(null);
         if (state === "idle" || state === "ended") setMuted(false);
+        if (state !== "in-call") setDigits("");
         if (message) setError(message);
       },
     };
@@ -165,6 +172,7 @@ export function SoftphoneProvider({
     setAnsweredAt(null);
     setNumber(null);
     setMuted(false);
+    setDigits("");
     setError(null);
     if (phone) await release(phone);
   }, [release]);
@@ -225,16 +233,22 @@ export function SoftphoneProvider({
       return !m;
     });
   }, []);
+  const sendDigits = useCallback((sent: string) => {
+    if (!current.current?.sendDigits(sent)) return false;
+    setDigits((d) => d + sent);
+    return true;
+  }, []);
   const dismiss = useCallback(() => {
     setCall("idle");
+    setDigits("");
     setRemote(null);
     setAnsweredAt(null);
     setError(null);
   }, []);
 
   const value = useMemo<SoftphoneApi>(
-    () => ({ registration, call, remote, answeredAt, number, muted, error, connect, disconnect, callNumber, answer, reject, hangup, toggleMute, dismiss }),
-    [registration, call, remote, answeredAt, number, muted, error, connect, disconnect, callNumber, answer, reject, hangup, toggleMute, dismiss],
+    () => ({ registration, call, remote, answeredAt, number, muted, digits, error, connect, disconnect, callNumber, answer, reject, hangup, toggleMute, sendDigits, dismiss }),
+    [registration, call, remote, answeredAt, number, muted, digits, error, connect, disconnect, callNumber, answer, reject, hangup, toggleMute, sendDigits, dismiss],
   );
   return <SoftphoneContext.Provider value={value}>{children}</SoftphoneContext.Provider>;
 }

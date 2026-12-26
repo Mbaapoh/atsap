@@ -27,6 +27,8 @@ class FakeSoftphone implements Softphone {
   rejected = 0;
   hung = 0;
   muted: boolean | null = null;
+  digits: string[] = [];
+  sendOk = true;
 
   async connect(c: SoftphoneConnection) {
     if (this.failConnect) throw new Error("refused");
@@ -55,6 +57,11 @@ class FakeSoftphone implements Softphone {
   }
   mute(m: boolean) {
     this.muted = m;
+  }
+  sendDigits(digits: string) {
+    if (!this.sendOk) return false;
+    this.digits.push(digits);
+    return true;
   }
   registration(state: RegistrationState, error?: string) {
     this.delegate.onRegistration(state, error);
@@ -361,4 +368,68 @@ it("shows a disconnected phone with no extension to the next person", async () =
   expect(await screen.findByRole("button", { name: "Connect" })).toBeInTheDocument();
   expect(screen.getByLabelText("SIP password")).toHaveValue("");
   expect(screen.queryByText(/Registered as/)).not.toBeInTheDocument();
+});
+
+describe("keypad", () => {
+  async function registered(fake: FakeSoftphone) {
+    server.use(extensions([webrtc]));
+    const user = userEvent.setup();
+    renderPhone(fake);
+    await user.type(await screen.findByLabelText("SIP password"), "secret");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await screen.findByText("Registered as 1001");
+    return user;
+  }
+  const keypad = () => screen.queryByRole("group", { name: "Keypad" });
+
+  it("is shown only while a call is established", async () => {
+    const fake = new FakeSoftphone();
+    await registered(fake);
+    expect(keypad()).toBeNull();
+    fake.callState("calling", "1002");
+    await screen.findByText(/Calling 1002/);
+    expect(keypad()).toBeNull();
+    fake.callState("in-call", "1002");
+    const group = await screen.findByRole("group", { name: "Keypad" });
+    // Not inside a live region: the readout must not be announced per key.
+    expect(group.closest("[role=status],[aria-live]")).toBeNull();
+    fake.callState("ended", "1002");
+    await screen.findByText("Call ended");
+    expect(keypad()).toBeNull();
+    fake.callState("incoming", "1003");
+    await screen.findByText("Incoming call from 1003");
+    expect(keypad()).toBeNull();
+    fake.callState("idle");
+    await screen.findByLabelText("Number to call");
+    expect(keypad()).toBeNull();
+  });
+
+  it("a press and keys typed in the group send digits, and the readout shows them", async () => {
+    const fake = new FakeSoftphone();
+    const user = await registered(fake);
+    fake.callState("in-call", "1002");
+    await user.click(await screen.findByRole("button", { name: "5" }));
+    expect(fake.digits).toEqual(["5"]);
+    const readout = () => document.getElementById(screen.getByRole("group", { name: "Keypad" }).getAttribute("aria-describedby") ?? "");
+    expect(readout()).toHaveTextContent("5");
+    screen.getByRole("button", { name: "7" }).focus();
+    await user.keyboard("7*#");
+    expect(fake.digits).toEqual(["5", "7", "*", "#"]);
+    expect(readout()).toHaveTextContent("57*#");
+  });
+
+  it("the readout clears when the call ends and a new call starts empty", async () => {
+    const fake = new FakeSoftphone();
+    const user = await registered(fake);
+    fake.callState("in-call", "1002");
+    await user.click(await screen.findByRole("button", { name: "1" }));
+    await user.click(screen.getByRole("button", { name: "2" }));
+    const readout = () => document.getElementById(screen.getByRole("group", { name: "Keypad" }).getAttribute("aria-describedby") ?? "");
+    expect(readout()).toHaveTextContent("12");
+    fake.callState("ended", "1002");
+    await screen.findByText("Call ended");
+    fake.callState("in-call", "1003");
+    await screen.findByRole("group", { name: "Keypad" });
+    expect(readout()).not.toHaveTextContent("12");
+  });
 });

@@ -114,3 +114,33 @@ test("closing the page during a call sends the far end a BYE", async ({ page }) 
   await page.close({ runBeforeUnload: true });
   await expect.poll(() => sip.requests).toContain("BYE");
 });
+
+test("keypad: a press and a typed key each send one DTMF digit; the page has no accessibility violation", async ({ page }) => {
+  await mockPhoneApi(page);
+  await mockSip(page);
+  // The keypad's digits go out through the call's RTCDTMFSender (RFC 4733);
+  // media never flows in this harness, so the browser's insertDTMF is the
+  // observable wire.
+  await page.addInitScript(() => {
+    const sent: string[] = [];
+    (window as unknown as { e2eDtmf: string[] }).e2eDtmf = sent;
+    RTCDTMFSender.prototype.insertDTMF = function (tones: string) {
+      sent.push(tones);
+    };
+  });
+  await page.goto("/phone");
+  await expect(page.getByRole("group", { name: "Keypad" })).toHaveCount(0);
+  await callFromPhonePage(page);
+
+  const keypad = page.getByRole("group", { name: "Keypad" });
+  await expect(keypad.getByRole("button")).toHaveCount(12);
+  await keypad.getByRole("button", { name: "5" }).click();
+  await keypad.getByRole("button", { name: "7" }).focus();
+  await page.keyboard.press("#");
+  await expect(keypad).toHaveAccessibleDescription(/5#/);
+  expect(await page.evaluate(() => (window as unknown as { e2eDtmf: string[] }).e2eDtmf)).toEqual(["5", "#"]);
+  await expectAccessible(page, "the phone page with the keypad");
+
+  await page.getByRole("button", { name: "Hang up" }).click();
+  await expect(page.getByRole("group", { name: "Keypad" })).toHaveCount(0);
+});

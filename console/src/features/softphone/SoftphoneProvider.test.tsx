@@ -33,6 +33,8 @@ const phones = vi.hoisted(() => ({
   connectHold: null as Promise<void> | null,
   failDisconnect: false,
   failAfterHold: false,
+  sent: [] as string[],
+  sendOk: true,
 }));
 
 // The dynamic import is mocked so the provider's lazy SIP.js loading and
@@ -70,6 +72,11 @@ vi.mock("./client", () => {
     async reject() {}
     async hangup() {}
     mute() {}
+    sendDigits(digits: string) {
+      if (!phones.sendOk) return false;
+      phones.sent.push(digits);
+      return true;
+    }
   }
   return { SipSoftphone: MockClient };
 });
@@ -81,6 +88,8 @@ beforeEach(() => {
   phones.connectHold = null;
   phones.failDisconnect = false;
   phones.failAfterHold = false;
+  phones.sent.length = 0;
+  phones.sendOk = true;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -774,5 +783,132 @@ describe("leaving the page during a call", () => {
     unmount();
     window.dispatchEvent(new PageTransitionEvent("pagehide"));
     expect(hangup).not.toHaveBeenCalled();
+  });
+});
+
+// --- softphone-keypad-ringtone 1.2: the provider forwards digits to the
+// client and keeps the digits sent for the current call.
+
+function DigitsProbe() {
+  const phone = useSoftphone();
+  return (
+    <div>
+      <p data-testid="digits">[{phone.digits}]</p>
+      <button
+        type="button"
+        onClick={() =>
+          void phone.connect({
+            url: "ws://x",
+            username: "u",
+            password: "p",
+            domain: "d",
+          })
+        }
+      >
+        connect
+      </button>
+      <button type="button" onClick={() => void phone.disconnect()}>
+        disconnect
+      </button>
+      <button type="button" onClick={phone.dismiss}>
+        dismiss
+      </button>
+      {["5", "*", "#"].map((d) => (
+        <button key={d} type="button" onClick={() => phone.sendDigits(d)}>
+          send {d}
+        </button>
+      ))}
+      <button type="button" onClick={() => screen.getByTestId("result").setAttribute("data-r", String(phone.sendDigits("x")))}>
+        send x
+      </button>
+      <p data-testid="result" />
+    </div>
+  );
+}
+
+describe("softphone digits", () => {
+  async function connected() {
+    const user = userEvent.setup();
+    render(
+      withSession(
+        <SoftphoneProvider>
+          <DigitsProbe />
+        </SoftphoneProvider>,
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "connect" }));
+    await waitFor(() => expect(phones.instances.at(-1)?.connects).toBe(1));
+    const phone = phones.instances.at(-1);
+    if (!phone) throw new Error("no SIP client was created");
+    return { user, phone };
+  }
+  const digits = () => screen.getByTestId("digits").textContent;
+
+  it("forwards each digit to the client and lists the ones sent, in order", async () => {
+    const { user, phone } = await connected();
+    expect(digits()).toBe("[]");
+    act(() => phone.delegate.onCall("in-call", "1002"));
+    await user.click(screen.getByRole("button", { name: "send 5" }));
+    await user.click(screen.getByRole("button", { name: "send *" }));
+    await user.click(screen.getByRole("button", { name: "send #" }));
+    expect(phones.sent).toEqual(["5", "*", "#"]);
+    expect(digits()).toBe("[5*#]");
+  });
+
+  it("does not list a digit the client refused, and returns false", async () => {
+    const { user, phone } = await connected();
+    act(() => phone.delegate.onCall("in-call", "1002"));
+    phones.sendOk = false;
+    await user.click(screen.getByRole("button", { name: "send 5" }));
+    expect(digits()).toBe("[]");
+    await user.click(screen.getByRole("button", { name: "send x" }));
+    expect(screen.getByTestId("result")).toHaveAttribute("data-r", "false");
+  });
+
+  it("keeps the list across a repeated in-call and clears it when the call ends, goes idle, is dismissed or disconnected", async () => {
+    const { user, phone } = await connected();
+    act(() => phone.delegate.onCall("in-call", "1002"));
+    await user.click(screen.getByRole("button", { name: "send 5" }));
+    act(() => phone.delegate.onCall("in-call", "1002"));
+    expect(digits()).toBe("[5]");
+    act(() => phone.delegate.onCall("ended", "1002"));
+    expect(digits()).toBe("[]");
+
+    act(() => phone.delegate.onCall("in-call", "1003"));
+    await user.click(screen.getByRole("button", { name: "send *" }));
+    expect(digits()).toBe("[*]");
+    act(() => phone.delegate.onCall("idle"));
+    expect(digits()).toBe("[]");
+
+    act(() => phone.delegate.onCall("in-call", "1003"));
+    await user.click(screen.getByRole("button", { name: "send #" }));
+    await user.click(screen.getByRole("button", { name: "dismiss" }));
+    expect(digits()).toBe("[]");
+
+    act(() => phone.delegate.onCall("in-call", "1003"));
+    await user.click(screen.getByRole("button", { name: "send 5" }));
+    await user.click(screen.getByRole("button", { name: "disconnect" }));
+    await waitFor(() => expect(digits()).toBe("[]"));
+  });
+
+  it("returns false with no client", () => {
+    let result: boolean | null = null;
+    function Lone() {
+      const phone = useSoftphone();
+      return (
+        <button type="button" onClick={() => (result = phone.sendDigits("1"))}>
+          lone
+        </button>
+      );
+    }
+    render(
+      withSession(
+        <SoftphoneProvider>
+          <Lone />
+        </SoftphoneProvider>,
+      ),
+    );
+    act(() => screen.getByRole("button", { name: "lone" }).click());
+    expect(result).toBe(false);
   });
 });

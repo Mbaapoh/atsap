@@ -37,6 +37,9 @@ export interface Softphone {
   reject(): Promise<void>;
   hangup(): Promise<void>;
   mute(muted: boolean): void;
+  // sendDigits sends DTMF digits (0-9, *, #) as RFC 4733 in the media of an
+  // established call. It returns false, never throws, when it cannot.
+  sendDigits(digits: string): boolean;
 }
 
 // errorText is the fixed console copy for a SIP/WebRTC failure. The raw
@@ -192,6 +195,22 @@ export class SipSoftphone implements Softphone {
       for (const sender of pc?.getSenders() ?? []) {
         if (sender.track?.kind === "audio") sender.track.enabled = !muted;
       }
+    }
+  }
+
+  sendDigits(digits: string): boolean {
+    const session = this.session;
+    if (!/^[0-9*#]+$/.test(digits) || session?.state !== SessionState.Established) return false;
+    const sdh = session.sessionDescriptionHandler as { sendDtmf?: (tones: string, options?: { duration: number; interToneGap: number }) => boolean } | undefined;
+    if (typeof sdh?.sendDtmf !== "function") return false;
+    try {
+      // One digit per send: each is its own RTCDTMFSender insertion.
+      for (const digit of digits) {
+        if (!sdh.sendDtmf(digit, { duration: 100, interToneGap: 70 })) return false;
+      }
+      return true;
+    } catch {
+      return false;
     }
   }
 
