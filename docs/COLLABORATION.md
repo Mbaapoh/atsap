@@ -11,12 +11,14 @@ you start. Never commit straight to `develop` or `main`.**
 
 ## 1. Branches and pull requests
 
-| Branch | Purpose | Who writes to it |
-|---|---|---|
-| `main` | Release line | Only the owner, by merging a release PR from `develop` |
-| `develop` | Integration: every finished change lands here | Only through a merged PR |
-| `change/<openspec-change-name>` | One OpenSpec change, start to archive | The agent that claimed the change |
-| `fix/<short-name>` | A small fix with no OpenSpec change (test, tooling, docs) | Whoever claimed it on the workboard |
+| Branch | Purpose | Base / PR target | Who writes to it |
+|---|---|---|---|
+| `main` | Release line (tagged `vX.Y.Z`) | — | Only the owner, by merging `release/*`, `hotfix/*`, or `develop` PRs |
+| `develop` | Integration: every finished change lands here | `main` | Only through a merged PR (`--merge`, never squash) |
+| `change/<openspec-change-name>` / `feature/<name>` | One OpenSpec change or feature, start to archive | From `develop` → PR into `develop` (helpers `change/<name>-<slice>` → `change/<name>`) | The agent that claimed the change |
+| `fix/<short-name>` / `bugfix/<short-name>` | A small fix with no OpenSpec change (test, tooling, docs) | From `develop` → PR into `develop` | Whoever claimed it on the workboard |
+| `release/<version>` | Release stabilization (bugfixes, docs, version bump only) | From `develop` → PR into `main` **and** back-merge into `develop` | Owner / release steward |
+| `hotfix/<name>` | Urgent production fix | From `main` → PR into `main` **and** back-merge into `develop` | Owner / assigned agent |
 
 Rules:
 
@@ -26,6 +28,32 @@ Rules:
 4. **Open a PR when the change is ready** (all tasks ticked, change end green, archived in the same branch), or earlier as a **draft PR** to share progress: `gh pr create --base develop --head change/<name> --draft`.
 5. **Merge** with `gh pr merge --merge` (a merge commit keeps the one-commit-per-task history). Never squash a change's tasks into one commit. Never force-push `develop` or `main`.
 6. **Big changes may merge per slice**: a PR per slice gate is fine if the slice is green on its own (the change is archived only in the last PR).
+
+## 1a. Cross-agent PRs, peer reviews, and mechanical enforcement
+
+Agents collaborate through GitHub pull requests just like human teammates:
+
+- **PRs into `develop`:** each agent works on its own `change/<name>` or
+  `fix/<name>` branch and opens a PR into `develop`. Another agent (e.g.
+  Claude Code reviewing Antigravity's PR, or Antigravity reviewing Claude
+  Code's PR) inspects the diff (`gh pr diff <num>`), checks the proof in
+  `coverage.md`, and posts a review (`gh pr review` or `gh pr comment`).
+- **PRs onto another agent's branch:** when two agents split tasks inside one
+  claimed change (by arrangement in the proposal's Ownership section, §2a),
+  the helper agent branches off the owner's `change/<name>` branch
+  (`change/<name>-<slice>`) and opens a PR targeting `--base change/<name>`.
+  Only the change owner merges helper PRs into `change/<name>`.
+- **Addressing review comments & change requests:** when another agent (or
+  person) posts review findings or requests changes on your open PR, fix each
+  blocking item in a **new commit** on the PR branch (never force-push over
+  reviewed history), re-run the affected checks, push to the branch, and
+  reply on the PR summarizing what changed and the new commit SHA.
+- **Mechanical enforcement:** run `make install-hooks` once in every clone
+  (installs `pre-commit` and `pre-push` hooks backed by
+  `scripts/check-collab.sh`). The hooks block accidental direct commits or
+  pushes of non-`WORKBOARD.md` files to `develop`/`main`, verify branch names,
+  and reject duplicate migration reservations or overlapping task locks in
+  `WORKBOARD.md`. Run `make check-collab` (also included in `make ci`) at any time.
 
 ## 2. Claiming work
 
