@@ -1,0 +1,101 @@
+name: Collaboration & Docs Checks
+
+on:
+  pull_request:
+    branches:
+      - develop
+      - main
+      - "change/**"
+  push:
+    branches:
+      - develop
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collab-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Docs, branch, and workboard checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run documentation checks
+        run: ./scripts/check-docs.sh
+
+      - name: Check PR branch naming & workboard claim
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          # Release PRs from develop -> main are allowed.
+          if [ "$BASE_REF" = "main" ] && [ "$HEAD_REF" = "develop" ]; then
+            echo "Release PR (develop -> main): skipping feature-branch check."
+            exit 0
+          fi
+
+          case "$HEAD_REF" in
+            change/*|fix/*)
+              echo "Branch name OK: $HEAD_REF"
+              ;;
+            *)
+              echo "FAIL: PR head branch '$HEAD_REF' must match change/<name> or fix/<name> (docs/COLLABORATION.md §1)." >&2
+              exit 1
+              ;;
+          esac
+
+          if [ -f docs/WORKBOARD.md ]; then
+            if ! grep -Fq "\`$HEAD_REF\`" docs/WORKBOARD.md && \
+               ! git show origin/develop:docs/WORKBOARD.md 2>/dev/null | grep -Fq "\`$HEAD_REF\`"; then
+              echo "FAIL: branch '$HEAD_REF' is not claimed in docs/WORKBOARD.md (docs/COLLABORATION.md §2)." >&2
+              exit 1
+            fi
+            echo "Workboard claim OK: $HEAD_REF"
+          fi
+
+      - name: Run collaboration integrity checks
+        run: |
+          set -euo pipefail
+          if [ -x ./scripts/check-collab.sh ]; then
+            ./scripts/check-collab.sh
+          elif [ -f docs/WORKBOARD.md ]; then
+            echo "scripts/check-collab.sh not present on this ref yet; running inline workboard duplicate checks."
+            active_rows="$(awk '
+              /^## Active claims/ { in_sec=1; next }
+              /^## / { in_sec=0 }
+              in_sec && /^\|/ && $0 !~ /^\| Change/ && $0 !~ /^\|---/ { print }
+            ' docs/WORKBOARD.md)"
+            mig_list="$(printf '%s\n' "$active_rows" | awk -F'|' '{print $5}' | grep -oE '\b[0-9]{4}\b' || true)"
+            if [ -n "$mig_list" ]; then
+              dup_migs="$(printf '%s\n' "$mig_list" | sort | uniq -d)"
+              if [ -n "$dup_migs" ]; then
+                echo "FAIL: duplicate migration reservation(s) in docs/WORKBOARD.md: $dup_migs" >&2
+                exit 1
+              fi
+            fi
+            lock_rows="$(awk '
+              /^## Task locks/ { in_sec=1; next }
+              /^## / { in_sec=0 }
+              in_sec && /^\|/ && $0 !~ /^\| Task/ && $0 !~ /^\|---/ { print }
+            ' docs/WORKBOARD.md)"
+            if [ -n "$lock_rows" ]; then
+              dup_tasks="$(printf '%s\n' "$lock_rows" | awk -F'|' '{gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2}' | sort | uniq -d)"
+              if [ -n "$dup_tasks" ]; then
+                echo "FAIL: duplicate task lock(s) in docs/WORKBOARD.md: $dup_tasks" >&2
+                exit 1
+              fi
+            fi
+            echo "Inline workboard checks passed."
+          fi
