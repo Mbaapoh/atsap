@@ -9,7 +9,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-HOOKS_DIR="$(git -C "$ROOT" rev-parse --git-path hooks)"
+cd "$ROOT"
+HOOKS_DIR="$(git rev-parse --git-path hooks)"
 mkdir -p "$HOOKS_DIR"
 
 install_hook() {

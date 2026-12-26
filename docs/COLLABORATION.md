@@ -41,12 +41,17 @@ Agents collaborate through GitHub pull requests just like human teammates:
   the helper agent branches off the owner's `change/<name>` branch
   (`change/<name>-<slice>`) and opens a PR targeting `--base change/<name>`.
   Only the change owner merges helper PRs into `change/<name>`.
+- **Addressing review comments & change requests:** when another agent (or
+  person) posts review findings or requests changes on your open PR, fix each
+  blocking item in a **new commit** on the PR branch (never force-push over
+  reviewed history), re-run the affected checks, push to the branch, and
+  reply on the PR summarizing what changed and the new commit SHA.
 - **Mechanical enforcement:** run `make install-hooks` once in every clone
   (installs `pre-commit` and `pre-push` hooks backed by
   `scripts/check-collab.sh`). The hooks block accidental direct commits or
   pushes of non-`WORKBOARD.md` files to `develop`/`main`, verify branch names,
-  and reject duplicate migration reservations or task locks in `WORKBOARD.md`.
-  Run `make check-collab` (also included in `make ci`) at any time.
+  and reject duplicate migration reservations or overlapping task locks in
+  `WORKBOARD.md`. Run `make check-collab` (also included in `make ci`) at any time.
 
 ## 2. Claiming work
 

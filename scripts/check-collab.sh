@@ -65,7 +65,7 @@ Switch to a feature branch: git switch -c change/<name> origin/develop (or fix/<
             fi
         fi
     else
-        changed="$(git status --porcelain | awk '{print $NF}')"
+        changed="$(git status --porcelain | awk '$1 != "??" {print $NF}')"
         if [ -n "$changed" ]; then
             non_wb="$(printf '%s\n' "$changed" | grep -vx "$workboard" || true)"
             if [ -n "$non_wb" ]; then
@@ -111,22 +111,90 @@ else
     ' "$workboard")"
 
     if [ -n "$lock_rows" ]; then
+        # Check exact duplicate task labels
         dup_tasks="$(printf '%s\n' "$lock_rows" | awk -F'|' '{gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2}' | sort | uniq -d)"
         if [ -n "$dup_tasks" ]; then
             note_fail "duplicate task lock(s) in $workboard: $dup_tasks"
         fi
+
+        # Check overlapping numeric task ranges within the same change (e.g. `1.4` vs `1.3–1.5`)
+        if command -v python3 >/dev/null 2>&1; then
+            overlap_err="$(LOCK_ROWS="$lock_rows" python3 - <<'PY'
+import os, re, sys
+seen = {}
+overlaps = []
+for line in os.environ.get("LOCK_ROWS", "").splitlines():
+    parts = [p.strip() for p in line.split("|")]
+    if len(parts) < 3:
+        continue
+    task_col = parts[1]
+    m_chg = re.search(r"`([^`]+)`", task_col)
+    if not m_chg:
+        continue
+    chg = m_chg.group(1)
+    rest = task_col[m_chg.end():]
+    # Match ranges like 1.3–1.5 or 1.3-1.5 or single tasks like 1.4
+    for m in re.finditer(r"\b(\d+)\.(\d+)(?:\s*[–-]\s*(\d+)\.(\d+))?\b", rest):
+        s_maj, s_min = int(m.group(1)), int(m.group(2))
+        if m.group(3) and m.group(4):
+            e_maj, e_min = int(m.group(3)), int(m.group(4))
+            ids = [f"{s_maj}.{n}" for n in range(s_min, e_min + 1)] if s_maj == e_maj else [f"{s_maj}.{s_min}", f"{e_maj}.{e_min}"]
+        else:
+            ids = [f"{s_maj}.{s_min}"]
+        for tid in ids:
+            key = (chg, tid)
+            if key in seen:
+                overlaps.append(f"{chg} {tid} ('{seen[key]}' overlaps '{task_col}')")
+            else:
+                seen[key] = task_col
+if overlaps:
+    print("; ".join(overlaps))
+    sys.exit(1)
+PY
+)" || note_fail "overlapping task lock(s) in $workboard: $overlap_err"
+        fi
     fi
 
-    # If on a feature branch and --require-claim is set, check that this branch is claimed
-    # (in local WORKBOARD.md, origin/develop:docs/WORKBOARD.md, or develop:docs/WORKBOARD.md).
+    # If on a feature branch and --require-claim is set, check that this branch
+    # (or its parent change/<name> claim for helper branches change/<name>-<slice>)
+    # is claimed in local WORKBOARD.md, origin/develop:docs/WORKBOARD.md, or develop:docs/WORKBOARD.md.
     if [ "$REQUIRE_CLAIM" -eq 1 ] && { [ "${branch#change/}" != "$branch" ] || [ "${branch#fix/}" != "$branch" ]; }; then
+        is_branch_claimed() {
+            local target="$1"
+            local claims_text="$2"
+            local claimed_branches
+            claimed_branches="$(printf '%s\n' "$claims_text" | awk -F'|' '{print $4}' | grep -oE '`(change|fix)/[^`]+`' | tr -d '`' || true)"
+            local cb
+            for cb in $claimed_branches; do
+                if [ "$target" = "$cb" ]; then
+                    return 0
+                fi
+                # Allow helper branch change/<name>-<slice> when parent change/<name> is claimed
+                case "$cb" in
+                    change/*)
+                        case "$target" in
+                            "${cb}-"*) return 0 ;;
+                        esac
+                        ;;
+                esac
+            done
+            return 1
+        }
+
+        extract_active_claims() {
+            awk '
+                /^## Active claims/ { in_sec=1; next }
+                /^## / { in_sec=0 }
+                in_sec && /^\|/ && $0 !~ /^\| Change/ && $0 !~ /^\|---/ { print }
+            '
+        }
+
         claimed=0
-        claim_needle="\`$branch\`"
-        if printf '%s\n' "$active_rows" | grep -Fq "$claim_needle"; then
+        if is_branch_claimed "$branch" "$active_rows"; then
             claimed=1
-        elif git show "origin/develop:$workboard" 2>/dev/null | grep -Fq "$claim_needle"; then
+        elif orig_rows="$(git show "origin/develop:$workboard" 2>/dev/null | extract_active_claims)" && is_branch_claimed "$branch" "$orig_rows"; then
             claimed=1
-        elif git show "develop:$workboard" 2>/dev/null | grep -Fq "$claim_needle"; then
+        elif dev_rows="$(git show "develop:$workboard" 2>/dev/null | extract_active_claims)" && is_branch_claimed "$branch" "$dev_rows"; then
             claimed=1
         fi
         if [ "$claimed" -eq 0 ]; then

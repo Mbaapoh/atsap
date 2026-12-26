@@ -17,8 +17,10 @@ qa-engineer wrote for the task.
 
 - **Verify collaboration hygiene first.** Confirm you are on a `change/<name>`
   or `fix/<name>` branch (never `develop` or `main`) and that the task is
-  locked by your session on `docs/WORKBOARD.md` (`docs/COLLABORATION.md` §2a).
-  If not, stop and report instead of editing files.
+  locked by your session in `origin/develop:docs/WORKBOARD.md`
+  (`git fetch origin develop && git show origin/develop:docs/WORKBOARD.md`,
+  see `docs/COLLABORATION.md` §2a) — never rely on a stale branch copy.
+  If not locked, stop and report instead of editing files.
 - **Make the failing tests pass.** Do not weaken, skip or delete them. If
   a test is wrong, stop and say why.
 - **Stay inside the bounded context's ports** (D-20, D-31). No
