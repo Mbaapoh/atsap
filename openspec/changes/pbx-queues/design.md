@@ -473,3 +473,36 @@ logout is not overwritten by a later `SetNotReady`; extension-deleted and
 membership-ended events behave like `Logout`. Errors: `ErrIllegalTransition`
 (wrapped by `ErrAgentLoggedOut` and `ErrAgentOnCall`),
 `ErrAgentNotInAnyQueue`, `ErrAgentReasonNotSelectable`.
+
+
+## Delivery: contract first (owner direction, 2026-12-26)
+
+Each slice with a public API starts with a contract task (1.2c, 2.0c,
+5.0c): the proto messages and RPCs, regenerated Go server interfaces,
+OpenAPI and console TypeScript, and the `docs/API.md` rows, reviewed and
+frozen (`buf breaking` guards later changes). The backend then implements
+against the generated interface, testing with fakes behind its ports,
+while the console builds against MSW mocks typed by the same generated
+client, in parallel. The two halves meet at the slice gate (rig R specs
+and Go e2e), which proves they agree. This is the industry contract-first
+approach with the repo's existing tools (proto + `buf` + MSW) in place of
+a separate mock server such as Microcks or Prism; consumer-driven
+contract tests (Pact) are not needed while the console is the only
+consumer.
+
+**Deploy note (task 1.2 review):** migration 0032 adds `UNIQUE (tenant_id,
+id)` on identity's `principals` when missing; `ADD CONSTRAINT UNIQUE` holds
+an ACCESS EXCLUSIVE lock on `principals` while its index builds. The table
+is small (one row per membership), so the lock is brief, but sign-in and
+membership writes wait for it: deploy outside peak hours on a large
+installation.
+
+**Integrate per task, not only per slice.** Mocks are thin and short-lived:
+the MSW handlers are a few lines typed by the generated client, so a
+contract change breaks them at compile time. As soon as the backend task
+for an RPC lands, the console's rig (R) spec for that feature runs
+against the real API in the same step, so a mismatch shows up then, not
+at the slice gate. The slice gate still re-runs everything. DDD and every
+recorded decision are unchanged: contexts, ports, RLS, the API-first
+console (HLD-19, D-68) and the reviews stay as they are; only the order
+in which work starts changes.

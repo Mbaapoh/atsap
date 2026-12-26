@@ -90,6 +90,23 @@ var (
 	// ErrScheduleInUse is deleting a schedule an active revision still
 	// branches on (design D7), reported as a *ScheduleInUseError.
 	ErrScheduleInUse = errors.New("schedule is used by an active flow")
+
+	// ErrAgentExtensionTaken is a login at an extension that already serves
+	// another logged-in agent (LLD-03 §3.1.1 item 2).
+	ErrAgentExtensionTaken = errors.New("extension serves another logged-in agent")
+
+	// ErrAgentStale is a write against an agent row whose version moved
+	// since it was read ("The agent's state changed; refresh").
+	ErrAgentStale = errors.New("agent state changed")
+
+	// ErrReasonDigitsTaken is a reason code whose phone digits another
+	// code of the tenant already uses.
+	ErrReasonDigitsTaken = errors.New("reason code digits already used")
+
+	// ErrReasonDefaultConflict is two concurrent moves of the tenant's
+	// default reason code; the loser's transaction is aborted, so the
+	// caller retries the whole move in a fresh one.
+	ErrReasonDefaultConflict = errors.New("reason code default moved concurrently")
 )
 
 // NumberHolder is what already holds a refused number in the caller's
@@ -1044,4 +1061,83 @@ type EndpointProjector interface {
 	// N queries against engine state. Ids absent from the result are
 	// reported as not registered by the caller, never guessed at here.
 	RegistrationStatus(ctx context.Context, ids []shareddomain.ExtensionID) (map[shareddomain.ExtensionID]domain.RegistrationStatus, error)
+}
+
+// AgentRecord is one agents row (pbx-queues design D1): the part the state
+// machine reads and writes, plus the reservation id and the optimistic
+// version. ReservationID is uuid.Nil unless the agent is Reserved or Busy.
+type AgentRecord struct {
+	PrincipalID   shareddomain.PrincipalID
+	Agent         domain.AgentSnapshot
+	ReservationID uuid.UUID
+	StateSince    time.Time
+	Version       int64
+}
+
+// AgentReservation is one conditional reservation (design D2): Kind is
+// "queue" or "campaign", Ref the queue entry or dialler attempt, and TTL
+// how long the reservation may stay before the sweeper releases it.
+type AgentReservation struct {
+	ID   uuid.UUID
+	Kind string
+	Ref  uuid.UUID
+	TTL  time.Duration
+}
+
+// ReasonCode is one tenant reason code (LLD-03 §3.1.1 catalogue).
+// AlertAfterMinutes and PhoneDigits are zero and empty when unset.
+type ReasonCode struct {
+	Code              string
+	Label             string
+	PhoneDigits       string
+	Productive        bool
+	AlertAfterMinutes int
+	IsDefault         bool
+	Enabled           bool
+}
+
+// AgentSettings is the tenant's agent policy (LLD-03 §3.1.1 item 8).
+type AgentSettings struct {
+	LoginNotReady       bool
+	OfflineGraceSeconds int
+}
+
+// DefaultAgentSettings applies until the tenant's settings row exists.
+var DefaultAgentSettings = AgentSettings{OfflineGraceSeconds: 60}
+
+// AgentStore persists agent profiles, reason codes and agent settings under
+// RLS on the caller's tenant-scoped transaction. An agent, principal,
+// extension or code the tenant does not own reports ErrNotFound (INV-10).
+type AgentStore interface {
+	// EnsureAgent creates a LoggedOut profile for principal if none exists.
+	EnsureAgent(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, principal shareddomain.PrincipalID) error
+	GetAgent(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, principal shareddomain.PrincipalID) (AgentRecord, error)
+	// GetAgentForUpdate reads like GetAgent and locks the row until tx ends.
+	GetAgentForUpdate(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, principal shareddomain.PrincipalID) (AgentRecord, error)
+	// SaveAgent writes rec.Agent if the row is still at rec.Version and
+	// returns the new version: ErrAgentStale when it moved,
+	// ErrAgentExtensionTaken when the extension serves another agent.
+	SaveAgent(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, rec AgentRecord) (int64, error)
+	// AgentAtExtension names the agent the extension serves, if any.
+	AgentAtExtension(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, extensionID string) (shareddomain.PrincipalID, bool, error)
+	// Reserve is the LLD-03 conditional reservation: Ready with no pending
+	// request becomes Reserved. ok is false when another offer has the agent
+	// or it is not Ready; the dispatcher then tries its next candidate.
+	Reserve(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, principal shareddomain.PrincipalID, r AgentReservation) (version int64, ok bool, err error)
+	// Release returns an agent still Reserved under reservationID to Ready,
+	// or to its pending state. ok is false when that reservation is gone.
+	Release(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, principal shareddomain.PrincipalID, reservationID uuid.UUID) (bool, error)
+
+	// SeedAgentDefaults creates the five tenant reason codes and the
+	// settings row if missing (design D1); it never overwrites.
+	SeedAgentDefaults(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID) error
+	// ListReasonCodes returns the tenant's codes ordered by code.
+	ListReasonCodes(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID) ([]ReasonCode, error)
+	// UpsertReasonCode creates or replaces a code: ErrReasonDigitsTaken when
+	// another code uses its digits.
+	UpsertReasonCode(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, rc ReasonCode) error
+	DisableReasonCode(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, code string) error
+	// GetAgentSettings returns DefaultAgentSettings until a row exists.
+	GetAgentSettings(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID) (AgentSettings, error)
+	UpdateAgentSettings(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, s AgentSettings) error
 }

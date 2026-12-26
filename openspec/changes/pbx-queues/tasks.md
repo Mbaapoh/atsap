@@ -52,21 +52,23 @@ after `calls-role-scoping`.
 ## 1. Slice: agents log in and set their state (console only)
 
 - [x] 1.1 Domain: `NextAgentState` with every in-scope row of LLD-03 §3.1.1 item 4 and every refused pair (`ErrIllegalTransition`); autopause after N; pending logout and pending not-ready; `ResolveReasonDigits` is not built (no phone codes) (design D1). Tier: U.
-- [ ] 1.2 Migration 0032 (`agents`, `agent_reason_codes`, `tenant_agent_settings`, RLS and grants; the principal reference per OQ-3) and `pbx/postgres` agent store, including the reservation SQL and the release (design D2). Also lazy seeding of the five reason codes and the settings row (D1). Tier: I (two goroutines reserve one agent and exactly one wins; RLS; a foreign key refuses another tenant's extension).
+- [x] 1.2 Migration 0032 (`agents`, `agent_reason_codes`, `tenant_agent_settings`, RLS and grants; the principal reference per OQ-3) and `pbx/postgres` agent store, including the reservation SQL and the release (design D2). Also lazy seeding of the five reason codes and the settings row (D1). Tier: I (two goroutines reserve one agent and exactly one wins; RLS; a foreign key refuses another tenant's extension).
+- [ ] 1.2c **Contract (slice 1), frozen before 1.3-1.6 run in parallel.** The proto messages and RPCs task 1.5 names (`LoginAgent`, `LogoutAgent`, `SetAgentState`, `FinishWrapUp`, `GetMyAgent`, `ListReasonCodes`, `UpsertReasonCode`, `DisableReasonCode`, settings), regenerated Go, OpenAPI and console TS, `docs/API.md` rows; handlers registered but answering `Unimplemented` until 1.5; console MSW handlers built from the generated types. `buf breaking` clean — W (contract shape)
 - [ ] 1.3 Application: `AgentService.Apply` (lock, compute, write, `acd_wake` notify; `queue_events` rows are appended from 3.2 on). Permissions `pbx.agent.self`, `pbx.queue.read`, `pbx.queue.write` and `pbx.agent.manage` added to identity `DefaultPermissions` (D10). Administrator force is audited. Tiers: U, I.
 - [ ] 1.4 Application: the sweeper. It expires reservations (and returns their entry later, in 3.6), expires wrap-up, applies the offline grace from the observed registration, and logs out an agent whose membership is no longer active, through a flag-guarded cross-tenant id read (0016 pattern, D-101). Tier: I.
-- [ ] 1.5 API: `LoginAgent`, `LogoutAgent`, `SetAgentState`, `FinishWrapUp`, `GetMyAgent`, `ListReasonCodes`, `UpsertReasonCode`, `DisableReasonCode` and `UpdateAgentSettings`, with the LLD refusal texts. Also proto, OpenAPI, TS clients and `docs/API.md`. Tier: W.
-- [ ] 1.6 Console: the Agent page (`/agent`), with state picker, reasons, pending badge, wrap-up countdown with Finish, and the autopause toast, offered only to members with an agent profile. Reason codes are managed under Queues settings for administrators. Tiers: C, B, R.
+- [ ] 1.5 API (implements the 1.2c contract): `LoginAgent`, `LogoutAgent`, `SetAgentState`, `FinishWrapUp`, `GetMyAgent`, `ListReasonCodes`, `UpsertReasonCode`, `DisableReasonCode` and `UpdateAgentSettings`, with the LLD refusal texts. Also proto, OpenAPI, TS clients and `docs/API.md`. Tier: W.
+- [ ] 1.6 Console (against the 1.2c contract and MSW, in parallel with 1.3-1.5): the Agent page (`/agent`), with state picker, reasons, pending badge, wrap-up countdown with Finish, and the autopause toast, offered only to members with an agent profile. Reason codes are managed under Queues settings for administrators. Tiers: C, B, R.
 - [ ] 1.7 **Slice-1 gate.** Full I on `atsapbx_test`; E: log in at 1001 and go not ready, ready and logged out through the API; unregister for 60 s, which gives `NotReady(offline)` (needs owner consent for 1001); B and R for the Agent page; lint, unit, race. Tier: E.
 
 ## 2. Slice: queues are configured and can be a flow destination
 
+- [ ] 2.0c **Contract (slice 2).** The queue and member RPCs task 2.5 names, regenerated Go, OpenAPI and TS, `docs/API.md` rows, handlers `Unimplemented` until 2.5, console MSW handlers — W
 - [ ] 2.1 Domain: `QueueConfig` validation (ranges, overflow required, strategy names); the queue destination ref `{queue_id, priority}` parsed by `DestinationRegistry.Check`; the overflow-cycle check over a queue graph (design D3). Tier: U.
 - [ ] 2.2 Migration 0033 (`queues`, `queue_members`, RLS, composite foreign keys) and the `pbx/postgres` queue store with members and etag. Tier: I (round trip; RLS; one position per queue).
 - [ ] 2.3 Application: queue and member CRUD with audit. `AddQueueMember` creates the agent profile and refuses a member who owns no extension. Self-overflow and cycles are refused at save. Tiers: U, I.
 - [ ] 2.4 Application: enable the `queue` kind at start-up. `GraphValidator` refuses a missing, disabled or other-tenant queue and locks it `FOR KEY SHARE`. `DeleteQueue` refuses while an active revision enters it or entries are live (design D3). Tier: I.
-- [ ] 2.5 API: `CreateQueue`, `UpdateQueue`, `GetQueue`, `ListQueues`, `DeleteQueue`, `AddQueueMember`, `UpdateQueueMember` and `RemoveQueueMember`, plus the `queue` destination on flow messages. Also proto, OpenAPI, TS clients and `docs/API.md`. Tier: W.
-- [ ] 2.6 Console: the Queues screen (list, grouped form with strategy help, members with order, penalty and enabled), and **Queue** in the flow destination picker with a priority field. Refusals stay in the dialog. Tiers: C, B, R.
+- [ ] 2.5 API (implements the 2.0c contract): `CreateQueue`, `UpdateQueue`, `GetQueue`, `ListQueues`, `DeleteQueue`, `AddQueueMember`, `UpdateQueueMember` and `RemoveQueueMember`, plus the `queue` destination on flow messages. Also proto, OpenAPI, TS clients and `docs/API.md`. Tier: W.
+- [ ] 2.6 Console (against the 2.0c contract and MSW, in parallel with 2.1-2.5): the Queues screen (list, grouped form with strategy help, members with order, penalty and enabled), and **Queue** in the flow destination picker with a priority field. Refusals stay in the dialog. Tiers: C, B, R.
 - [ ] 2.7 **Slice-2 gate.** Full I; R: an administrator creates a queue with two members and publishes a flow option to it; W/I: publishing to a deleted queue is refused, and deleting a queue in use is refused; B and R axe; lint, unit, race. Tier: E (none new: no call path yet; recorded).
 
 ## 3. Slice: a caller waits on music and reaches an agent
@@ -88,6 +90,7 @@ after `calls-role-scoping`.
 
 ## 5. Slice: queue status
 
+- [ ] 5.0c **Contract (slice 5).** `GetQueueLive` proto and snapshot messages (no engine identifiers), regenerated Go, OpenAPI and TS, `docs/API.md` row, MSW handler — W
 - [ ] 5.1 Domain and application: `BuildQueueSnapshot` and `GetQueueLive` (`pbx.queue.read`, no engine identifiers), plus proto, OpenAPI, TS and `docs/API.md` (design D8). Tiers: U, I, W.
 - [ ] 5.2 Console: the status panel on the Queues screen, polled every 5 s with "updated N s ago", not offered to agents. Tiers: C, B, R.
 - [ ] 5.3 **Slice-5 gate.** R: with a caller waiting on the rig, the panel shows one waiting and the agent states; full I; console C, B and R; race. Tier: E.
