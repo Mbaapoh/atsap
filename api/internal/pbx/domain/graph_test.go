@@ -40,6 +40,8 @@ func TestGraph_StructuralRefusalsNameTheNode(t *testing.T) {
 	hangup := domain.Node{Kind: domain.NodeHangup, Hangup: &domain.HangupNode{Reason: "done"}}
 	noPrompt := menu(map[string]domain.NodeID{"1": "ext"})
 	noPrompt.Menu.Prompt = ""
+	noPlayPrompt := play("bye")
+	noPlayPrompt.Play.Prompt = ""
 
 	cases := []struct {
 		name  string
@@ -61,6 +63,8 @@ func TestGraph_StructuralRefusalsNameTheNode(t *testing.T) {
 			err: domain.ErrGraphEntryMissing},
 		{name: "menu without prompt", g: graph("m", nodes{"m": noPrompt, "ext": gotoExt("e1")}),
 			err: domain.ErrGraphMenuPromptMissing, nodes: []domain.NodeID{"m"}},
+		{name: "play without prompt", g: graph("p", nodes{"p": noPlayPrompt, "bye": hangup}),
+			err: domain.ErrGraphPlayPromptMissing, nodes: []domain.NodeID{"p"}},
 		{name: "unreachable node", g: graph("ext", nodes{"ext": gotoExt("e1"), "orphan": hangup}),
 			err: domain.ErrGraphNodeUnreachable, nodes: []domain.NodeID{"orphan"}},
 		{name: "play without next", g: graph("p", nodes{"p": play("")}),

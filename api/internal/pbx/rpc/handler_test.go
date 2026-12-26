@@ -1015,6 +1015,13 @@ func TestFlows_GraphWire(t *testing.T) {
 			`invalid input: node "orphan": node is unreachable from the entry`)
 	})
 
+	t.Run("a play step without a prompt is InvalidArgument naming the node", func(t *testing.T) {
+		bye := &atsapbxv1.FlowNode{Kind: &atsapbxv1.FlowNode_Hangup{Hangup: &atsapbxv1.FlowHangupNode{Reason: "bye"}}}
+		refused(t, &atsapbxv1.FlowGraph{Entry: "sorry", Nodes: map[string]*atsapbxv1.FlowNode{
+			"sorry": {Kind: &atsapbxv1.FlowNode_Play{Play: &atsapbxv1.FlowPlayNode{Next: "bye"}}}, "bye": bye}},
+			`invalid input: node "sorry": play needs a prompt`)
+	})
+
 	t.Run("a node with no kind is InvalidArgument naming the node", func(t *testing.T) {
 		refused(t, single("blank", &atsapbxv1.FlowNode{}), `node "blank"`)
 	})

@@ -52,7 +52,7 @@ or before the fallback.
 ### Requirement: Menu revisions are validated before publish
 
 The system SHALL refuse to publish or activate a revision that has a
-missing entry, a menu without a prompt, an unreachable node, a dead end
+missing entry, a menu or play step without a prompt, an unreachable node, a dead end
 (a node with no next step that is not a destination or a hang-up), a
 reference to a missing node, a cycle that can be taken without caller
 input, menu nesting deeper than five (counting flow hops), an unknown
@@ -67,6 +67,10 @@ a call in progress SHALL keep the revision it started on.
 
 #### Scenario: A bad destination is refused
 - **WHEN** an administrator publishes an option to a missing extension
+- **THEN** the publish is refused naming the node, and the previous revision remains active
+
+#### Scenario: A play step without a prompt is refused
+- **WHEN** an administrator publishes a `play` step with no prompt
 - **THEN** the publish is refused naming the node, and the previous revision remains active
 
 #### Scenario: A reserved destination kind is refused

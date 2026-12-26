@@ -567,7 +567,10 @@ export function serverProblem(d: Draft, node: string, reason: RefusalReason): Pr
   if (n.type === "menu" && (reason === "timeout" || reason === "retries")) {
     return { target: limitTarget(node, reason), message: `Step ${node}: ${reasons[reason]}`, server: true };
   }
-  if (isStep(n)) return { target: stepTarget(node), message: `Step ${node}: ${reasons[reason]}`, server: true };
+  if (isStep(n)) {
+    const text = n.type === "play" && reason === "prompt" ? "a play step needs a prompt." : reasons[reason];
+    return { target: stepTarget(node), message: `Step ${node}: ${text}`, server: true };
+  }
   const s = walk(d).firstSlot.get(node);
   if (!s) return null;
   const field: ProblemField = n.type === "goto" && n.kind !== "hangup" ? "value" : "then";

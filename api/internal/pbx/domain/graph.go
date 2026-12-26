@@ -93,6 +93,7 @@ var (
 	ErrGraphEntryMissing      = errors.New("flow entry is missing")
 	ErrGraphNodeInvalid       = errors.New("node kind and payload do not match")
 	ErrGraphMenuPromptMissing = errors.New("menu needs a prompt")
+	ErrGraphPlayPromptMissing = errors.New("play needs a prompt")
 	ErrGraphDeadEnd           = errors.New("node is a dead end")
 	ErrGraphNodeMissing       = errors.New("node points to a missing node")
 	ErrGraphNodeUnreachable   = errors.New("node is unreachable from the entry")
@@ -174,7 +175,7 @@ func (g FlowGraph) sortedIDs() []NodeID {
 	return ids
 }
 
-// checkNode refuses a malformed node, a menu without a prompt, a dead end
+// checkNode refuses a malformed node, a menu or play without a prompt, a dead end
 // and a step to a missing node.
 func (g FlowGraph) checkNode(id NodeID) error {
 	n := g.Nodes[id]
@@ -190,6 +191,9 @@ func (g FlowGraph) checkNode(id NodeID) error {
 			required = append(required, n.Menu.Options[key])
 		}
 	case n.Kind == NodePlay && n.Play != nil:
+		if n.Play.Prompt == "" {
+			return refuse(id, ErrGraphPlayPromptMissing)
+		}
 		required = []NodeID{n.Play.Next}
 	case n.Kind == NodeGoto && n.Goto != nil, n.Kind == NodeHangup && n.Hangup != nil:
 		return nil

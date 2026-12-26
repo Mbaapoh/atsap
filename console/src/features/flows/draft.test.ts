@@ -216,6 +216,10 @@ describe("serverProblem", () => {
     expect(serverProblem(draft, "main", "prompt")).toEqual({ target: "step:main", message: "Step main: a menu needs a prompt.", server: true });
   });
 
+  it("words a play step's prompt refusal for a play step", () => {
+    expect(serverProblem(draft, "sorry", "prompt")).toEqual({ target: "step:sorry", message: "Step sorry: a play step needs a prompt.", server: true });
+  });
+
   it("places a goto's refusal on the branch that leads to it", () => {
     expect(serverProblem(draft, "sales", "missing")).toEqual({
       target: "slot:main/0:value", message: "Step main, key 1: what it points to no longer exists; choose another.", server: true,

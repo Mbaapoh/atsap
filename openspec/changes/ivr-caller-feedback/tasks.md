@@ -16,7 +16,7 @@ the owner's phones.
 - [x] 1.1 Domain: `Play` carries `Announce`; `stepMenu` emits it on an invalid-key or failed-dial re-prompt only; constant `pm-invalid-option` (checked present on the rig) — U (table: invalid key, dialled unknown number, timeout, matched key, last retry, Retries 0)
 - [x] 1.2 Session and ARI: one playback of announcement then prompt (list media; extend `ari.Client.Play` only if it takes one URI); `ivrPlaying` guard unchanged; a stale PlaybackFinished does not step the new visit — U, I
 - [ ] 1.3 Carrier e2e: a wrong digit hears announcement then prompt, then the invalid fallback rings; no digit hears the prompt again (no announcement), then the no-input fallback rings — E (fills gap G1)
-- [ ] 1.4 Domain: publish refuses a `play` step without a prompt (found at 3.1: today it plays silence), naming the node like the menu case — U, W
+- [x] 1.4 Domain: publish refuses a `play` step without a prompt (found at 3.1: today it plays silence), naming the node like the menu case — U, W
 
 ## 2. Slice gate
 

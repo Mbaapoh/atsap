@@ -805,7 +805,7 @@ describe("menu node", () => {
 describe("publish refusals land on the node's field (ivr-caller-feedback 3.1)", () => {
   it.each([
     ["menu", "main", "menu needs a prompt", "Prompt"],
-    ["play", "sorry", "menu needs a prompt", "Prompt"],
+    ["play", "sorry", "play needs a prompt", "Prompt"],
     ["menu timeout", "main", "menu timeout must be 1-60 seconds", "Timeout (seconds)"],
   ])("a refused %s marks, focuses and describes its field, then clears on edit", async (_k, node, cause, label) => {
     listing({ publish: refusal(node, cause) });
