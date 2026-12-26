@@ -20,8 +20,7 @@ spot-check and the archive remain. `licensing-daily-confirmation` is done
 an `EntitlementConfirmer` port with a `local` confirmer (D-102), so an
 installation no longer goes Degraded seven days after activation.
 `console-review-fixes` is done (18/18, archived 2026-12-25): the
-console review's R5 and R6 are closed and R7 is closed except the
-softphone DTMF keypad and ringtone. Republishing a call flow keeps its
+console review's R5 and R6 are closed and R7 is closed (the softphone keypad and ringtone were closed by `softphone-keypad-ringtone`, 2026-12-26). Republishing a call flow keeps its
 menu, flow dialogs show their refusals, and Reports, Call flows, Outbound
 protection, ownership and Google sign-in now have browser proof (rig proof
 for all but Google). Acceptance found two non-blocking findings, F-A and
@@ -314,7 +313,7 @@ design; *accepted* = no fix planned.
 | The daily confirmation does not check the hardware fingerprint; the stored licence's `instance_id` stands in for installation identity | licensing-daily-confirmation (D-102) | Planned: with hardware fingerprinting |
 | ~~A refused flow create or publish shows only "Some details are not valid…"; a taken DID is never named~~ | console-review-fixes F-A | **Create half closed 2026-12-26** by `flow-number-refusal` (done, archived 2026-12-26): a taken number is refused with a `NumberTaken` detail and named on the Number field of Add flow and Add inbound number. **Publish half still open**: a missing prompt is not named as a field error (Low) |
 | ~~No in-call indicator away from /phone; a page reload during a browser call leaves the far end in call for more than 10 s (no BYE)~~ | console-review-fixes F-B (acceptance 2026-12-25) | **Closed in code 2026-12-26** by `softphone-call-presence` (all tasks done and gated; archived 2026-12-26): an in-call region on every page but /phone, `pagehide` sends the BYE, and WEBRTC endpoints carry `rtp_timeout` 30 s / `rtp_timeout_hold` 300 s (proved: far end released 30.3 s after a renderer crash) |
-| The browser phone has no in-call DTMF keypad and no ringtone | review 2026-11-07 R7 (out of scope in `console-review-fixes`) | Medium — needs its own change (media path) |
+| ~~The browser phone has no in-call DTMF keypad and no ringtone~~ | review 2026-11-07 R7 (out of scope in `console-review-fixes`) | **Closed in code 2026-12-26** by `softphone-keypad-ringtone` (all tasks gated; archive pending): keypad (RFC 4733, proven through an IVR menu on the rig) and a Web Audio ringtone with a remembered mute. Owner ears (UAT steps 10-13) remain |
 | "Republish keeps the menu" is not yet heard on a handset (`docs/uat/ivr-menu.md` step 9); the data path is proven at C, B, R and Go I | console-review-fixes 6.1 | Low — owner step |
 | The console's `parseMenu` could drift from the server's menu validation | console-review-fixes G5 | Low — the server stays authoritative (R spec) |
 | ~~13 `ORPHANED` projected extension endpoints on the rig~~ closed 2026-12-25: teardown now re-signs in and asserts the delete; `reconcile --fix` repaired 13, now 0; a spec run added none | console-review-fixes slice 4 | Closed |

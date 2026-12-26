@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { engineContacts, FIXTURE_PASSWORD, rigAvailable, seedUser, signIn, type RigUser } from "./support/rig";
@@ -311,5 +312,149 @@ test("softphone-call-presence: a browser that dies without a BYE is hung up by t
   } finally {
     await p.closeA();
     await p.closeB();
+  }
+});
+
+// softphone-keypad-ringtone 1.4, sessions scenario "Digits reach an IVR
+// menu": browser A dials a call flow whose menu sends key 1 to browser B's
+// extension, presses 1 on the keypad and B rings. The digit travelled as
+// RFC 4733 from the browser to the engine's ChannelDtmfReceived, since
+// nothing else routes the menu. Audio is not measured.
+test("browser phone: keypad digit routes an IVR menu", async ({ page, browser, request }) => {
+  test.setTimeout(120_000);
+  user = seedUser(["Acme"]);
+  const tenantId = user.tenants[0]!.id;
+  const token = await apiToken(request, user.email);
+  const call = (rpc: string, data: Record<string, unknown>) =>
+    request.post(`/atsapbx.v1.PbxService/${rpc}`, { data: { tenantId, ...data }, headers: { Authorization: `Bearer ${token}` } });
+  const stamp = String(Date.now()).slice(-4);
+  const a = await createWebRTC(request, token, tenantId, `85${stamp}`, "Browser A");
+  const b = await createWebRTC(request, token, tenantId, `86${stamp}`, "Browser B");
+  let flowId = "";
+  let routeId = "";
+  let trunkId = "";
+  teardown = async () => {
+    if (flowId) await call("DeleteFlow", { flowId });
+    if (routeId) await call("DeleteRoute", { routeId });
+    if (trunkId) await call("DeleteTrunk", { trunkId });
+    await deleteExtensions(request, user!.email, tenantId, [a.id, b.id]);
+  };
+  // A flow is entered from a trunk (an extension cannot dial a flow's
+  // number), so the rig's engine is its own carrier: the tenant's trunk
+  // points at Asterisk, an outbound route sends the number to it, and the
+  // INVITE comes back in from the trunk's recognised address.
+  const did = `+4420766${String(Date.now()).slice(-5)}`;
+  const asteriskIp = execFileSync("docker", ["inspect", "deploy-asterisk-1", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}"]).toString().trim();
+  const trunk = await call("CreateTrunk", { name: `Loopback ${stamp}`, host: "asterisk", port: 5060, channelLimit: 4, inboundAddresses: [asteriskIp] });
+  expect(trunk.status(), await trunk.text()).toBe(200);
+  trunkId = ((await trunk.json()) as { trunk: { trunkId: string } }).trunk.trunkId;
+  const route = await call("CreateRoute", { prefixPattern: "+44207", trunkId });
+  expect(route.status(), await route.text()).toBe(200);
+  routeId = ((await route.json()) as { route: { routeId: string } }).route.routeId;
+  const created = await call("CreateFlow", { number: did, name: `Keypad menu ${stamp}`, config: { openExtensionId: b.id } });
+  expect(created.status(), await created.text()).toBe(200);
+  flowId = ((await created.json()) as { flow: { flowId: string } }).flow.flowId;
+  const published = await call("PublishFlow", {
+    flowId,
+    graph: {
+      entry: "main",
+      nodes: {
+        main: { menu: { prompt: "sound:demo-congrats", timeoutSeconds: 30, retries: 1, options: { "1": "b" } } },
+        b: { goto: { destination: { kind: "extension", ref: b.id } } },
+      },
+    },
+  });
+  expect(published.status(), await published.text()).toBe(200);
+
+  const contextB = await browser.newContext({ permissions: ["microphone"] });
+  const pageB = await contextB.newPage();
+  try {
+    await connect(page, user.email, a);
+    await connect(pageB, user.email, b);
+
+    await page.getByLabel("Number to call").fill(did);
+    await page.getByRole("button", { name: "Call", exact: true }).click();
+    await expect(page.getByText(`In call with ${did}`)).toBeVisible({ timeout: 15_000 });
+    // The menu holds the call and B does not ring until a digit is read.
+    await expect(pageB.getByText(/Incoming call from/)).toHaveCount(0);
+
+    const keypad = page.getByRole("group", { name: "Keypad" });
+    await keypad.getByRole("button", { name: "1", exact: true }).click();
+
+    await expect(pageB.getByText(/Incoming call from/)).toBeVisible({ timeout: 20_000 });
+    await expect(keypad).toContainText("1");
+  } finally {
+    await contextB.close();
+  }
+});
+
+// softphone-keypad-ringtone 3.4, sessions scenarios "An incoming call rings"
+// and "Ringing stops with the call". An init script wraps AudioContext so
+// the page records the oscillators the ringtone starts and stops; the sound
+// itself is for the UAT. Connecting is the first gesture.
+test("browser phone: an invitation starts the audio graph and answering stops it", async ({ page, browser, request }) => {
+  test.setTimeout(90_000);
+  user = seedUser(["Acme"]);
+  const tenantId = user.tenants[0]!.id;
+  const token = await apiToken(request, user.email);
+  const stamp = String(Date.now()).slice(-4);
+  const a = await createWebRTC(request, token, tenantId, `87${stamp}`, "Browser A");
+  const b = await createWebRTC(request, token, tenantId, `88${stamp}`, "Browser B");
+  teardown = async () => {
+    await deleteExtensions(request, user!.email, tenantId, [a.id, b.id]);
+  };
+
+  const contextB = await browser.newContext({ permissions: ["microphone"] });
+  const pageB = await contextB.newPage();
+  await pageB.addInitScript(() => {
+    const spy = { contexts: 0, started: 0, stopped: 0, running: [] as string[] };
+    Reflect.set(window, "__audioSpy", spy);
+    const Real = window.AudioContext;
+    class Spy extends Real {
+      constructor(...args: ConstructorParameters<typeof AudioContext>) {
+        super(...args);
+        spy.contexts++;
+      }
+      override createOscillator(): OscillatorNode {
+        const o = super.createOscillator();
+        const start = o.start.bind(o);
+        const stop = o.stop.bind(o);
+        o.start = (when?: number) => {
+          spy.started++;
+          start(when);
+        };
+        // The ringtone schedules a far stop when it starts; halting also
+        // disconnects the oscillator, which is what marks it silenced.
+        o.stop = (when?: number) => stop(when);
+        const disconnect = o.disconnect.bind(o);
+        o.disconnect = () => {
+          spy.stopped++;
+          disconnect();
+        };
+        return o;
+      }
+    }
+    window.AudioContext = Spy;
+  });
+  const audio = () => pageB.evaluate(() => Reflect.get(window, "__audioSpy") as { contexts: number; started: number; stopped: number });
+  try {
+    await connect(page, user.email, a);
+    await connect(pageB, user.email, b);
+    expect((await audio()).started).toBe(0);
+
+    await page.getByLabel("Number to call").fill(b.number);
+    await page.getByRole("button", { name: "Call", exact: true }).click();
+    await expect(pageB.getByText(`Incoming call from ${a.number} · Browser A`)).toBeVisible({ timeout: 15_000 });
+    await expect.poll(async () => (await audio()).started, { timeout: 5_000 }).toBeGreaterThanOrEqual(2);
+    expect((await audio()).stopped).toBe(0);
+
+    await pageB.getByRole("button", { name: "Answer" }).click();
+    await expect(pageB.getByText(`In call with ${a.number} · Browser A`)).toBeVisible({ timeout: 15_000 });
+    await expect.poll(async () => (await audio()).stopped, { timeout: 5_000 }).toBeGreaterThanOrEqual(2);
+
+    await page.getByRole("button", { name: "Hang up" }).click();
+    await expect(page.getByText("Call ended")).toBeVisible({ timeout: 10_000 });
+  } finally {
+    await contextB.close();
   }
 });

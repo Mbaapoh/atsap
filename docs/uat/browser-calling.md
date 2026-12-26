@@ -33,6 +33,10 @@ AC-03.12); HLD-12, HLD-19; specs `pbx-core/endpoint-projection`,
 | 7 | Open the browser phone and press **Answer**, then **Hang up** | The call connects and ends normally |
 | 8 | Disconnect, reload the page | The form returns and the password field is empty; no SIP password is in local or session storage |
 | 9 | Sign in as a non-administrator | No Browser phone entry; `/phone` says the role cannot use it |
+| 10 | (keypad) Place a call and answer it; on the browser, press **5**, then focus a key and type `7`, `*`, `#` | The *Keypad* group appears only once the call is established; each press shows in *Digits sent* and the far end hears one tone per press (owner ears); typing in the number field sends nothing |
+| 11 | (ringtone, owner ears) After pressing **Connect**, call the browser extension from another phone | A two-tone ring plays, with a pleasant volume, and stops when you answer, reject or the caller hangs up |
+| 12 | (ringtone) Tick **Mute ringtone**, call again, reload and call again | No sound, the *Incoming call* cue still shows, the box is still ticked after the reload |
+| 13 | (ringtone) Reload and call before clicking anywhere | Silent, and the call can still be answered |
 
 ## 3. Executed record
 

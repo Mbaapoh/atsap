@@ -23,7 +23,7 @@
   },
   "console": {
     "statements": 97.5,
-    "branches": 91.2,
+    "branches": 91.3,
     "functions": 99,
     "lines": 98.5
   }

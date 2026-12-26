@@ -126,6 +126,26 @@ media over ARI) should be scheduled before R1.0. Ask the owner when.
 
 ## 2. What was done this week
 
+### 2026-12-26 — in-call keypad and ringtone (`softphone-keypad-ringtone`, R7)
+
+- **Done** (all tasks; archive pending): a Keypad on /phone while in a call
+  (RFC 4733 via `sendDtmf`), a Web Audio ringtone for incoming calls with a
+  remembered "Mute ringtone", and WEBRTC endpoints pin `dtmf_mode`
+  `rfc4733` (drift-checked; after deploy `pbx reconcile --fix` repaired 30
+  rows).
+- **Proof:** rig R specs: browser A presses 1 and an IVR menu rings
+  browser B; an `AudioContext` spy sees the ring graph start on the
+  invitation and stop on Answer. Lint 0, Go U, full I, full Go e2e, console
+  C (748), B (71), R (49), UAT (3), `make quality`, secrets. Results in the
+  change's `coverage.md`.
+- **Rig trap:** an extension cannot dial a call flow's number (flows are
+  entered from a trunk). The R spec loops through the engine: a trunk to
+  `asterisk:5060` recognising Asterisk's own address plus a `+44207` route.
+  Never run `docker exec deploy-app-1 atsap-api` bare: it starts a second
+  app that takes over the ARI Stasis app; `docker restart deploy-app-1`
+  clears it.
+- **Owner steps:** `docs/uat/browser-calling.md` 10-13 (ears, screen reader).
+
 ### 2026-12-26 — a call stays visible and a vanished page releases the far end (`softphone-call-presence`, F-B)
 
 - **Done** (all tasks; archived 2026-12-26):
