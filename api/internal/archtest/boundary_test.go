@@ -158,6 +158,34 @@ var _ = domain.Tenant{}
 	assert.Equal(t, "atsap-api/internal/identity/domain", violations[0].Import)
 }
 
+// TestScanModule_DetectsInjectedRecordingStoreViolations confirms that
+// internal/recordingstore importing any of the five bounded contexts is
+// reported (pbx-voicemail design D11, task 2.0c), while importing its own
+// subpackages or shared packages is allowed.
+func TestScanModule_DetectsInjectedRecordingStoreViolations(t *testing.T) {
+	forbidden := []string{
+		"atsap-api/internal/pbx/domain",
+		"atsap-api/internal/telephony/ports",
+		"atsap-api/internal/identity/domain",
+		"atsap-api/internal/reporting/ports",
+		"atsap-api/internal/licensing/domain",
+	}
+	for _, imp := range forbidden {
+		t.Run(imp, func(t *testing.T) {
+			root := t.TempDir()
+			writeGoFile(t, filepath.Join(root, "internal", "recordingstore", "local", "violation.go"),
+				"package local\n\nimport _ \""+imp+"\"\n")
+			violations, err := ScanModule(root)
+			require.NoError(t, err)
+			require.Len(t, violations, 1)
+			assert.Equal(t, "atsap-api/internal/recordingstore/local", violations[0].PackagePath)
+			assert.Equal(t, imp, violations[0].Import)
+		})
+	}
+	assert.False(t, checkIsolation("atsap-api/internal/recordingstore/local", "atsap-api/internal/recordingstore"))
+	assert.False(t, checkIsolation("atsap-api/internal/recordingstore/local", "atsap-api/internal/shared/domain"))
+}
+
 // TestIsComposedInTest fixes the narrowness of the test-file carve-out:
 // a tagged composition-root test is exempt, a plain unit test is not.
 // Written as a table so the boundary between the two cannot drift
