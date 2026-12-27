@@ -440,7 +440,16 @@ func run() int {
 	})
 	logger.Info("agent sweeper started", "interval", agentSweepInterval.String())
 	go pbxapp.NewAgentSweeper(agentSvc, pbxpostgres.NewAgentSweepStore(appPool), logger).WithQueueOutcomes(queueOutcomes).Run(ctx, agentSweepInterval)
-	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc).WithQueues(pbxSvc),
+	mailboxSvc := pbxapp.NewMailboxService(appPool, pbxapp.MailboxDeps{
+		Mailboxes:  pbxpostgres.NewMailboxStore(),
+		Settings:   pbxpostgres.NewVoicemailSettingsStore(),
+		Pins:       pbxpostgres.NewPhonePinStore(),
+		Extensions: pbxpostgres.NewStore(),
+		Principals: identityStore,
+		Authz:      identitySvc,
+		Audit:      identityStore,
+	})
+	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc).WithQueues(pbxSvc).WithMailboxes(mailboxSvc),
 		connectrpc.WithInterceptors(authInterceptor))
 	handlers[pbxPath] = pbxRPC
 

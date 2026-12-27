@@ -48,9 +48,10 @@ const (
 
 // PbxHandler implements atsapbxv1connect.PbxServiceHandler.
 type PbxHandler struct {
-	svc    ports.ConfigService
-	agents ports.AgentService
-	queues ports.QueueService
+	svc       ports.ConfigService
+	agents    ports.AgentService
+	queues    ports.QueueService
+	mailboxes ports.MailboxService
 
 	atsapbxv1connect.UnimplementedPbxServiceHandler
 }
