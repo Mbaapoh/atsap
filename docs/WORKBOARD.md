@@ -18,7 +18,6 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `ivr-menu-shortcuts` review fix (f3c501d) | Antigravity | `change/ivr-menu-shortcuts` | 2026-12-27T07:05Z | in progress: directory filter no-oracle, gocritic fix, direct_dial=false test, D2 align |
 | `pbx-voicemail` proposal | Claude Code | `change/pbx-voicemail` | 2026-12-27T07:00Z | in progress |
 
 ## Next free numbers
