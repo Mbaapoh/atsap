@@ -137,11 +137,13 @@ function StatusPanel() {
         <>
           <p>{age(now - builtAt)}</p>
           <DataTable caption="Status by queue" captionHidden columns={summaryColumns} rows={queues} rowKey={(q) => q.queueId} />
-          <div className="field">
-            <label className="field-label" htmlFor={pickerId}>Show details for</label>
-            <select id={pickerId} value={shown.queueId} onChange={(e) => setChosen(e.target.value)}>
-              {queues.map((q) => <option key={q.queueId} value={q.queueId}>{q.name}</option>)}
-            </select>
+          <div className="filters">
+            <div className="field">
+              <label className="field-label" htmlFor={pickerId}>Show details for</label>
+              <select id={pickerId} className="input" value={shown.queueId} onChange={(e) => setChosen(e.target.value)}>
+                {queues.map((q) => <option key={q.queueId} value={q.queueId}>{q.name}</option>)}
+              </select>
+            </div>
           </div>
           <p role="status" aria-live="polite" aria-atomic="true">{countsLine(shown)}</p>
           <h3>Waiting callers</h3>

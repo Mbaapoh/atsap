@@ -75,6 +75,24 @@ describe("Phase A route tree", () => {
     expect(within(nav).queryByRole("link", { name: "Queues" })).not.toBeInTheDocument();
   });
 
+  // pbx-queues task 6.2 (product-owner verdict S17b): navigation follows
+  // identity's role->permission map. AGENT holds call.read and
+  // pbx.agent.self only; SUPERVISOR adds principal.read and pbx.queue.read;
+  // extension.read, trunk.read and route.read come with the administrator's
+  // wildcard alone.
+  it.each([
+    ["AGENT", ["Overview", "Agent", "Call history", "Reports", "Account"]],
+    ["SUPERVISOR", ["Overview", "Agent", "Users", "Queues", "Call history", "Reports", "Account"]],
+  ])("a %s sees only the sections their permissions read", async (role, expected) => {
+    renderApp(routes, "/", signedIn({ memberships: [{ ...tenantA, roles: [role] }] }));
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    await within(nav).findByRole("link", { name: "Agent" });
+    expect(Array.from(nav.querySelectorAll("a")).map((a) => a.textContent)).toEqual(expected);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Open navigation" }));
+    const drawer = screen.getByRole("dialog", { name: "AtsaPBX" });
+    expect(Array.from(drawer.querySelectorAll("a")).map((a) => a.textContent)).toEqual(expected);
+  });
+
   it("offers Queues to a supervisor, who may read them", async () => {
     renderApp(routes, "/", signedIn({ memberships: [{ ...tenantA, roles: ["SUPERVISOR"] }] }));
     const nav = screen.getByRole("navigation", { name: "Main" });

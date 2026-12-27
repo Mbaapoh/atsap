@@ -3,7 +3,7 @@ import { Alert } from "../../components/Alert";
 import { PageHeader } from "../../components/PageHeader";
 import { StatusBadge } from "../../components/StatusBadge";
 import { useToast } from "../../components/Toast";
-import { AgentState, useAgentChanges, useMyAgent, useOwnExtensions, useReasonCodes, describeFailure, type MyAgent } from "./adapter";
+import { AgentState, useAgentChanges, useMyAgent, useOwnExtensions, useReasonCodes, describeFailure, type MyAgent, type MyQueue } from "./adapter";
 
 const description = "Your availability for queue calls. Only Ready agents are offered calls.";
 
@@ -71,6 +71,32 @@ export function AgentPage() {
         </div>
       ) : null}
       {mine.data ? <AgentPanel agent={mine.data} /> : null}
+      {mine.data ? <MyQueues queues={mine.data.queues} /> : null}
+    </section>
+  );
+}
+
+function waitingText(n: number): string {
+  if (n === 0) return "no callers waiting";
+  return n === 1 ? "1 caller waiting" : `${n} callers waiting`;
+}
+
+// MyQueues lists the queues the agent takes calls from, with the callers
+// waiting in each as of the last read (it re-reads with the agent).
+function MyQueues({ queues }: { queues: MyQueue[] }) {
+  const heading = useId();
+  return (
+    <section className="card" aria-labelledby={heading}>
+      <h2 id={heading}>Your queues</h2>
+      {queues.length === 0 ? (
+        <p>You are not in any queue. Ask an administrator to add you to one.</p>
+      ) : (
+        <ul aria-labelledby={heading}>
+          {queues.map((q) => (
+            <li key={q.id}>{`${q.name}: ${waitingText(q.waiting)}${q.enabled ? "" : " (no calls offered to you)"}`}</li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

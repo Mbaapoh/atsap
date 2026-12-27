@@ -304,6 +304,12 @@ test("queues: the status panel shows waiting callers and agent states and re-rea
   const live = panel.getByRole("status");
   await expect(live).toHaveAttribute("aria-live", "polite");
   await expect(live).toContainText("Support: 2 waiting, longest 1 min 35 s. Agents: 0 ready, 1 ringing");
+  // The console's standard select, not stretched to the panel (verdict S16b).
+  const picker = panel.getByLabel("Show details for");
+  await expect(picker).toHaveClass(/\binput\b/);
+  const pickerWidth = (await picker.boundingBox())?.width ?? 0;
+  const panelWidth = (await panel.boundingBox())?.width ?? 0;
+  expect(pickerWidth).toBeLessThan(panelWidth / 2);
   await expectAccessible(page, "the Queues screen with the status panel");
 
   // Paused 40 s after the snapshot was built, timers run only when the test

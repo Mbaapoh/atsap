@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./support/test";
+import { expect, expectAccessible, test } from "./support/test";
 import { mockSession } from "./support/session";
 
 // pbx-queues task 1.6, the browser tier on mocked transport (coverage.md,
@@ -132,4 +132,35 @@ test("agent: a member who is not an agent is told so and gets no nav entry", asy
   await page.goto("/agent");
   await expect(page.getByText("You are not an agent")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Agent" })).toHaveCount(0);
+});
+
+// pbx-queues task 6.2 (product-owner verdict S6a, S17b, S17c): the agent
+// sees their queues, only the sections their permissions read, and no
+// supervisor wording.
+test("agent: the Agent page lists the agent's queues and the nav follows permissions", async ({ page }) => {
+  await mockSession(page, ["AGENT"]);
+  const pbx = (name: string) => `**/atsapbx.v1.PbxService/${name}`;
+  await page.route(pbx("GetMyAgent"), (r) =>
+    r.fulfill(json({ agent: ready, queues: [{ queueId: "q1", name: "Sales", enabled: true }, { queueId: "q2", name: "Support", waiting: 2, enabled: true }] })),
+  );
+  await page.route(pbx("ListReasonCodes"), (r) => r.fulfill(json({ reasonCodes: reasons })));
+  await page.route(pbx("LogoutAgent"), (r) => r.fulfill(refusal("permission_denied", "You don't supervise this agent")));
+  await page.goto("/agent");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav.getByRole("link", { name: "Agent" })).toBeVisible();
+  await expect(nav.getByRole("link")).toHaveText(["Overview", "Agent", "Call history", "Reports", "Account"]);
+  const queues = page.getByRole("list", { name: "Your queues" });
+  await expect(queues.getByRole("listitem")).toHaveText(["Sales: no callers waiting", "Support: 2 callers waiting"]);
+  await page.getByRole("button", { name: "Log out" }).click();
+  await expect(page.getByRole("alert")).toContainText("You do not have permission to do this.");
+  await expect(page.getByText(/supervise/)).toHaveCount(0);
+  await expectAccessible(page, "the Agent page with the agent's queues");
+});
+
+test("agent: an agent in no queue is told so", async ({ page }) => {
+  await mockSession(page, ["AGENT"]);
+  await page.route("**/atsapbx.v1.PbxService/GetMyAgent", (r) => r.fulfill(json({ agent: ready })));
+  await page.route("**/atsapbx.v1.PbxService/ListReasonCodes", (r) => r.fulfill(json({ reasonCodes: reasons })));
+  await page.goto("/agent");
+  await expect(page.getByText("You are not in any queue. Ask an administrator to add you to one.")).toBeVisible();
 });

@@ -1133,3 +1133,43 @@ placement timers, RPCs), and `queueMu` covers only the queue operations.
 - **Known gap.** A hang-up landing after `InitiateCall` released the lock
   but before it originates may still let the legs be originated for an
   ended call (as before this change); closing it is call-control work.
+
+## Corrected during apply (task 6.2 acceptance): agent-facing console
+
+The product-owner walk (acceptance.md §5, S6a, S16b, S17b, S17c) found four
+agent-facing console defects. Fixed in the console only; no backend
+permission changed.
+
+- **"You don't supervise this agent" (S6a).** The console never renders
+  it: the Agent page acts on the caller only (no `principal_id` is sent,
+  so the server takes the `pbx.agent.self` path), and the text is not in
+  the page's fixed-refusal table, so a `PERMISSION_DENIED` there shows the
+  generic "You do not have permission to do this." The walk met the text
+  through a direct API call with another principal, which is the server's
+  supervisor-path wording (D10). Pinned by C ("never shows a supervisor's
+  refusal on the agent's own page", "acts on the caller only") and B.
+- **The agent's queues (S17c).** The Agent page shows a "Your queues" card
+  from `GetMyAgentResponse.queues`: "Support: 2 callers waiting", a
+  disabled membership marked "(no calls offered to you)", and "You are not
+  in any queue. Ask an administrator to add you to one." when empty. The
+  change RPCs return no queues, so a change keeps the last read list until
+  the next 3 s poll.
+- **Navigation follows permissions (S17b).** From identity's
+  `DefaultPermissions`: AGENT holds `call.read` and `pbx.agent.self`;
+  SUPERVISOR adds `principal.read`, `call.terminate` and `pbx.queue.read`;
+  `extension.read`, `trunk.read` and `route.read` come only with the
+  administrator's wildcard. So Users needs `principal.read` (administrator,
+  supervisor) and Extensions and Trunks & routes need the administrator.
+  An agent now sees Overview, Agent, Call history, Reports; a supervisor
+  also Users and Queues. The routes stay and still show their rights
+  notices if opened directly.
+- **"Show details for" (S16b)** uses the standard `.input` select inside a
+  `.filters` row, so it is styled like every other picker and not
+  stretched to the panel's width.
+
+**Not anticipated (open).** The Agent page's extension chooser reads
+`ListExtensions`, which needs `extension.read`: an AGENT or SUPERVISOR who
+owns several extensions gets no chooser (the read is refused), so login
+sends no extension and the server answers "Choose which of your extensions
+to use". It needs an own-extensions read under `pbx.agent.self` (backend,
+not changed here).

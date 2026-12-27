@@ -217,3 +217,62 @@ describe("agent page", () => {
     expect(screen.queryByRole("heading", { name: "Agent settings" })).not.toBeInTheDocument();
   });
 });
+
+// pbx-queues task 6.2 (product-owner verdict S6a, S17c): the agent's own
+// page lists their queues and never shows a supervisor's refusal.
+describe("agent page after the product-owner walk", () => {
+  it("lists the agent's queues with the callers waiting in each", async () => {
+    server.use(
+      pbxHandler(m.getMyAgent, () => ({
+        agent: agentFixtures.ready,
+        queues: [
+          { queueId: "q1", name: "Sales", waiting: 0, enabled: true },
+          { queueId: "q2", name: "Support", waiting: 3, enabled: true },
+          { queueId: "q3", name: "VIP", waiting: 1, enabled: false },
+        ],
+      })),
+    );
+    await openAgentPage();
+    const list = await screen.findByRole("list", { name: "Your queues" });
+    const items = within(list).getAllByRole("listitem").map((li) => li.textContent);
+    expect(items).toEqual(["Sales: no callers waiting", "Support: 3 callers waiting", "VIP: 1 caller waiting (no calls offered to you)"]);
+  });
+
+  it("says when the agent is in no queue", async () => {
+    server.use(pbxHandler(m.getMyAgent, () => ({ agent: agentFixtures.ready, queues: [] })));
+    await openAgentPage();
+    expect(await screen.findByText("You are not in any queue. Ask an administrator to add you to one.")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Your queues" })).not.toBeInTheDocument();
+  });
+
+  it("never shows a supervisor's refusal on the agent's own page", async () => {
+    server.use(
+      pbxHandler(m.getMyAgent, () => ({ agent: agentFixtures.ready })),
+      pbxHandler(m.logoutAgent, () => new ConnectRefusal("permission_denied", "You don't supervise this agent")),
+    );
+    const user = userEvent.setup();
+    await openAgentPage();
+    await user.click(await screen.findByRole("button", { name: "Log out" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("You do not have permission to do this.");
+    expect(screen.queryByText(/supervise/)).not.toBeInTheDocument();
+  });
+
+  it("acts on the caller only: no request names another agent", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      pbxHandler(m.getMyAgent, () => ({ agent: agentFixtures.ready })),
+      pbxHandler(m.setAgentState, (req) => { bodies.push(req); return { agent: agentFixtures.notReady("LUNCH", "Lunch") }; }),
+      pbxHandler(m.logoutAgent, (req) => { bodies.push(req); return { agent: agentFixtures.loggedOut }; }),
+    );
+    const user = userEvent.setup();
+    await openAgentPage();
+    await waitFor(() => expect(within(screen.getByLabelText("Reason")).getByRole("option", { name: "Lunch" })).toBeInTheDocument());
+    await user.selectOptions(screen.getByLabelText("Reason"), "LUNCH");
+    await user.click(screen.getByRole("button", { name: "Not ready" }));
+    await expectStatus("Not ready: Lunch");
+    await user.click(screen.getByRole("button", { name: "Log out" }));
+    await expectStatus("Logged out");
+    expect(bodies).toHaveLength(2);
+    for (const b of bodies) expect((b as { principalId?: string }).principalId ?? "").toBe("");
+  });
+});

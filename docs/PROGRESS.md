@@ -278,6 +278,7 @@ design; *accepted* = no fix planned.
 | The startup sweep treats every channel in the `voip-app` Stasis app as ours, so `cmd/ari-playground` channels on the same app name are hung up too, and a second instance would end the other's calls | pbx-queues 3.7 gate review | Accepted: single instance (D-73); the playground is a dev tool |
 | A hang-up between call setup releasing its lock and the legs being originated can still ring the legs (they are torn down when the hang-up is processed) | pbx-queues 5.3 gate (call-lock race fix) | **Low** — *hardening* |
 | When `finalizeTermination` fails at `Terminate` or `saveCall`, the in-memory call (and now its bridge-creation slot) is never removed | pbx-queues 5.3 gate review (pre-existing) | **Low** — *hardening*: a memory leak per failed teardown |
+| Agents lack `extension.read`, so an agent with several extensions gets no extension chooser at login (the console uses the default) | pbx-queues 6.2 acceptance | **Low** — *pilot*: a scoped "my extensions" read for agents |
 | ~~No TURN relay for browser media~~ | console-browser-phone G1 | Closed: `pbx-turn-media` configures STUN/TURN and dev coturn (D-84); the browser passes it to SIP.js |
 | TURN credentials are static in Phase A and readable by signed-in tenants | pbx-turn-media G1 | Accepted: required for browser allocation; rotate from the secret store |
 | The browser phone needs the SIP password per session; no user↔extension ownership | console-browser-phone G2 | Accepted: Phase B `pbx-extension-assignment` |

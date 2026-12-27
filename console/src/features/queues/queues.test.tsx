@@ -731,7 +731,12 @@ describe("queue status panel", () => {
     const user = userEvent.setup();
     renderApp(routes, "/queues", supervisor());
     const p = await panel();
-    await user.selectOptions(await p.findByLabelText("Show details for"), "Sales");
+    const picker = await p.findByLabelText("Show details for");
+    // The console's standard select, in a filter row so it is not stretched
+    // to the panel's width (product-owner verdict S16b, task 6.2).
+    expect(picker).toHaveClass("input");
+    expect(picker.closest(".field")?.parentElement).toHaveClass("filters");
+    await user.selectOptions(picker, "Sales");
     expect(p.getByText("No callers waiting.")).toBeInTheDocument();
     expect(p.getByText("No members.")).toBeInTheDocument();
     expect(p.getByRole("status")).toHaveTextContent("Sales: 0 waiting.");
