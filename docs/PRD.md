@@ -1,8 +1,8 @@
 # AtsaPBX — Product Requirements Document
 
-**Version 1.2 · Approved for Technical Design**
+**Version 1.3 · Approved for Technical Design**
 **Traces from:** BRD v1.1
-**Revision 1.2 (2026-11-07, D-97):** EPIC-03 gains pickup, ring groups, forwarding/follow-me/DND, caller-ID presentation and queue callback; EPIC-15 gains jurisdiction abandonment rules for power dialling; EPIC-16 listen/whisper/barge move to R1.0; EPIC-04 gains the AI voice agent (R2 add-on); traceability corrected for D-45. · **Feeds:** High Level Design
+**Revision 1.2 (2026-11-07, D-97):** EPIC-03 gains pickup, ring groups, forwarding/follow-me/DND, caller-ID presentation and queue callback; EPIC-15 gains jurisdiction abandonment rules for power dialling; EPIC-16 listen/whisper/barge move to R1.0; EPIC-04 gains the AI voice agent (R2 add-on); traceability corrected for D-45. · **Revision 1.3 (2026-12-27, D-107):** R1.0 desk-phone matrix shifts to budget Chinese SIP families (Yealink T3x/T4U, Grandstream GRP260x/26xx, Fanvil X/V) plus generic SIP onboarding with CIDR-locked HTTPS claim window; Fax (EPIC-13), Call Park, and hardware BLF lamps moved to non-goals. · **Feeds:** High Level Design
 **Owner:** Product Owner · **Audience:** Product, Design, Engineering, QA, Support, Delivery Partners
 
 ---
@@ -67,8 +67,8 @@ Aligned to BRD §7 (product scope by release) and BRD §11 (scope). Where this s
 
 | Capability area | In scope | BRD reference |
 |---|---|---|
-| Everyday calling | Browser calling with no installation; hold, transfer, park, pickup, conference, presence, hot-desking, ring groups, forwarding, follow-me, do not disturb, voicemail to email, caller-ID presentation | §7.1 |
-| Desk phones | Automatic configuration of supported handsets | §7.1 |
+| Everyday calling | Browser calling with no installation; hold, transfer, pickup, conference, console presence, hot-desking, ring groups, forwarding, follow-me, do not disturb, voicemail to email, caller-ID presentation (park and hardware BLF dropped, D-107) | §7.1 |
+| Desk phones | Automatic HTTPS configuration of supported budget SIP handsets (Yealink T3x/T4U, Grandstream GRP260x/26xx, Fanvil X/V) plus guided generic RFC 3261 SIP onboarding (D-107) | §7.1 |
 | Carrier connectivity | Multiple carriers, cheapest-route selection, automatic failover, per-carrier capacity limits | §7.1 |
 | Tenancy | Complete isolation between customer organisations | §7.1 |
 | Call handling | Multi-level menus, business hours, holidays, department routing, queues with basic distribution, position announcements and callback | §7.1 |
@@ -89,7 +89,6 @@ Aligned to BRD §7 (product scope by release) and BRD §11 (scope). Where this s
 |---|---|---|
 | Mobile applications | R1.1 | Separate build and distribution effort; browser calling covers the launch case |
 | Emergency calling with dynamic location | R1.1 | Requires a jurisdiction decision and an external location service. **Until delivered, emergency dialling is blocked and the limitation disclosed** — see §6, INV-02 |
-| Fax delivery | R1.1 | Vertical-specific; commercially optional |
 | Bulk migration tooling | R1.1 | Needed for displacement deals, not for a first deployment |
 | **Predictive** pacing and abandonment-rate control | R2 | D-27: power dialling proves the loop first. Predictive is a pacing algorithm on top of a loop that already works, and debugging pacing mathematics and telephony plumbing at once means never knowing which is broken |
 | Wallboards, drag-to-transfer | R2 | Belongs with the contact-centre release; live listen/whisper/barge are R1.0 (D-97) |
@@ -116,6 +115,9 @@ Stated so they can be declined quickly rather than debated repeatedly. **None of
 | Self-service sign-up by end customers | Partners onboard their own customers |
 | Custom reporting builder | Fixed reports plus data export in R1.0 |
 | White-label branding beyond name, logo and colours | Deferred |
+| Fax delivery (T.38 / G.711) | Dropped (D-107). Legacy telephony; partners with vertical fax mandates can connect external fax providers via API/webhooks. |
+| Call park orbits and hardware BLF lamp sync | Dropped (D-107). Legacy key-system workflows; modern teams use hold, blind/announced transfer, queues, and live console presence. Voicemail MWI lamps (PB-19) are unaffected; console presence stays in R1.0 and keeps `Stasis:` extension device state. |
+| Paging and overhead intercom | Out of scope (A18, D-107). |
 
 **Scope control rule.** Any request outside §5.1 is recorded in the backlog with the requesting partner named, so demand is measured rather than argued. Only the Product Owner moves an item between releases, and only with a written note on the cost in time.
 
@@ -204,11 +206,11 @@ These hold in every release, every configuration and every failure mode. A featu
 | ID | User story |
 |---|---|
 | US-03.1 | As an employee, I make and receive calls in my browser with nothing installed. |
-| US-03.2 | As an employee, I hold, mute, transfer (announced or blind), park and add a third party. |
+| US-03.2 | As an employee, I hold, mute, transfer (announced or blind), and add a third party *(park dropped, D-107)*. |
 | US-03.3 | As an employee, I see who is available, busy or away before I transfer. |
 | US-03.4 | As a shift worker, I log in at any device and my extension follows me. |
 | US-03.5 | As an employee, I receive voicemail by email and see my call history with recordings. |
-| US-03.6 | As a partner engineer, I register a desk phone by its identifier and it configures itself when powered on. |
+| US-03.6 | As a partner engineer, I register a supported budget SIP desk phone by its identifier so it configures itself over HTTPS when powered on, or onboard any generic RFC 3261 SIP phone with guided credentials (D-107). |
 | US-03.7 | As a tenant administrator, I build a multi-level IVR with business hours and holidays, visually. |
 | US-03.8 | As a tenant administrator, I test a call flow before publishing it, and roll back a bad change. |
 | US-03.9 | As a caller, I wait in a queue and hear my position or expected wait. |
@@ -223,7 +225,7 @@ These hold in every release, every configuration and every failure mode. A featu
 
 **Acceptance criteria**
 - AC-03.1 A user places and answers calls on office, home and mobile networks with nothing installed.
-- AC-03.2 Transfer, park, conference and hold work in both directions between browser, desk phone and external parties.
+- AC-03.2 Transfer, conference and hold work in both directions between browser, desk phone and external parties (D-107: park dropped).
 - AC-03.3 Presence reflects a state change within 3 seconds.
 - AC-03.4 Changing network mid-call does not end the call; any audio gap is under 2 seconds.
 - AC-03.5 A supported desk phone, factory-reset, becomes usable with no manual configuration on the device; its configuration is retrieved over an encrypted channel and is unusable by any other device.
@@ -500,19 +502,19 @@ epic is the administration and partner surface, not the agent's screen.)*
 
 ---
 
-### EPIC-13 · Fax and Migration Tooling
-**BRD:** FBR-R1-16, FBR-R1-17 · **Priority:** S
+### EPIC-13 · Migration Tooling *(Fax dropped per D-107)*
+**BRD:** FBR-R1-17 *(FBR-R1-16 fax dropped per D-107)* · **Priority:** S
 
 | ID | User story |
 |---|---|
-| US-13.1 | As a user, inbound faxes arrive as PDF in my email. |
-| US-13.2 | As a user, I send a document as a fax from the web interface. |
+| ~~US-13.1~~ | ~~As a user, inbound faxes arrive as PDF in my email.~~ *(Dropped, D-107)* |
+| ~~US-13.2~~ | ~~As a user, I send a document as a fax from the web interface.~~ *(Dropped, D-107)* |
 | US-13.3 | As a partner engineer, I import users, extensions, numbers and routing in bulk from a previous system. |
 | US-13.4 | As a partner engineer, I see exactly what imported and what did not, and why. |
 
 **Acceptance criteria**
-- AC-13.1 Fax succeeds against a representative set of real-world destinations at an agreed success rate, measured rather than assumed.
-- AC-13.2 A failed fax produces a clear notification with a reason, never silent loss.
+- ~~AC-13.1 Fax succeeds against a representative set of real-world destinations at an agreed success rate, measured rather than assumed.~~ *(Dropped, D-107)*
+- ~~AC-13.2 A failed fax produces a clear notification with a reason, never silent loss.~~ *(Dropped, D-107)*
 - AC-13.3 Bulk import of 1,000 users and their numbers completes with a reconciliation report of successes and failures.
 - AC-13.4 Full export completes in open formats and re-imports into a fresh installation.
 
@@ -989,7 +991,7 @@ A feature without measurement cannot be improved or defended.
 | Release | Instrumented from day one |
 |---|---|
 | R1.0 | Call setup success, quality per participant, install time, licence activations and rejections, capacity-limit rejections, API call volume and latency, webhook delivery success, AI-streamed minutes per tenant |
-| R1.1 | Emergency-call tests, mobile notification delivery rate, fax success rate, migration completeness |
+| R1.1 | Emergency-call tests, mobile notification delivery rate, migration completeness *(fax dropped, D-107)* |
 | R2 | Talk time per agent-hour, abandonment rate, detection accuracy and false-machine rate, callback punctuality, CRM write success |
 | R3 | Connect-time distribution, first-wave fill rate, double-acceptance count (must be zero), ledger reconciliation variance, margin per call |
 
@@ -1099,7 +1101,7 @@ satisfied. A partially satisfied gate is not a gate.
 | Commercial model — partner enablement | EPIC-10 | R1.0 |
 | FBR-R1-14 Mobile applications | EPIC-11 | R1.1 |
 | FBR-R1-15 Emergency calling | EPIC-12 | R1.1 |
-| FBR-R1-16 Fax | EPIC-13 | R1.1 |
+| FBR-R1-16 Fax | EPIC-13 | Dropped (D-107) |
 | FBR-R1-17 Migration and exit | EPIC-13 | R1.1 |
 | FBR-R1-18 Live supervision | EPIC-16 (US-16.2–16.4) | R1.0 |
 | FBR-R1-19 Preview and power dialling with compliance | EPIC-14, EPIC-15 | R1.0 (D-45) |

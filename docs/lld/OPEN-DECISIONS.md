@@ -18,7 +18,7 @@ owner may simply accept.
 | A2 | New dependency: phone-number parsing and line type | Adopt a libphonenumber port for Go | LLD-06 | **Dependency** |
 | A3 | New dependency: SFTP backup target | Defer to R1.1 (`pkg/sftp`) | LLD-12 | **Dependency** |
 | A4 | SIP password of a phone-bound extension stored encrypted (so it can be provisioned) | Yes, with an envelope key; changes LLD-03 §7.3 | LLD-12 OD-2 | **Security trade-off** |
-| A5 | Trust-on-first-use claim window for phones provisioned only by DHCP | Off by default; when on, requires an IP range | LLD-12 OD-3 | **Security trade-off** |
+| A5 | Trust-on-first-use claim window for phones provisioned only by DHCP | **Decided (D-107):** Approved — off by default, armed per tenant, accepted once per registered MAC, requires an allowed CIDR and bounded window (30 min default), HTTPS-only, and audited, for budget SIP phones lacking factory certs | LLD-12 OD-3 | **Security trade-off** |
 | A6 | Object-store encryption keys | Platform-managed key per installation; tenant keys later | LLD-09 §11 | **Security trade-off** |
 | A7 | Recording and AI consent: does the AI tap need the same consent as recording? | Yes | LLD-09, LLD-10 | **Legal** |
 | A8 | Jurisdiction seeds for recording consent | US and CA seeded; unknown jurisdictions treated as all-party consent | LLD-09 | **Legal** |
@@ -29,9 +29,9 @@ owner may simply accept.
 | A13 | Licence counting: consult legs and extra ad-hoc parties reserve capacity; dialler agent legs do not | Yes / no | LLD-01 OD-CC-1, LLD-06 | **Commercial** |
 | A14 | Provisioning is not a paid module | Included in every licensed edition | LLD-12 OD-10 | **Commercial** |
 | A15 | New role presets: CAMPAIGN_MANAGER, COMPLIANCE_OFFICER, AUDITOR | Add them (LLD-02 change) | LLD-04, LLD-06, LLD-09 | **Access model** |
-| A16 | Supported desk-phone models for R1.0 | Yealink T4U/T5x, Poly VVX/Edge E, Grandstream GRP26xx | LLD-12 OD-1 | **Scope** |
+| A16 | Supported desk-phone models for R1.0 | **Decided (D-107):** Yealink T3x/T4U (and T5x where shared), Grandstream GRP260x/GRP26xx, Fanvil X/V + first-class generic RFC 3261 SIP onboarding; Poly moved out of R1.0 | LLD-12 OD-1 | **Scope** |
 | A17 | PRD additions: AC-03.18 (queue position/EWT) and a minimal R1.0 manual inbound disposition (US-03.18/AC-03.19) | Add both | LLD-03 §3.3.6 OD-7, OD-8 | **Scope (PRD)** |
-| A18 | Paging/intercom | Out of R1.0 | LLD-03 OD-1 | **Scope** |
+| A18 | Paging/intercom | **Decided / Reaffirmed (D-107):** Out of R1.0 | LLD-03 OD-1 | **Scope** |
 | A19 | Voicemail drop | One-click agent drop in R1.0; AMD and automatic drop in R2 | LLD-06 | **Scope** |
 | A21 | Abandonment breach: AC-15.3 says "stops". Proposed: breach stops the campaign (`STOPPED_COMPLIANCE`); a compliance officer may restart it, in reserved mode (ratio 1.0) | Stop, restart in reserved mode only | LLD-06 OB-06, HLD-21 §4 | **Legal / PRD** |
 | A22 | Tenant hold music loaded from database tables widens D-47 ("only static registration objects are projected") | Amend D-47 after SPIKE-M1 passes; until then one installation-wide MOH class | LLD-03 §3.15 | **Architecture (D-47)** |
@@ -55,11 +55,11 @@ owner may simply accept.
 
 | Spike | Question | Gates |
 |---|---|---|
-| SPIKE-CC-1 (= HLD-21 §10.1) | Can phone-initiated transfers be handed to the app (`ari-only`, `ChannelTransfer`)? | Phone transfers, park by transfer |
+| SPIKE-CC-1 (= HLD-21 §10.1) | Can phone-initiated transfers be handed to the app (`ari-only`, `ChannelTransfer`)? | Phone transfers (park dropped per D-107) |
 | SPIKE-CC-2 | Does the held party hear MOH when the phone itself holds? | Hold |
 | SPIKE-CC-3 / Q1 | Whisper direction, proven by a recording | Supervision (AC-16.1) |
 | SPIKE-CC-4 | Hang-up cause for "answered elsewhere" | Pickup, ring groups |
-| SPIKE-P1 | Busy lamps on desk phones without generated dialplan (`Stasis:` device states) | BLF, park lamps; console presence is the fallback |
+| SPIKE-P1 | Busy lamps on desk phones without generated dialplan (`Stasis:` device states) | **Retired (D-107)** — hardware BLF and park lamps dropped; console presence stays and needs no spike |
 | SPIKE-M1 | Loading tenant MOH classes from the database | Hold music |
 | SPIKE-V1 | Playing voicemail audio to a phone | Voicemail |
 | Q2, Q3 | Gap in the queue announcement; originate idempotency (409 on a reused id) | Queues |

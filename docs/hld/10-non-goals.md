@@ -28,7 +28,6 @@ Features are phased across releases to de-risk engineering and prove the media c
 │ R1.1: Enterprise Edge (DEFERRED)                                                                │
 │ - Native iOS / Android mobile applications with push notifications (EPIC-11)                    │
 │ - Dynamic emergency calling (E911 / 112) with remote location management (EPIC-12)              │
-│ - Inbound/outbound T.38 Fax to PDF & email delivery (EPIC-13)                                   │
 │ - Bulk migration tooling from legacy PBX systems (EPIC-13)                                      │
 └─────────────────────────────────────────────────────────────────────────────────────────────────┘
                                                 │
@@ -79,6 +78,8 @@ The following patterns and technologies were evaluated and explicitly rejected i
 | **Marketplace AI Agent Skills** | Rejected (DECISIONS D-30) | Bulk-installing unreviewed external prompt/skill scripts introduces supply-chain vulnerabilities. AtsaPBX ships vetted internal adapters only. |
 | **Predictive Before Power Dialling** | Rejected (DECISIONS D-27) | Power dialling proves telephony plumbing first; predictive pacing mathematics are layered on top in R2. |
 | **Sequential Specialist Calling** | Rejected (DECISIONS D-10) | Sequential ring cycles take 15–20s per candidate, making sub-15s dispatch impossible. Simultaneous broadcast with first-accept-wins is used instead. |
+| **T.38 / G.711 Fax Delivery** | Dropped (DECISIONS D-107) | Legacy telephony removed from the roadmap (`FBR-R1-16`, `PB-23`); partners with vertical fax mandates can integrate external fax providers via API/webhooks. |
+| **Call Park Orbits & Hardware BLF Lamp Sync** | Dropped (DECISIONS D-107) | Legacy key-system workflows (`PB-11`, `SPIKE-P1`). Modern call handling keeps hold, blind/announced transfer, queues, and console presence (with `Stasis:` extension device state); voicemail MWI lamps (`PB-19`) are unaffected. |
 
 ---
 

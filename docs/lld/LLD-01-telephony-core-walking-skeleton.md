@@ -1283,6 +1283,8 @@ Decided design for both branches; the spike picks the branch, not the behaviour.
 
 ## 16. Park, retrieve, comeback (PB-11)
 
+> **Dropped from R1.0 per [D-107](../DECISIONS.md) (2026-12-27).** Retained as historical design reference only; do not implement unless reinstated by owner decision.
+
 `pbx-core` owns the lot, the slot claim (`parked_calls`, conditional
 updates, `ChooseSlot`, `Sweep`) and the comeback chain (LLD-03 §3.10).
 Telephony owns the media, the timer and the park's history
@@ -1806,6 +1808,13 @@ type ParticipantView struct { // CallControl.LiveParticipants rows (presence res
     leaves.
 
 ## 21. Device state for BLF and park lamps (PB-11, PB-18 seam)
+
+> **Scope update ([D-107](../DECISIONS.md), 2026-12-27):**
+> `DeviceStatePublisher` and `Stasis:` extension device state stay in
+> R1.0 alongside console presence (`LLD-03 §3.8`), and voicemail MWI
+> lamps (`PB-19`, `res_mwi_external`) are unaffected. Desk-phone
+> hardware BLF lamp subscriptions (`SPIKE-P1`) and park-slot device
+> states (`atsa-park-*`) are dropped from R1.0.
 
 No dialplan is generated (D-47), so lamps use ARI-controlled device
 states. `pbx-core` decides names and values (LLD-03 §3.8, `PresenceOf`);
@@ -2370,14 +2379,14 @@ own `Capacity` port is replaced by this contract.
 | OD-CC-1 consult legs and ad-hoc parties beyond two reserve capacity | Yes, one unit each, released when that Participant leaves |
 | OD-CC-2 forced maximum hold time | Off (reminder tone every 120 s) |
 | OD-CC-3 unanswered blind transfer | Destination's own no-answer rule; recall-transferor after 15 s selectable per tenant |
-| OD-CC-4 in-call DTMF transfer/park codes (`*2`, `##`) | Off in R1.0 (phones use their keys, browsers the console) |
+| OD-CC-4 in-call DTMF transfer/park codes (`*2`, `##`) | Off in R1.0 (phones use their keys, browsers the console) *(call park dropped per [D-107](../DECISIONS.md))* |
 
 **Handoff.** `telephony-call-control` is delivered as separate OpenSpec
 changes, in order: (1) model, migrations 0030–0031, end rule, `CallEventSink`,
 `call.terminated` v2, `participant.*` payloads, `MaintenanceGate`, and
 hold/resume after SPIKE-CC-2; (2) plan/program runner and `Continue`,
-blind and attended transfer; (3) REFER after SPIKE-CC-1; (4) park and
-pickup with `pbx-pickup-park`; (5) conference (0032) with
+blind and attended transfer; (3) REFER after SPIKE-CC-1; (4) pickup with
+`pbx-pickup` (§3.9; call park and §3.10 dropped from R1.0 per [D-107](../DECISIONS.md)); (5) conference (0032) with
 `pbx-conference-rooms`; (6) monitor primitives (0033) after SPIKE-CC-3;
 (7) device state with `pbx-presence`; (8) queue media (§23.1) with
 `pbx-queues`, after SPIKE-Q2/Q3; (9) dialer media (§23.3) with LLD-06's

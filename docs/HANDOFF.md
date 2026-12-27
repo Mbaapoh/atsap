@@ -42,7 +42,7 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
 | ✓ | **`pbx-queues`**: ACD queues, console agents and state, the `queue` destination kind, queue status (LLD-03 §3.1.1, §3.3) | **Done** 2026-12-27 (37/37, D-104); archived as `2026-12-27-pbx-queues`. PR #6 and PR #7 merged. Owner step: `docs/uat/queues.md` on handsets | Hot-desk is `pbx-hot-desk`, callback is `pbx-queue-callback`, and listen/whisper/barge is `pbx-supervision` |
 | 2 | **`pbx-voicemail`** (LLD-03 §3.4) with the shared encrypted recording store `internal/recordingstore` (`local` backend, `rewrap`); then **`recording-store-s3`** (the `s3` backend and bring your own bucket); then recording governance (LLD-09) | **In progress** (Claude Code): `pbx-voicemail` proposed, decisions VQ-1–VQ-16 recorded as D-106, PR #11; migrations 0036–0038. `recording-store-s3` proposed in PR #12 (migration 0039), **blocked** on the owner's approval of `github.com/minio/minio-go/v7` and the MinIO image (D-106 VQ-13) | Follow `openspec/changes/pbx-voicemail/tasks.md` from 0.3 (SPIKE-V1, SPIKE-V2), then slice 1. Next free migration for others: 0040 |
 | 3 | **`reporting-cdr-ledger`**: an event-fed, INSERT-only CDR replaces the read over telephony tables | Flagged (D-92) | Before the R1.0 gate |
-| 4 | **Call control**: hold, transfer, park, conference (FBR-R1-01); `HoldParticipant` and `TransferParticipant` are stubs | Not ordered by the owner yet | Ask the owner where it goes |
+| 4 | **Call control**: hold, transfer, conference (FBR-R1-01; park dropped per D-107); `HoldParticipant` and `TransferParticipant` are stubs | Not ordered by the owner yet | Ask the owner where it goes |
 | ✓ | **`calls-role-scoping`**: `ListCalls`/`GetCall` follow Reports' role rule (PROGRESS R3) | **Done** 2026-12-26; archived 2026-12-26 | `/opsx:archive calls-role-scoping` |
 | 5b | **`ivr-menu-shortcuts`**: "Repeat this menu" and "Back to previous menu" editor shortcuts compiling to `goto` nodes (F2), and an optional per-menu direct-dial allow list (F4); D-104 | **Antigravity**, draft PR #9 (proposal) | Review Antigravity's PRs (proposal and first code approved at f597d33; PR #7 merged, rebased) |
 | 6 | **MFA and company-domain SSO** (LLD-02 revision 4) | Designed | Before GA |
@@ -113,6 +113,8 @@ The full list of what was kept and what was flagged is in
 - jurisdiction abandonment rules for power dialling.
 
 The AI voice agent is an R2 add-on. Omnichannel stays beyond R3.
+
+**Scope update (D-107, 2026-12-27):** R1.0 desk-phone provisioning targets budget Chinese SIP families (Yealink T3x/T4U, Grandstream GRP260x/26xx, Fanvil X/V) plus generic RFC 3261 SIP onboarding with an opt-in CIDR-locked HTTPS claim window (A5, A16). Legacy Fax (EPIC-13 / FBR-R1-16), Call Park (PB-11), and hardware BLF lamps (SPIKE-P1) are dropped from scope; Hold, Transfer, Conference, ACD Queues, and Console Presence remain in R1.0.
 
 **AI:** the BRD makes AI optional and provider-neutral (VP-5, D-23). No AI
 code exists yet; LLD-10 is the design. The R1.0 gate requires call audio
