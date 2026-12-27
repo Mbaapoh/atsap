@@ -21,6 +21,7 @@ describe("Phase A route tree", () => {
     ["/flows", "Call flows"],
     ["/queues", "Queues"],
     ["/schedules", "Schedules"],
+    ["/voicemail", "Voicemail"],
     ["/calls", "Call history"],
     ["/reports", "Reports"],
     ["/account", "Account"],
@@ -30,7 +31,7 @@ describe("Phase A route tree", () => {
   });
 
   it("an unknown address says so, inside the shell", () => {
-    renderAt("/voicemail");
+    renderAt("/recordings");
     expect(screen.getByRole("heading", { level: 1, name: "Page not found" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
   });
@@ -46,8 +47,8 @@ describe("Phase A route tree", () => {
     const nav = screen.getByRole("navigation", { name: "Main" });
     const labels = Array.from(nav.querySelectorAll("a")).map((a) => a.textContent);
     expect(labels).toEqual([...primaryNav.filter((n) => !n.agentOnly).map((n) => n.label), "Account"]);
-    expect(labels).toEqual(["Overview", "Users", "Extensions", "Trunks & routes", "Call flows", "Queues", "Schedules", "Call history", "Reports", "Account"]);
-    for (const dormant of ["Licence", "Voicemail", "Recordings", "Agents", "Google"]) {
+    expect(labels).toEqual(["Overview", "Users", "Extensions", "Trunks & routes", "Call flows", "Queues", "Schedules", "Voicemail", "Call history", "Reports", "Account"]);
+    for (const dormant of ["Licence", "Recordings", "Agents", "Google"]) {
       expect(nav).not.toHaveTextContent(dormant);
     }
   });
@@ -79,14 +80,16 @@ describe("Phase A route tree", () => {
   // identity's role->permission map. AGENT holds call.read and
   // pbx.agent.self only; SUPERVISOR adds principal.read and pbx.queue.read;
   // extension.read, trunk.read and route.read come with the administrator's
-  // wildcard alone.
+  // wildcard alone. Both hold pbx.self.voicemail and the default mocks give
+  // them extension 1001, so Voicemail is offered (pbx-voicemail 1.5).
   it.each([
-    ["AGENT", ["Overview", "Agent", "Call history", "Reports", "Account"]],
-    ["SUPERVISOR", ["Overview", "Agent", "Users", "Queues", "Call history", "Reports", "Account"]],
+    ["AGENT", ["Overview", "Agent", "Voicemail", "Call history", "Reports", "Account"]],
+    ["SUPERVISOR", ["Overview", "Agent", "Users", "Queues", "Voicemail", "Call history", "Reports", "Account"]],
   ])("a %s sees only the sections their permissions read", async (role, expected) => {
     renderApp(routes, "/", signedIn({ memberships: [{ ...tenantA, roles: [role] }] }));
     const nav = screen.getByRole("navigation", { name: "Main" });
     await within(nav).findByRole("link", { name: "Agent" });
+    await within(nav).findByRole("link", { name: "Voicemail" });
     expect(Array.from(nav.querySelectorAll("a")).map((a) => a.textContent)).toEqual(expected);
     await userEvent.setup().click(screen.getByRole("button", { name: "Open navigation" }));
     const drawer = screen.getByRole("dialog", { name: "AtsaPBX" });

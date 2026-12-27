@@ -313,6 +313,9 @@ func run() int {
 	// Where devices register: the installation's public face, which only
 	// the installer knows (pbx-sip-registrar-settings).
 	pbxSvc = pbxSvc.WithAssignments(pbxpostgres.NewAssignmentStore(), identityStore)
+	// Every extension has a mailbox, created and renamed with it
+	// (pbx-voicemail design D2).
+	pbxSvc = pbxSvc.WithMailboxes(pbxpostgres.NewMailboxStore())
 	pbxSvc = pbxSvc.WithFlows(pbxpostgres.NewFlowStore())
 	// Queues and their members (pbx-queues design D3); this also enables
 	// the `queue` flow destination kind.

@@ -20,6 +20,9 @@ export interface NavItem {
   // configReaders hides the entry from members without extension.read,
   // trunk.read and route.read (pbx-queues 6.2: administrators only).
   configReaders?: boolean;
+  // voicemail offers the entry to administrators and to members with
+  // pbx.self.voicemail who own an extension (pbx-voicemail design D10).
+  voicemail?: boolean;
 }
 
 export const primaryNav: NavItem[] = [
@@ -31,6 +34,7 @@ export const primaryNav: NavItem[] = [
   { path: "/flows", label: "Call flows", adminOnly: true },
   { path: "/queues", label: "Queues", queueReaders: true },
   { path: "/schedules", label: "Schedules", adminOnly: true },
+  { path: "/voicemail", label: "Voicemail", voicemail: true },
   { path: "/calls", label: "Call history" },
   { path: "/reports", label: "Reports" },
 ];
