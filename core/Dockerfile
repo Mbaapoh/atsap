@@ -16,6 +16,8 @@
 # (the downloads.asterisk.org *.sha256 sidecars are intermittently 404;
 # the asterisk/asterisk GitHub release page for the tag lists the digest.
 # Older point releases live under releases/, the -current alias does not.)
+# Also check Asterisk's third-party/versions.mak and update PJPROJECT_VERSION /
+# PJPROJECT_SHA256 and JANSSON_VERSION / JANSSON_SHA256 together if they changed.
 
 FROM debian:bookworm-slim AS builder
 
@@ -40,6 +42,16 @@ ARG ASTERISK_VERSION=22.11.0
 # direction — it is the OUTBOUND client path, and nothing here makes
 # Asterisk dial out over WebSocket. Recorded so it is not re-credited.
 ARG ASTERISK_SHA256=3bd5ee040509a3d3cd9b1ba9520c18e6ec0a7e7981ca68c457dcd36ba3c54d94
+# Bundled third-party tarballs pinned to Asterisk 22.11.0's
+# third-party/versions.mak and verified by SHA-256 (exact byte match to
+# Asterisk's third-party/*/*.md5 sidecars). Pre-fetched into a dedicated
+# cached Docker layer and passed via --with-externals-cache so ./configure
+# never hits the network (prevents transient CI download flakes like PR #11
+# run 52081382784).
+ARG PJPROJECT_VERSION=2.17
+ARG PJPROJECT_SHA256=04b2eb1f0f01aa0ad1945b167171843448a51aa6b7c3e806496d434f13a112b7
+ARG JANSSON_VERSION=2.15.1
+ARG JANSSON_SHA256=f9aa4b3ec8496fee69db94f06f3d76fd4a26b012ee9bf1e917078c2cd2841881
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential \
@@ -49,9 +61,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       git \
       pkg-config
 
+WORKDIR /usr/src/externals-cache
+RUN set -eux; \
+    wget -q --tries=5 --waitretry=5 --retry-connrefused \
+      -O "pjproject-${PJPROJECT_VERSION}.tar.bz2" \
+      "https://raw.githubusercontent.com/asterisk/third-party/master/pjproject/${PJPROJECT_VERSION}/pjproject-${PJPROJECT_VERSION}.tar.bz2"; \
+    echo "${PJPROJECT_SHA256}  pjproject-${PJPROJECT_VERSION}.tar.bz2" | sha256sum -c -; \
+    wget -q --tries=5 --waitretry=5 --retry-connrefused \
+      -O "jansson-${JANSSON_VERSION}.tar.bz2" \
+      "https://raw.githubusercontent.com/asterisk/third-party/master/jansson/${JANSSON_VERSION}/jansson-${JANSSON_VERSION}.tar.bz2"; \
+    echo "${JANSSON_SHA256}  jansson-${JANSSON_VERSION}.tar.bz2" | sha256sum -c -
+
 WORKDIR /usr/src
 RUN set -eux; \
-    wget -q -O "asterisk-${ASTERISK_VERSION}.tar.gz" \
+    wget -q --tries=5 --waitretry=5 --retry-connrefused \
+      -O "asterisk-${ASTERISK_VERSION}.tar.gz" \
       "https://downloads.asterisk.org/pub/telephony/asterisk/releases/asterisk-${ASTERISK_VERSION}.tar.gz"; \
     echo "${ASTERISK_SHA256}  asterisk-${ASTERISK_VERSION}.tar.gz" | sha256sum -c -; \
     tar -xzf "asterisk-${ASTERISK_VERSION}.tar.gz"; \
@@ -63,13 +87,14 @@ RUN contrib/scripts/install_prereq install -y \
     && rm -rf /var/lib/apt/lists/*
 
 RUN ./configure --with-pjproject-bundled --with-jansson-bundled \
+      --with-externals-cache=/usr/src/externals-cache \
     && make -j"$(nproc)" \
     && make install \
     && make samples \
     && make config \
     && ldconfig
 
-RUN rm -rf /usr/src/asterisk
+RUN rm -rf /usr/src/asterisk /usr/src/externals-cache
 
 # The runtime image must not ship the compiler, Python or the -dev
 # packages install_prereq pulls in (the image scan gap in D-86). Gather
