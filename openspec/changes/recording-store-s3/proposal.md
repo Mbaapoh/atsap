@@ -133,7 +133,7 @@ other trade-off is taken.
   - Console: `features/settings/recording-storage`;
   - Compose and CI: the MinIO service.
 - **Dependencies:** `github.com/minio/minio-go/v7` and the MinIO image,
-  **pending the owner's approval**.
+  **approved by the owner on 2026-12-27**.
 - **Docs:** `docs/TOOLSET.md` (vetting rows), `docs/API.md`, LLD-09 §2
   and §4.5, LLD-12 (a tenant bucket is the tenant's to back up),
   `docs/uat/recording-storage.md` *(new)*.
