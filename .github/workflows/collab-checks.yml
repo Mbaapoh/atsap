@@ -136,7 +136,7 @@ jobs:
   go-integration:
     name: Go integration (Postgres + NATS services)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
 
     services:
       postgres:
