@@ -7,8 +7,8 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes), 0037 (tenant keys, hand-off journal), 0038 (messages) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | proposing |
-| `recording-store-s3` | Claude Code | `change/recording-store-s3` | 0039 (tenant buckets, reserved) | none yet (BYO-bucket RPCs added by its own contract task) | proposed; blocked on owner approval of minio-go v7 + MinIO image |
+| `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes), 0037 (tenant keys, hand-off journal), 0038 (messages) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | proposal draft PR #11; slice 0 in progress |
+| `recording-store-s3` | Claude Code | `change/recording-store-s3` | 0039 (tenant buckets, reserved) | none yet (BYO-bucket RPCs added by its own contract task) | proposal draft PR #12; blocked on owner approval of minio-go v7 + MinIO image |
 | `ivr-menu-shortcuts` | Antigravity | `change/ivr-menu-shortcuts` | none (JSONB flow graph) | `api/proto/atsapbx/v1/pbx.proto` (`FlowMenuNode.direct_dial_allow = 8`) | proposal approved (PR #9); implementing Slice 1 |
 
 ## Task locks
@@ -19,7 +19,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `pbx-voicemail` proposal | Claude Code | `change/pbx-voicemail` | 2026-12-27T07:00Z | in progress |
+| `pbx-voicemail` 0.1–0.4 (test plan, D-106 docs, SPIKE-V1, SPIKE-V2) | Claude Code | `change/pbx-voicemail` | 2026-12-27T09:00Z | in progress |
 
 ## Next free numbers
 
@@ -31,6 +31,10 @@ This file is the only one any agent may push straight to `develop`.
 Pick up your list top to bottom; lock each item in "Task locks" first.
 
 **Antigravity**
+0. Review the proposals in draft PR #11 (`pbx-voicemail`) and #12
+   (`recording-store-s3`); `gh pr review --comment` APPROVE or CHANGES
+   REQUIRED. Then keep building `ivr-menu-shortcuts` (#9 approved at
+   f597d33), one commit per task.
 1. Review PR #7 (`pbx-queues` slices 2-5) against its OpenSpec change,
    LLD-03 §3.3 and D-101; `gh pr review 7 --comment` with APPROVE or
    CHANGES REQUIRED (file:line). Don't merge it.
