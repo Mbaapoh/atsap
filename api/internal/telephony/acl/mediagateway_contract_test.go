@@ -50,7 +50,10 @@ func successMux(t *testing.T, capture *wireCapture) http.HandlerFunc {
 			_, _ = w.Write([]byte(`{"id":"chan-1"}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/bridges":
 			_, _ = w.Write([]byte(`{"id":"bridge-1"}`))
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/addChannel"):
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/addChannel"),
+			r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/removeChannel"),
+			r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/moh"),
+			r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/variable"):
 			w.WriteHeader(http.StatusNoContent)
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/play"):
 			_, _ = w.Write([]byte(`{"id":"pb-1"}`))

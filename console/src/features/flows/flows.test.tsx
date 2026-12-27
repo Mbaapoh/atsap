@@ -4,6 +4,7 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import { FlowInUseSchema, NumberTakenSchema } from "../../api/gen/atsapbx/v1/pbx_pb";
+import { queueIds } from "../../api/mocks/queue";
 import { routes } from "../../app/routes";
 import { server } from "../../test/msw";
 import { renderApp, signedIn, tenantA } from "../../test/session";
@@ -395,10 +396,101 @@ describe("tree editor", () => {
     const dialogEl = await openAdd(user);
     const then = within(branch(dialogEl, "Start")).getByLabelText("Then");
     const offered = within(then).getAllByRole("option").map((o) => o.textContent);
-    for (const kind of ["Menu", "Schedule", "Play a prompt", "Extension", "Another call flow", "External number", "Hang up"]) {
+    for (const kind of ["Menu", "Schedule", "Play a prompt", "Extension", "Another call flow", "External number", "Queue", "Hang up"]) {
       expect(offered).toContain(kind);
     }
-    expect(offered.join(" ")).not.toMatch(/queue|ring group|voicemail|conference|park|ai agent/i);
+    expect(offered.join(" ")).not.toMatch(/ring group|voicemail|conference|park|ai agent/i);
+  });
+
+  // Scenario "A menu option enters a queue" (C, pbx-queues 2.6): Queue is a
+  // destination kind with a queue chooser and a priority (0-9, default 0);
+  // the node is a goto whose ref is the JSON {"queue_id", "priority"}.
+  it("offers Queue in the destination picker with priority", async () => {
+    const sent = listing();
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const dialogEl = await openAdd(user);
+    await user.type(within(dialogEl).getByLabelText("DID number"), "4450");
+    await user.type(within(dialogEl).getByLabelText("Name"), "Support line");
+    const start = branch(dialogEl, "Start");
+    await user.selectOptions(within(start).getByLabelText("Then"), "queue");
+    const queue = await within(start).findByLabelText("Queue");
+    expect(within(queue).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a queue", "Billing", "Sales", "Support"]);
+    expect(within(start).getByLabelText("Priority")).toHaveValue(0);
+    await user.selectOptions(queue, queueIds.support);
+    await setNumber(user, within(start).getByLabelText("Priority"), "3");
+    await user.click(within(dialogEl).getByRole("button", { name: "Create flow" }));
+    await waitFor(() => expect(sent.created).toHaveLength(1));
+    const graph = sent.created[0]!.graph!;
+    const node = graph.nodes[graph.entry] as { goto: { destination: { kind: string; ref: string } } };
+    expect(node.goto.destination.kind).toBe("queue");
+    expect(JSON.parse(node.goto.destination.ref)).toEqual({ queue_id: queueIds.support, priority: 3 });
+  });
+
+  it("asks for a queue before sending", async () => {
+    const sent = listing();
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const dialogEl = await openAdd(user);
+    await user.type(within(dialogEl).getByLabelText("DID number"), "4450");
+    await user.type(within(dialogEl).getByLabelText("Name"), "Support line");
+    const start = branch(dialogEl, "Start");
+    await user.selectOptions(within(start).getByLabelText("Then"), "queue");
+    await user.click(within(dialogEl).getByRole("button", { name: "Create flow" }));
+    const queue = within(start).getByLabelText("Queue");
+    expect(queue).toBeInvalid();
+    expect(queue).toHaveFocus();
+    expect(within(dialogEl).getByText("Start: choose a queue.")).toBeInTheDocument();
+    expect(sent.created).toHaveLength(0);
+  });
+
+  it("reads a saved queue option back, and keeps a queue that is no longer listed", async () => {
+    const gone = "00000000-0000-4000-8000-0000000000ff";
+    const sent = listing({ flows: [mainLine({ entry: "to", nodes: { to: goto("queue", JSON.stringify({ queue_id: gone, priority: 5 })) } }), nightLine] });
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const dialogEl = await openPublish(user);
+    const start = branch(dialogEl, "Start");
+    expect(within(start).getByLabelText("Then")).toHaveValue("queue");
+    expect(within(start).getByLabelText("Queue")).toHaveValue(gone);
+    expect(within(start).getByRole("option", { name: `${gone} (no longer listed)` })).toBeInTheDocument();
+    expect(within(start).getByLabelText("Priority")).toHaveValue(5);
+    await user.click(within(dialogEl).getByRole("button", { name: "Publish version" }));
+    await waitFor(() => expect(sent.published).toHaveLength(1));
+    const n = sent.published[0]!.graph!.nodes.to as { goto: { destination: { kind: string; ref: string } } };
+    expect(JSON.parse(n.goto.destination.ref)).toEqual({ queue_id: gone, priority: 5 });
+  });
+
+  // Scenario "A missing or disabled queue is refused" (C): the refusal names
+  // the node; it shows on the branch that leads there.
+  it("shows the queue refusal on the node", async () => {
+    const ref = JSON.stringify({ queue_id: queueIds.support, priority: 0 });
+    listing({
+      flows: [mainLine({ entry: "to", nodes: { to: goto("queue", ref) } }), nightLine],
+      publish: refusal("to", "queue is disabled"),
+    });
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const dialogEl = await openPublish(user);
+    await user.click(within(dialogEl).getByRole("button", { name: "Publish version" }));
+    const start = branch(dialogEl, "Start");
+    await expectNamedRefusal(dialogEl, [/Start/, /disabled/], start);
+    expect(within(start).getByLabelText("Queue")).toHaveFocus();
+    expect(within(start).getByLabelText("Queue")).toHaveValue(queueIds.support);
+  });
+
+  it("reads only the documented queue causes, not any text containing disabled", async () => {
+    const ref = JSON.stringify({ queue_id: queueIds.support, priority: 0 });
+    listing({
+      flows: [mainLine({ entry: "to", nodes: { to: goto("queue", ref) } }), nightLine],
+      publish: refusal("to", "trunk disabled by operator"),
+    });
+    const user = userEvent.setup();
+    renderApp(routes, "/flows");
+    const dialogEl = await openPublish(user);
+    await user.click(within(dialogEl).getByRole("button", { name: "Publish version" }));
+    await expectNamedRefusal(dialogEl, [/Start/, /was refused/], branch(dialogEl, "Start"));
+    expect(within(dialogEl).queryByText(/disabled/)).not.toBeInTheDocument();
   });
 
   // Scenario "A closed flow with no destination refuses" (C).
@@ -907,15 +999,40 @@ describe("flow edges", () => {
     await user.click(within(row).getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("Call flow Main line is still entered by another call flow. Change that flow first, then delete it.")).toBeInTheDocument();
   });
+
+  // pbx-queues review: a queue whose overflow, no-agents or full
+  // destination is the flow also refuses the delete; the detail's
+  // queue_names are named, alone or with the flows.
+  it("names the queues that send callers to the flow", async () => {
+    let flows: string[] = [];
+    let queues = ["Sales"];
+    const user = setupDelete(() => inUse(flows, queues));
+    const row = await screen.findByRole("row", { name: /4420/ });
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Call flow Main line is still entered by the queue Sales. Change that queue first, then delete it.")).toBeInTheDocument();
+
+    queues = ["Billing", "Sales"];
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Call flow Main line is still entered by the queues Billing, Sales. Change those queues first, then delete it.")).toBeInTheDocument();
+
+    flows = ["Night line"];
+    queues = ["Sales"];
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    expect(
+      await screen.findByText("Call flow Main line is still entered by the call flow Night line and the queue Sales. Change those first, then delete it."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: /4420/ })).toHaveTextContent("Main line");
+  });
 });
 
 // inUse is the server's FAILED_PRECONDITION refusal of a flow delete, with
-// a FlowInUse detail naming the referring flows (or none when null).
-function inUse(flowNames: string[] | null) {
+// a FlowInUse detail naming the referring flows and queues (or no detail
+// when flowNames is null).
+function inUse(flowNames: string[] | null, queueNames: string[] = []) {
   const details =
     flowNames === null
       ? []
-      : [errorDetail(FlowInUseSchema, { flowNames })];
+      : [errorDetail(FlowInUseSchema, { flowNames, queueNames })];
   return HttpResponse.json({ code: "failed_precondition", message: "flow is entered by another active IVR flow", details }, { status: 400 });
 }
 

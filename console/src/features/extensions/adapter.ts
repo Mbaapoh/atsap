@@ -224,23 +224,27 @@ export function useCreateExtension() {
 }
 
 // ExtensionInUse is a delete refused because active call flows still
-// route to the extension (pbx-ivr-flow-graph design D7). flows holds the
-// names from the server's ExtensionInUse error detail, or is empty when it
-// sent none. The server's message is never shown.
+// route to the extension (pbx-ivr-flow-graph design D7) or queues send
+// callers to it (pbx-queues design D3). flows and queues hold the names
+// from the server's ExtensionInUse error detail, or are empty when it sent
+// none. The server's message is never shown.
 export class ExtensionInUse extends Error {
   readonly flows: readonly string[];
+  readonly queues: readonly string[];
 
-  constructor(flows: readonly string[]) {
-    super("extension is used by call flows");
+  constructor(flows: readonly string[], queues: readonly string[] = []) {
+    super("extension is in use");
     this.name = "ExtensionInUse";
     this.flows = flows;
+    this.queues = queues;
   }
 }
 
 function extensionInUse(err: unknown): ExtensionInUse | null {
   if (errorDetail(err).kind !== "conflict") return null;
   const [detail] = findErrorDetails(err, ExtensionInUseSchema);
-  return new ExtensionInUse(detail ? detail.flowNames.filter((n) => n !== "") : []);
+  if (!detail) return new ExtensionInUse([]);
+  return new ExtensionInUse(detail.flowNames.filter((n) => n !== ""), detail.queueNames.filter((n) => n !== ""));
 }
 
 // useExtensionChanges edits, rotates and deletes. Every change is

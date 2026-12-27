@@ -27,8 +27,8 @@ const (
 )
 
 // AgentDeps are the ports AgentService orchestrates. Waker defaults to
-// Agents when the store also implements ports.AcdWaker; Memberships is
-// nil until queue members exist (task 2.3), see ports.AgentMemberships.
+// Agents when the store also implements ports.AcdWaker; Memberships is the
+// queue store in production (task 2.3), see ports.AgentMemberships.
 type AgentDeps struct {
 	Agents        ports.AgentStore
 	Waker         ports.AcdWaker
@@ -39,7 +39,10 @@ type AgentDeps struct {
 	Authz         Authorizer
 	Audit         AuditAppender
 	Memberships   ports.AgentMemberships
-	Now           func() time.Time
+	// Events is the queue event log every transition appends to (design
+	// D7); nil appends nothing.
+	Events ports.QueueEventStore
+	Now    func() time.Time
 }
 
 // AgentService runs every agent transition as one lock-compute-write-
@@ -108,6 +111,9 @@ func (s *AgentService) applyTx(ctx context.Context, tx pgx.Tx, tenantID shareddo
 	if _, err := s.d.Agents.SaveAgent(ctx, tx, tenantID, next); err != nil {
 		return before, before, err
 	}
+	if err := s.appendEvent(ctx, tx, tenantID, principal, before.Agent, tr); err != nil {
+		return before, before, err
+	}
 	if tr.Next.State == domain.AgentReady && before.Agent.State != domain.AgentReady {
 		if err := s.wake(ctx, tx, tenantID, principal); err != nil {
 			return before, before, err
@@ -115,6 +121,41 @@ func (s *AgentService) applyTx(ctx context.Context, tx pgx.Tx, tenantID shareddo
 	}
 	after, err = s.d.Agents.GetAgent(ctx, tx, tenantID, principal)
 	return before, after, err
+}
+
+// appendEvent appends the transition's queue_events row in its
+// transaction (design D7). The kind is the domain's effect (LLD-03
+// §3.1.1 item 4), else AGENT_WRAPUP on entering wrap-up and AGENT_READY on
+// becoming Ready from Not ready or wrap-up; a reservation, an answer or a
+// cancelled offer is the entry's event (OFFER, CONNECT), not the agent's.
+func (s *AgentService) appendEvent(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, principal shareddomain.PrincipalID, from domain.AgentSnapshot, tr domain.AgentTransition) error {
+	if s.d.Events == nil {
+		return nil
+	}
+	kind, ok := agentEventKind(from, tr)
+	if !ok {
+		return nil
+	}
+	ev := ports.QueueEvent{Kind: kind, PrincipalID: principal}
+	switch kind {
+	case ports.EventAgentPause:
+		ev.Data.ReasonCode = tr.Next.Reason
+	case ports.EventRingNoAnswer, ports.EventReservationExpired:
+		ev.Data.OfferID = from.ReservedRef
+	}
+	return s.d.Events.AppendEvent(ctx, tx, tenantID, ev)
+}
+
+func agentEventKind(from domain.AgentSnapshot, tr domain.AgentTransition) (ports.QueueEventKind, bool) {
+	switch {
+	case tr.Effect != "":
+		return ports.QueueEventKind(tr.Effect), true
+	case tr.Next.State == domain.AgentWrapUp && from.State != domain.AgentWrapUp:
+		return ports.EventAgentWrapUp, true
+	case tr.Next.State == domain.AgentReady && (from.State == domain.AgentNotReady || from.State == domain.AgentWrapUp):
+		return ports.EventAgentReady, true
+	}
+	return "", false
 }
 
 func (s *AgentService) policy(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, opts ApplyOptions) (domain.AgentPolicy, error) {
@@ -356,13 +397,26 @@ func (s *AgentService) GetMyAgent(ctx context.Context, tenantID shareddomain.Ten
 		if err != nil {
 			return err
 		}
-		view, err = s.viewTx(ctx, tx, tenantID, rec)
+		if view, err = s.viewTx(ctx, tx, tenantID, rec); err != nil {
+			return err
+		}
+		view.Queues, err = s.agentQueues(ctx, tx, tenantID, principal)
 		return err
 	})
 	if err != nil {
 		return ports.AgentView{}, err
 	}
 	return s.named(ctx, tenantID, view), nil
+}
+
+// agentQueues lists the agent's member queues for GetMyAgent; empty when
+// the memberships port cannot name them.
+func (s *AgentService) agentQueues(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, principal shareddomain.PrincipalID) ([]ports.AgentQueueView, error) {
+	r, ok := s.d.Memberships.(ports.AgentQueueReader)
+	if !ok {
+		return nil, nil
+	}
+	return r.AgentQueues(ctx, tx, tenantID, principal)
 }
 
 // change applies a console event and, for a force that changed the row,

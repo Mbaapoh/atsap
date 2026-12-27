@@ -25,6 +25,8 @@ interface FlowWire {
   graph?: Graph;
 }
 
+const QUEUE_ID = "00000000-0000-4000-8000-000000000b01";
+
 const goto = (kind: string, ref?: string) => ({ goto: { destination: ref === undefined ? { kind } : { kind, ref } } });
 
 const menuGraph: Graph = {
@@ -71,6 +73,9 @@ async function mockFlows(page: Page, flows: FlowWire[], refuse: { publish?: unkn
     ranges: [1, 2, 3, 4, 5].map((weekday) => ({ weekday, startMinute: 480, endMinute: 1020 })), override: "SCHEDULE_OVERRIDE_NONE",
   }] })));
   await page.route("**/atsapbx.v1.PbxService/ListFlows", (r) => r.fulfill(json({ flows })));
+  await page.route("**/atsapbx.v1.PbxService/ListQueues", (r) => r.fulfill(json({ queues: [
+    { queueId: QUEUE_ID, etag: "1", memberCount: 2, settings: { name: "Support", strategy: "QUEUE_STRATEGY_LONGEST_IDLE", enabled: true } },
+  ] })));
   const published: Sent[] = [];
   const created: Sent[] = [];
   await page.route("**/atsapbx.v1.PbxService/PublishFlow", (r) => {
@@ -526,4 +531,24 @@ test("call flows: an accepted rollback names the flow and version", async ({ pag
   expect(rollbacks).toEqual([{ tenantId: "11111111-1111-4111-8111-111111111111", flowId: "f1", version: 1 }]);
   await expect(page.getByRole("status", { name: "Notifications" })).toContainText("Call flow Main line rolled back to v1.");
   await expect(row(page, "4420")).toContainText("v1");
+});
+
+// "A missing or disabled queue is refused" (pbx-queues 2.6, B): the queue
+// kind is offered with a priority, and the refusal names the node's queue
+// field, which is marked, described and focused.
+test("flows: a disabled queue refusal is shown on the node", async ({ page }) => {
+  const queueGraph: Graph = { entry: "to", nodes: { to: goto("queue", JSON.stringify({ queue_id: QUEUE_ID, priority: 2 })) } };
+  const { published } = await mockFlows(page, [mainLine(queueGraph), nightLine], { publish: refusal("to", "queue is disabled") });
+  await page.goto("/flows");
+  const dialog = await openPublish(page);
+  const start = branch(dialog, "Start");
+  await expect(start.getByLabel("Then")).toHaveValue("queue");
+  await expect(start.getByLabel("Queue")).toHaveValue(QUEUE_ID);
+  await expect(start.getByLabel("Priority")).toHaveValue("2");
+  await dialog.getByRole("button", { name: "Publish version" }).click();
+  await expect.poll(() => published.length).toBe(1);
+  await expect(dialog.getByRole("alert")).toContainText("disabled");
+  await expect(dialog.getByRole("alert")).not.toContainText("invalid input");
+  await expect(start.getByLabel("Queue")).toBeFocused();
+  await expect(start.getByLabel("Queue")).toHaveAttribute("aria-invalid", "true");
 });

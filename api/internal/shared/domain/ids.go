@@ -5,6 +5,7 @@ package domain
 
 import (
 	"fmt"
+	"log/slog"
 
 	"github.com/google/uuid"
 )
@@ -260,3 +261,32 @@ func ParseFlowID(s string) (FlowID, error) {
 	}
 	return FlowID(id), nil
 }
+
+// LogValue makes every ID log as its canonical string: slog's JSON
+// handler marshals a uuid.UUID-based named type as a byte array
+// otherwise, since it does not call String.
+func (id TenantID) LogValue() slog.Value { return slog.StringValue(id.String()) }
+
+// LogValue logs the ID as its canonical string.
+func (id CallID) LogValue() slog.Value { return slog.StringValue(id.String()) }
+
+// LogValue logs the ID as its canonical string.
+func (id ParticipantID) LogValue() slog.Value { return slog.StringValue(id.String()) }
+
+// LogValue logs the ID as its canonical string.
+func (id PrincipalID) LogValue() slog.Value { return slog.StringValue(id.String()) }
+
+// LogValue logs the ID as its canonical string.
+func (id APIKeyID) LogValue() slog.Value { return slog.StringValue(id.String()) }
+
+// LogValue logs the ID as its canonical string.
+func (id ExtensionID) LogValue() slog.Value { return slog.StringValue(id.String()) }
+
+// LogValue logs the ID as its canonical string.
+func (id TrunkID) LogValue() slog.Value { return slog.StringValue(id.String()) }
+
+// LogValue logs the ID as its canonical string.
+func (id RouteID) LogValue() slog.Value { return slog.StringValue(id.String()) }
+
+// LogValue logs the ID as its canonical string.
+func (id FlowID) LogValue() slog.Value { return slog.StringValue(id.String()) }

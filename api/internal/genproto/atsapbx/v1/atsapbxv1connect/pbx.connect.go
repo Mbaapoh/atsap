@@ -194,6 +194,8 @@ const (
 	// PbxServiceRemoveQueueMemberProcedure is the fully-qualified name of the PbxService's
 	// RemoveQueueMember RPC.
 	PbxServiceRemoveQueueMemberProcedure = "/atsapbx.v1.PbxService/RemoveQueueMember"
+	// PbxServiceGetQueueLiveProcedure is the fully-qualified name of the PbxService's GetQueueLive RPC.
+	PbxServiceGetQueueLiveProcedure = "/atsapbx.v1.PbxService/GetQueueLive"
 )
 
 // PbxServiceClient is a client for the atsapbx.v1.PbxService service.
@@ -476,6 +478,21 @@ type PbxServiceClient interface {
 	//
 	// Errors: NOT_FOUND "No such member".
 	RemoveQueueMember(context.Context, *connect.Request[v1.RemoveQueueMemberRequest]) (*connect.Response[v1.RemoveQueueMemberResponse], error)
+	// ---- Queue status (pbx-queues design D8; LLD-03 §3.3.4 subset) ---------
+	//
+	// GetQueueLive returns a point-in-time snapshot of each queue asked for:
+	// the callers holding (waiting or ringing an agent) with their position
+	// and wait, the agent counts by state, and each member agent's state.
+	// The console polls it every 5 s while the Queues screen is open; there
+	// is no stream in this change (pbx-supervision adds StreamQueueLive).
+	// No snapshot carries an engine identifier (no channel, bridge or
+	// endpoint name). Needs pbx.queue.read (or pbx.queue.write).
+	//
+	// Errors: PERMISSION_DENIED without pbx.queue.read; NOT_FOUND "No such
+	// queue" when any id names a missing or another tenant's queue (no
+	// refusal reveals that it exists); INVALID_ARGUMENT for a malformed id
+	// or more than 200 ids.
+	GetQueueLive(context.Context, *connect.Request[v1.GetQueueLiveRequest]) (*connect.Response[v1.GetQueueLiveResponse], error)
 }
 
 // NewPbxServiceClient constructs a client for the atsapbx.v1.PbxService service. By default, it
@@ -867,6 +884,12 @@ func NewPbxServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(pbxServiceMethods.ByName("RemoveQueueMember")),
 			connect.WithClientOptions(opts...),
 		),
+		getQueueLive: connect.NewClient[v1.GetQueueLiveRequest, v1.GetQueueLiveResponse](
+			httpClient,
+			baseURL+PbxServiceGetQueueLiveProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("GetQueueLive")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -935,6 +958,7 @@ type pbxServiceClient struct {
 	addQueueMember        *connect.Client[v1.AddQueueMemberRequest, v1.AddQueueMemberResponse]
 	updateQueueMember     *connect.Client[v1.UpdateQueueMemberRequest, v1.UpdateQueueMemberResponse]
 	removeQueueMember     *connect.Client[v1.RemoveQueueMemberRequest, v1.RemoveQueueMemberResponse]
+	getQueueLive          *connect.Client[v1.GetQueueLiveRequest, v1.GetQueueLiveResponse]
 }
 
 // CreateExtension calls atsapbx.v1.PbxService.CreateExtension.
@@ -1252,6 +1276,11 @@ func (c *pbxServiceClient) RemoveQueueMember(ctx context.Context, req *connect.R
 	return c.removeQueueMember.CallUnary(ctx, req)
 }
 
+// GetQueueLive calls atsapbx.v1.PbxService.GetQueueLive.
+func (c *pbxServiceClient) GetQueueLive(ctx context.Context, req *connect.Request[v1.GetQueueLiveRequest]) (*connect.Response[v1.GetQueueLiveResponse], error) {
+	return c.getQueueLive.CallUnary(ctx, req)
+}
+
 // PbxServiceHandler is an implementation of the atsapbx.v1.PbxService service.
 type PbxServiceHandler interface {
 	// CreateExtension provisions an extension and makes it registrable by
@@ -1532,6 +1561,21 @@ type PbxServiceHandler interface {
 	//
 	// Errors: NOT_FOUND "No such member".
 	RemoveQueueMember(context.Context, *connect.Request[v1.RemoveQueueMemberRequest]) (*connect.Response[v1.RemoveQueueMemberResponse], error)
+	// ---- Queue status (pbx-queues design D8; LLD-03 §3.3.4 subset) ---------
+	//
+	// GetQueueLive returns a point-in-time snapshot of each queue asked for:
+	// the callers holding (waiting or ringing an agent) with their position
+	// and wait, the agent counts by state, and each member agent's state.
+	// The console polls it every 5 s while the Queues screen is open; there
+	// is no stream in this change (pbx-supervision adds StreamQueueLive).
+	// No snapshot carries an engine identifier (no channel, bridge or
+	// endpoint name). Needs pbx.queue.read (or pbx.queue.write).
+	//
+	// Errors: PERMISSION_DENIED without pbx.queue.read; NOT_FOUND "No such
+	// queue" when any id names a missing or another tenant's queue (no
+	// refusal reveals that it exists); INVALID_ARGUMENT for a malformed id
+	// or more than 200 ids.
+	GetQueueLive(context.Context, *connect.Request[v1.GetQueueLiveRequest]) (*connect.Response[v1.GetQueueLiveResponse], error)
 }
 
 // NewPbxServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -1919,6 +1963,12 @@ func NewPbxServiceHandler(svc PbxServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(pbxServiceMethods.ByName("RemoveQueueMember")),
 		connect.WithHandlerOptions(opts...),
 	)
+	pbxServiceGetQueueLiveHandler := connect.NewUnaryHandler(
+		PbxServiceGetQueueLiveProcedure,
+		svc.GetQueueLive,
+		connect.WithSchema(pbxServiceMethods.ByName("GetQueueLive")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/atsapbx.v1.PbxService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case PbxServiceCreateExtensionProcedure:
@@ -2047,6 +2097,8 @@ func NewPbxServiceHandler(svc PbxServiceHandler, opts ...connect.HandlerOption) 
 			pbxServiceUpdateQueueMemberHandler.ServeHTTP(w, r)
 		case PbxServiceRemoveQueueMemberProcedure:
 			pbxServiceRemoveQueueMemberHandler.ServeHTTP(w, r)
+		case PbxServiceGetQueueLiveProcedure:
+			pbxServiceGetQueueLiveHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -2306,4 +2358,8 @@ func (UnimplementedPbxServiceHandler) UpdateQueueMember(context.Context, *connec
 
 func (UnimplementedPbxServiceHandler) RemoveQueueMember(context.Context, *connect.Request[v1.RemoveQueueMemberRequest]) (*connect.Response[v1.RemoveQueueMemberResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.RemoveQueueMember is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) GetQueueLive(context.Context, *connect.Request[v1.GetQueueLiveRequest]) (*connect.Response[v1.GetQueueLiveResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.GetQueueLive is not implemented"))
 }

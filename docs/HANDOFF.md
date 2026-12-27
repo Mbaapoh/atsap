@@ -6,6 +6,14 @@ pick up exactly here. Read this
 first, then [PROGRESS.md](PROGRESS.md). When this file and PROGRESS,
 DECISIONS or `openspec/specs/` disagree, **they** win; fix this file.
 
+> **2026-12-27: `pbx-queues` is done** (37/37; migrations 0032–0035; PR #6
+> merged, PR #7 awaiting a cross-agent review). Agents, queues, the `queue`
+> destination kind, the dispatcher, announcements, overflow and queue
+> status all ship. **Pending the owner:** the handset UAT
+> [`docs/uat/queues.md`](uat/queues.md). Next: §1 row 2 (`pbx-voicemail`).
+> Antigravity has `ivr-menu-shortcuts` in draft PR #9. The new rig traps
+> are in §6.
+>
 > **2026-12-25: nothing in flight.** `pbx-ivr-flow-graph`,
 > `console-review-fixes`, `licensing-daily-confirmation` and
 > `console-a11y-scan` are archived; the IVR change's working notes (how
@@ -19,7 +27,7 @@ DECISIONS or `openspec/specs/` disagree, **they** win; fix this file.
 
 ---
 
-## 1. The next work, in order (revised 2026-12-25)
+## 1. The next work, in order (revised 2026-12-27)
 
 Phase A is **done** and pilot-ready (every A1–A5 flow and every
 before-pilot item is closed; see PROGRESS). Phase B is in progress.
@@ -31,12 +39,12 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
 | ✓ | **`licensing-daily-confirmation`**: `EntitlementConfirmer` port, `local` confirmer, hourly `ConfirmationWorker` (D-102) | **Done** 2026-12-25 (7/7); archived as `2026-12-25-licensing-daily-confirmation` | — |
 | 0 | **`console-a11y-scan`**: every console browser (B) and rig (R) test runs an axe WCAG 2.0/2.1/2.2 A/AA scan through one shared fixture; a Vitest guard catches specs that skip it (D-103) | **Code complete** 2026-12-25 (tasks 0.1–1.3 done; 1.4 gates recorded in its `coverage.md`, the exclusion list is empty). Open: the product-owner keyboard and screen-reader spot-check, the 1.4 tick, the commit and the archive | Finish 1.4: run the acceptance walk, record verdicts in `acceptance.md`, then archive |
 | ✓ | **`pbx-ivr-flow-graph`**: typed destinations, multi-level node graphs, IANA-zone schedules with override, re-prompt, direct dial, delete guards | **Done** 2026-12-25 (25/25, D-91), accepted with findings; archived 2026-12-25. Owner steps: `docs/uat/ivr-menu.md` 9-16 on a handset, the timed AC-03.6 walk | `/opsx:archive pbx-ivr-flow-graph` |
-| 1 | **`pbx-queues`**: ACD queues, agents and state, hot-desk (LLD-03 §3.3) | Designed; **unblocked** (OQ-1..4 decided, D-104), after #5 | Apply `pbx-queues` once `calls-role-scoping` lands; it adds the `queue` destination kind |
-| 2 | **`pbx-voicemail`**, then recording governance (LLD-03 §3.4, LLD-09) | Designed | After #1 |
+| ✓ | **`pbx-queues`**: ACD queues, console agents and state, the `queue` destination kind, queue status (LLD-03 §3.1.1, §3.3) | **Done** 2026-12-27 (37/37, D-104). PR #6 merged; PR #7 needs a cross-agent review, then merge. Owner step: `docs/uat/queues.md` on handsets | Merge PR #7 once it is reviewed. Hot-desk is `pbx-hot-desk`, callback is `pbx-queue-callback`, and listen/whisper/barge is `pbx-supervision` |
+| 2 | **`pbx-voicemail`**, then recording governance (LLD-03 §3.4, LLD-09) | Designed; **next** | Propose it now (claim it on the WORKBOARD; next free migration 0036) |
 | 3 | **`reporting-cdr-ledger`**: an event-fed, INSERT-only CDR replaces the read over telephony tables | Flagged (D-92) | Before the R1.0 gate |
 | 4 | **Call control**: hold, transfer, park, conference (FBR-R1-01); `HoldParticipant` and `TransferParticipant` are stubs | Not ordered by the owner yet | Ask the owner where it goes |
 | ✓ | **`calls-role-scoping`**: `ListCalls`/`GetCall` follow Reports' role rule (PROGRESS R3) | **Done** 2026-12-26; archived 2026-12-26 | `/opsx:archive calls-role-scoping` |
-| 5b | **`ivr-menu-shortcuts`**: "Repeat this menu" and "Back to previous menu" editor shortcuts compiling to `goto` nodes (F2), and an optional per-menu direct-dial allow list (F4); D-104 | Decided, not yet proposed | Small change, any time; propose first |
+| 5b | **`ivr-menu-shortcuts`**: "Repeat this menu" and "Back to previous menu" editor shortcuts compiling to `goto` nodes (F2), and an optional per-menu direct-dial allow list (F4); D-104 | **Antigravity**, draft PR #9 (proposal) | Review Antigravity's PRs; it rebases on `develop` after PR #7 merges |
 | 6 | **MFA and company-domain SSO** (LLD-02 revision 4) | Designed | Before GA |
 
 **Follow-ups found 2026-12-25** (none is proposed yet):
@@ -118,6 +126,38 @@ media over ARI) should be scheduled before R1.0. Ask the owner when.
 ---
 
 ## 2. What was done this week
+
+### 2026-12-27 — queues and agents (`pbx-queues`, D-104)
+
+Done (37/37). Archived as `2026-12-27-pbx-queues`. PR #6 (slice 1) is
+merged, and PR #7 (slices 2-5) is open for a cross-agent review.
+Migrations 0032 (agents), 0033 (queues), 0034 (queue entries) and 0035
+(queue events) replace LLD-03's provisional 0045–0048 (D-100).
+- **Built:**
+  - console agent states with reason codes, wrap-up and the 5 s sweeper;
+  - queues and members, with the `queue` destination kind in call flows;
+  - one dispatcher per queue (session advisory lock, `acd_wake`, recovery);
+  - six strategies in penalty tiers;
+  - MOH with position and EWT announcements;
+  - max wait, full, join-empty and leave-empty;
+  - `queue_events`;
+  - the polled `GetQueueLive` status panel.
+
+  Telephony gained `QueueMedia` (LLD-01 §23.1 "As built"), one lock per
+  live call and a startup sweep. LLD-03 §3.1.1 and §3.3 record the
+  departures.
+- **Gates found and fixed:**
+  - after an app restart the offer leg kept ringing (3.7, the startup
+    sweep);
+  - a data race between `Leave` and a hang-up (5.3, the per-call lock);
+  - four agent-facing console defects (6.2).
+- **Proof:** the change's `coverage.md` has it: full Go e2e (38 ok), race,
+  I, console C 873, B 94, R 54 and UAT 3, `make quality`, the ratchet and
+  the three phone UATs. The product owner accepted it with notes.
+- **Open:** the handset UAT `docs/uat/queues.md` (owner). The new gaps
+  are in PROGRESS *Open gaps*: staffed counts unregistered phones, the
+  `queue-thankyou` fallback, single-instance `LiveCalls`, the N+1 name
+  lookup, and agents without a scoped own-extensions read.
 
 ### 2026-12-26 — calls follow the caller's role (`calls-role-scoping`, PROGRESS R3)
 
@@ -578,6 +618,24 @@ Run from the repo root; `mise` pins the toolchain (`.mise.toml`, `console/mise.t
   `./support/test`; types may still come from `@playwright/test`. A new
   axe violation fails the B or R test that rendered it: fix it rather
   than adding an entry to `e2e/support/a11y-exclusions.ts`.
+- **Queue e2e on spare ports (2026-12-27).** The host firewall admits
+  the Docker bridge on UDP 5070/5071 only, and those are the owner's
+  phones. Run the e2e with `E2E_PHONE_PORT=5090 E2E_CARRIER_PORT=5091
+  E2E_AGENT_A_PORT=5092 E2E_AGENT_B_PORT=5093` (plus
+  `E2E_DISRUPTIVE=1` for the restart and outage tests). The agent UAs send
+  an RFC 5626 CRLF keep-alive to the engine's 5060 every 10 s
+  (`keepFirewallOpen`), which keeps the firewall path open. Do not change
+  the firewall. Give the full suite `-timeout 60m`.
+- **The rig lock must wrap each command.** Shell state does not persist
+  between an agent's tool calls, so `exec 9>…` in one call holds nothing
+  in the next. Run each rig step as `flock /tmp/atsapbx-rig.lock <cmd>`
+  (COLLABORATION.md §5).
+- **One integration run per scratch database at a time.** Each run
+  migrates the database down and up, so two runs on the same
+  `atsapbx_test_<agent>` wreck each other ("Dirty database version").
+  Set `ENGINE_DATABASE_URL` to the `asterisk_engine` role, never the app
+  role, or the engine-role schema tests fail. Give it `-timeout 30m`,
+  because `internal/pbx/application` runs past go test's default 10 m.
 - **The machine is unstable under heavy parallel load** (2026-11-01, morning and afternoon). Prebuilt tools (OSV-Scanner, govulncheck, golangci-lint, the Go compiler) and Node and Chrome workers died on internal runtime or V8 faults, and the kernel logged `segfault` and `trap int3`. Every gate passed on rerun or with fewer workers (`npx vitest run --coverage --maxWorkers=2`, `npx playwright test --workers=1`). The owner was advised to run a memory test. **A crash inside a tool is not a test failure: rerun before debugging.**
 - **Docker can wedge after an interrupted `docker restart` (2026-11-04):**
   `docker start`/`rm` may hang and the container stays `Exited`. Restart

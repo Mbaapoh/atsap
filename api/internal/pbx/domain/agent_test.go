@@ -390,3 +390,32 @@ func TestAgentState_DoesNotMutateInput(t *testing.T) {
 	step(t, cur, domain.AgentEvent{Kind: domain.EvLogout}, policy())
 	assert.Equal(t, before, cur)
 }
+
+// A connect the engine could not complete (telephony's connect_failed
+// Missed, pbx-queues task 3.3 correction): the Busy agent is released
+// under the same reference, the answer is undone and no miss is counted,
+// because the agent did answer.
+func TestAgentState_ConnectFailedReleasesWithoutMiss(t *testing.T) {
+	cur := snap(domain.AgentBusy)
+	cur.CallsSinceLogin, cur.MissedInRow = 3, 1
+	tr := step(t, cur, domain.AgentEvent{Kind: domain.EvConnectFailed, Ref: "r1"}, policy())
+	assert.Equal(t, domain.AgentReady, tr.Next.State)
+	assert.Equal(t, 2, tr.Next.CallsSinceLogin, "the answer is undone")
+	assert.Equal(t, 1, tr.Next.MissedInRow, "not a miss")
+	assert.Empty(t, tr.Next.ReservedRef)
+	assert.False(t, tr.Autopaused)
+	assert.Empty(t, tr.Effect)
+
+	pending := snap(domain.AgentBusy)
+	pending.PendingState, pending.PendingReason = domain.AgentNotReady, "LUNCH"
+	tr = step(t, pending, domain.AgentEvent{Kind: domain.EvConnectFailed, Ref: "r1"}, policy())
+	assert.Equal(t, domain.AgentNotReady, tr.Next.State, "a pending request wins")
+
+	for _, bad := range []struct {
+		cur domain.AgentSnapshot
+		ref string
+	}{{snap(domain.AgentBusy), "r2"}, {snap(domain.AgentReserved), "r1"}, {snap(domain.AgentReady), "r1"}} {
+		_, err := domain.NextAgentState(bad.cur, domain.AgentEvent{Kind: domain.EvConnectFailed, Ref: bad.ref}, policy(), t0)
+		assert.ErrorIs(t, err, domain.ErrIllegalTransition, "%s with %s", bad.cur.State, bad.ref)
+	}
+}

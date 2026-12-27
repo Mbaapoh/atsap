@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Bounded context** | `telephony-core` (Tier 0 — see [`04-bounded-contexts.md` §10](../hld/04-bounded-contexts.md#10-bounded-context-build--dependency-graph)) |
-| **Status** | §1–§10: implemented & archived. §11–§24 (2026-11-07): call-control design to the Flow Definition of Ready, not built. Archived skeleton — behavior lives in [`openspec/specs/telephony-core/call-lifecycle/spec.md`](../../openspec/specs/telephony-core/call-lifecycle/spec.md); change artifacts under `openspec/changes/archive/2026-09-07-telephony-core-originate-bridge-hangup/` |
+| **Status** | §1–§10: implemented & archived. §11–§24 (2026-11-07): call-control design to the Flow Definition of Ready, not built, except §23.1 queue media (implemented by `pbx-queues`, 2026-12-27, without callback; see its "As built" note) and §22's startup sweep. Archived skeleton — behavior lives in [`openspec/specs/telephony-core/call-lifecycle/spec.md`](../../openspec/specs/telephony-core/call-lifecycle/spec.md); change artifacts under `openspec/changes/archive/2026-09-07-telephony-core-originate-bridge-hangup/` |
 | **Traces to** | BRD FBR-R1-01/§7.1; PRD EPIC-03 (calling only, no IVR yet), PRD §11.1 (Call lifecycle), PRD §11.1/T-5 (participant continuity); TRD Domain model; HLD [01-architecture.md](../hld/01-architecture.md), [03-domain-model.md](../hld/03-domain-model.md), [04-bounded-contexts.md §1](../hld/04-bounded-contexts.md); DECISIONS D-15–D-20, D-25, D-26, D-32 |
 | **Why this is LLD-01** | D-25 (spike before spec), D-26 (prove the media path before building on assumptions about it). Every other bounded context — `pbx-core` for real routing, `dialer` for the predictive/power dialler, `compliance`, `reporting` — either calls into `telephony-core` or reacts to its events. Nothing else can be honestly specified until a real two-party call has gone `Initiated → Active → Terminated` through this code. |
 
@@ -1859,7 +1859,7 @@ FL-04 goes.
 |---|---|---|
 | ARI websocket gap, both alive | event stream reconnects | **Reconcile per call:** `GET /channels`, `GET /bridges`; every correlated channel missing → its `ChannelDestroyed` is synthesised; then each open op is re-evaluated by the table below |
 | Asterisk restarted | reconnect finds none of our channels | every open op → outcome **`Lost`** with `reason=engine_lost` (the one outcome every kind has, §11.3: `hold`, `blind_transfer`, `attended_transfer`, `park` — with `call.parked_lost`, `pbx-core` `Sweep` marks its row `LOST` — `pickup`, `adhoc_add`); room sessions → `Ended(engine_lost)`; monitor sessions → `Ended(engine_lost)`; queue media per §23.1; dialler attempts per §23.3; Participants `Disconnected(engine_lost)`; calls `Terminated(engine_lost)`; `pbx-core` republishes lamps |
-| App restarted, engine alive | startup | Durable rows say what was in flight. **If FL-04 re-adopts:** rebuild correlation from `ATSA_*` channel variables and bridges by name (`atsa-m/k/s/q-…`, dialler session bridges `atsa-d-…`), then the table below. **If not (today's accepted limitation):** hang up every `atsa-` channel, destroy every `atsa-` bridge (AI tap channels `aitap-`/`aixm-`/`aitapbr-` are swept by LLD-10), then close rows as for an engine restart with `reason=app_restart` (outcome `Lost`) |
+| App restarted, engine alive | startup | Durable rows say what was in flight. **If FL-04 re-adopts:** rebuild correlation from `ATSA_*` channel variables and bridges by name (`atsa-m/k/s/q-…`, dialler session bridges `atsa-d-…`), then the table below. **If not (today's accepted limitation):** hang up every `atsa-` channel, destroy every `atsa-` bridge (AI tap channels `aitap-`/`aixm-`/`aitapbr-` are swept by LLD-10), then close rows as for an engine restart with `reason=app_restart` (outcome `Lost`). *As built (pbx-queues 3.7): the startup sweep hangs up channels whose id starts with `atsa-` or `acdo-` **and any channel in the app's own Stasis app** (an inbound caller has an Asterisk-assigned id), never `aitap-`/`aixm-`/`aitapbr-` or another app's channels, then destroys `atsa-` bridges; durable `calls` rows are not yet closed with `app_restart` (open gap), and the main bridge is not yet named `atsa-m-…` (§5), so an empty one is left. A second instance or rolling deploy would hang up the calls of the instance it replaces (single-instance today).* |
 | `ApplicationReplaced` (D-73) | event | not ready; no reconcile from this instance; the new owner reconciles |
 
 **Per-operation reconcile** (only when the parties survive):
@@ -1923,6 +1923,65 @@ their designs are final there. Each lands in the OpenSpec change named.
 timing and every queue decision (LLD-03 §3.3). Telephony executes the
 media through two ports and reports outcomes back. The operations below
 are the names LLD-03 uses.
+
+**As built (`pbx-queues`, 2026-12-27).** The queue media of this section
+ships, without callback, so without `Prompt`, `DialCallback`,
+`CallbackConnected` and `DtmfPressed`, which are `pbx-queue-callback`'s.
+It is built on today's call model, because `telephony-call-control` is not
+built (design D4, D-104 OQ-2 (a)). The detail is in the archived change's
+`design.md` (`openspec/changes/archive/2026-12-27-pbx-queues/`: D4, "Corrected during apply" 3.3, 3.7 and 5.3, "As built"
+4.2). In short:
+
+- **Ports.** They are in `telephony/ports/queue.go`. `QueueMedia` has
+  `Hold`, `Offer`, `Cancel`, `Connect`, `Announce`, `Leave` and
+  `Refuse`, implemented in `telephony/application/queue.go`.
+  `QueueOutcome` has `Answered`, `Missed`, `Ended` and `CallerLeft`, and
+  pbx-core implements it. `LiveCalls.List(tenant)` comes from memory only.
+  There is no `GET /channels` reconciliation. Departures from the
+  signatures above:
+  - `Hold` takes a `QueueHold` (join prompt, MOH class).
+  - `Leave` takes the `IVRResolution` that pbx-core resolved, not a
+    `Destination` plus `InboundRouter.Continue`.
+  - `Missed` names a `PrincipalID`, not a `PartyRef`.
+  - `Refuse(entry, reason)` is new: busy tone for 3 s and a hang-up for a
+    caller who is already held. `IVRResolution.Busy` gives SIP 486 before
+    answer.
+  - `ErrNotQueued` is returned by `Announce`, `Leave` and `Refuse` once
+    the caller is with an agent.
+- **Entering.** `IVRResolution` gains a `Queue` branch. The IVR session
+  runs `Hold`, which sets `ATSA_QUEUE_ENTRY=<entry>` on the caller's
+  channel. A failure to set it is logged and never fails the hold. The
+  caller keeps its Participant state while queued, so there is no
+  `OnHold(queue)` state and no `hold_origin` value.
+- **Announcements** play on the caller's **channel**, never on the bridge
+  (SPIKE-Q2). Bridge MOH stops first. Only one playback runs at a time,
+  and later prompts queue behind it.
+- **Offers** use the explicit ids `acdo-<offer>-<n>` (`OriginateWithID`).
+  A 409 is `ErrOfferExists`, which counts as already offered (SPIKE-Q3).
+- **`Answered`** is asked synchronously under the call lock, with a 2 s
+  deadline. Anything but `Connect` is `Reject`.
+- **`Connect` rollback.** `connectLeg` moves the caller into the call's
+  main bridge `M`, then the agent. If a step fails, the caller goes back
+  into `atsa-q-<entry>` with MOH, that agent's legs are hung up, and
+  pbx-core gets `Missed(…, "connect_failed")`. When a caller connects, the
+  entry's other offers are cancelled "answered elsewhere".
+- **Outcome retry.** `Missed`, `Ended` and `CallerLeft` are delivered off
+  the call path, in order per entry. A failed delivery is retried from
+  250 ms, doubling up to 5 s apart, for about 30 s, then logged and
+  dropped. pbx-core's handling is idempotent.
+- **One lock per live call.** A live call's aggregate is read and written
+  only under `Service.lockCall`, in the order call lock, then `queueMu`,
+  then `mu`. The event-loop entry points, the timers, `InitiateCall`,
+  `HangupCall` and `Hold`, `Offer`, `Connect`, `Leave` and `Refuse` take
+  it. `List` reads per-call snapshots and takes no call lock.
+- **Startup sweep** (§22, app restarted with the engine alive).
+  `SweepEngineAtStartup` runs before the ARI event stream and the queue
+  dispatcher start. It hangs up `atsa-` and `acdo-` channels and any
+  channel in the app's Stasis application, then destroys `atsa-` bridges.
+  Recovery then closes every open entry `lost`.
+- **Not built:** re-adoption of calls after a restart (FL-04). Also not
+  built: the callback rows, DTMF to pbx-core, and the agent-announce
+  prompt in `Connect`.
 
 1. **Trigger and actors.** A `HoldInQueue{entry_id, HoldClass}` command at
    the end of a queue decision's `Program`; then the dispatcher (system)

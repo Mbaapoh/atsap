@@ -67,6 +67,8 @@ export const server = setupServer(
   http.post(OUTBOUND_POLICY_URL, () => HttpResponse.json({ policy: { dailySpendCapMicros: "0", monthlySpendCapMicros: "0", blockedPrefixes: [], anomalyCallThreshold: 20, anomalyWindowSeconds: 600, businessStartMinute: 480, businessEndMinute: 1080, suspended: false } })),
   http.post(REGISTRAR_URL, () => HttpResponse.json({ configured: true, host: "localhost", port: 5060, transport: "udp", webrtcUrl: "ws://localhost:8088/ws", iceServers: [] })),
   http.post(SIGN_IN_OPTIONS_URL, () => HttpResponse.json({ googleEnabled: false })),
+  // The Queues screen reads the tenant's call flows for its destination picker.
+  http.post(api("PbxService/ListFlows"), () => HttpResponse.json({})),
   http.post(LIST_SCHEDULES_URL, () => HttpResponse.json({})),
   http.post(TENANT_TIME_ZONE_URL, () => HttpResponse.json({ timeZone: "UTC" })),
   // The agent contract (pbx-queues 1.2c), typed by the generated client.
