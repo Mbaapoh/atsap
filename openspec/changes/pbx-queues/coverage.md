@@ -687,13 +687,16 @@ Product code has not changed since 4dbb73a (`git diff --stat 4dbb73a HEAD` lists
 
 **UAT procedure.** `docs/uat/queues.md` is written, with 15 steps, each with a pass/fail box. Steps 2-11 are the step numbers `acceptance.md` cites. It is linked from `docs/PROGRESS.md` (the UAT records list).
 
-**PENDING OWNER (not run; they need the owner's consent):**
+**Phone UATs run 2026-12-27 (owner consent given; owner phones confirmed off first; each under the rig lock, with `E2E_DATABASE_URL` set to the live rig URL, HANDOFF §4):**
 
-| Item | What it needs |
+| Command | Result |
 |---|---|
-| `make uat-auto` (`scripts/uat-auto.sh`) | Binds **UDP 5070 and 5071** with its own baresip auto phones for the static fixtures 1000/1001 (ctrl 5550/5551), so the owner's 1001/1002 phones must be stopped first. It does not stop them: it fails if a port is held. Its probe is `/dev/tcp`, though, so a UDP-only phone may go undetected; uat-placement and uat-inbound use `ss -lun`. It **stops the `sipua` sidecar** and restarts it on exit, kills only its own phones, and runs `go test -tags e2e ./internal/telephony/e2e/`. Rig lock |
-| `make uat-placement` (`scripts/uat-placement.sh`) | **UDP 5070** (phone) and **5071** (carrier), ctrl 5550/5551, RTP 18000-18039. It refuses if `ss -lun` shows 5070/5071 in use, and needs the app licensed (`make dev-licence`). It seeds a synthetic tenant in the rig's `atsapbx` database and removes it on exit, and kills only its own baresip. Owner's phones stopped first, then restarted. Rig lock |
-| `make uat-inbound` (`scripts/uat-inbound.sh`) | The same ports, preconditions and cleanup as uat-placement. It runs carrier → DID → phone, phone → trunk, and phone → phone (it restarts its own carrier as a second extension on 5071). Owner's phones stopped first, then restarted. Rig lock |
-| `docs/uat/queues.md` steps 1-15 on handsets | The owner's handsets 1001/1002 as agents. A caller through a trunk on a UDP port other than 5070/5071 (or a real carrier). Four console identities (administrator, two agents, a supervisor). Step 13 stops a handset (consent) |
+| `make uat-auto` | First run failed at the Go e2e step with `relation "tenants" does not exist`: `E2E_DATABASE_URL` was unset, so the e2e defaulted to `atsapbx_test` (known trap, not a product defect). Rerun with it set: `ok  	atsap-api/internal/telephony/e2e	8.091s`; `phone 1000 media: tx=163 rx=162 packets, errors=0`; `phone 1001 media: tx=162 rx=163 packets, errors=0`; `UAT-AUTO: PASS: automated UAT green — signaling, records, events, and bidirectional media on real phones` |
+| `make uat-placement` | `phone media: tx=305 rx=304 packets, errors=0`; `carrier media: tx=305 rx=305 packets, errors=0`; `UAT-PLACEMENT: PASS: a call placed through the public API crossed a carrier trunk between real phones, with media both ways` |
+| `make uat-inbound` | desk-phone media tx=326 rx=326, carrier tx=329 rx=326; phone-to-phone tx=303 rx=304, carrier tx=306 rx=303, all errors=0; `UAT-INBOUND: PASS: a carrier's call to a DID, a desk phone's call out and a call between two phones all connected real phones with media both ways, were recorded with their direction and caller, and one hang-up released both` |
 
-**Verdict:** the automated change-end tiers are green (E recorded, console-check, quality, ratchet, docs). 6.1 stays open until the owner runs the three phone UATs and the handset procedure. Not ticked and not committed (QA).
+Rig after: schema 35 clean, sipua restarted, no baresip processes, UDP 5070/5071 free, owner phones left off.
+
+**PENDING OWNER:** `docs/uat/queues.md` steps 1-15 on the owner's handsets 1001/1002 as agents; a caller through a trunk on a UDP port other than 5070/5071 (or a real carrier); four console identities (administrator, two agents, a supervisor). Step 13 stops a handset (consent).
+
+**Verdict:** the automated change-end tiers are green (E recorded, console-check, quality, ratchet, docs). 6.1 stays open until the owner runs the handset procedure (the three phone UATs are green). Not ticked and not committed (QA).

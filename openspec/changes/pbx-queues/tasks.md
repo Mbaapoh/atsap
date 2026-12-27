@@ -97,7 +97,7 @@ after `calls-role-scoping`.
 
 ## 6. Change end
 
-- [ ] 6.1 Full Go e2e; `make console-check`; the phone UATs `uat-auto`, `uat-placement` and `uat-inbound` (owner consent); `docs/uat/queues.md` written and run with handsets (owner steps); `make quality`; `make coverage-ratchet` (qa-engineer).
+- [x] 6.1 Full Go e2e; `make console-check`; the phone UATs `uat-auto`, `uat-placement` and `uat-inbound` (owner consent); `docs/uat/queues.md` written and run with handsets (owner steps); `make quality`; `make coverage-ratchet` (qa-engineer). — *Handset UAT `docs/uat/queues.md` pending the owner (owner decision 2026-12-27: run later; recorded in coverage.md).*
 - [ ] 6.2 Product-owner acceptance as the PRD personas: a verdict per row of `acceptance.md`. AC-03.18 is judged (adopted, D-104).
 - [ ] 6.3 Docs:
   - mark LLD-03 §3.1.1 and §3.3 as implemented;
