@@ -35,7 +35,7 @@ owner may simply accept.
 | A19 | Voicemail drop | One-click agent drop in R1.0; AMD and automatic drop in R2 | LLD-06 | **Scope** |
 | A21 | Abandonment breach: AC-15.3 says "stops". Proposed: breach stops the campaign (`STOPPED_COMPLIANCE`); a compliance officer may restart it, in reserved mode (ratio 1.0) | Stop, restart in reserved mode only | LLD-06 OB-06, HLD-21 §4 | **Legal / PRD** |
 | A22 | Tenant hold music loaded from database tables widens D-47 ("only static registration objects are projected") | Amend D-47 after SPIKE-M1 passes; until then one installation-wide MOH class | LLD-03 §3.15 | **Architecture (D-47)** |
-| A23 | PRD has no AC for voicemail (US-03.5) or hot-desking (US-03.4) | Add the ACs proposed in LLD-03 §3.4 and §3.14 | LLD-03 | **Scope (PRD)** |
+| A23 | PRD has no AC for voicemail (US-03.5) or hot-desking (US-03.4) | Add the ACs proposed in LLD-03 §3.4 and §3.14 | LLD-03 | **Scope (PRD)**. Voicemail half **adopted** 2026-12-27 as PRD AC-03.20 (D-106, VQ-8); the hot-desk half (AC-03.21) stays with `pbx-hot-desk` |
 | A24 | LLD-03 migration 0045 adds `UNIQUE (tenant_id, id)` to identity's `principals` so pbx-core tables can hold composite foreign keys (INV-10) | Accept; identity owns the migration | LLD-03 §3.1.1, LLD-02 | **Cross-context schema** |
 | A20 | LLD numbering: LLD-12 covers pbx-core devices plus lifecycle tooling, against D-48's "one LLD per context" | Amend D-48 to allow a cross-cutting operations LLD | LLD-12 OD-9 | **Process** |
 

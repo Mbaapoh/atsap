@@ -240,6 +240,7 @@ These hold in every release, every configuration and every failure mode. A featu
 - AC-03.16 *(caller ID)* Every outbound call presents only a number the tenant owns or is authorised to present; any other requested number is refused, never sent.
 - AC-03.17 *(queue callback)* A caller waiting in a queue can choose a callback, keeps their place, and is called back when an agent is reserved for them; a failed callback is retried by rule and reported.
 - AC-03.18 A caller hears music, and within 15 s of joining and at the configured interval hears their position and the expected wait when it can be estimated. The caller is connected to a ready agent by the queue's strategy. After the maximum wait, or when no agent is logged in, the caller reaches the configured destination. *(Adopted per D-104 from LLD-03 OD-7.)*
+- AC-03.20 *(voicemail)* A caller who reaches an unanswered or busy extension can leave a message of up to the mailbox's maximum length (3 minutes by default); the owner receives an email notice with a console link within 1 minute, sees the message in the console, plays it from their phone with a PIN, unless the tenant lets the owner's own phone skip it, and the phone's message lamp shows unread messages within 10 seconds and turns off within 10 seconds once none is unread. Messages are kept for the tenant's retention period, then deleted. *(Adopted per D-106 from LLD-03 OD-11, with the three wording changes of VQ-8.)*
 
 ---
 

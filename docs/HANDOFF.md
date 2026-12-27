@@ -7,7 +7,7 @@ first, then [PROGRESS.md](PROGRESS.md). When this file and PROGRESS,
 DECISIONS or `openspec/specs/` disagree, **they** win; fix this file.
 
 > **2026-12-27: `pbx-queues` is done** (37/37; migrations 0032–0035; PR #6
-> merged, PR #7 awaiting a cross-agent review). Agents, queues, the `queue`
+> and PR #7 merged). Agents, queues, the `queue`
 > destination kind, the dispatcher, announcements, overflow and queue
 > status all ship. **Pending the owner:** the handset UAT
 > [`docs/uat/queues.md`](uat/queues.md). Next: §1 row 2 (`pbx-voicemail`).
@@ -37,14 +37,14 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
 | −1 | **Owner decisions** in `docs/lld/OPEN-DECISIONS.md` (A1–A24: dependencies, security trade-offs, legal and scope), then the **spikes** listed there | LLDs ready (D-98, verified 2026-11-10; HLD-20 §11) | Walk the list with the owner; record answers as D-numbers |
 | ✓ | **`console-review-fixes`**: Call flows republish no longer wipes the IVR menu, dialog refusals show in the dialog, the missing browser/real-API specs and the Medium/Low findings (PROGRESS R5–R7) | **Done** 2026-12-25 (18/18): 6.1 gate green, 6.2 accepted with findings F-A, F-B; archived 2026-12-25 | — |
 | ✓ | **`licensing-daily-confirmation`**: `EntitlementConfirmer` port, `local` confirmer, hourly `ConfirmationWorker` (D-102) | **Done** 2026-12-25 (7/7); archived as `2026-12-25-licensing-daily-confirmation` | — |
-| 0 | **`console-a11y-scan`**: every console browser (B) and rig (R) test runs an axe WCAG 2.0/2.1/2.2 A/AA scan through one shared fixture; a Vitest guard catches specs that skip it (D-103) | **Code complete** 2026-12-25 (tasks 0.1–1.3 done; 1.4 gates recorded in its `coverage.md`, the exclusion list is empty). Open: the product-owner keyboard and screen-reader spot-check, the 1.4 tick, the commit and the archive | Finish 1.4: run the acceptance walk, record verdicts in `acceptance.md`, then archive |
+| ✓ | **`console-a11y-scan`**: every console browser (B) and rig (R) test runs an axe WCAG 2.0/2.1/2.2 A/AA scan through one shared fixture; a Vitest guard catches specs that skip it (D-103) | **Done** 2026-12-25; archived as `2026-12-25-console-a11y-scan` (the exclusion list is empty) | — |
 | ✓ | **`pbx-ivr-flow-graph`**: typed destinations, multi-level node graphs, IANA-zone schedules with override, re-prompt, direct dial, delete guards | **Done** 2026-12-25 (25/25, D-91), accepted with findings; archived 2026-12-25. Owner steps: `docs/uat/ivr-menu.md` 9-16 on a handset, the timed AC-03.6 walk | `/opsx:archive pbx-ivr-flow-graph` |
-| ✓ | **`pbx-queues`**: ACD queues, console agents and state, the `queue` destination kind, queue status (LLD-03 §3.1.1, §3.3) | **Done** 2026-12-27 (37/37, D-104). PR #6 merged; PR #7 needs a cross-agent review, then merge. Owner step: `docs/uat/queues.md` on handsets | Merge PR #7 once it is reviewed. Hot-desk is `pbx-hot-desk`, callback is `pbx-queue-callback`, and listen/whisper/barge is `pbx-supervision` |
-| 2 | **`pbx-voicemail`**, then recording governance (LLD-03 §3.4, LLD-09) | Designed; **next** | Propose it now (claim it on the WORKBOARD; next free migration 0036) |
+| ✓ | **`pbx-queues`**: ACD queues, console agents and state, the `queue` destination kind, queue status (LLD-03 §3.1.1, §3.3) | **Done** 2026-12-27 (37/37, D-104); archived as `2026-12-27-pbx-queues`. PR #6 and PR #7 merged. Owner step: `docs/uat/queues.md` on handsets | Hot-desk is `pbx-hot-desk`, callback is `pbx-queue-callback`, and listen/whisper/barge is `pbx-supervision` |
+| 2 | **`pbx-voicemail`** (LLD-03 §3.4) with the shared encrypted recording store `internal/recordingstore` (`local` backend, `rewrap`); then **`recording-store-s3`** (the `s3` backend and bring your own bucket); then recording governance (LLD-09) | **In progress** (Claude Code): `pbx-voicemail` proposed, decisions VQ-1–VQ-16 recorded as D-106, PR #11; migrations 0036–0038. `recording-store-s3` proposed in PR #12 (migration 0039), **blocked** on the owner's approval of `github.com/minio/minio-go/v7` and the MinIO image (D-106 VQ-13) | Follow `openspec/changes/pbx-voicemail/tasks.md` from 0.3 (SPIKE-V1, SPIKE-V2), then slice 1. Next free migration for others: 0040 |
 | 3 | **`reporting-cdr-ledger`**: an event-fed, INSERT-only CDR replaces the read over telephony tables | Flagged (D-92) | Before the R1.0 gate |
 | 4 | **Call control**: hold, transfer, park, conference (FBR-R1-01); `HoldParticipant` and `TransferParticipant` are stubs | Not ordered by the owner yet | Ask the owner where it goes |
 | ✓ | **`calls-role-scoping`**: `ListCalls`/`GetCall` follow Reports' role rule (PROGRESS R3) | **Done** 2026-12-26; archived 2026-12-26 | `/opsx:archive calls-role-scoping` |
-| 5b | **`ivr-menu-shortcuts`**: "Repeat this menu" and "Back to previous menu" editor shortcuts compiling to `goto` nodes (F2), and an optional per-menu direct-dial allow list (F4); D-104 | **Antigravity**, draft PR #9 (proposal) | Review Antigravity's PRs; it rebases on `develop` after PR #7 merges |
+| 5b | **`ivr-menu-shortcuts`**: "Repeat this menu" and "Back to previous menu" editor shortcuts compiling to `goto` nodes (F2), and an optional per-menu direct-dial allow list (F4); D-104 | **Antigravity**, draft PR #9 (proposal) | Review Antigravity's PRs (proposal and first code approved at f597d33; PR #7 merged, rebased) |
 | 6 | **MFA and company-domain SSO** (LLD-02 revision 4) | Designed | Before GA |
 
 **Follow-ups found 2026-12-25** (none is proposed yet):
@@ -126,6 +126,20 @@ media over ARI) should be scheduled before R1.0. Ask the owner when.
 ---
 
 ## 2. What was done this week
+
+### 2026-12-27 — voicemail decisions recorded (`pbx-voicemail` 0.2, D-106)
+
+`pbx-voicemail` is proposed (PR #11) and its sixteen decisions VQ-1 to
+VQ-16 are recorded as D-106, with the owner's answers of 2026-12-27: an
+administrator listens to a mailbox only with an audited reason; audio is
+kept on local disk or any S3-compatible service, with a tenant's own
+bucket and encryption at rest on every backend; platform key rotation
+(`rewrap`) is in scope; the S3 backend and bring your own bucket are the
+follow-up change `recording-store-s3` (PR #12), blocked on the owner's
+approval of `minio-go/v7` (VQ-13). PRD gains AC-03.20; A23's voicemail
+half is adopted; HLD-04 §10 gains the "Shared infrastructure modules"
+note for `internal/recordingstore`, and LLD-09 §2 and §4.5 point at it.
+No code yet. Next: the spikes (tasks 0.3, 0.4), then slice 1.
 
 ### 2026-12-27 — queues and agents (`pbx-queues`, D-104)
 

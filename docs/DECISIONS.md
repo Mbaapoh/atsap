@@ -3951,6 +3951,149 @@ for now); Jenkins only (no per-PR checks without hosting it).
 
 ---
 
+**D-106 · Voicemail and the recording store: VQ-1 to VQ-16 settled
+(owner instruction D-104, owner's answers 2026-12-27, architecture and
+product reviews).**
+
+**Context:** `pbx-voicemail` (LLD-03 §3.4) left sixteen questions, each
+with a recommended option. D-104 told agents to take the industry and
+recommended option. On 2026-12-27 the owner answered the two that needed
+him: **who may listen** (answer A: the owner of the extension always, and
+a tenant administrator only by entering a reason, which is audited) and
+**where audio is kept** (answer B: both local disk and any S3-compatible
+service, the installation choosing the default, with a tenant's own
+bucket, bring your own bucket, and encryption at rest on every backend).
+The architecture review then put platform key rotation (`rewrap`) in
+scope and split the S3 adapter and bring your own bucket into the
+follow-up change `recording-store-s3`. The product review made the
+phone menu follow Asterisk's default keys and reworded AC-03.20.
+
+**Decision:**
+- **VQ-1, order and scope:** voicemail is built now, before
+  number-inventory, extension-routing, presence and ring groups, with
+  three substitutions: a fixed 20 s no-answer, busy and unreachable
+  fallback to the extension's own mailbox (configurable when
+  `pbx-extension-routing` ships); `*97`/`*98` as fixed codes until the
+  §3.13 table exists; message lamps need no presence hub. Reason:
+  HANDOFF orders voicemail next, and US-03.5 is usable without the other
+  features.
+- **VQ-2, where audio is kept (owner answer B):** one `RecordingStore`
+  port in shared infrastructure, `api/internal/recordingstore` (LLD-09
+  §2's place for the object store, renamed from `internal/objectstore`),
+  used by voicemail now and by call recording later. A `local` adapter
+  (the default, this change) and an `s3` adapter for any S3-compatible
+  service (`recording-store-s3`); the installation chooses the default,
+  and every row records the backend it was written to. Reason: one store
+  for every recording, on-premises with no setup or any S3 provider, and
+  no recordings stranded when a backend changes.
+- **VQ-3, the email:** a database-polled notifier over
+  `voicemail_messages` (`notified_at`, `notify_attempts`,
+  `next_notify_at`), not a NATS durable consumer; the outbox event is
+  still published. Reason: the message row is already the durable,
+  idempotent record, and no consumer infrastructure exists for one
+  sender.
+- **VQ-4, greetings:** recorded by phone only; the console shows and
+  deletes them. Upload comes with the prompt library. Reason: phone
+  recording is universal (3CX, FreePBX) and needs no upload path or
+  audio-tool dependency.
+- **VQ-5, audio in the email (OD-3):** a link only; `attach_audio` is
+  not built. Reason: email is not a controlled channel (BR-04), and a
+  column with no behaviour is not shipped.
+- **VQ-6, shared mailboxes:** deferred to `pbx-shared-mailboxes`.
+  Reason: not in US-03.5 or AC-03.20; `*98` still reaches any
+  extension's mailbox with its PIN.
+- **VQ-7, who may listen (owner answer A, 2026-12-27):** the
+  extension's owner (`pbx.self.voicemail`) always; a tenant
+  administrator (`pbx.voicemail.read_any`) only by entering a reason,
+  written to the audit log; supervisors may not. Reason: LLD-03 §3.4
+  and the privacy norm (BR-04).
+- **VQ-8, the acceptance criterion (A23, LLD-03 OD-11):** OD-11's text
+  becomes PRD **AC-03.20** with three wording changes: "a message of up
+  to the mailbox's maximum length (3 minutes by default)"; "plays it
+  from their phone with a PIN, unless the tenant lets the owner's own
+  phone skip it"; "the phone's message lamp shows unread messages within
+  10 seconds and turns off within 10 seconds once none is unread". The
+  hot-desk half of A23 (AC-03.21) stays with `pbx-hot-desk`. Reason:
+  US-03.5 needs a testable criterion that matches what is built.
+- **VQ-9, browser playback:** `RecordingStore.SignedURL` returns an
+  API-served `/media/rec/<token>` URL, HMAC-signed with a new
+  installation secret, opaque, valid 5 minutes, for one recording; the
+  API decrypts while streaming. Reason: a bucket's own presigned URL
+  cannot serve client-side-encrypted objects.
+- **VQ-10, message lamps:** the engine is built with
+  `res_mwi_external` and without `app_voicemail`/`app_minivm` (they
+  conflict, LLD-03 §3.4 item 12). Reason: ARI-only control (D-47).
+- **VQ-11, encryption at rest (owner answer B):** envelope encryption on
+  every backend: a per-tenant data key wrapped by the installation
+  platform key (`ATSAPBX_STORAGE_KEK`), AES-256-GCM in a chunked
+  streaming format with per-object derived keys, standard library only;
+  optional server-side encryption on S3 on top (`recording-store-s3`);
+  recordings are never stored in clear (journaled spool hand-off,
+  orphan sweeps). Reason: local disk gets the same protection as the
+  cloud, the provider never sees a key, and deleting a tenant's key
+  shreds its recordings everywhere.
+- **VQ-12, bring your own bucket (owner answer B), implemented by
+  `recording-store-s3`:** a tenant administrator, or the partner acting
+  for the tenant, connects the tenant's own S3-compatible bucket; it is
+  saved only after a test write, read and delete; the secret is
+  encrypted and never returned; earlier recordings stay readable after a
+  switch; a down bucket never sends recordings elsewhere. Endpoints are
+  public HTTPS only; `ATSAPBX_STORAGE_ALLOW_PRIVATE_ENDPOINTS=true`
+  opens only RFC 1918, IPv6 ULA (`fc00::/7`) and CGNAT
+  (`100.64.0.0/10`), never loopback, link-local (including
+  `169.254.169.254`), unspecified or multicast; every resolved address
+  is checked at connect time; the S3 transport ignores proxy variables
+  and refuses redirects. Reason: data residency as a selling point (D-01,
+  D-05) without opening an SSRF path.
+- **VQ-13, the S3 client library, implemented by `recording-store-s3`:
+  `github.com/minio/minio-go/v7`, pending the owner's approval** (with
+  the MinIO server image for the integration contract tests). Reason:
+  built for every S3-compatible service, one module with few transitive
+  dependencies, no AWS-first defaults to switch off. `recording-store-s3`'s
+  gate task amends this item with the approval or the alternative taken.
+- **VQ-14, platform key rotation, in scope:** `atsap-api storage rewrap`
+  re-wraps every tenant data key under a new platform key by `kek_id`;
+  idempotent, resumable, audited once per tenant; the old key stays
+  configured as previous until rewrap completes, and start-up refuses to
+  drop it early. Reason: a key that cannot be rotated turns a suspected
+  leak into an outage; re-wrapping keys, not objects, keeps rotation
+  cheap.
+- **VQ-15, the split:** the `s3` adapter, bring your own bucket, the
+  client library and its approval, the endpoint rules and migration
+  0039 move to `recording-store-s3`. `pbx-voicemail` keeps the port, the
+  encryption, the `local` adapter, `rewrap` and voicemail (migrations
+  0036–0038). Reason: one reviewable change each, and nothing in
+  voicemail waits for a dependency approval.
+- **VQ-16, the phone menu:** every offered function uses Asterisk
+  `VoiceMailMain`'s default key (4 temporary greeting, 5 change PIN,
+  2 change folder, `*`/`#` rewind and skip while playing), and a
+  temporary greeting is added that overrides the others while set.
+  Reason: desk-phone users and partners moving from Asterisk-based PBXs
+  expect both (3CX, VitalPBX).
+
+**Alternatives:**
+- *Build voicemail after the routing features LLD-03 §3.16 lists first.*
+  Rejected (VQ-1): none is built, and voicemail stands alone.
+- *Local disk only, or S3 only.* Rejected by the owner (answer B).
+- *Server-side encryption by the provider only.* Rejected (VQ-11): it
+  leaves local disk in clear and gives the provider the key.
+- *Administrators and supervisors listen freely.* Rejected by the owner
+  (answer A).
+- *`aws-sdk-go-v2` (`service/s3`).* Compared in `recording-store-s3`'s
+  design; not recommended (VQ-13).
+- *One change for voicemail and S3.* Rejected (VQ-15) by the
+  architecture review.
+- The other options in the proposal, rejected by the instruction to take
+  the recommended ones (D-104).
+
+**Related Decisions:** D-01, D-05, D-47, D-87, D-91, D-100, D-101, D-104
+**Traceability:** OpenSpec `pbx-voicemail` (proposal "Decisions taken",
+design D1–D15), planned change `recording-store-s3`; LLD-03 §3.4, OD-3,
+OD-11; LLD-09 §2, §4.5; HLD-04 §10; `docs/lld/OPEN-DECISIONS.md` A1,
+A23; PRD AC-03.20
+
+---
+
 ## Known and accepted limitations
 
 - A call already in progress on a failed carrier route cannot be moved. External

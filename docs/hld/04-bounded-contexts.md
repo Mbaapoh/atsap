@@ -388,6 +388,19 @@ module nobody paid for, silently. See D-50 and LLD-11.
 A pull request or OpenSpec change that adds an import violating this table
 fails the Dependency Invariant Test (§6 of [01-architecture.md](01-architecture.md)).
 
+**Shared infrastructure modules.** Some packages belong to no bounded
+context: `internal/postgres`, `internal/nats`, `internal/mail` and,
+since D-106, **`internal/recordingstore`** (the encrypted store for every
+recording: voicemail now, call recording and recording governance
+later). Any context may import them; they import no context. Whatever
+such a module needs from a context is a port it declares and `cmd/`
+wires (for `internal/recordingstore`: the hand-off `Completer`, the
+media-route namespace authoriser, the orphan sweep's `KeyOwner` and the
+rewrap `Auditor`). The archtest boundary rule lists
+`atsap-api/internal/recordingstore` among the isolated packages with
+every context as a forbidden import, mirrored in `.golangci.yml`
+depguard (OpenSpec `pbx-voicemail` design D11).
+
 ### 10.2 LLD build sequence derived from this graph
 
 1. **LLD-01 — `telephony-core` walking skeleton** (Tier 0, built first per D-25/D-26): Call/Participant lifecycle + Asterisk ACL, against stub `LicenseManager` and `ComplianceEngine` adapters.
