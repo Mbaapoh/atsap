@@ -10,7 +10,8 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 | `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes), 0037 (tenant keys, hand-off journal), 0038 (messages) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | draft PR #11 (proposal approved); 5/46 (slice 0 + 1.0c contract); slice 1 paused, partial work on `change/pbx-voicemail-slice1` |
 | `recording-store-s3` | Claude Code | `change/recording-store-s3` | 0039 (tenant buckets, reserved) | none yet (BYO-bucket RPCs added by its own contract task) | draft PR #12 (proposal approved); minio-go v7 + MinIO image approved by the owner 2026-12-27; starts after pbx-voicemail slice 2 |
 | `ivr-menu-shortcuts` | Antigravity | `change/ivr-menu-shortcuts` | none (JSONB flow graph) | `api/proto/atsapbx/v1/pbx.proto` (`FlowMenuNode.direct_dial_allow = 8`) | proposal approved (PR #9); implementing Slice 1 |
-| `product-scope-phones-and-legacy` | Antigravity | `fix/product-scope-phones-and-legacy` | none (docs) | `docs/DECISIONS.md` (D-107; D-106 left free for `pbx-voicemail`), `docs/lld/OPEN-DECISIONS.md`, `docs/PRD.md`, `docs/BRD.md`, `docs/lld/LLD-12-provisioning-and-lifecycle.md`, `docs/lld/LLD-03-pbx-core.md`, `docs/lld/LLD-01-telephony-core-walking-skeleton.md`, `docs/hld/10-non-goals.md`, `docs/hld/20-call-flow-catalogue.md`, `docs/hld/21-media-and-call-control-flows.md`, `docs/HANDOFF.md`, `docs/PROGRESS.md` | PR #13 open; updated (`ffbb1ab`); ready for re-review (D-107; D-106 left free for pbx-voicemail) |
+| `product-scope-phones-and-legacy` | Antigravity | `fix/product-scope-phones-and-legacy` | none (docs) | `docs/DECISIONS.md` (D-107; D-106 left free for `pbx-voicemail`), `docs/lld/OPEN-DECISIONS.md`, `docs/PRD.md`, `docs/BRD.md`, `docs/lld/LLD-12-provisioning-and-lifecycle.md`, `docs/lld/LLD-03-pbx-core.md`, `docs/lld/LLD-01-telephony-core-walking-skeleton.md`, `docs/hld/10-non-goals.md`, `docs/hld/20-call-flow-catalogue.md`, `docs/hld/21-media-and-call-control-flows.md`, `docs/HANDOFF.md`, `docs/PROGRESS.md` | PR #13 open; updated (`5d95bff`); ready for re-review (D-107; D-106 left free for pbx-voicemail) |
+| `ci-asterisk-download-cache` | Antigravity | `fix/ci-asterisk-download-cache` | none | `core/Dockerfile` | implementing CI pjproject/jansson download cache (WORKBOARD item 00) |
 
 ## Task locks
 
@@ -21,7 +22,7 @@ This file is the only one any agent may push straight to `develop`.
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
 | `pbx-voicemail` 1.1–1.5 (mailbox domain, migration 0036, service, API, console) | Claude Code | `change/pbx-voicemail` | 2026-12-27T11:00Z | PAUSED (Claude Code near its weekly limit); unreviewed partial work parked on `change/pbx-voicemail-slice1` (ab0dd7b) |
-| `product-scope-phones-and-legacy` PR #13 follow-up fixes | Antigravity | `fix/product-scope-phones-and-legacy` | 2026-12-27T15:12Z | in progress |
+| `ci-asterisk-download-cache` (`core/Dockerfile` externals cache) | Antigravity | `fix/ci-asterisk-download-cache` | 2026-12-27T15:13Z | in progress |
 
 ## Next free numbers
 
