@@ -78,7 +78,7 @@ Integration files (`api/internal/pbx/`): `postgres/voicemail_store_integration_t
 `console/src/features/flows/editor.test.tsx` and
 `console/src/features/queues/queues.test.tsx`.
 
-**Scenario count: 98.**
+**Scenario count: 98.** (Two console rows added at 0.1 review.)
 
 | Spec | Requirements | Scenarios |
 |---|---|---|
@@ -244,6 +244,7 @@ stopped) is `TestVoicemail_StorageDownDuringMessageStoresItLater` (E,
 | | W | `TestGetVoicemailPlaybackURL_NonOwnerWithoutReasonIsInvalidArgument` (LLD-03 §3.4 test W) | 4.4 |
 | | C | `voicemail.test.tsx` : it `"asks for a reason before Listen"` | 4.5 |
 | An administrator with a reason is audited | I | `TestGetVoicemailPlaybackURL_ReasonWritesOneAuditRow` (owner play writes none) | 4.2 |
+| | C | `voicemail.test.tsx` : it `"sends the reason with Listen and plays"` | 4.5 |
 | | R | `voicemail.rig.spec.ts` : `"voicemail: the administrator listens with a reason and it is audited"` | 4.5 |
 | A supervisor cannot listen | W | `TestListVoicemails_SupervisorNonOwnerIsPermissionDenied` | 4.4 |
 | Another tenant's message is not found | I | `TestVoicemailMessages_RLSOtherTenantIsNotFound` (LLD-03 §3.4 test I2) | 4.2 |
@@ -334,6 +335,7 @@ The PIN-change path is `TestRetrievalStep_ChangePinTwiceAppliesValidatePin` (U, 
 | | E | `recordingstore/e2e/handoff_test.go` : `TestHandoff_RigRecordingStoredEncryptedSpoolGone` | 2.7 |
 | An altered recording is refused | U | `TestEnvelope_FlippedBitTruncationAndReorderAreErrCorrupt` (no plaintext from the bad chunk) | 2.1 |
 | | W | `media_handler_test.go` : `TestMediaRoute_CorruptObjectStopsWithText` | 4.2 |
+| | C | `voicemail.test.tsx` : it `"shows 'This message's audio could not be read' when playback fails"` | 4.5 |
 | A recording moved to another tenant cannot be read | U | `TestEnvelope_ObjectUnderAnotherTenantOrKeyFails` | 2.1 |
 | | I | `TestTenantKeys_WrappedKeyDoesNotUnwrapForAnotherTenant` | 2.3 |
 
