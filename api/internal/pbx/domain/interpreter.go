@@ -274,16 +274,22 @@ func stepDirectDial(m MenuNode, ev Event, dir Directory) (Event, []Command) {
 		if _, option := m.Options[ev.Collected]; option && len(ev.Collected) == 1 {
 			return Event{Kind: EventDigit, Digit: ev.Collected}, nil
 		}
+		if !m.AllowsDirectDial(ev.Collected) {
+			return Event{Kind: EventRouteFailed}, nil
+		}
 		return ev, dialNumber(ev.Collected)
 	case ev.Kind != EventDigit:
 		return ev, nil
 	case ev.Digit == "#" && ev.Collected != "":
+		if !m.AllowsDirectDial(ev.Collected) {
+			return Event{Kind: EventRouteFailed}, nil
+		}
 		return ev, dialNumber(ev.Collected)
 	case !isDialDigit(ev.Digit):
 		return Event{Kind: EventDigit, Digit: ev.Digit}, nil
 	}
 	number := ev.Collected + ev.Digit
-	if !dir.HasExtensionPrefix(number) {
+	if !dir.HasExtensionPrefix(number) || !m.AllowsDirectDialPrefix(number) {
 		if ev.Collected == "" {
 			return ev, nil // an option or invalid input, as without direct dial
 		}
@@ -292,6 +298,9 @@ func stepDirectDial(m MenuNode, ev Event, dir Directory) (Event, []Command) {
 	_, option := m.Options[number]
 	waitForOption := option && ev.Collected == ""
 	if !waitForOption && len(number) >= dir.MaxExtensionLength() {
+		if !m.AllowsDirectDial(number) {
+			return Event{Kind: EventRouteFailed}, nil
+		}
 		return ev, dialNumber(number)
 	}
 	return ev, []Command{{Kind: CommandStopPlayback},
