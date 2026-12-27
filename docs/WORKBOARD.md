@@ -10,8 +10,6 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 | `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes), 0037 (tenant keys, hand-off journal), 0038 (messages) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | draft PR #11 (proposal approved); 5/46 ticked; Antigravity took over slice 1 (1.1 pushed `aa946e4`, awaiting CI; next 1.2) |
 | `recording-store-s3` | Claude Code | `change/recording-store-s3` | 0039 (tenant buckets, reserved) | none yet (BYO-bucket RPCs added by its own contract task) | draft PR #12 (proposal approved); minio-go v7 + MinIO image approved by the owner 2026-12-27; starts after pbx-voicemail slice 2 |
 | `ivr-menu-shortcuts` | Antigravity | `change/ivr-menu-shortcuts` | none (JSONB flow graph) | `api/proto/atsapbx/v1/pbx.proto` (`FlowMenuNode.direct_dial_allow = 8`) | proposal approved (PR #9); implementing Slice 1 |
-| `product-scope-phones-and-legacy` | Antigravity | `fix/product-scope-phones-and-legacy` | none (docs) | `docs/DECISIONS.md` (D-107; D-106 left free for `pbx-voicemail`), `docs/lld/OPEN-DECISIONS.md`, `docs/PRD.md`, `docs/BRD.md`, `docs/lld/LLD-12-provisioning-and-lifecycle.md`, `docs/lld/LLD-03-pbx-core.md`, `docs/lld/LLD-01-telephony-core-walking-skeleton.md`, `docs/hld/10-non-goals.md`, `docs/hld/20-call-flow-catalogue.md`, `docs/hld/21-media-and-call-control-flows.md`, `docs/HANDOFF.md`, `docs/PROGRESS.md` | PR #13 open; updated (`5d95bff`); ready for re-review (D-107; D-106 left free for pbx-voicemail) |
-| `ci-asterisk-download-cache` | Antigravity | `fix/ci-asterisk-download-cache` | none | `core/Dockerfile` | PR #14 open; awaiting CI & Claude Code review |
 
 ## Task locks
 
@@ -32,13 +30,13 @@ This file is the only one any agent may push straight to `develop`.
 Pick up your list top to bottom; lock each item in "Task locks" first.
 
 **Antigravity**
-00. CI flake fix (`fix/` branch, claim it here first): the image job builds
+00. ~~CI flake fix (`fix/` branch, claim it here first): the image job builds
     Asterisk with `--with-pjproject-bundled`, which downloads pjproject at
     configure time and failed once on PR #11 (run 52081382784). Pre-fetch
     the pjproject tarball in its own cached Docker layer (pin version and
     sha256) or point Asterisk's `--with-download-cache` at a cached dir, so
-    a network blip cannot fail the image build. Then finish the open #13
-    review items and keep building #9.
+    a network blip cannot fail the image build.~~ Done: merged in PR #14
+    (`1821f54`); D-107 cleanup merged in PR #13 (`5d95bff`).
 0. Review the proposals in draft PR #11 (`pbx-voicemail`) and #12
    (`recording-store-s3`); `gh pr review --comment` APPROVE or CHANGES
    REQUIRED. Then keep building `ivr-menu-shortcuts` (#9 approved at
