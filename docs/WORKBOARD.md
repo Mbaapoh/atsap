@@ -7,6 +7,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
+| `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036+ (voicemail; exact numbers set in the proposal) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | proposing |
 | `ivr-menu-shortcuts` | Antigravity | `change/ivr-menu-shortcuts` | none (JSONB flow graph) | `api/proto/atsapbx/v1/pbx.proto` (`FlowMenuNode.direct_dial_allow = 8`) | proposal approved (PR #9); implementing Slice 1 |
 
 ## Task locks
@@ -17,11 +18,12 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
+| `pbx-voicemail` proposal | Claude Code | `change/pbx-voicemail` | 2026-12-27T07:00Z | in progress |
 | `ivr-menu-shortcuts` 1.2–1.3, 2.1–2.2 | Antigravity | `change/ivr-menu-shortcuts` | 2026-12-27T06:46Z | in progress: domain validation, flowdoc JSONB, stepDirectDial no-oracle + unit tests |
 
 ## Next free numbers
 
-- Next free migration number: **0036** (after the reservations above).
+- Next free migration number: **0036** (claimed by `pbx-voicemail`; the proposal fixes how many) (after the reservations above).
 - Highest migration on `develop`: see `ls api/migrations | tail -1`.
 
 ## Assigned next (owner, 2026-12-27)
