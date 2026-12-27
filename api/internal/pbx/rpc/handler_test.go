@@ -490,6 +490,44 @@ func TestDeleteSchedule_InUseIsFailedPreconditionNamingFlows(t *testing.T) {
 	assert.Equal(t, []string{"Main menu"}, inUse.GetFlowNames())
 }
 
+// pbx-queues review: a queue whose overflow, no-agents or full destination
+// is the extension or flow also refuses its delete. The queue names travel
+// in the same detail's queue_names; with no flow involved the message says
+// a queue uses it, naming nothing.
+func TestDeleteExtensionAndFlow_UsedByQueuesNameThemInTheDetail(t *testing.T) {
+	e := newEnv(t)
+	e.svc.err = &ports.ExtensionInUseError{Flows: []string{"Main menu"}, Queues: []string{"Billing", "Sales"}}
+	_, err := e.h.DeleteExtension(e.ctx, connect.NewRequest(&atsapbxv1.DeleteExtensionRequest{
+		TenantId: e.tenant.String(), ExtensionId: shareddomain.NewExtensionID().String(),
+	}))
+	ext := requireInUseDetail[*atsapbxv1.ExtensionInUse](t, err, "extension is used by an active IVR flow")
+	assert.Equal(t, []string{"Main menu"}, ext.GetFlowNames())
+	assert.Equal(t, []string{"Billing", "Sales"}, ext.GetQueueNames())
+
+	e.svc.err = &ports.ExtensionInUseError{Queues: []string{"Sales"}}
+	_, err = e.h.DeleteExtension(e.ctx, connect.NewRequest(&atsapbxv1.DeleteExtensionRequest{
+		TenantId: e.tenant.String(), ExtensionId: shareddomain.NewExtensionID().String(),
+	}))
+	ext = requireInUseDetail[*atsapbxv1.ExtensionInUse](t, err, "extension is used by a queue")
+	assert.Empty(t, ext.GetFlowNames())
+	assert.Equal(t, []string{"Sales"}, ext.GetQueueNames())
+
+	e.svc.err = &ports.FlowInUseError{Queues: []string{"Sales"}}
+	_, err = e.h.DeleteFlow(e.ctx, connect.NewRequest(&atsapbxv1.DeleteFlowRequest{
+		TenantId: e.tenant.String(), FlowId: shareddomain.NewFlowID().String(),
+	}))
+	flow := requireInUseDetail[*atsapbxv1.FlowInUse](t, err, "flow is entered by a queue")
+	assert.Empty(t, flow.GetFlowNames())
+	assert.Equal(t, []string{"Sales"}, flow.GetQueueNames())
+
+	e.svc.err = &ports.FlowInUseError{Flows: []string{"Main menu"}, Queues: []string{"Sales"}}
+	_, err = e.h.DeleteFlow(e.ctx, connect.NewRequest(&atsapbxv1.DeleteFlowRequest{
+		TenantId: e.tenant.String(), FlowId: shareddomain.NewFlowID().String(),
+	}))
+	flow = requireInUseDetail[*atsapbxv1.FlowInUse](t, err, "flow is entered by another active IVR flow")
+	assert.Equal(t, []string{"Sales"}, flow.GetQueueNames())
+}
+
 // requireInUseDetail asserts a FAILED_PRECONDITION with the fixed message,
 // naming no flow, and exactly one error detail of type D, which it returns.
 func requireInUseDetail[D proto.Message](t *testing.T, err error, message string) D {
@@ -1542,4 +1580,23 @@ func requireNumberTakenDetail(t *testing.T, err error) *atsapbxv1.NumberTaken {
 	taken, ok := v.(*atsapbxv1.NumberTaken)
 	require.True(t, ok, "the detail is a NumberTaken, got %T", v)
 	return taken
+}
+
+// Scenario "A missing or disabled queue is refused" (W, pbx-queues task
+// 2.5): a publish into a disabled queue is INVALID_ARGUMENT naming the
+// node, in the canonical refusal form; the queue ref travels as the goto's
+// ref string.
+func TestPublishFlow_DisabledQueueIsInvalidArgumentNamingNode(t *testing.T) {
+	e := newEnv(t)
+	e.svc.err = fmt.Errorf("%w: %w", ports.ErrInvalidInput, domain.RefuseNode("q", domain.ErrGraphQueueDisabled))
+	ref := `{"queue_id":"00000000-0000-4000-8000-000000000b01","priority":3}`
+	_, err := e.h.PublishFlow(e.ctx, connect.NewRequest(&atsapbxv1.PublishFlowRequest{
+		TenantId: e.tenant.String(), FlowId: shareddomain.NewFlowID().String(),
+		Graph: &atsapbxv1.FlowGraph{Entry: "q", Nodes: map[string]*atsapbxv1.FlowNode{
+			"q": {Kind: &atsapbxv1.FlowNode_Goto{Goto: &atsapbxv1.FlowGotoNode{Destination: &atsapbxv1.FlowDestination{Kind: "queue", Ref: ref}}}}}},
+	}))
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	assert.Contains(t, err.Error(), `node "q": queue is disabled`)
+	assert.Equal(t, domain.FlowDestination{Kind: domain.FlowDestQueue, Ref: ref}, e.svc.lastPublished.Nodes["q"].Goto.Destination)
 }

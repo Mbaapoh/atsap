@@ -9,10 +9,13 @@ import (
 	"atsap-api/internal/pbx/domain"
 )
 
-// Spec: "A reserved destination kind is refused" (design D2).
+// Spec: "A reserved destination kind is refused" (design D2). The queue
+// kind has left the reserved table (pbx-queues design D3): the application
+// enables it at start-up; ring_group is the reserved example now.
 func TestDestination_ReservedAndUnknownKindsAreRefused(t *testing.T) {
 	reg := domain.NewDestinationRegistry()
-	for _, k := range []domain.FlowDestinationKind{"queue", "ring_group", "voicemail",
+	reg.Enable(domain.FlowDestQueue)
+	for _, k := range []domain.FlowDestinationKind{"ring_group", "voicemail",
 		"voicemail_main", "conference", "park_lot", "ai_agent"} {
 		t.Run(string(k), func(t *testing.T) {
 			err := reg.Check(domain.FlowDestination{Kind: k, Ref: "x"})
@@ -41,7 +44,7 @@ func TestDestination_ReservedAndUnknownKindsAreRefused(t *testing.T) {
 // its kind through the registry, with no migration (design D2).
 func TestDestination_RegistryEnablesAKind(t *testing.T) {
 	reg := domain.NewDestinationRegistry()
-	q := domain.FlowDestination{Kind: domain.FlowDestQueue, Ref: "q-1"}
+	q := domain.FlowDestination{Kind: domain.FlowDestQueue, Ref: `{"queue_id":"00000000-0000-4000-8000-000000000b01","priority":0}`}
 	require.ErrorIs(t, reg.Check(q), domain.ErrDestinationKindNotAvailable)
 	reg.Enable(domain.FlowDestQueue)
 	assert.NoError(t, reg.Check(q))
@@ -73,4 +76,57 @@ func TestDestination_ExternalRequiresE164(t *testing.T) {
 	// extension and flow need a ref; hangup does not.
 	assert.ErrorIs(t, reg.Check(domain.FlowDestination{Kind: domain.FlowDestExtension}), domain.ErrDestinationRefInvalid)
 	assert.ErrorIs(t, reg.Check(domain.FlowDestination{Kind: domain.FlowDestFlow}), domain.ErrDestinationRefInvalid)
+}
+
+// Spec "A menu option enters a queue" (pbx-queues design D3): the queue
+// ref is the JSON {"queue_id": "<uuid>", "priority": 0-9}, parsed by the
+// registry's Check; a bad UUID or a priority outside 0-9 is refused.
+func TestDestination_QueueRefParsesIdAndPriority(t *testing.T) {
+	const id = "00000000-0000-4000-8000-000000000b01"
+	ref, err := domain.ParseQueueRef(`{"queue_id":"` + id + `","priority":3}`)
+	require.NoError(t, err)
+	assert.Equal(t, id, ref.QueueID.String())
+	assert.Equal(t, 3, ref.Priority)
+
+	ref, err = domain.ParseQueueRef(`{"queue_id":"` + id + `"}`)
+	require.NoError(t, err)
+	assert.Equal(t, 0, ref.Priority, "priority defaults to 0")
+
+	// The canonical form round-trips.
+	again, err := domain.ParseQueueRef(domain.QueueRef{QueueID: ref.QueueID, Priority: 9}.String())
+	require.NoError(t, err)
+	assert.Equal(t, 9, again.Priority)
+
+	reg := domain.NewDestinationRegistry()
+	reg.Enable(domain.FlowDestQueue)
+	assert.NoError(t, reg.Check(domain.FlowDestination{Kind: domain.FlowDestQueue, Ref: `{"queue_id":"` + id + `","priority":9}`}))
+	for name, bad := range map[string]string{
+		"bad uuid":      `{"queue_id":"q-1","priority":0}`,
+		"priority 10":   `{"queue_id":"` + id + `","priority":10}`,
+		"negative":      `{"queue_id":"` + id + `","priority":-1}`,
+		"fraction":      `{"queue_id":"` + id + `","priority":1.5}`,
+		"missing id":    `{"priority":1}`,
+		"unknown field": `{"queue_id":"` + id + `","prio":1}`,
+		"not json":      id,
+		"empty":         "",
+		"trailing":      `{"queue_id":"` + id + `"} x`,
+	} {
+		err := reg.Check(domain.FlowDestination{Kind: domain.FlowDestQueue, Ref: bad})
+		assert.ErrorIs(t, err, domain.ErrDestinationRefInvalid, name)
+	}
+}
+
+// A graph enters a queue whatever the priority or the ref's spelling.
+func TestFlowGraph_EntersQueue(t *testing.T) {
+	const id = "00000000-0000-4000-8000-000000000b01"
+	q, err := domain.ParseQueueRef(`{"queue_id":"` + id + `"}`)
+	require.NoError(t, err)
+	g := domain.FlowGraph{Entry: "go", Nodes: map[domain.NodeID]domain.Node{
+		"go": {Kind: domain.NodeGoto, Goto: &domain.GotoNode{Destination: domain.FlowDestination{
+			Kind: domain.FlowDestQueue, Ref: `{ "priority": 4, "queue_id": "` + id + `" }`}}},
+	}}
+	assert.True(t, g.EntersQueue(q.QueueID))
+	other, err := domain.ParseQueueRef(`{"queue_id":"00000000-0000-4000-8000-000000000b02"}`)
+	require.NoError(t, err)
+	assert.False(t, g.EntersQueue(other.QueueID))
 }

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -33,6 +34,11 @@ var ErrNotImplemented = errors.New("not implemented in this change")
 // querying a call's final state is GetCall's (task 8.2) job, backed by
 // CallStore, not this in-memory set.
 var ErrCallNotFound = errors.New("call not found")
+
+// errBridgeAbandoned is ensureBridge's answer for a call that ended while
+// (or before) its bridge was created: the bridge, if one was made, is
+// destroyed rather than published.
+var errBridgeAbandoned = errors.New("call ended before its bridge was created")
 
 // callerNoAnswerReason is the termination reason of an ordered placement
 // whose calling extension did not answer within the caller timeout
@@ -70,9 +76,22 @@ type Service struct {
 	timeoutSeconds int
 	logger         *slog.Logger
 
-	mu      sync.Mutex
-	calls   map[string]*domain.Call
-	bridges map[string]ports.BridgeID
+	mu    sync.Mutex
+	calls map[string]*domain.Call
+	// callLocks holds each live call's lock (lockCall), present while a
+	// goroutine holds or waits for it.
+	callLocks map[string]*callLock
+	// snapshots is each live call as List reads it, published under mu
+	// whenever the call's lock is released (and when the call is stored),
+	// so List never waits for a call's lock.
+	snapshots map[string]*liveSnapshot
+	bridges   map[string]ports.BridgeID
+	// bridgeSlots is the bridge creation in flight per call (ensureBridge):
+	// one caller creates the bridge outside mu, the others wait on its
+	// slot. bridgeClosed marks a call whose termination has begun, so a
+	// creation that finishes afterwards destroys its bridge.
+	bridgeSlots  map[string]*bridgeSlot
+	bridgeClosed map[string]struct{}
 	// arrived tracks calls that began with an arriving channel rather
 	// than origination, keyed by call ID string. The entry maps the
 	// caller participant to its engine channel (which, unlike
@@ -95,6 +114,135 @@ type Service struct {
 	// finished before the session treats it as finished
 	// (maxIVRPromptDuration; tests shorten it).
 	ivrPromptBound time.Duration
+
+	// Queue media (pbx-queues design D4, queue.go). The maps are guarded
+	// by mu; queueMu serialises the queue operations themselves and is
+	// never held while pbx-core is called.
+	queueMu               sync.Mutex
+	queueOutcome          ports.QueueOutcome
+	queueAnsweredDeadline time.Duration
+	queued                map[string]*queuedCall // by entry id
+	queueByCall           map[string]string      // call id -> entry id
+	offers                map[string]*queueOffer // by offer id
+	offerLegs             map[string]*offerLeg   // by participant id
+	endedOffers           map[string]struct{}
+	endedOfferOrder       []string
+	outcomes              *outcomeQueues
+	outcomeRetryFirst     time.Duration
+	outcomeRetryBudget    time.Duration
+	// queueBusyTone is how long a busy refusal plays its tone before the
+	// hang-up (queueBusyToneDuration; tests shorten it).
+	queueBusyTone time.Duration
+}
+
+// Live-call concurrency (pbx-queues task 5.3 gate). A live call's
+// aggregate (its *domain.Call: state, participants and their fields) is
+// read and written only under that call's lock, taken with lockCall at the
+// entry points that reach the call: the event loop's handlers
+// (CallArrived, ParticipantAnswered, ParticipantLeft, IVRDigit,
+// IVRPlaybackFinished), the timers (callerTimedOut, ivrTimeout), the RPCs
+// (InitiateCall, HangupCall) and the QueueMedia operations that touch the
+// call (Hold, Offer, Connect, Leave, Refuse). Internal helpers assume the
+// lock is held and never take it again (it is not reentrant). The event
+// loop is serial, so the lock only orders it against the off-loop paths:
+// a timer, an RPC or pbx-core's dispatcher. Cancel, Announce and the
+// queue media steps touch no call aggregate and take no call lock.
+//
+// InitiateCall takes the lock before it stores the call (List and a
+// hang-up can reach it from then on) and releases it once the call is
+// Presenting, before the bridge and the legs: a leg's StasisStart must
+// reach ParticipantAnswered within the engine's SDP window, so the lock is
+// never held across origination. After the release it reads only the
+// legs it captured under the lock (immutable ids and addresses).
+//
+// List takes no call lock: a holder may keep one across engine calls for
+// seconds (askAnswered up to the answered deadline, Offer, Leave and Hold
+// across ARI calls). It reads each call's snapshot (liveSnapshot), which
+// the lock's release publishes under mu while the lock is still held, so
+// a snapshot is always the call as last committed.
+//
+// Lock order: call lock, then queueMu, then mu. At most one call lock is
+// held at a time, mu is held only briefly (never across an engine or
+// store call, never while waiting for another lock; ensureBridge creates
+// a bridge outside it, see bridgeSlot), and no lock is held while pbx-core is called back
+// synchronously (askAnswered runs Answered under the call lock, but
+// Answered never calls into telephony; outcomes are delivered off the
+// caller's path by outcomeQueues).
+
+// callLock is one live call's lock; refs counts its holders and waiters,
+// so the entry is dropped when nobody needs it.
+type callLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+// lockCall takes the call's lock and returns its release. A call that is
+// not (or no longer) live still gets a lock: the caller then finds the
+// call gone, as before.
+func (s *Service) lockCall(id shareddomain.CallID) func() {
+	key := id.String()
+	s.mu.Lock()
+	l, ok := s.callLocks[key]
+	if !ok {
+		l = &callLock{}
+		s.callLocks[key] = l
+	}
+	l.refs++
+	s.mu.Unlock()
+	l.mu.Lock()
+	return func() {
+		// Publish before letting the next holder in, so snapshots are
+		// published in the order the call's changes were committed.
+		s.mu.Lock()
+		s.publishLocked(key)
+		l.refs--
+		if l.refs == 0 {
+			delete(s.callLocks, key)
+		}
+		s.mu.Unlock()
+		l.mu.Unlock()
+	}
+}
+
+// liveSnapshot is one live call as List reads it: an immutable copy of
+// the call's live participants, taken under the call's lock. The queue
+// entry and offer of each are joined at read time from the queue maps
+// (guarded by mu), which change without the call's lock.
+type liveSnapshot struct {
+	tenant       shareddomain.TenantID
+	callID       shareddomain.CallID
+	participants []ports.LiveParticipant
+}
+
+// publishLocked replaces the call's snapshot with its current state, or
+// drops it when the call is gone or terminated. The caller holds the
+// call's lock and mu.
+func (s *Service) publishLocked(key string) {
+	call, ok := s.calls[key]
+	if !ok || call.State == domain.CallTerminated {
+		delete(s.snapshots, key)
+		return
+	}
+	snap := &liveSnapshot{tenant: call.TenantID, callID: call.ID}
+	for _, p := range call.Participants {
+		if p.State == domain.ParticipantDisconnected {
+			continue
+		}
+		snap.participants = append(snap.participants, ports.LiveParticipant{
+			ParticipantID: p.ID, Role: p.Role, State: p.State,
+			ExtensionID: clonePtr(p.ExtensionID), PrincipalID: clonePtr(p.PrincipalID),
+			AnsweredAt: clonePtr(p.AnsweredAt),
+		})
+	}
+	s.snapshots[key] = snap
+}
+
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 // orderedCall is the per-call state for an ordered (caller-first)
@@ -137,12 +285,27 @@ func NewService(
 		timeoutSeconds: timeoutSeconds,
 		logger:         logger,
 		calls:          make(map[string]*domain.Call),
+		callLocks:      make(map[string]*callLock),
+		snapshots:      make(map[string]*liveSnapshot),
 		bridges:        make(map[string]ports.BridgeID),
+		bridgeSlots:    make(map[string]*bridgeSlot),
+		bridgeClosed:   make(map[string]struct{}),
 		arrived:        make(map[string]*arrivedCall),
 		ordered:        make(map[string]*orderedCall),
 		ivr:            make(map[string]*ivrSession),
 		ivrPlaying:     make(map[string]*ivrPlaying),
 		ivrPromptBound: maxIVRPromptDuration,
+
+		queueAnsweredDeadline: ports.QueueAnsweredDeadline,
+		queued:                make(map[string]*queuedCall),
+		queueByCall:           make(map[string]string),
+		offers:                make(map[string]*queueOffer),
+		offerLegs:             make(map[string]*offerLeg),
+		endedOffers:           make(map[string]struct{}),
+		outcomes:              &outcomeQueues{},
+		outcomeRetryFirst:     outcomeRetryFirst,
+		outcomeRetryBudget:    outcomeRetryBudget,
+		queueBusyTone:         queueBusyToneDuration,
 	}
 }
 
@@ -223,6 +386,20 @@ func (s *Service) InitiateCall(ctx context.Context, cmd ports.InitiateCallComman
 		return shareddomain.CallID{}, fmt.Errorf("add callee participant: %w", err)
 	}
 
+	// The call's lock is held from before the call is stored (List and a
+	// hang-up can reach it from then on) until it is Presenting; it is
+	// released before the bridge and the legs (the SDP window, see
+	// Live-call concurrency).
+	unlock := s.lockCall(callID)
+	locked := true
+	release := func() {
+		if locked {
+			locked = false
+			unlock()
+		}
+	}
+	defer release()
+
 	s.storeCall(call)
 	if err := s.saveCall(ctx, call, call.InitiatedEvent()); err != nil {
 		return shareddomain.CallID{}, err
@@ -279,6 +456,8 @@ func (s *Service) InitiateCall(ctx context.Context, cmd ports.InitiateCallComman
 	if err := s.saveCall(ctx, call); err != nil {
 		return shareddomain.CallID{}, err
 	}
+	legs := slices.Clone(call.Participants)
+	release()
 
 	// Create the bridge before originating anyone: against real
 	// Asterisk, the window between a channel's StasisStart and its own
@@ -288,6 +467,11 @@ func (s *Service) InitiateCall(ctx context.Context, cmd ports.InitiateCallComman
 	// slow to make it. Creating the bridge here means StasisStart's
 	// handler only ever needs one ARI call (AddChannelToBridge), not two.
 	if _, err := s.ensureBridge(ctx, callID); err != nil {
+		if errors.Is(err, errBridgeAbandoned) {
+			// Hung up while presenting: nothing is originated, and, as
+			// for a screened-out call, the outcome is read from the call.
+			return callID, nil
+		}
 		return shareddomain.CallID{}, fmt.Errorf("create bridge: %w", err)
 	}
 
@@ -314,7 +498,7 @@ func (s *Service) InitiateCall(ctx context.Context, cmd ports.InitiateCallComman
 		return callID, nil
 	}
 
-	for _, p := range call.Participants {
+	for _, p := range legs {
 		if err := s.originateParticipant(ctx, cmd.TenantID, callID, p, ""); err != nil {
 			return shareddomain.CallID{}, fmt.Errorf("originate participant %s: %w", p.ID, err)
 		}
@@ -358,6 +542,7 @@ func callerAlertSeconds(timeout time.Duration) int {
 // that). A call that already ended, or whose caller has answered, is left
 // alone.
 func (s *Service) callerTimedOut(ctx context.Context, callID shareddomain.CallID) {
+	defer s.lockCall(callID)()
 	s.mu.Lock()
 	oc, ok := s.ordered[callID.String()]
 	if !ok || oc.callerAnswered || oc.timedOut {
@@ -523,6 +708,9 @@ func (s *Service) CallArrived(ctx context.Context, tenantIDStr, sourceEndpoint, 
 	now := time.Now().UTC()
 	callID := shareddomain.NewCallID()
 	callerRef := ports.ChannelRef(channelID)
+	// Held from the start: a timer or pbx-core may reach the call as soon
+	// as it is stored (an IVR timer, a queue offer).
+	defer s.lockCall(callID)()
 
 	call := domain.NewCall(callID, tenantID, domain.Inbound, callerNumber, dialled, now)
 	caller := &domain.CallParticipant{
@@ -707,6 +895,7 @@ func (s *Service) TransferParticipant(context.Context, ports.TransferCommand) er
 // both reject a Terminated call (domain.ErrCallTerminated), which
 // ParticipantLeft logs and treats as a no-op, not a fatal error.
 func (s *Service) HangupCall(ctx context.Context, callID shareddomain.CallID, reason string) error {
+	defer s.lockCall(callID)()
 	call, ok := s.loadCall(callID)
 	if !ok {
 		return fmt.Errorf("hangup call %s: %w", callID, ErrCallNotFound)
@@ -802,6 +991,13 @@ func (s *Service) ParticipantAnswered(ctx context.Context, _, callIDStr, partici
 	if err != nil {
 		return fmt.Errorf("parse participant id: %w", err)
 	}
+	defer s.lockCall(callID)()
+
+	// An offer leg of a queued caller answering is the queue's to decide
+	// (pbx-queues design D4): it is put to pbx-core, never bridged here.
+	if handled, err := s.queueLegAnswered(ctx, participantID); handled {
+		return err
+	}
 
 	call, ok := s.loadCall(callID)
 	if !ok {
@@ -874,6 +1070,7 @@ func (s *Service) ParticipantLeft(ctx context.Context, _, callIDStr, participant
 	if err != nil {
 		return fmt.Errorf("parse participant id: %w", err)
 	}
+	defer s.lockCall(callID)()
 
 	call, ok := s.loadCall(callID)
 	if !ok {
@@ -884,6 +1081,13 @@ func (s *Service) ParticipantLeft(ctx context.Context, _, callIDStr, participant
 		s.logger.Debug("participant left a call no longer in flight",
 			"call_id", callID, "participant_id", participantID)
 		return nil
+	}
+
+	// A queue participant first: an offer leg that never connected leaves
+	// without touching the call, and a queued caller's offers and holding
+	// bridge go before the ordinary path ends the call.
+	if handled, err := s.queueParticipantLeft(ctx, call, participantID); handled {
+		return err
 	}
 
 	if call.State != domain.CallActive && call.State != domain.CallDegraded {
@@ -1030,20 +1234,72 @@ func (s *Service) originateParticipantWithTimeout(ctx context.Context, tenantID 
 	return nil
 }
 
-// ensureBridge returns the call's bridge, creating it on first use.
-func (s *Service) ensureBridge(ctx context.Context, callID shareddomain.CallID) (ports.BridgeID, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// bridgeSlot is one call's bridge creation in flight: done is closed once
+// id and err are set.
+type bridgeSlot struct {
+	done chan struct{}
+	id   ports.BridgeID
+	err  error
+}
 
-	if id, ok := s.bridges[callID.String()]; ok {
+// ensureBridge returns the call's bridge, creating it on first use. mu is
+// held only to look up, reserve and publish: the engine round trip runs
+// outside it, and a concurrent caller for the same call waits on that
+// call's slot, never on mu. A call that ended before the bridge is
+// published gets errBridgeAbandoned, and a bridge created meanwhile is
+// destroyed, never left in the engine.
+func (s *Service) ensureBridge(ctx context.Context, callID shareddomain.CallID) (ports.BridgeID, error) {
+	key := callID.String()
+	s.mu.Lock()
+	if id, ok := s.bridges[key]; ok {
+		s.mu.Unlock()
 		return id, nil
 	}
-	bridgeID, err := s.mediaGateway.CreateBridge(ctx, "mixing")
-	if err != nil {
-		return "", err
+	if slot, ok := s.bridgeSlots[key]; ok {
+		s.mu.Unlock()
+		select {
+		case <-slot.done:
+			return slot.id, slot.err
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
 	}
-	s.bridges[callID.String()] = bridgeID
-	return bridgeID, nil
+	if !s.bridgeOpenLocked(key) {
+		s.mu.Unlock()
+		return "", errBridgeAbandoned
+	}
+	slot := &bridgeSlot{done: make(chan struct{})}
+	s.bridgeSlots[key] = slot
+	s.mu.Unlock()
+
+	bridgeID, err := s.mediaGateway.CreateBridge(ctx, "mixing")
+
+	s.mu.Lock()
+	delete(s.bridgeSlots, key)
+	open := s.bridgeOpenLocked(key)
+	if err == nil && open {
+		s.bridges[key] = bridgeID
+	}
+	s.mu.Unlock()
+	if err == nil && !open {
+		if derr := s.mediaGateway.DestroyBridge(ctx, bridgeID); derr != nil {
+			s.logger.Error("destroy bridge of an ended call", "error", derr, "call_id", callID, "bridge_id", bridgeID)
+		}
+		bridgeID, err = "", errBridgeAbandoned
+	}
+	slot.id, slot.err = bridgeID, err
+	close(slot.done)
+	return bridgeID, err
+}
+
+// bridgeOpenLocked reports whether the call may still get a bridge: it
+// is live and its termination has not begun. The caller holds mu.
+func (s *Service) bridgeOpenLocked(key string) bool {
+	if _, closed := s.bridgeClosed[key]; closed {
+		return false
+	}
+	_, live := s.calls[key]
+	return live
 }
 
 // finalizeTermination destroys the call's bridge (if one was ever
@@ -1069,6 +1325,9 @@ func (s *Service) finalizeTermination(ctx context.Context, call *domain.Call, re
 	}
 	bridgeID, hasBridge := s.bridges[call.ID.String()]
 	delete(s.bridges, call.ID.String())
+	// A bridge still being created (InitiateCall holds no call lock while
+	// it creates one) is destroyed by its creator once it exists.
+	s.bridgeClosed[call.ID.String()] = struct{}{}
 	s.mu.Unlock()
 
 	if hasBridge {
@@ -1076,6 +1335,7 @@ func (s *Service) finalizeTermination(ctx context.Context, call *domain.Call, re
 			s.logger.Error("destroy bridge on termination", "error", err, "call_id", call.ID, "bridge_id", bridgeID)
 		}
 	}
+	s.releaseQueue(ctx, call.ID)
 
 	terminateEvents, err := call.Terminate(reason, time.Now().UTC())
 	if err != nil {
@@ -1147,6 +1407,7 @@ func (s *Service) storeCall(call *domain.Call) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls[call.ID.String()] = call
+	s.publishLocked(call.ID.String()) // the caller holds the call's lock
 }
 
 func (s *Service) loadCall(id shareddomain.CallID) (*domain.Call, bool) {
@@ -1160,6 +1421,8 @@ func (s *Service) removeCall(id shareddomain.CallID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.calls, id.String())
+	delete(s.snapshots, id.String())
+	delete(s.bridgeClosed, id.String())
 	delete(s.arrived, id.String())
 	if oc, ok := s.ordered[id.String()]; ok {
 		if oc.timer != nil {

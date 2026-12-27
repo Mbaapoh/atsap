@@ -160,3 +160,129 @@ func TestSweep_InactiveMembershipLogsOut(t *testing.T) {
 	assert.Equal(t, domain.AgentLoggedOut, rec.Agent.PendingState)
 	assert.Equal(t, domain.AgentReady, h.record(t, stays).Agent.State)
 }
+
+// --- task 3.6: an expired queue reservation returns its entry -----------
+
+// queueSweeper is a sweeper wired to the queue outcomes, as production
+// wires it, so an expired queue reservation also returns its entry.
+func (h *outcomeHarness) queueSweeper() *application.AgentSweeper {
+	return application.NewAgentSweeper(h.agents, pbxpg.NewAgentSweepStore(h.pool), slog.New(slog.NewTextHandler(io.Discard, nil))).
+		WithQueueOutcomes(h.outcomes)
+}
+
+// expire moves the agents' reservation deadlines into the past.
+func (h *outcomeHarness) expire(t *testing.T, agents ...shareddomain.PrincipalID) {
+	t.Helper()
+	for _, p := range agents {
+		require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE agents SET reserved_until = NOW() - interval '1 second' WHERE principal_id = $1`, p.String())
+			return err
+		}))
+	}
+}
+
+// Scenario "An orphaned reservation is released": the agent returns to
+// Ready, the entry (found by the offer id, the reserved_ref) returns to
+// waiting, and RESERVATION_EXPIRED is recorded for both, naming the
+// offer. With ring_all the entry returns only when its last agent's
+// reservation has expired.
+func TestSweep_ExpiredQueueReservationReturnsEntryToWaiting(t *testing.T) {
+	t.Run("one agent", func(t *testing.T) {
+		h := newOutcomeHarness(t, nil)
+		ana := h.readyAgent(t, "Ana", "2101")
+		entry := h.join(t)
+		offer := h.offer(t, entry, ana)
+		h.expire(t, ana)
+
+		require.NoError(t, h.queueSweeper().Sweep(context.Background(), time.Now().UTC()))
+
+		rec := h.agentRec(t, ana)
+		assert.Equal(t, domain.AgentReady, rec.Agent.State)
+		assert.Zero(t, rec.Agent.MissedInRow, "an expiry is not a miss")
+		e := h.entryRow(t, entry)
+		assert.Equal(t, domain.EntryWaiting, e.Status)
+		assert.Equal(t, uuid.Nil, e.OfferID)
+		evs := h.entryEvents(t, entry)
+		require.Len(t, evs, 2)
+		assert.Equal(t, ports.EventReservationExpired, evs[1].Kind)
+		assert.Equal(t, offer.String(), evs[1].Data.OfferID)
+		var agentExpired []ports.QueueEvent
+		for _, ev := range h.agentEvents(t, ana) {
+			if ev.Kind == ports.EventReservationExpired {
+				agentExpired = append(agentExpired, ev)
+			}
+		}
+		require.Len(t, agentExpired, 1)
+		assert.Equal(t, offer.String(), agentExpired[0].Data.OfferID)
+
+		// A second pass changes nothing.
+		require.NoError(t, h.queueSweeper().Sweep(context.Background(), time.Now().UTC()))
+		assert.Len(t, h.entryEvents(t, entry), 2)
+	})
+
+	t.Run("ring all", func(t *testing.T) {
+		h := newOutcomeHarness(t, func(c *domain.QueueConfig) { c.Strategy = domain.StrategyRingAll })
+		ana := h.readyAgent(t, "Ana", "2101")
+		ben := h.readyAgent(t, "Ben", "2102")
+		entry := h.join(t)
+		h.offer(t, entry, ana, ben)
+
+		h.expire(t, ana)
+		require.NoError(t, h.queueSweeper().Sweep(context.Background(), time.Now().UTC()))
+		assert.Equal(t, domain.AgentReady, h.agentRec(t, ana).Agent.State)
+		assert.Equal(t, domain.AgentReserved, h.agentRec(t, ben).Agent.State)
+		assert.Equal(t, domain.EntryOffered, h.entryRow(t, entry).Status, "Ben still rings")
+
+		h.expire(t, ben)
+		require.NoError(t, h.queueSweeper().Sweep(context.Background(), time.Now().UTC()))
+		assert.Equal(t, domain.AgentReady, h.agentRec(t, ben).Agent.State)
+		assert.Equal(t, domain.EntryWaiting, h.entryRow(t, entry).Status)
+	})
+
+	t.Run("a live reservation is left alone", func(t *testing.T) {
+		h := newOutcomeHarness(t, nil)
+		ana := h.readyAgent(t, "Ana", "2101")
+		entry := h.join(t)
+		h.offer(t, entry, ana)
+		require.NoError(t, h.queueSweeper().Sweep(context.Background(), time.Now().UTC()))
+		assert.Equal(t, domain.AgentReserved, h.agentRec(t, ana).Agent.State)
+		assert.Equal(t, domain.EntryOffered, h.entryRow(t, entry).Status)
+	})
+}
+
+// Lock order (tasks.md 3.6): the sweeper locks the entry before its agent,
+// as every outcome does, so a sweep and an outcome on the same entry at
+// the same moment never deadlock. Each round races an expiry against the
+// caller leaving; both succeed and the entry ends abandoned with the agent
+// Ready, whichever ran first.
+func TestSweep_ExpiryAndOutcomeOnOneEntryDoNotDeadlock(t *testing.T) {
+	h := newOutcomeHarness(t, nil)
+	ana := h.readyAgent(t, "Ana", "2101")
+	for round := range 15 {
+		entry := h.join(t)
+		h.offer(t, entry, ana)
+		h.expire(t, ana)
+
+		start := make(chan struct{})
+		errs := make(chan error, 2)
+		go func() {
+			<-start
+			errs <- h.queueSweeper().Sweep(context.Background(), time.Now().UTC())
+		}()
+		go func() {
+			<-start
+			errs <- h.outcomes.CallerLeft(context.Background(), entryID(entry))
+		}()
+		close(start)
+		for range 2 {
+			select {
+			case err := <-errs:
+				require.NoError(t, err, "round %d", round)
+			case <-time.After(15 * time.Second):
+				t.Fatalf("round %d: a sweep and an outcome blocked each other", round)
+			}
+		}
+		assert.Equal(t, domain.EntryAbandoned, h.entryRow(t, entry).Status, "round %d", round)
+		require.Equal(t, domain.AgentReady, h.agentRec(t, ana).Agent.State, "round %d", round)
+	}
+}

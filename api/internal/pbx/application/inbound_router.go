@@ -94,7 +94,9 @@ func (s *Service) resolveTrunkCall(ctx context.Context, req telephonyports.Inbou
 		if s.flows != nil {
 			_, version, err := s.flows.FindByNumber(ctx, tx, req.TenantID, number)
 			if err == nil {
-				flow, err = s.pinIVRFlow(ctx, tx, req.TenantID, req.CallID, version)
+				flow, err = s.pinIVRFlow(ctx, tx, ivrCall{
+					tenantID: req.TenantID, callID: req.CallID, caller: req.CallerNumber, dialled: number,
+				}, version)
 				return err
 			}
 			if !errors.Is(err, ports.ErrNotFound) {

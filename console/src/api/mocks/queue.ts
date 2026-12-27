@@ -1,5 +1,5 @@
 // Test-only MSW handlers for the queue and member contract (pbx-queues task
-// 2.0c), typed by the generated PbxService descriptors in the same way as
+// 2.0c) and the queue status snapshot (task 5.0c), typed by the generated PbxService descriptors in the same way as
 // the agent mocks (./agent): requests are decoded with their generated
 // schema and responses built with create(), so a contract change breaks
 // these mocks at compile time. The console builds the Queues screen and the
@@ -8,9 +8,12 @@
 // is derived from the request and the fixtures below, so no test leaks
 // state into another.
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
   AgentQueueSchema,
+  AgentState,
   PbxService,
+  QueueEntryStatus,
   QueueAnnounceMode,
   QueueInUseSchema,
   QueueJoinWhen,
@@ -18,11 +21,13 @@ import {
   QueueMemberSchema,
   QueueSchema,
   QueueSettingsSchema,
+  QueueSnapshotSchema,
   QueueStrategy,
   type AgentQueue,
   type Queue,
   type QueueMember,
   type QueueSettings,
+  type QueueSnapshot,
 } from "../gen/atsapbx/v1/pbx_pb";
 import { errorDetail } from "../testing";
 import { ConnectRefusal, pbxHandler } from "./agent";
@@ -113,6 +118,47 @@ export const agentQueueFixtures: readonly AgentQueue[] = [
   create(AgentQueueSchema, { queueId: queueIds.support, name: "Support", waiting: 0, enabled: true }),
 ];
 
+// The queue status snapshots (GetQueueLive, pbx-queues task 5.0c, design
+// D8), all built at queueLiveGeneratedAt: a test that shows "updated N s
+// ago" pins its clock N s later. Support has two callers holding (one
+// ringing Ana, one on music) and Ben not ready; Sales and Billing are idle.
+export const queueLiveGeneratedAt = new Date("2026-12-26T10:00:00Z");
+const generatedAt = timestampFromDate(queueLiveGeneratedAt);
+const since = (iso: string) => timestampFromDate(new Date(iso));
+
+type SnapshotInit = Omit<Exclude<MessageInitShape<typeof QueueSnapshotSchema>, QueueSnapshot>, "queueId" | "name" | "generatedAt">;
+
+const snapshot = (queueId: string, name: string, init: SnapshotInit = {}): QueueSnapshot =>
+  create(QueueSnapshotSchema, { queueId, name, generatedAt, agentsByState: {}, ...init });
+
+export const queueLiveFixtures = {
+  support: snapshot(queueIds.support, "Support", {
+    waiting: 2,
+    longestWaitMs: 95_000n,
+    agentsByState: { reserved: 1, notReady: 1 },
+    entries: [
+      { entryId: "00000000-0000-4000-8000-000000000e01", position: 1, waitedMs: 95_000n, callerNumber: "+237670000001", status: QueueEntryStatus.OFFERED, priority: 5 },
+      { entryId: "00000000-0000-4000-8000-000000000e02", position: 2, waitedMs: 40_000n, callerNumber: "", status: QueueEntryStatus.WAITING, priority: 0 },
+    ],
+    agents: [
+      { principalId: principalIds.ana, displayName: "Ana Ndip", state: AgentState.RESERVED, stateSince: since("2026-12-26T09:59:55Z"), enabled: true },
+      {
+        principalId: principalIds.ben,
+        displayName: "Ben Tabi",
+        state: AgentState.NOT_READY,
+        reasonCode: "LUNCH",
+        reasonLabel: "Lunch",
+        stateSince: since("2026-12-26T09:30:00Z"),
+        enabled: true,
+      },
+    ],
+  }),
+  sales: snapshot(queueIds.sales, "Sales"),
+  billing: snapshot(queueIds.billing, "Billing"),
+};
+
+const liveById = new Map<string, QueueSnapshot>(Object.values(queueLiveFixtures).map((x) => [x.queueId, x]));
+
 const noSuchQueue = new ConnectRefusal("not_found", "No such queue");
 const noSuchMember = new ConnectRefusal("not_found", "No such member");
 
@@ -200,4 +246,12 @@ export const queueHandlers = [
     return { member: { principalId: cur.principalId, displayName: cur.displayName, position: req.position, penalty: req.penalty, enabled: req.enabled } };
   }),
   pbxHandler(m.removeQueueMember, (req) => (findMember(req.queueId, req.principalId) ? {} : noSuchMember)),
+  pbxHandler(m.getQueueLive, (req) => {
+    if (req.queueIds.length > 200) return new ConnectRefusal("invalid_argument", "invalid input: queue_ids");
+    const ids = req.queueIds.length === 0 ? [...liveById.keys()] : [...new Set(req.queueIds)];
+    const found = ids.map((id) => liveById.get(id));
+    if (found.some((x) => x === undefined)) return noSuchQueue;
+    const snapshots = found.filter((x): x is QueueSnapshot => x !== undefined).toSorted((a, b) => a.name.localeCompare(b.name));
+    return { snapshots };
+  }),
 ];

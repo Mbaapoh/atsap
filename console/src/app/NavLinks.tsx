@@ -6,9 +6,16 @@ import { primaryNav } from "./nav";
 // NavLinks is the navigation list, shared by the desktop rail and the
 // small-screen drawer so the two can never disagree.
 export function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
-  const { canAdminister } = usePermissions();
+  const { canAdminister, readsQueues, readsPeople, readsTelephonyConfig } = usePermissions();
   const isAgent = useIsAgent();
-  const items = primaryNav.filter((item) => (!item.adminOnly || canAdminister) && (!item.agentOnly || isAgent));
+  const items = primaryNav.filter(
+    (item) =>
+      (!item.adminOnly || canAdminister) &&
+      (!item.agentOnly || isAgent) &&
+      (!item.queueReaders || readsQueues) &&
+      (!item.peopleReaders || readsPeople) &&
+      (!item.configReaders || readsTelephonyConfig),
+  );
   return (
     <>
       <ul className="nav-list">

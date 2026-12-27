@@ -396,6 +396,10 @@ func answerBeforeMedia(cmds []Command) []Command {
 // code, safe to store on the call record and to report on.
 var reasonCode = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 
+// HangupReason is the hang-up reason of a hangup destination: its ref
+// when it is a stable snake_case code, else ivr_hangup.
+func HangupReason(ref string) string { return stableReason(ref) }
+
 // stableReason keeps an author's reason only when it is a reason code;
 // free text (or nothing) ends the call as ivr_hangup.
 func stableReason(r string) string {

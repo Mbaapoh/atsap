@@ -50,6 +50,7 @@ const (
 type PbxHandler struct {
 	svc    ports.ConfigService
 	agents ports.AgentService
+	queues ports.QueueService
 
 	atsapbxv1connect.UnimplementedPbxServiceHandler
 }
@@ -657,20 +658,34 @@ func mapErr(err error) error {
 // The message is fixed and names nothing; the flow names travel in an
 // error detail. They are the caller's own tenant's flows (read under RLS)
 // and author-chosen names, never ids or engine detail.
+//
+// A queue whose destination names the extension or flow refuses it too
+// (pbx-queues D3): the queue names travel in queue_names, and when no flow
+// is involved the message says a queue uses it.
 func extensionInUse(err error) error {
+	const byFlow = "extension is used by an active IVR flow"
 	var inUse *ports.ExtensionInUseError
 	if !errors.As(err, &inUse) {
-		return inUseRefusal("extension is used by an active IVR flow", nil)
+		return inUseRefusal(byFlow, nil)
 	}
-	return inUseRefusal("extension is used by an active IVR flow", &atsapbxv1.ExtensionInUse{FlowNames: inUse.Flows})
+	msg := byFlow
+	if len(inUse.Flows) == 0 && len(inUse.Queues) > 0 {
+		msg = "extension is used by a queue"
+	}
+	return inUseRefusal(msg, &atsapbxv1.ExtensionInUse{FlowNames: inUse.Flows, QueueNames: inUse.Queues})
 }
 
 func flowInUse(err error) error {
+	const byFlow = "flow is entered by another active IVR flow"
 	var inUse *ports.FlowInUseError
 	if !errors.As(err, &inUse) {
-		return inUseRefusal("flow is entered by another active IVR flow", nil)
+		return inUseRefusal(byFlow, nil)
 	}
-	return inUseRefusal("flow is entered by another active IVR flow", &atsapbxv1.FlowInUse{FlowNames: inUse.Flows})
+	msg := byFlow
+	if len(inUse.Flows) == 0 && len(inUse.Queues) > 0 {
+		msg = "flow is entered by a queue"
+	}
+	return inUseRefusal(msg, &atsapbxv1.FlowInUse{FlowNames: inUse.Flows, QueueNames: inUse.Queues})
 }
 
 func scheduleInUse(err error) error {

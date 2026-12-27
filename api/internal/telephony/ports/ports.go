@@ -106,6 +106,10 @@ const (
 	// an extension with no device registered: the engine answers SIP 480
 	// Temporarily Unavailable (ARI hangup reason "no_answer").
 	RefusalUnreachable RefusalCause = "unreachable"
+	// RefusalBusy is a full queue with no full destination (pbx-queues
+	// design D6): the engine answers SIP 486 Busy Here, Q.850 17 (ARI
+	// hangup reason "busy").
+	RefusalBusy RefusalCause = "busy"
 )
 
 // InboundRequest describes a channel that arrived at the engine without
@@ -239,15 +243,22 @@ type IVRTarget struct {
 }
 
 // IVRResolution is a resolved route target: exactly one of a destination
-// to ring, a flow to enter, or a refusal.
+// to ring, a flow to enter, a queue the caller has joined, or a refusal.
 type IVRResolution struct {
 	Destination *IVRDestination
 	Flow        IVRFlow
+	// Queue, when set, is the queue entry pbx-core created for the call
+	// (pbx-queues design D4 item 1): the session holds the caller in it.
+	Queue *IVRQueueJoin
 	// Refused, when set, is the stated reason the target was refused at
 	// call time: an external number the placement path screened out
 	// (pbx-ivr-flow-graph D9). The session dials nothing and ends the call
 	// with this reason, a short snake_case code.
 	Refused string
+	// Busy, with Refused, refuses busy (a full queue with no full
+	// destination, pbx-queues design D6): SIP 486 before the caller is
+	// answered; after, a busy tone and then the hang-up with Refused.
+	Busy bool
 }
 
 // IVRDestination is where a resolved route target sends the caller.
@@ -381,6 +392,29 @@ type MediaGateway interface {
 	// the standard response for cause (PRD §12.4): NotFound → 404,
 	// Unavailable → 503, Forbidden → 403. Never silence.
 	RejectChannel(ctx context.Context, channelRef ChannelRef, cause RefusalCause) error
+
+	// Queue media (pbx-queues design D4 item 5).
+
+	// CreateBridgeWithID creates a bridge under a caller-chosen id (a
+	// queue's holding bridge atsa-q-<entry>), so it is found by name.
+	CreateBridgeWithID(ctx context.Context, bridgeID BridgeID, bridgeType string) error
+	// RemoveChannelFromBridge takes a channel out of a bridge, before it
+	// moves into another one.
+	RemoveChannelFromBridge(ctx context.Context, bridgeID BridgeID, channelRef ChannelRef) error
+	// StartBridgeMOH plays music on hold to a bridge; an empty class is
+	// the engine's default.
+	StartBridgeMOH(ctx context.Context, bridgeID BridgeID, class string) error
+	// StopBridgeMOH stops a bridge's music on hold.
+	StopBridgeMOH(ctx context.Context, bridgeID BridgeID) error
+	// OriginateWithID places a leg under the request's explicit ChannelID,
+	// which is required. A channel that already has that id is refused
+	// with ErrOfferExists (SPIKE-Q3), so a repeated offer never rings
+	// twice.
+	OriginateWithID(ctx context.Context, req OriginateRequest) (ChannelRef, error)
+	// SetChannelVariable sets a variable on a live channel (a queued
+	// caller's ATSA_QUEUE_ENTRY, LLD-01 §23.1), so the channel describes
+	// itself after a restart.
+	SetChannelVariable(ctx context.Context, channelRef ChannelRef, name, value string) error
 }
 
 // CallStore is telephony-core's outbound persistence port.

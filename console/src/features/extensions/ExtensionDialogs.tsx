@@ -5,6 +5,7 @@ import { Alert } from "../../components/Alert";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
 import { TextField } from "../../components/TextField";
+import { inUseNames } from "../../components/text";
 import { useToast } from "../../components/Toast";
 import { ExtensionInUse, useExtensionChanges, type Credentials, type ExtensionRow } from "./adapter";
 import { deviceLabel, outboundLabel } from "./copy";
@@ -16,13 +17,12 @@ function failureText(err: unknown, action: string): string {
   return e.message;
 }
 
-// inUseText names the flows that still route to the extension, so the
-// administrator knows which to change before deleting it.
-function inUseText(number: string, flows: readonly string[]): string {
-  if (flows.length === 0) return `Extension ${number} is still used by a call flow. Change that flow first, then delete it.`;
-  const which = flows.length === 1 ? "the call flow" : "the call flows";
-  const those = flows.length === 1 ? "that flow" : "those flows";
-  return `Extension ${number} is still used by ${which} ${flows.join(", ")}. Change ${those} first, then delete it.`;
+// inUseText names the flows that still route to the extension and the
+// queues that send callers to it, so the administrator knows which to
+// change before deleting it.
+function inUseText(number: string, flows: readonly string[], queues: readonly string[]): string {
+  if (flows.length === 0 && queues.length === 0) return `Extension ${number} is still used by a call flow. Change that flow first, then delete it.`;
+  return `Extension ${number} is still used by ${inUseNames(flows, queues)}`;
 }
 
 // EditExtensionDialog changes the name and device type. The number is the
@@ -173,7 +173,7 @@ export function DeleteExtensionDialog({ extension, onClose }: { extension: Exten
       toast.show(`Extension ${extension.number} deleted.`);
       onClose();
     } catch (err) {
-      setFailure(err instanceof ExtensionInUse ? inUseText(extension.number, err.flows) : failureText(err, "delete"));
+      setFailure(err instanceof ExtensionInUse ? inUseText(extension.number, err.flows, err.queues) : failureText(err, "delete"));
     } finally {
       setBusy(false);
     }

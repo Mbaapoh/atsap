@@ -87,10 +87,15 @@ type Service struct {
 	principals  PrincipalReader
 	flows       ports.FlowStore
 	schedules   ports.ScheduleStore
-	zones       ports.TenantZones
-	flowGraphs  ivrflow.GraphValidator
-	rand        io.Reader
-	now         func() time.Time
+	queues      ports.QueueStore
+	agents      ports.AgentStore
+	// queueEntries is set by WithQueueEntries: a goto queue joins the
+	// caller (pbx-queues design D5).
+	queueEntries *QueueEntryDeps
+	zones        ports.TenantZones
+	flowGraphs   ivrflow.GraphValidator
+	rand         io.Reader
+	now          func() time.Time
 }
 
 var _ ports.ConfigService = (*Service)(nil)
@@ -315,7 +320,8 @@ func (s *Service) DeleteExtension(ctx context.Context, tenantID shareddomain.Ten
 		}
 		// An extension an active flow revision routes to stays (design
 		// D7): deleting it would leave a published flow ringing nothing.
-		if err := s.refuseIfFlowsRouteTo(ctx, tx, tenantID, id); err != nil {
+		// So does one a queue's destination names (pbx-queues D3).
+		if err := s.refuseIfInUse(ctx, tx, tenantID, id); err != nil {
 			return err
 		}
 		// The extension's DIDs leave with it, each audited, mirroring
@@ -347,17 +353,22 @@ func (s *Service) DeleteExtension(ctx context.Context, tenantID shareddomain.Ten
 	})
 }
 
-// refuseIfFlowsRouteTo returns an *ports.ExtensionInUseError naming every
-// flow whose active revision routes to the extension (design D7). A v1
-// revision is read converted (D5), so its branches count too; inactive
-// revisions are not consulted.
-func (s *Service) refuseIfFlowsRouteTo(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.ExtensionID) error {
+// refuseIfInUse returns an *ports.ExtensionInUseError naming every flow
+// whose active revision routes to the extension (design D7) and every
+// queue whose overflow, no-agents or full destination is it (pbx-queues
+// D3). A v1 revision is read converted (D5), so its branches count too;
+// inactive revisions are not consulted.
+func (s *Service) refuseIfInUse(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.ExtensionID) error {
 	target := domain.FlowDestination{Kind: domain.FlowDestExtension, Ref: id.String()}
-	names, err := s.activeFlowsWhere(ctx, tx, tenantID, func(_ shareddomain.FlowID, g domain.FlowGraph) bool { return g.RoutesTo(target) })
-	if err != nil || len(names) == 0 {
+	flows, err := s.activeFlowsWhere(ctx, tx, tenantID, func(_ shareddomain.FlowID, g domain.FlowGraph) bool { return g.RoutesTo(target) })
+	if err != nil {
 		return err
 	}
-	return &ports.ExtensionInUseError{Flows: names}
+	queues, err := s.queuesRoutingTo(ctx, tx, tenantID, target)
+	if err != nil || len(flows)+len(queues) == 0 {
+		return err
+	}
+	return &ports.ExtensionInUseError{Flows: flows, Queues: queues}
 }
 
 // GetExtension reads one extension, with its live registration state.
