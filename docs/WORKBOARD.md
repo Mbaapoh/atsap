@@ -19,6 +19,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
+| `ivr-menu-shortcuts` 1.1 | Antigravity | `change/ivr-menu-shortcuts` | 2026-12-27T07:32Z | in progress: FlowMenuNode.direct_dial_allow = 8 proto, codegen, docs/API.md |
 | `pbx-voicemail` 0.1–0.4 (test plan, D-106 docs, SPIKE-V1, SPIKE-V2) | Claude Code | `change/pbx-voicemail` | 2026-12-27T09:00Z | in progress |
 
 ## Next free numbers
