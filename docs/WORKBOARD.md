@@ -7,7 +7,8 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036+ (voicemail; exact numbers set in the proposal) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | proposing |
+| `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes), 0037 (tenant keys, hand-off journal), 0038 (messages) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | proposing |
+| `recording-store-s3` | Claude Code | `change/recording-store-s3` | 0039 (tenant buckets, reserved) | none yet (BYO-bucket RPCs added by its own contract task) | proposed; blocked on owner approval of minio-go v7 + MinIO image |
 | `ivr-menu-shortcuts` | Antigravity | `change/ivr-menu-shortcuts` | none (JSONB flow graph) | `api/proto/atsapbx/v1/pbx.proto` (`FlowMenuNode.direct_dial_allow = 8`) | proposal approved (PR #9); implementing Slice 1 |
 
 ## Task locks
@@ -22,7 +23,7 @@ This file is the only one any agent may push straight to `develop`.
 
 ## Next free numbers
 
-- Next free migration number: **0036** (claimed by `pbx-voicemail`; the proposal fixes how many) (after the reservations above).
+- Next free migration number: **0040** (0036-0038 `pbx-voicemail`, 0039 `recording-store-s3`) (after the reservations above).
 - Highest migration on `develop`: see `ls api/migrations | tail -1`.
 
 ## Assigned next (owner, 2026-12-27)
