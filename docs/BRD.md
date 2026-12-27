@@ -247,10 +247,10 @@ The first release a partner can buy, install and run a business on.
 
 ### Release 1.0
 
-- **FBR-R1-01 — Browser calling and core telephony.** Staff shall make and receive calls from a web browser with no installation, including hold, blind and announced transfer, park, pickup, conference, presence, hot-desking, ring groups, call forwarding, follow-me, do not disturb, voicemail-to-email, and queues with position announcements and callback. Outbound calls present only numbers the customer owns or is authorised to use (BR-06).
+- **FBR-R1-01 — Browser calling and core telephony.** Staff shall make and receive calls from a web browser with no installation, including hold, blind and announced transfer, pickup, conference, console presence, hot-desking, ring groups, call forwarding, follow-me, do not disturb, voicemail-to-email, and queues with position announcements and callback. Outbound calls present only numbers the customer owns or is authorised to use (BR-06). *(Call park and hardware BLF lamps dropped per D-107.)*
 - **FBR-R1-18 — Live supervision.** A supervisor shall listen to a live call unheard, speak privately to the agent, and join the call. Every use is logged with the supervisor's identity and can be disabled where the law forbids it. *(Moved from FBR-R2-04, D-97.)*
 - **FBR-R1-19 — Preview and power dialling with enforced compliance.** The R1.0 part of FBR-R2-01 and FBR-R2-03 (D-45): preview and power campaigns, lists, outcomes and callbacks. Do-not-call, calling hours in the contact's local time, opt-out and abandonment rules are enforced on every attempt, including manual dials. The abandonment rules (connect time, minimum ring, limit and measuring window, message) are set per jurisdiction.
-- **FBR-R1-02 — Desk-phone provisioning.** The platform shall configure supported desk phones automatically and securely, without an engineer visiting each device.
+- **FBR-R1-02 — Desk-phone provisioning.** The platform shall configure supported desk phones automatically and securely, without an engineer visiting each device. Targets high-volume budget SIP handset families (Yealink T3x/T4U, Grandstream GRP260x/26xx, Fanvil X/V) plus first-class generic RFC 3261 SIP onboarding over HTTPS with an optional CIDR-locked claim window (D-107).
 - **FBR-R1-03 — Carrier neutrality and least-cost routing.** The platform shall connect to any standards-compliant carrier through guided setup, use several carriers simultaneously, route each call by lowest cost, and switch away from a failing carrier without human intervention.
 - **FBR-R1-04 — Multi-tenant isolation.** Data, configuration and media shall be completely isolated between customer organisations, and configuration changes shall take effect without interrupting service.
 - **FBR-R1-05 — Edge security and fraud control.** The platform shall limit call rates, detect and block fraudulent calling patterns, hide internal topology, and restrict administrative access to authenticated identities regardless of network location.
@@ -267,7 +267,7 @@ The first release a partner can buy, install and run a business on.
 
 - **FBR-R1-14 — Mobile applications.** Native applications with reliable push notification, so a mobile device functions as a full extension.
 - **FBR-R1-15 — Emergency calling.** The platform shall route emergency calls with accurate, dynamically maintained location for remote users, in accordance with the obligations of each jurisdiction. Where an obligation cannot be met, emergency dialling shall be blocked and the limitation disclosed prominently. There is no third option, and this is a go-live gate.
-- **FBR-R1-16 — Fax.** Inbound and outbound fax delivered as PDF by email, over T.38 with G.711 fallback and no fax hardware. **Included in every licensed edition, not sold separately** — see §12.4.
+- **FBR-R1-16 — Fax.** ~~Inbound and outbound fax delivered as PDF by email, over T.38 with G.711 fallback and no fax hardware. **Included in every licensed edition, not sold separately** — see §12.4.~~ *(Dropped per D-107, 2026-12-27 — legacy telephony; partners with vertical fax mandates can integrate external fax providers via API/webhooks.)*
 - **FBR-R1-17 — Migration and exit.** Bulk import of users, numbers and routing from a previous system, and export of all data in open formats.
 
 ### Release 2
@@ -401,7 +401,7 @@ payload. Gating is by edition, not by a separate module-key mechanism.
 | Predictive and power dialling (Contact Centre) | Core call routing and basic IVR |
 | Call recording and webhooks (Contact Centre) | **Emergency calling (BR-09)** |
 | Specialist dispatch (Language Services) | Administration, the API, and data export |
-| White-label and custom branding (Operator) | Fax (FBR-R1-16) |
+| White-label and custom branding (Operator) | ~~Fax (FBR-R1-16)~~ *(dropped, D-107)* |
 
 **Multi-tenancy is never sold as a module and never differs between
 licensed editions.** It is what the product *is* (§1), it is native to
@@ -564,7 +564,7 @@ Four editions, cumulative: **Core** (business PBX), **Contact Centre**, **Langua
 | Administration console | **yes** | yes | yes | yes | yes | — | yes |
 | Core routing, basic IVR | — | yes | yes | yes | yes | — | yes |
 | **Emergency calling** | — | **yes** | **yes** | **yes** | **yes** | — | **yes** |
-| Fax (FBR-R1-16) | — | — | yes | yes | yes | — | yes |
+| ~~Fax (FBR-R1-16)~~ *(dropped, D-107)* | — | — | — | — | — | — | — |
 | Trunks | — | single | multi-trunk, failover | + least-cost routing | + least-cost routing | — | + least-cost routing |
 | SIP intrusion protection | yes | yes | yes | yes | yes | — | yes |
 | Recording, webhooks | — | — | — | yes | yes | — | yes |
@@ -628,7 +628,7 @@ assembling the list.
 | Switchboard console | **Adopt, in Contact Centre** | Extends the R2 supervisor workspace to receptionists and dispatchers |
 | Queue callback | **Adopt, in Contact Centre** | Directly reduces abandon rate; the clearest value story in the catalogue |
 | Geo firewall / intrusion protection | **Native, never sold separately** | Same reasoning as tenancy: a platform that can be brute-forced unless you buy the protection module is not secure, it is negotiable |
-| Virtual fax (T.38) | **Included, already committed** | FBR-R1-16 promises it in R1.1. Charging later for a promised feature is the repackaging partners remember |
+| Virtual fax (T.38) | **Dropped (D-107)** | Legacy telephony removed from roadmap; partners with vertical fax mandates can integrate external fax providers via API/webhooks |
 | Real-time AI translation | **Ours; they have nothing comparable** | §12.4.2 |
 
 #### 12.4.1 Modules we will sell
@@ -785,7 +785,7 @@ A release ships only when every gate passes. A gate is not a target to be negoti
 
 **R1.0** — a partner engineer installs a working deployment unaided in under 60 minutes · calls placed and received from a browser on office, home and mobile networks · two carriers configured with least-cost routing and failover demonstrated · tenant isolation verified by test · an administrator builds an IVR and routes a live call unaided · complete immutable records with quality measurement on every call · recording, retention and deletion demonstrated end to end · audio streamed to two different AI providers, one self-hosted and one commercial, switchable by configuration with no measurable quality loss · **every function demonstrated through the public API with published documentation, and the administration console proven to use only those same endpoints** · licence activation, capacity rejection, offline grace and emergency-call exemption all verified · independent security assessment passed · load tested at 1.5× target capacity.
 
-**R1.1** — emergency calling resolved and signed off by legal in each launch jurisdiction · mobile applications published · fax verified against real-world destinations · migration completed from a real incumbent system.
+**R1.1** — emergency calling resolved and signed off by legal in each launch jurisdiction · mobile applications published · migration completed from a real incumbent system. *(Fax dropped per D-107.)*
 
 **R2** — a ten-agent campaign sustains 45 or more minutes of talk time per agent-hour within the abandonment limit · compliance suite passes with zero exceptions · answering-machine detection meets accuracy and false-machine targets · two CRM connectors live with real customers · the call-flow builder used unaided by a non-engineer.
 
@@ -801,7 +801,7 @@ A release ships only when every gate passes. A gate is not a target to be negoti
 | 2 | Launch jurisdictions | Determines emergency-calling obligations, recording-consent rules and residency claims. Needed before R1.1. |
 | 3 | How wide does our own SaaS open at launch? | One region, capped capacity, waiting list. It is a proving ground and lead source, not a second business. |
 | 4 | Subscription only, or perpetual by exception? | Subscription only on the price list; perpetual by exception at 3.5× annual plus 20% maintenance, for buyers who cannot purchase operating expenditure. |
-| 5 | Fax: build or integrate a provider? | Compare build cost against per-page cost before committing R1.1 effort. |
+| 5 | Fax: build or integrate a provider? | **Decided (D-107):** Fax dropped from roadmap; external providers via API/webhooks if ever needed. |
 | 6 | Optional rating and invoicing module — build in R3 or partner with an existing billing vendor? | Assess partner demand at 20 partners before committing engineering. |
 
 ---

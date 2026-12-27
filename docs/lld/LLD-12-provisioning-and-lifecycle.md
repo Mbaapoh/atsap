@@ -78,10 +78,10 @@ AC-09.2 requires of the single-machine profile.
 
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
-| OD-1 | R1.0 supported-model matrix (§A8.3) | (a) three families below; (b) add Fanvil and Snom; (c) Yealink only | **(a)** Yealink T4U/T5x, Poly VVX/Edge E, Grandstream GRP26xx — three template packs, ~13 models; Fanvil/Snom R1.1 |
+| OD-1 | R1.0 supported-model matrix (§A8.3) | (a) three budget SIP families below; (b) add Snom; (c) Yealink only | **Decided (D-107):** Yealink T3x/T4U (and T5x where config-compatible), Grandstream GRP260x/GRP26xx, and Fanvil X/V — three budget SIP template packs plus first-class generic RFC 3261 SIP onboarding; Poly moved out of R1.0 (backlog on demand) |
 | OD-2 | **Security trade-off:** the SIP secret of a device-bound extension is kept sealed (AES-256-GCM) so configs can be re-rendered. LLD-03 §7.3 currently says the plaintext is never written anywhere | (a) seal, device-bound lines only; (b) rotate the SIP secret on every config fetch, store nothing; (c) no provisioning of credentials (engineer types them) | **(a).** (b) as designed in §A.3.10 (one-shot rotation, confirmed by registration) is safe and is the fallback if (a) is rejected; (c) fails AC-03.5. Both (a) and (b) are fully designed, selected by `PROV_SIP_SECRET_MODE`. 3CX, FreePBX and FusionPBX all keep SIP passwords readable in their database; we keep fewer (only device-bound lines) and encrypted |
-| OD-3 | **Security trade-off:** a "claim window" for DHCP-only phones with no factory certificate — first unauthenticated fetch accepted once, from an allowed network, within N minutes of the admin arming it | (a) not offered; (b) offered, off by default, CIDR required; (c) on by default | **(b)**, default off, 30 min, CIDR mandatory |
-| OD-4 | Vendor redirect services (Yealink RPS, Poly ZTP, Grandstream GDMS): whose accounts, and automation | (a) partner's own accounts, manual entry assisted by CSV export; (b) API automation with partner's keys stored per installation; (c) our vendor-level accounts | **(a) for R1.0**, (b) R1.1. (c) makes us an operator of partner devices, contrary to D-01 |
+| OD-3 | **Security trade-off:** a "claim window" for DHCP-only phones with no factory certificate — first unauthenticated fetch accepted once, from an allowed network, within N minutes of the admin arming it | (a) not offered; (b) offered, off by default, CIDR required; (c) on by default | **Decided (D-107):** Approved — (b), default off, 30 min, CIDR mandatory, HTTPS-only, for budget SIP phones lacking factory client certificates |
+| OD-4 | Vendor redirect services (Yealink RPS, Grandstream GDMS, Fanvil FDMS): whose accounts, and automation | (a) partner's own accounts, manual entry assisted by CSV export; (b) API automation with partner's keys stored per installation; (c) our vendor-level accounts | **(a) for R1.0**, (b) R1.1. (c) makes us an operator of partner devices, contrary to D-01 |
 | OD-5 | Upgrade started from the console | (a) CLI only; (b) console, app container gets the Docker socket | **(a)**. The Docker socket is root on the host; the console shows status and the exact command |
 | OD-6 | Offsite backup target for R1.0 | (a) local path only (an NFS/SMB mount is the offsite path); (b) + S3-compatible (**new dependency**); (c) + SFTP (**new dependency**) | **(b)**; SFTP R1.1 |
 | OD-7 | Backup retention ceiling, tied to the stated deletion window (AC-07.3, AC-23.2, T-9) | a number of days | **35 days**: 7 daily + 4 weekly fits inside it |
@@ -166,15 +166,15 @@ How the phone learns the URL:
 
 | Path | Phone receives | Credential delivered | Zero-touch (AC-03.5) |
 |---|---|---|---|
-| DHCP option 66 (Yealink, Grandstream) / 160 (Poly) | `https://<PROV_PUBLIC_HOST>/p/` | none — **mTLS required** | Yes, for mTLS-capable families |
-| Vendor redirect service (RPS / ZTP / GDMS), configured by the partner (OD-4) | the same URL | per-device Basic username + password entered in the redirect record | Yes |
-| Claim window (OD-3, off by default) | DHCP URL | bootstrap file sets the per-device credential | Yes, trust-on-first-use |
+| DHCP option 66 (Yealink, Grandstream, Fanvil) | `https://<PROV_PUBLIC_HOST>/p/` | none — **mTLS required** | Yes, for mTLS-capable families |
+| Vendor redirect service (RPS / GDMS / FDMS), configured by the partner (OD-4) | the same URL | per-device Basic username + password entered in the redirect record | Yes |
+| Claim window (OD-3, off by default; approved D-107) | DHCP URL | bootstrap file sets the per-device credential | Yes, trust-on-first-use |
 | Engineer types URL + credential in the phone's web UI | — | typed | **No** — allowed, but does not satisfy AC-03.5 and the console says so |
 
 | # | Step (phone → server) | Context |
 |---|---|---|
 | 1 | TLS to `PROV_PUBLIC_HOST:443`. The edge proxy routes this hostname by SNI **passthrough** to the app's provisioning listener `:8443`, so the client certificate is verified in-process, never trusted from a proxy header. Min TLS 1.2; server requests but does not require a client certificate (`tls.VerifyClientCertIfGiven`) | edge, then `pbx/provisioning` |
-| 2 | `GET /p/<vendor filename>`. `domain.ParseRequestPath` maps it: Yealink `y0000000000NN.cfg` (common) / `<mac>.cfg` / `<mac>-phonebook.xml`; Poly `000000000000.cfg` / `<mac>.cfg` / `<mac>-directory.xml`; Grandstream `cfg<mac>.xml` / `<mac>-phonebook.xml`; firmware `fw/<sha256>.<ext>`. Unrecognised → `404` | `pbx/provisioning/domain` (pure) |
+| 2 | `GET /p/<vendor filename>`. `domain.ParseRequestPath` maps it: Yealink `y0000000000NN.cfg` (common) / `<mac>.cfg` / `<mac>-phonebook.xml`; Grandstream `cfg<mac>.xml` / `<mac>-phonebook.xml`; Fanvil `<mac>.cfg` / `<mac>-phonebook.xml`; firmware `fw/<sha256>.<ext>`. Unrecognised → `404` | `pbx/provisioning/domain` (pure) |
 | 3 | Rate limiter: per source IP token bucket; per-MAC failure lockout (§A.8) → `429` with `Retry-After` | `pbx/provisioning/application` |
 | 4 | Common (MAC-less) files: served from the pack, **contain no secret and no tenant data**, `200` without authentication (phones request them before the MAC file and some log errors on `404`) | provisioning |
 | 5 | `prov_resolve_mac(mac)` — the D-101 / migration-0016 pattern: sets `app.prov_lookup`, reads `devices` by MAC, clears it (the one cross-tenant read of the listener, like LLD-03's carrier-ingress match) → `(tenant_id, device_id)` or nothing → `404` with a constant body | postgres |
@@ -202,8 +202,8 @@ the only engine-control path in this LLD.
 |---|---|---|
 | 1 | `ResyncDevice` / `RebootDevice`, or the change debouncer (`auto_resync_on_change`, 30 s debounce) after any write that changes the rendered hash | provisioning |
 | 2 | `INSERT device_actions` (`PENDING`, `not_before = now`, `expires_at = now + action_expiry`) | postgres |
-| 3 | Action worker (every 10 s, `SELECT … FOR UPDATE SKIP LOCKED`): for `REBOOT`, `FIRMWARE` and families whose resync may reboot (Poly), ask `CallActivity.ActiveOnExtensions` (LLD-01 §23); any active → `DEFERRED_BUSY`, `not_before = now + 60 s` | provisioning → `telephony-core` port |
-| 4 | `NotifyEventFor(family, action)` (pure): Yealink resync `check-sync;reboot=false`, reboot `check-sync;reboot=true`; Poly `check-sync` (template sets `voIpProt.SIP.specialEvent.checkSync.alwaysReboot=0`); Grandstream `check-sync` (resync) and `reboot` (verify in spike S-12.2) | domain |
+| 3 | Action worker (every 10 s, `SELECT … FOR UPDATE SKIP LOCKED`): for `REBOOT`, `FIRMWARE` and families whose resync may reboot, ask `CallActivity.ActiveOnExtensions` (LLD-01 §23); any active → `DEFERRED_BUSY`, `not_before = now + 60 s` | provisioning → `telephony-core` port |
+| 4 | `NotifyEventFor(family, action)` (pure): Yealink resync `check-sync;reboot=false`, reboot `check-sync;reboot=true`; Grandstream `check-sync` (resync) and `reboot`; Fanvil `check-sync` (verify exact reboot/resync strings in spike S-12.2) | domain |
 | 5 | AMI `Action: PJSIPNotify`, `Endpoint: e_<hex>`, `Variable: Event=<value>` — sent to every contact of that endpoint | `pbx/acl/asterisk` adapter over `telephony/acl/ami` |
 | 6 | AMI `Response: Success` → `SENT`; the phone's subsequent fetch with a matching hash → `DONE`. Error → `attempts++`, retry with 30 s/2 min/10 min backoff, then `FAILED`. `expires_at` passed → `EXPIRED` | provisioning |
 | 7 | Audit `device.resync_requested` / `device.reboot_requested` (requester), `device.action_failed` (worker) | postgres |
@@ -772,7 +772,7 @@ simulated phone. `docs/API.md` is updated by each change that lands an RPC.
 | `ReplaceDevice` | `id, new_mac` → `device, provisioning_password?` | `device.update` |
 | `ListKeyTemplates`, `CreateKeyTemplate`, `UpdateKeyTemplate`, `DeleteKeyTemplate` | `name, family, keys[]` | `device.read` / `device.update` |
 | `ListSupportedModels` | → `models[{id, vendor, family, line_keys, pages, auth_modes[]}]` | `device.read` |
-| `GetProvisioningSettings` | → `enabled, provisioning_url, dhcp_option_66, dhcp_option_160, redirect_values{yealink_rps, poly_ztp, grandstream_gdms}, claim_window_enabled` | `device.read` |
+| `GetProvisioningSettings` | → `enabled, provisioning_url, dhcp_option_66, dhcp_option_160, redirect_values{yealink_rps, grandstream_gdms, fanvil_fdms}, claim_window_enabled` | `device.read` |
 | `RegisterFirmware`, `ListFirmware`, `DeleteFirmware`, `SetDefaultFirmwarePin` | installation | `firmware.manage` (system scope) |
 | `SetFirmwarePin` | `model, firmware_id \| null` | `device.update` |
 
@@ -815,7 +815,7 @@ registrar not configured (`Retry-After: 300`); `500` render failure
 | `PROV_LISTEN_ADDR` | `:8443` | addr | installation |
 | `PROV_TLS_CERT_FILE` / `PROV_TLS_KEY_FILE` | unset → disabled | operator-supplied, never in the image | installation |
 | `ATSAPBX_PROVISIONING_KEY` (+ `_ID`) | unset → disabled | 32 bytes base64; previous keys in `ATSAPBX_PROVISIONING_KEYS_OLD` for rotation | installation |
-| TLS minimum | 1.2 | 1.2–1.3 (1.3 breaks older Poly firmware) | installation |
+| TLS minimum | 1.2 | 1.2–1.3 (1.2 floor for older budget SIP firmware) | installation |
 | Per-IP rate | 60 req/min, burst 20 | 10–600 | installation |
 | Auth-failure lockout | 5 failures / 15 min → locked 15 min | 3–20; 5–120 min | installation |
 | `status_sweep_interval` | 30 s | 10–300 s | installation |
@@ -1595,9 +1595,9 @@ rollback that does not depend on a backup.
 | # | Item | Blocks |
 |---|---|---|
 | S-12.1 | Confirm per family that the factory client certificate is presented on HTTPS provisioning and that its subject/SAN carries the MAC; obtain each vendor CA bundle and its redistribution terms | A2 `mtls` default per family |
-| S-12.2 | Confirm NOTIFY event strings for reboot/resync on Grandstream GRP and Poly Edge E firmware in the matrix | A3 |
+| S-12.2 | Confirm NOTIFY event strings for reboot/resync on Grandstream GRP and Fanvil X/V firmware in the matrix | A3 |
 | S-12.3 | How to remove a realtime `ps_contacts` contact on revoke without editing the engine's table | A7 known limitation |
-| U-12.1 | BLF lamps depend on LLD-03 SPIKE-P1 (pattern hint `atsa-blf`); fallback rendering defined in §A.3.9 | BLF lamps only |
+| U-12.1 | **Retired (D-107)** — hardware BLF lamps dropped from R1.0 (console presence needs no `SPIKE-P1`) | — |
 | U-12.2 | LLD-03 must add `RotateForDevice` (contract in §A.3.10) and the `DeleteExtension` refusal; under branch S, OD-2 also amends LLD-03 §7.3's storage rule | A1 |
 | U-12.3 | `MaintenanceGate` is consulted in `telephony-core` call admission; LLD-01 needs the matching line | B2 |
 | U-12.4 | API image must carry `pg_dump`/`pg_restore` 16 client tools (D-86 image size impact ≈ +10 MB) | B5 |
@@ -1609,7 +1609,7 @@ rollback that does not depend on a backup.
 |---|---|---|
 | `pbx-device-inventory` | 0070–0071 (provisional; next free numbers at propose time, D-100), A1, A7, A8 key templates, `ProvisioningService` CRUD, console Phones list | 1 (after OD-1, OD-2) |
 | `pbx-provisioning-server` | `:8443` listener, A2 (basic + mtls), A5, A6 sweeper, Yealink pack | 2 |
-| `pbx-provisioning-packs` | Poly and Grandstream packs, redirect-service hints | 3 |
+| `pbx-provisioning-packs` | Grandstream and Fanvil packs, generic SIP onboarding helper, redirect-service hints (D-107) | 3 |
 | `pbx-device-actions` | 0073, A3 with the INV-03 deferral | 4 |
 | `pbx-device-firmware` | 0072, A4 | 5 |
 | `lifecycle-media-and-install` | media format, signing, ctl install + pre-flight (B1) | 6 (parallel with 1–5) |

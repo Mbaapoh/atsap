@@ -2336,13 +2336,19 @@ composite FK); BR-06 (external legs present per §3.12, origin
 
 ### 3.8 Presence and BLF (PB-18; US-03.3, AC-03.3)
 
+> **D-107 (2026-12-27):** **Console presence** (`WatchPresence`,
+> `extension_presence`, `pbx.presence_changed`) stays in R1.0 and needs
+> no `SPIKE-P1`. **Desk-phone hardware BLF lamps** (`DeviceStatePublisher`
+> / `SPIKE-P1`) are dropped from R1.0; references below remain historical
+> design context unless reinstated by owner decision.
+
 **1. Trigger and actors.** Telephony `CallEventSink` events (participant
 ringing/connected/on hold/disconnected), registration changes, DND/hot-desk changes,
 an `Away` status set by the owner. Readers: console users with
 `pbx.presence.read`; desk phones subscribed for BLF.
 
 **2. Preconditions.** None for console presence. Desk-phone BLF needs
-SPIKE-P1.
+SPIKE-P1 *(dropped per [D-107](../DECISIONS.md))*.
 
 **3. Sequence**
 
@@ -2552,6 +2558,10 @@ model. **Ours:** same codes; oldest-first is explicit; queue offers
 excluded.
 
 ### 3.10 Park lots (PB-11; US-03.2, AC-03.2)
+
+> **Dropped from R1.0 per [D-107](../DECISIONS.md) (2026-12-27).**
+> Retained as historical design reference only; do not propose or
+> implement unless reinstated by owner decision.
 
 **1. Trigger and actors.** Park: transfer (blind or attended, phone REFER
 or `TransferParticipant`) to the lot number, or to a specific slot number;
