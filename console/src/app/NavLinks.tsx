@@ -1,6 +1,7 @@
 import { NavLink } from "react-router";
 import { usePermissions } from "../features/auth/permissions";
 import { useIsAgent } from "../features/agent/adapter";
+import { useOffersVoicemail } from "../features/voicemail/adapter";
 import { primaryNav } from "./nav";
 
 // NavLinks is the navigation list, shared by the desktop rail and the
@@ -8,13 +9,15 @@ import { primaryNav } from "./nav";
 export function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const { canAdminister, readsQueues, readsPeople, readsTelephonyConfig } = usePermissions();
   const isAgent = useIsAgent();
+  const offersVoicemail = useOffersVoicemail();
   const items = primaryNav.filter(
     (item) =>
       (!item.adminOnly || canAdminister) &&
       (!item.agentOnly || isAgent) &&
       (!item.queueReaders || readsQueues) &&
       (!item.peopleReaders || readsPeople) &&
-      (!item.configReaders || readsTelephonyConfig),
+      (!item.configReaders || readsTelephonyConfig) &&
+      (!item.voicemail || offersVoicemail),
   );
   return (
     <>

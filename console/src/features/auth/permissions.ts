@@ -50,6 +50,12 @@ export interface Permissions {
   // (Extensions, Trunks & routes): only the administrator's wildcard holds
   // them.
   readsTelephonyConfig: boolean;
+  // selfVoicemail mirrors pbx.self.voicemail (an owned extension's
+  // mailbox): agents, supervisors and the administrator's wildcard.
+  selfVoicemail: boolean;
+  // administersVoicemail mirrors pbx.voicemail.read_any and write: every
+  // mailbox, the PIN reset and the tenant's voicemail settings.
+  administersVoicemail: boolean;
   // grantableRoles are the roles this person may be offered to grant.
   grantableRoles: readonly RoleInfo[];
 }
@@ -65,6 +71,8 @@ export function permissionsFor(roles: readonly string[]): Permissions {
     readsQueues: canAdminister || roles.includes("SUPERVISOR"),
     readsPeople: canAdminister || roles.includes("SUPERVISOR"),
     readsTelephonyConfig: canAdminister,
+    selfVoicemail: canAdminister || roles.includes("AGENT") || roles.includes("SUPERVISOR"),
+    administersVoicemail: canAdminister,
     canAdminister,
     isPlatformAdmin,
     grantableRoles: canAdminister ? ROLE_CATALOGUE.filter((r) => r.scope === "tenant" || isPlatformAdmin) : [],
