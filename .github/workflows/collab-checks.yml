@@ -1,0 +1,279 @@
+name: CI & Collaboration Checks
+
+on:
+  pull_request:
+    branches:
+      - develop
+      - main
+      - "change/**"
+      - "feature/**"
+  push:
+    branches:
+      - develop
+      - main
+      - "release/**"
+      - "hotfix/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOFLAGS: -mod=mod
+  TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2,mirror.gcr.io/aquasec/trivy-db:2
+  TRIVY_JAVA_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-java-db:1
+
+jobs:
+  collab:
+    name: Docs, branch, and workboard checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Run documentation checks
+        run: ./scripts/check-docs.sh
+
+      - name: Check PR gitflow targets & run collaboration checks
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          # Release PRs from develop -> main are allowed without a feature claim.
+          if [ "$BASE_REF" = "main" ] && [ "$GITHUB_HEAD_REF" = "develop" ]; then
+            echo "Release PR (develop -> main): skipping feature-branch and claim checks."
+            unset GITHUB_HEAD_REF
+            ./scripts/check-collab.sh
+            exit 0
+          fi
+
+          require_claim=0
+          case "$GITHUB_HEAD_REF" in
+            change/*|feature/*)
+              require_claim=1
+              case "$BASE_REF" in
+                develop|change/*|feature/*) echo "Gitflow OK: $GITHUB_HEAD_REF -> $BASE_REF" ;;
+                *)
+                  echo "FAIL: Gitflow requires '$GITHUB_HEAD_REF' to target 'develop' (or parent change/*/feature/*), not '$BASE_REF'." >&2
+                  exit 1
+                  ;;
+              esac
+              ;;
+            fix/*|bugfix/*)
+              require_claim=1
+              case "$BASE_REF" in
+                develop) echo "Gitflow OK: $GITHUB_HEAD_REF -> $BASE_REF" ;;
+                *)
+                  echo "FAIL: Gitflow requires '$GITHUB_HEAD_REF' to target 'develop', not '$BASE_REF'." >&2
+                  exit 1
+                  ;;
+              esac
+              ;;
+            release/*|hotfix/*)
+              # Per D-105, release/* and hotfix/* branches are exempt from workboard claims.
+              case "$BASE_REF" in
+                main|develop) echo "Gitflow OK (claim exempt): $GITHUB_HEAD_REF -> $BASE_REF" ;;
+                *)
+                  echo "FAIL: Gitflow requires '$GITHUB_HEAD_REF' to target 'main' (or 'develop' back-merge), not '$BASE_REF'." >&2
+                  exit 1
+                  ;;
+              esac
+              ;;
+            *)
+              echo "FAIL: PR head branch '$GITHUB_HEAD_REF' must follow Gitflow naming: change/*, feature/*, fix/*, bugfix/*, release/*, or hotfix/* (docs/COLLABORATION.md §1, D-105)." >&2
+              exit 1
+              ;;
+          esac
+
+          if [ "$require_claim" -eq 1 ]; then
+            ./scripts/check-collab.sh --require-claim
+          else
+            ./scripts/check-collab.sh
+          fi
+
+      - name: Run collaboration checks (push)
+        if: github.event_name != 'pull_request'
+        run: ./scripts/check-collab.sh
+
+  go-quality:
+    name: Go lint, vuln, unit & coverage floors
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install pinned toolchain (mise)
+        uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
+
+      - name: Go lint (including integration and e2e build tags)
+        run: mise exec -- make lint
+
+      - name: Go vulnerability check (govulncheck)
+        run: mise exec -- make vuln
+
+      - name: Go unit tests, race, and coverage floors
+        run: TIERS="unit" mise exec -- ./scripts/coverage-go.sh
+
+      - name: Upload Go coverage and JUnit reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: go-coverage-reports
+          path: coverage/go/
+          if-no-files-found: ignore
+
+  go-integration:
+    name: Go integration (Postgres + NATS services)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: asterisk
+          POSTGRES_USER: asterisk
+          POSTGRES_PASSWORD: devpassword123
+        ports:
+          - 15432:5432
+        options: >-
+          --health-cmd="pg_isready -U asterisk -d asterisk"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DATABASE_URL: postgres://atsapbx_app:devpassword123@localhost:15432/atsapbx_test?sslmode=disable
+      ENGINE_DATABASE_URL: postgres://asterisk_engine:devpassword123@localhost:15432/atsapbx_test?sslmode=disable
+      NATS_URL: nats://localhost:4222
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install pinned toolchain (mise)
+        uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
+
+      - name: Start NATS JetStream
+        run: |
+          set -euo pipefail
+          docker run -d --name nats -p 4222:4222 -p 8222:8222 nats:2.10-alpine -js -m 8222
+          for i in $(seq 1 15); do
+            if curl -sf http://localhost:8222/varz >/dev/null; then
+              echo "NATS JetStream ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "NATS JetStream failed to become ready" >&2
+          docker logs nats >&2
+          exit 1
+
+      - name: Provision scratch database and roles from 02-atsapbx.sql
+        env:
+          PGPASSWORD: devpassword123
+        run: |
+          sed 's/DATABASE atsapbx/DATABASE atsapbx_test/g' deploy/postgres/init/02-atsapbx.sql \
+            | psql -h localhost -p 15432 -U asterisk -d postgres -v ON_ERROR_STOP=1
+
+      - name: Run Go integration tests (excluding rig-bound Asterisk packages)
+        run: |
+          set -euo pipefail
+          cd api
+          # Rig-bound packages requiring live Asterisk stay local under the rig lock (D-105).
+          PKGS="$(mise exec -- go list ./... | grep -v -e '/internal/pbx/acl/sipprobe$' -e '/internal/telephony/acl/ari$')"
+          mise exec -- go test -tags integration -count=1 -p 1 $PKGS
+
+  console:
+    name: Console typecheck, lint, coverage & audit (Node 24)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: console
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+
+      - name: Install dependencies (npm ci)
+        run: npm ci
+
+      - name: Console lint (Oxlint)
+        run: npm run lint
+
+      - name: Console typecheck
+        run: npm run typecheck
+
+      - name: Console component tests & coverage floors
+        run: npm run coverage
+
+      - name: Console production dependency audit
+        run: npm run audit:prod
+
+  security:
+    name: SCA (make sca) & secrets (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install pinned toolchain (mise)
+        uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
+
+      - name: SCA & licence allowlist (make sca)
+        run: mise exec -- make sca
+
+      - name: Secret scan (gitleaks)
+        run: mise exec -- make secrets
+
+      - name: Upload security reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: quality-reports
+          path: quality-reports/
+          if-no-files-found: ignore
+
+  images:
+    name: Image build & Trivy scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install pinned toolchain (mise)
+        uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
+
+      - name: Build production images and scan with Trivy
+        run: mise exec -- make image-scan
+
+      - name: Upload Trivy report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: trivy-reports
+          path: quality-reports/
+          if-no-files-found: ignore
