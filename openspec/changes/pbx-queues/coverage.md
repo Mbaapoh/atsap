@@ -669,3 +669,31 @@ The owner's baresip phones were not running. Spare ports only (5090-5093). Each 
 After the disruptive tests: app, asterisk and postgres Up (healthy); schema `35|f`; licence `Valid`; `/healthz` 200; `0 active channels`; no `carrier-*` container; no rig-lock holder left. The restarted app logged `"startup sweep done","channels_hung_up":2,"bridges_destroyed":1,"failures":0`.
 
 **Verdicts:** **3.7: GREEN.** The race tier is green, and E is green over every package. Slice-3/4 rows all pass in 3c. **5.3: GREEN.** Race, E, R, I and lint are green here. B and C were green at the slice-5 gate, and 4dbb73a and these edits touch no console code. Not ticked and not committed (QA).
+
+## Change end (task 6.1), 2026-12-27, HEAD 4ab1b33 plus the test-only and doc edits below; rig app built at 4dbb73a
+
+Product code has not changed since 4dbb73a (`git diff --stat 4dbb73a HEAD` lists only `*_test.go`, `coverage.md` and `tasks.md`), so the rig app from the final verification is this change's build. Tools were called directly, not through `mise exec`: a scratch shim ran `mise exec -- <cmd>` as `<cmd>`, with Go 1.26.12, Node 24.21.0 and the pinned gitleaks, osv-scanner and golangci-lint first on PATH. `make console-check` ran under the rig lock. `make quality` and `make coverage-ratchet` ran with `DATABASE_URL` and `ENGINE_DATABASE_URL` on `atsapbx_test_claude` as a guard; neither target touches a database (`coverage` is `TIERS="unit"`).
+
+| # | Command | Result (verbatim) | Verdict |
+|---|---|---|---|
+| 1 | Go e2e, the full suite | Not rerun: recorded above at 4dbb73a ("Final verification after the race fix", row 3c): rc=0, 38 `ok` (`ok atsap-api/internal/pbx/e2e 754.226s`), 2050 PASS, 0 FAIL, 1 SKIP | **green** (recorded) |
+| 2 | `make console-check` (lint, typecheck plus Vitest coverage, B, R, console UAT, audit, secrets) | oxlint: no findings; `Test Files  54 passed (54)`, `Tests  873 passed (873)`, `Statements   : 97.81% ( 4749/4855 )`, `Branches     : 91.71% ( 3000/3271 )`, `Functions    : 99.13% ( 1604/1618 )`, `Lines        : 98.76% ( 4086/4137 )`; B `94 passed (2.0m)`; R `54 passed (2.6m)`; UAT `3 passed (23.8s)`; `found 0 vulnerabilities`; `no leaks found`; rc=0 | **green** |
+| 3a | `make quality` | `0 issues.`; `DONE 1966 tests, 1 skipped in 20.053s`; `Go coverage (unit): 85.6% of 8389 statements (floor 83.2%)`, `BELOW FLOOR: atsap-api/internal/identity/domain 93.5% < 95.5%`, `make: *** [Makefile:242: coverage] Error 1`, rc=2 | RED (test gap) |
+| 3b | `make quality` again, after the test below | `0 issues.`; `DONE 1967 tests, 1 skipped in 20.533s`; `Go coverage (unit): 85.6% of 8389 statements (floor 83.2%)`; `Test Files  54 passed (54)`, `Tests  873 passed (873)`; osv-scanner `No vulnerabilities found.`; govulncheck `Your code is affected by 0 vulnerabilities.`; `no leaks found`; `found 0 vulnerabilities`; rc=0 | **green** |
+| 4 | `make coverage-ratchet` (after 3b) | `go.unit floors ratcheted: total 85.5%`; `console floors: { statements: 97.8, branches: 91.7, functions: 99.1, lines: 98.7 }`; rc=0. `quality/coverage-floors.json`: unit total 83.2 → 85.5, identity/domain 95.5 → 95.6, pbx/domain 95.1 → 96.3; console 97.5/91.3/99/98.5 → 97.8/91.7/99.1/98.7. No floor lowered | **green** |
+| 5 | `./scripts/check-docs.sh` (after `docs/uat/queues.md` and its link) | `== docs checks passed ==`, rc=0 | **green** |
+
+**Test gap fixed (test only, 3a).** 37d4f9a added `LogValue` to `UserID`, `SessionID` and `IdentityProviderID` in `api/internal/identity/domain/account.go` with no test there. Only `shared/domain` had `TestIDs_LogAsTheirCanonicalString`. The new test `api/internal/identity/domain/account_log_test.go:TestIdentityIDs_LogAsTheirCanonicalString` asserts each identity ID logs as its canonical string through slog's JSON handler (the 3.7 gate's "IDs log as strings" fix). The package is back above its floor (ratcheted to 95.6).
+
+**UAT procedure.** `docs/uat/queues.md` is written, with 15 steps, each with a pass/fail box. Steps 2-11 are the step numbers `acceptance.md` cites. It is linked from `docs/PROGRESS.md` (the UAT records list).
+
+**PENDING OWNER (not run; they need the owner's consent):**
+
+| Item | What it needs |
+|---|---|
+| `make uat-auto` (`scripts/uat-auto.sh`) | Binds **UDP 5070 and 5071** with its own baresip auto phones for the static fixtures 1000/1001 (ctrl 5550/5551), so the owner's 1001/1002 phones must be stopped first. It does not stop them: it fails if a port is held. Its probe is `/dev/tcp`, though, so a UDP-only phone may go undetected; uat-placement and uat-inbound use `ss -lun`. It **stops the `sipua` sidecar** and restarts it on exit, kills only its own phones, and runs `go test -tags e2e ./internal/telephony/e2e/`. Rig lock |
+| `make uat-placement` (`scripts/uat-placement.sh`) | **UDP 5070** (phone) and **5071** (carrier), ctrl 5550/5551, RTP 18000-18039. It refuses if `ss -lun` shows 5070/5071 in use, and needs the app licensed (`make dev-licence`). It seeds a synthetic tenant in the rig's `atsapbx` database and removes it on exit, and kills only its own baresip. Owner's phones stopped first, then restarted. Rig lock |
+| `make uat-inbound` (`scripts/uat-inbound.sh`) | The same ports, preconditions and cleanup as uat-placement. It runs carrier → DID → phone, phone → trunk, and phone → phone (it restarts its own carrier as a second extension on 5071). Owner's phones stopped first, then restarted. Rig lock |
+| `docs/uat/queues.md` steps 1-15 on handsets | The owner's handsets 1001/1002 as agents. A caller through a trunk on a UDP port other than 5070/5071 (or a real carrier). Four console identities (administrator, two agents, a supervisor). Step 13 stops a handset (consent) |
+
+**Verdict:** the automated change-end tiers are green (E recorded, console-check, quality, ratchet, docs). 6.1 stays open until the owner runs the three phone UATs and the handset procedure. Not ticked and not committed (QA).

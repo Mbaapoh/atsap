@@ -443,4 +443,5 @@ make uat-inbound      # carrier → DID → phone, and phone → trunk, real pho
 (`make dev-user` prints the password; mail lands in Mailpit,
 http://localhost:8025). Step-by-step human passes with their executed
 records live in `docs/uat/`: [walking skeleton](uat/walking-skeleton.md),
-[trunk host resolution](uat/trunk-host-resolution.md).
+[trunk host resolution](uat/trunk-host-resolution.md),
+[queues and agents](uat/queues.md) (pbx-queues, two handsets).
