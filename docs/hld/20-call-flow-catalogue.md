@@ -56,19 +56,19 @@ dialling and its abandonment rules are **R1.0** (D-45, D-97); predictive is
 | PB-08 | Hold / music on hold / resume | R1.0 | HLD-21 §1.1 | Designed; `HoldParticipant` stub |
 | PB-09 | Blind transfer | R1.0 | HLD-21 §1.2 | Designed; `TransferParticipant` stub |
 | PB-10 | Attended (consultative) transfer | R1.0 | HLD-21 §1.3 | Designed |
-| PB-11 | Call park and retrieve (park orbit) | R1.0 | HLD-21 §1.5, LLD-03 §3.3.1 | Designed |
+| PB-11 | Call park and retrieve (park orbit) | Dropped (D-107) | HLD-21 §1.5, LLD-03 §3.10 | Dropped per D-107 (historical design only) |
 | PB-12 | Call pickup (directed / group) | R1.0 | HLD-21 §1.7, LLD-03 §3.3.1 | Designed |
 | PB-13 | Ad-hoc three-way and conference rooms | R1.0 | HLD-21 §1.6 | Designed |
 | PB-14 | Ring groups (simultaneous, hunt, memory-hunt) | R1.0 | LLD-03 §3.3.1 (destination kind) | Mentioned (names only in LLD-03 §3.3.1) |
 | PB-15 | Forwarding: unconditional / busy / no answer / unavailable | R1.0 | LLD-03 §3.3.1 (per-extension rule) | Mentioned (names only) |
 | PB-16 | Follow-me / find-me (desk → browser → mobile) | R1.0 | LLD-03 §3.3.1 | Mentioned (names only) |
 | PB-17 | Do not disturb | R1.0 | LLD-03 §3.3.1 | Mentioned (names only) |
-| PB-18 | Presence and BLF (busy-lamp field) | R1.0 | PRD EPIC-03 | Mentioned |
+| PB-18 | Presence and BLF (busy-lamp field) | R1.0 (console only) | PRD EPIC-03, LLD-03 §3.8 | Console presence in R1.0; hardware BLF lamps dropped (D-107) |
 | PB-19 | Voicemail: deposit, retrieve, MWI, voicemail-to-email | R1.0 | LLD-03 §3.4 | Designed |
 | PB-20 | Hot-desking (log in to any phone) | R1.0 | LLD-03 §3.3 | Designed |
-| PB-21 | Paging / intercom | Undecided | — | **Missing**; scope not decided (owner) |
+| PB-21 | Paging / intercom | Out of R1.0 | — | Out of R1.0 (A18, D-107) |
 | PB-22 | Mobile app with push (wake on call) | R1.1 | PRD EPIC-11 | Mentioned |
-| PB-23 | Fax to PDF/email (T.38) | R1.1 | PRD EPIC-13 | Mentioned |
+| PB-23 | Fax to PDF/email (T.38) | Dropped (D-107) | PRD EPIC-13 | Dropped per D-107 (use external fax providers via API/webhooks if needed) |
 | PB-24 | Caller ID presentation (owned numbers only, BR-06) | R1.0 | PROGRESS gap | **Missing** (no presentation number yet) |
 
 ## 3. Inbound contact centre (agent, supervisor)

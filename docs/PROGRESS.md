@@ -77,7 +77,7 @@ removes before the R1.0 gate. The full list is in
 recording (hot-desk is `pbx-hot-desk`), then
 `reporting-cdr-ledger` (D-92) and the remaining LLD-09 quality and
 retention work. MFA and company-domain SSO remain before GA. Hold,
-transfer, park and conference (FBR-R1-01) are not scheduled yet and must
+transfer and conference (FBR-R1-01; park dropped per D-107) are not scheduled yet and must
 be before R1.0.
 
 ## Keeping it current
@@ -203,7 +203,7 @@ that link.
    audited export~~ **done 2026-11-04** (D-88); `reporting-cdr-ledger`
    (event-fed, append-only CDR, D-92) and quality remain.
 6. `pbx-voicemail`, then recording and quality.
-7. Call control (FBR-R1-01): hold, transfer, park, conference.
+7. Call control (FBR-R1-01): hold, transfer, conference (park dropped per D-107).
    `HoldParticipant`/`TransferParticipant` return `ErrNotImplemented`
    today. Not yet ordered by the owner.
 
@@ -316,7 +316,7 @@ design; *accepted* = no fix planned.
 | S14 / AC-03.6: a non-engineer building a two-level IVR unaided in under 30 minutes has not been timed or compared with 3CX/VitalPBX | pbx-ivr-flow-graph acceptance | Medium: owner step |
 | Handset steps 9-16 of `docs/uat/ivr-menu.md` (open/closed, two levels, direct dial, re-prompt, override, rollback with a live call) not run | pbx-ivr-flow-graph 6.1 | Low: owner step; the data path is proven at U, I, E |
 | Open question: a tenant-level outbound class for a flow's external destination (S15). Publish screens blocked prefixes and dial time screens suspension and spend caps; a "national only" rule cannot be expressed because a flow has no caller extension | pbx-ivr-flow-graph design D6 | Needs an owner decision |
-| Hold and transfer return `ErrNotImplemented`; park, conference and presence are not built (FBR-R1-01) | review 2026-11-07 | **High — R1.0** (not yet ordered) |
+| Hold and transfer return `ErrNotImplemented`; conference and console presence are not built (FBR-R1-01; park and hardware BLF dropped per D-107) | review 2026-11-07 | **High — R1.0** (not yet ordered) |
 | Reports cap exports at 10,000 rows and do not include quality scores | pbx-reporting G2 | Accepted for the first reporting slice |
 | ~~Trunk health did not follow HLD T-6~~ | Found 2026-11-01 | Closed: `pbx-trunk-health-thresholds` implements T-6 as written (D-80) |
 | ~~BR-08: a failing carrier was not alerted~~ | BRD BR-08 | Closed: `pbx-trunk-health-thresholds` emails tenant administrators and `ATSAPBX_CARRIER_ALERT_EMAILS` on the failure transition (D-80) |

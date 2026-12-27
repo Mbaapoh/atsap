@@ -3951,6 +3951,100 @@ for now); Jenkins only (no per-PR checks without hosting it).
 
 ---
 
+**D-107 · Budget Chinese SIP IP phone matrix, HTTPS claim window, and
+dropping legacy Fax, Call Park, and hardware BLF lamps (owner decision,
+2026-12-27).**
+
+**Context:** AtsaPBX targets marketable, compliance-first modern PBX and
+contact-centre deployments. Cloud and remote seats use the built-in
+WebRTC browser phone (D-81), while office and regional contact-centre
+buyers source low-cost PoE SIP IP phones from China (Yealink T3x/T4U,
+Grandstream GRP260x/26xx, Fanvil X/V, and unbranded RFC 3261 SIP
+phones). Conversely, legacy PSTN and key-system features (T.38 fax,
+call-park orbits, and hardware BLF lamp choreography) add carrier and
+Asterisk complexity that modern compliance-driven buyers do not use.
+Following owner review of `OPEN-DECISIONS.md` (`A5`, `A16`, `A18`) and
+the remaining legacy scope items, the owner locked in these choices on
+2026-12-27. *(Note: D-106 is reserved for the in-flight `pbx-voicemail`
+and `recording-store-s3` decisions.)*
+
+**Decision:**
+- **R1.0 desk-phone provisioning matrix (`A16`, LLD-12 `OD-1`):** Target
+  high-volume budget SIP families: **Yealink T3x/T4U** (and T5x where
+  config-compatible), **Grandstream GRP260x/GRP26xx**, and **Fanvil X/V
+  series**, alongside a **first-class generic RFC 3261 SIP onboarding
+  path** (guided SIP credentials plus optional TLS/SRTP) so any low-cost
+  OEM Chinese SIP phone works without vendor lock-in. Remove Poly
+  VVX/Edge E from R1.0 (backlog / on partner demand).
+- **HTTPS CIDR-locked claim window approved (`A5`, LLD-12 `OD-3`):**
+  Approve the security trade-off of an optional trust-on-first-use HTTPS
+  claim window (**off by default, armed per tenant, accepted once per
+  registered MAC**, mandatory allowed CIDR, bounded duration defaulting
+  to 30 min, HTTPS-only, **and audited**) so cheap SIP handsets lacking
+  factory X.509 client certificates can still auto-provision over
+  encrypted HTTPS without ever enabling TFTP, FTP, plain HTTP, or
+  unauthenticated LAN multicast PnP.
+- **Drop Fax (`FBR-R1-16`, `EPIC-13` fax stories, `PB-23`):** Remove
+  T.38/G.711 fax-to-email from R1.1 and move it to product non-goals.
+  Partners with vertical fax requirements can integrate external fax
+  providers over webhooks/API; AtsaPBX will not build or maintain T.38
+  carrier interop. (Migration tooling `FBR-R1-17` stays in R1.1.)
+- **Drop Call Park (`PB-11`, park orbits in `FBR-R1-01`/`US-03.2`/`AC-03.2`)
+  and hardware BLF lamp sync (`SPIKE-P1`, desk-phone BLF half of
+  `PB-18`):** Move Call Park orbits and Asterisk desk-phone hardware BLF
+  lamp subscriptions (`SPIKE-P1`) and park-slot device states
+  (`atsa-park-*`) to non-goals / deferred unless specifically funded by
+  a partner. Modern call handling uses **Hold, Blind/Announced Transfer,
+  Ad-hoc Conference, ACD Queues, and real-time Console Presence**
+  (`WatchPresence` / `extension_presence`, which remains R1.0, **keeps
+  `Stasis:` extension device state** via `DeviceStatePublisher` /
+  `LLD-01 §21`, and requires no `SPIKE-P1`). **Voicemail MWI lamps
+  (`PB-19`, `LLD-03 §3.4`, `res_mwi_external`) are unaffected.**
+  Reaffirms `A18` (paging/intercom out of R1.0) and `PRD §5.3` (no
+  analogue/FXO/FXS/PRI/ISDN).
+
+**Rationale:** Hybrid seats (WebRTC browser phone plus any budget
+Chinese SIP IP phone mixed on the same tenant and queue) maximise
+marketability without vendor lock-in; HTTPS-only provisioning with an
+opt-in CIDR claim window preserves `AC-03.5` security and `INV-10`
+tenant isolation for cert-less handsets; cutting Fax, Call Park, and
+hardware BLF eliminates carrier-fragile T.38 testing, park-orbit
+recovery edge cases, and Asterisk hint/BLF quirks across cheap
+firmwares, keeping R1.0 focused on modern contact-centre and compliance
+features.
+
+**Alternatives:**
+- *Keep Poly VVX/Edge E in R1.0 and defer Fanvil to R1.1 (`OD-1`
+  original default).* Rejected: Poly targets expensive enterprise buyers
+  rather than the budget Chinese SIP handset market.
+- *Reject `A5` and require factory mTLS client certificates on all
+  auto-provisioned phones.* Rejected: locks out low-cost Chinese SIP
+  models without factory certs and pushes deployments toward manual
+  entry or insecure TFTP.
+- *Enable TFTP or plain HTTP provisioning for cheap handsets.* Rejected:
+  violates `AC-03.5` and exposes SIP credentials on the LAN.
+- *Keep Fax (R1.1), Call Park, and hardware BLF lamps.* Rejected:
+  legacy telephony complexity not required by modern compliance-first
+  contact centres.
+
+**Consequences:** Supersedes the call-parking portions of D-95 and D-99
+(past entries remain untouched per append-only rule). Closes
+`OPEN-DECISIONS.md` `A5` and `A16`, reaffirms `A18`, retires `SPIKE-P1`
+and the park portion of `SPIKE-CC-1`. Updates PRD, BRD, LLD-12, LLD-03,
+HLD-20, HANDOFF, and PROGRESS.
+
+**Related Decisions:** D-46, D-81, D-95 (superseded for parking), D-97,
+D-99 (superseded for parking), D-104
+**Traceability:** `docs/lld/OPEN-DECISIONS.md` (`A5`, `A16`, `A18`,
+`SPIKE-P1`); `docs/PRD.md` §5, EPIC-03, EPIC-13, §18; `docs/BRD.md` §7,
+§8 (`FBR-R1-01`, `FBR-R1-02`, `FBR-R1-16`), §12.4;
+`docs/lld/LLD-12-provisioning-and-lifecycle.md` (`OD-1`, `OD-3`, `OD-4`,
+§E); `docs/lld/LLD-03-pbx-core.md` (§3.8, §3.10);
+`docs/hld/20-call-flow-catalogue.md` (`PB-11`, `PB-18`, `PB-21`,
+`PB-23`); `docs/HANDOFF.md`; `docs/PROGRESS.md`
+
+---
+
 ## Known and accepted limitations
 
 - A call already in progress on a failed carrier route cannot be moved. External

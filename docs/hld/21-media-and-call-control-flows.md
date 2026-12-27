@@ -5,7 +5,7 @@
 real-time flows over Asterisk ARI inside the modular monolith:
 - hold and music on hold;
 - blind, attended and phone-initiated transfer;
-- park and pickup;
+- pickup *(call park dropped from R1.0 per [D-107](../DECISIONS.md))*;
 - conference;
 - supervisor monitoring;
 - the ACD queue;
@@ -129,6 +129,8 @@ platform must handle it, not only API-initiated transfers.
   `BridgeAttendedTransfer` and the channels' correlation variables.
 
 ### 1.5 Park, retrieve, timeout
+
+> **Dropped from R1.0 per [D-107](../DECISIONS.md) (2026-12-27).** Retained as historical design reference only.
 
 ```text
 B parks A: pbx-core claims slot S in tenant lot L (Postgres, unique tenant+lot+slot)
@@ -331,8 +333,9 @@ telephony-core / pbx-core / dialer domain events → transactional outbox → NA
    2-second connect limit (§4).
 5. A phone's own hold in an ARI mixing bridge plays MOH to the held peer
    (two-party and three-party) (§1.1; LLD-01 SPIKE-CC-2).
-6. BLF subscriptions to ARI-controlled `Stasis:` device states through a
-   static pattern hint, without generated dialplan (LLD-03 SPIKE-P1).
+6. ~~BLF subscriptions to ARI-controlled `Stasis:` device states through a
+   static pattern hint, without generated dialplan (LLD-03 SPIKE-P1).~~
+   *(Retired per [D-107](../DECISIONS.md): desk-phone BLF lamp subscriptions are dropped from R1.0; console presence keeps `Stasis:` extension device state without static pattern hints, and voicemail MWI uses `res_mwi_external`.)*
 7. **R-S1:** AMI `RTCPReceived`/`RTCPSent` for chan_pjsip (UDP and WebRTC
    rtcp-mux) with report blocks and RTT, and `CHANNEL(rtpqos,…)` at
    hangup (§7; LLD-09 RC-06).
