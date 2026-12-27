@@ -10,6 +10,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 | `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes), 0037 (tenant keys, hand-off journal), 0038 (messages) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | proposal draft PR #11; slice 0 in progress |
 | `recording-store-s3` | Claude Code | `change/recording-store-s3` | 0039 (tenant buckets, reserved) | none yet (BYO-bucket RPCs added by its own contract task) | proposal draft PR #12; blocked on owner approval of minio-go v7 + MinIO image |
 | `ivr-menu-shortcuts` | Antigravity | `change/ivr-menu-shortcuts` | none (JSONB flow graph) | `api/proto/atsapbx/v1/pbx.proto` (`FlowMenuNode.direct_dial_allow = 8`) | proposal approved (PR #9); implementing Slice 1 |
+| `product-scope-phones-and-legacy` | Antigravity | `fix/product-scope-phones-and-legacy` | none (docs) | `docs/DECISIONS.md` (D-107; D-106 left free for `pbx-voicemail`), `docs/lld/OPEN-DECISIONS.md`, `docs/PRD.md`, `docs/BRD.md`, `docs/lld/LLD-12-provisioning-and-lifecycle.md`, `docs/lld/LLD-03-pbx-core.md`, `docs/hld/20-call-flow-catalogue.md`, `docs/HANDOFF.md`, `docs/PROGRESS.md` | owner scope decision (D-107); in progress |
 
 ## Task locks
 
@@ -19,8 +20,8 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `ivr-menu-shortcuts` 1.1 | Antigravity | `change/ivr-menu-shortcuts` | 2026-12-27T07:32Z | in progress: FlowMenuNode.direct_dial_allow = 8 proto, codegen, docs/API.md |
 | `pbx-voicemail` 0.1–0.4 (test plan, D-106 docs, SPIKE-V1, SPIKE-V2) | Claude Code | `change/pbx-voicemail` | 2026-12-27T09:00Z | in progress |
+| `product-scope-phones-and-legacy` D-107 | Antigravity | `fix/product-scope-phones-and-legacy` | 2026-12-27T07:44Z | in progress: record D-107 and cross-link docs |
 
 ## Next free numbers
 
