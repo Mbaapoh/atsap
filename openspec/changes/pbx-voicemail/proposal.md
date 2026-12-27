@@ -281,7 +281,7 @@ them together as **D-106** in `docs/DECISIONS.md`. Details are in
   redirects. Reason: data residency as a selling point, tied to D-01
   and D-05, without opening an SSRF path.
 - **VQ-13, the S3 client library: `github.com/minio/minio-go/v7`,
-  pending the owner's approval, in `recording-store-s3`.** Compared with
+  approved by the owner on 2026-12-27, in `recording-store-s3`.** Compared with
   `aws-sdk-go-v2` (`service/s3`) in that change's design: minio-go is
   built for every S3-compatible service bring-your-own-bucket needs, is
   one module with few transitive dependencies, and has no AWS-first

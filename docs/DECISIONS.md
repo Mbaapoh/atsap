@@ -4046,11 +4046,16 @@ phone menu follow Asterisk's default keys and reworded AC-03.20.
   and refuses redirects. Reason: data residency as a selling point (D-01,
   D-05) without opening an SSRF path.
 - **VQ-13, the S3 client library, implemented by `recording-store-s3`:
-  `github.com/minio/minio-go/v7`, pending the owner's approval** (with
-  the MinIO server image for the integration contract tests). Reason:
-  built for every S3-compatible service, one module with few transitive
-  dependencies, no AWS-first defaults to switch off. `recording-store-s3`'s
-  gate task amends this item with the approval or the alternative taken.
+  `github.com/minio/minio-go/v7`, approved by the owner on 2026-12-27**
+  (with the MinIO server image for the integration contract tests and
+  as an optional self-hosted service). Reason: built for every
+  S3-compatible service, one module with few transitive dependencies, no
+  AWS-first defaults to switch off. S3 stays optional (local disk is the
+  default) and stays off the call path: the engine records to and plays
+  from local storage, and the app moves recordings to and from the store
+  in the background, so an S3 outage cannot cut a call or lose a message.
+  `recording-store-s3`'s vetting task records the version and licence
+  check in `docs/TOOLSET.md`.
 - **VQ-14, platform key rotation, in scope:** `atsap-api storage rewrap`
   re-wraps every tenant data key under a new platform key by `kek_id`;
   idempotent, resumable, audited once per tenant; the old key stays
