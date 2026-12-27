@@ -19,6 +19,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
+| `pbx-voicemail` 2.0c (recordingstore ports, contract suite, archtest, depguard) | Antigravity | `change/pbx-voicemail` | 2026-12-27T20:11Z | in progress |
 
 ## Next free numbers
 
