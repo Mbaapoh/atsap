@@ -314,6 +314,8 @@ email_link_days` has passed, and the message itself stays listed.
 
 ## D8. Message waiting lamps (VQ-10, SPIKE-V2)
 
+> **Amended by SPIKE-V2 (2026-12-27):** the engine also enables `res_ari_mailboxes`; the projector writes the mailbox to both `ps_endpoints.mailboxes` and `ps_aors.mailboxes` and sets `ps_endpoints.mwi_subscribe_replaces_unsolicited = 'yes'` (a new realtime column in this change's migration, engine read grant, reconciled). See "Spike results (0.3 SPIKE-V1, 0.4 SPIKE-V2)". Playback to a phone uses option (a): a tmpfs volume shared by the API and engine (API uid / engine gid, mode 2750, files 0640, 8 kHz mono WAV, removed only after playback ends).
+
 - **Engine.** The Dockerfile runs `menuselect/menuselect --enable
   res_mwi_external --disable app_voicemail
   --disable app_minivm` before `make`. ARI `PUT /mailboxes/{name}` then
@@ -771,6 +773,240 @@ Slices 5 and 6 add no RPC.
 - **No-answer constant.** 20 s is fixed until `pbx-extension-routing`;
   a tenant that wants longer ringing waits for that change.
 
-## Spike results
+## Spike results (0.3 SPIKE-V1, 0.4 SPIKE-V2)
 
-*(Filled by tasks 0.3 and 0.4 before slice 1.)*
+Run on the dev rig on 2026-12-27 (Asterisk 22.11.0, image `atsap-core:dev`
+for V1), under the rig lock, with throwaway code kept outside the repo:
+an ARI driver (Go, own Stasis app `vmspike`, so the product app
+`voip-app` never saw the channels), runtime-only dialplan
+(`dialplan add extension … into vmspike`, gone on restart), Local
+channels `Local/<case>@vmspike/n` as callers, and a baresip test phone on
+UDP 5090 registered as a test-only realtime endpoint `vmspike-phone`.
+The owner's phones were not running and 5070/5071 were never bound.
+
+### SPIKE-V1: recording, spool and phone playback
+
+**Recording** (`POST /channels/{id}/record`, `format=wav`, `beep=false`,
+`ifExists=fail`):
+
+| Ending | `RecordingFinished` arrives | `duration` | File |
+|---|---|---|---|
+| `#` (`terminateOn=#`) | in the same millisecond as `ChannelDtmfReceived #` (5.89 s after start) | 4 | 4.18 s |
+| silence (`maxSilenceSeconds=3`) | 3 s after the last speech (8.57 s) | 5 | 4.24 s: **trailing silence is trimmed from the file** |
+| max (`maxDurationSeconds=4`) | at 4.70 s | 4 | 4.22 s |
+| hang-up | after `ChannelHangupRequest` and `ChannelDestroyed`, before `StasisEnd`, same millisecond; state `done`, not `RecordingFailed` | 4 | 4.18 s |
+
+- `duration` is **whole seconds, truncated** (4.18 s → 4), and the event
+  also carries `talking_duration` and `silence_duration`. The 2 s
+  minimum (D12) compares against this integer; the WAV header gives the
+  exact length when needed (D12 recovery already reads it).
+- `ifExists=fail` on a reused name answers **409** `Recording '…' already
+  exists and can not be overwritten` to the record call; no event follows.
+- Stored files are **8 kHz, 16-bit, mono PCM WAV** (~16 KB/s, ~0.96 MB a
+  minute) in `/var/spool/asterisk/recording/<name>.wav`, owner asterisk,
+  mode 0644.
+- `GET /recordings/stored/{name}/file` streams the file as `audio/wav`
+  with `Content-Length` (67 KB in 2-3 ms). It **ignores `Range`** (answers
+  200 with the whole file), so the browser `Range` support of D5 must be
+  done by our handler, as planned.
+- `DELETE /recordings/stored/{name}` answers 204, then **404 on a second
+  call**: `EngineSpool.Delete` must map 404 to success to be idempotent
+  (D4 says idempotent; the adapter must do it, ARI does not).
+
+**Playback option (a), shared tmpfs volume.** A named volume
+`--driver local --opt type=tmpfs --opt device=tmpfs --opt
+o=size=64m,uid=65532,gid=999,mode=2750` mounted at `/media-play` in the
+engine and written by a second container running as the API's user
+(`nonroot`, 65532) is one shared RAM file system: files written by the
+writer were played by the engine (`sound:/media-play/play-<x>`, no
+extension).
+
+- **Works** to a Local channel and to the baresip phone (PCMU 64 kbit/s
+  both ways, the phone recorded what it heard). Engine start latency:
+  `PlaybackStarted` in **≤1 ms** after the play call, the first audio at
+  once on answer. Staging a 30 s, 480 KB WAV into tmpfs is a file copy
+  (no measurable cost next to the store's decrypt).
+- **Controls:** `forward`, `reverse`, `pause`, `unpause`, `restart` (204
+  each) and `DELETE /playbacks/{id}` (stop → `PlaybackFinished`
+  state `done`) all work. `unpause` emits a second `PlaybackStarted`.
+- **DTMF during playback** arrives as `ChannelDtmfReceived` (from the
+  phone, RFC 4733, and from a Local channel) and **does not stop the
+  playback**: the session must stop it itself (task 5.2 already says so).
+- **Endings:** natural end → `PlaybackFinished done`; stop → `done`;
+  hang-up from either side → `PlaybackFinished failed` in the same
+  millisecond as the hang-up request. Every ending gives exactly one
+  `PlaybackFinished`, so `release()` on it (plus `CallerLeft` and the
+  10-minute deadline) covers them all.
+- **The engine keeps no copy:** nothing appeared in `/tmp` or any cache
+  directory; once the file is unlinked nothing remains.
+- **Do not unlink early.** Unlinking right after `PlaybackStarted` lets
+  the playback continue and `reverse`/`forward` work, but `restart`
+  reopens the file and fails (`PlaybackFinished failed`). Release stays
+  on the playback ending, as D14 says.
+- **Constraints found (all go into the `MediaStager` adapter, task 3.3):**
+  - The `.wav` format is **8 kHz 16-bit mono only**: a 16 kHz or 44.1 kHz
+    WAV fails (`format_wav: Unexpected frequency mismatch 16000 (expecting
+    8000)`). Our own recordings are already 8 kHz; an uploaded greeting
+    (if a later change allows uploads) must be converted or written as
+    `.wav16`/`.sln16`.
+  - The file must be **readable by the engine's group**: mode 0600 fails;
+    `0640` works because the tmpfs root is **setgid `2750`, owned
+    `65532:999`** (API user, engine group), so new files inherit the
+    engine's group without `group_add`. The compose volume needs exactly
+    these mount options.
+  - A failed open (missing file, wrong mode, wrong format) still emits
+    `PlaybackStarted`, then `PlaybackFinished` state **`failed`** within
+    1 ms; the only diagnostic is the engine log. The session must treat
+    `failed` on a fresh playback as "message audio unavailable".
+
+**Playback option (b), `sound:http://…` through the HTTP media cache.**
+
+- **Fails out of the box** on our image: `res_http_media_cache: Failed to
+  create temporary storage`, because the runtime image has **no
+  `/var/cache/asterisk`** (the Dockerfile copies `/var/lib`, `/var/spool`,
+  `/var/log` only). It never sent the HTTP request.
+- With a tmpfs mounted at `/var/cache/asterisk` (uid/gid 999, mode 0700)
+  it works, with or without a file extension in the URL (the
+  `Content-Type: audio/wav` is enough), with the same latency and
+  controls as (a).
+- **It leaves a clear copy behind:** each URL is cached as
+  `/var/cache/asterisk/bucket-<x>.wav` (0600, asterisk) and **stays after
+  the playback ends, stops or the caller hangs up, despite
+  `Cache-Control: no-store`**. `no-store` only makes the engine refetch on
+  the next play of the same URL (a one-use token then gets 404 and the
+  entry is dropped); an unused token's entry stays until the engine
+  restarts or `media cache delete` is run (CLI/AMI only, no ARI call).
+- The cache index also lives in **astdb** on the persistent
+  `asterisk-data` volume: each URL (with its token) and its file name
+  were written there and replayed on the next engine start ("Unable to
+  obtain information for file /var/cache/asterisk/bucket-….wav for URI
+  http://…/internal/media/tok1"). Tokens on a persistent disk are a
+  second reason against (b).
+- So (b) needs an AMI `Command` after every playback to purge the copy,
+  which (a) does not.
+
+**Decision for `MediaStager`: option (a)** confirmed, as D14 states:
+`media-play` tmpfs volume (`uid=<api uid>,gid=<engine gid>,mode=2750`),
+files `play-<random>.wav` at 0640, 8 kHz 16-bit mono, released on
+`PlaybackFinished` (any state), stop, `CallerLeft`, session end or the
+10-minute deadline, plus the start-up and 10-minute sweeps. **Fallback**
+(a media node without the shared volume): option (b) with a tmpfs at
+`/var/cache/asterisk` and an AMI `media cache delete <uri>` after each
+playback; D14's "until it expires" wording for (b) is wrong and should
+read "until purged by `media cache delete`; it does not expire on its
+own" (proposed correction, not applied).
+
+**Proposed corrections to the design (not applied):**
+
+1. D4/`EngineSpool.Delete`: map ARI 404 to success (ARI is not
+   idempotent).
+2. D12: `RecordingFinished.duration` is whole seconds, truncated; the 2 s
+   minimum is "`duration` < 2", i.e. under 2.0 s by the engine's count.
+3. D14 phone row (a): add the volume options `uid=<api>,gid=<engine>,
+   mode=2750` and the 8 kHz 16-bit mono constraint; a `failed`
+   `PlaybackFinished` on start means the staged file could not be read.
+4. D14 row (b): as above (the cache does not expire; needs
+   `/var/cache/asterisk` and an explicit purge).
+
+**Not run:** playback to the **browser phone** (WebRTC needs a real
+browser session; the engine side is the same file playback on a channel
+of another technology, so nothing here depends on it). It is covered by
+the slice-5 rig spec and UAT instead.
+
+### SPIKE-V2: message-waiting lamps through `res_mwi_external`
+
+**Engine build.** The spike image (`atsap-core:spike-mwi`, deleted
+afterwards; the rig runs the unchanged `atsap-core:dev` again) was built
+with this patch to `core/Dockerfile`; it ships in task 3.3, not before:
+
+```diff
+ RUN ./configure --with-pjproject-bundled --with-jansson-bundled \
++    && make menuselect.makeopts \
++    && menuselect/menuselect --enable res_mwi_external --enable res_ari_mailboxes --disable app_voicemail --disable app_minivm menuselect.makeopts \
+     && make -j"$(nproc)" \
+```
+
+- **D8's line alone is not enough.** With only `--enable
+  res_mwi_external` the image has `res_mwi_external.so` but **no
+  `res_ari_mailboxes.so`**, so `/ari/mailboxes` does not exist:
+  `res_ari_mailboxes` was turned off when `menuselect.makeopts` was
+  generated (its dependency was off then) and enabling the dependency
+  afterwards does not turn it back on. It needs its own `--enable
+  res_ari_mailboxes`, and `make menuselect.makeopts` must run first.
+- Rebuilding once the source and packages are cached took 3 min 47 s;
+  from cold, 25 min 44 s (mostly `install_prereq` downloads on the rig's
+  slow link). Image 787 MB (current 798 MB).
+- **Starts with realtime PJSIP:** CLI ready 13 s after `up`; healthy;
+  `res_mwi_external`, `res_ari_mailboxes`, `res_stasis_mailbox`,
+  `res_pjsip_mwi` loaded, no `app_voicemail`/`app_minivm` module on disk
+  or loaded; all 83 realtime endpoints plus the static ones listed;
+  `voip-app` re-registered over ARI on its own.
+
+**Lamps.** Test-only realtime endpoints `vmspike-phone` (UDP, baresip on
+5090) and `vmspike-ws` (`transport-ws`, `webrtc=yes`, driven by a
+throwaway SIP-over-WebSocket client standing in for the browser phone),
+`ps_endpoints.mailboxes = 'vm_spike1'` (a plain name with no `@context`
+works):
+
+| Step (`PUT /mailboxes/vm_spike1`) | WS endpoint (browser stand-in) | UDP endpoint (baresip) |
+|---|---|---|
+| on REGISTER | NOTIFY `Messages-Waiting: no` 2 ms after the 200 | NOTIFY sent |
+| `newMessages=1` → 204 | NOTIFY `Messages-Waiting: yes`, `Voice-Message: 1/0` after **7 ms** | NOTIFY sent; **baresip answers 481** |
+| `0/0` | `no`, `0/0` after **9 ms** | same, 481 |
+| `new=2 old=3` | `yes`, `2/3` after 7 ms | same, 481 |
+| `DELETE /mailboxes/vm_spike1` → 204 | `no`, `0/0` after 8 ms | same, 481 |
+
+All NOTIFYs are `Event: message-summary`, `Subscription-State:
+terminated` (unsolicited). `GET /mailboxes` lists the counts.
+
+**Finding: unsolicited NOTIFY alone does not light every phone.**
+baresip (and other phones that subscribe for MWI themselves) rejects an
+unsolicited NOTIFY with `481 Subscription Does Not Exist` and sends its
+own `SUBSCRIBE` for `message-summary`, which the engine answers:
+
+| Projection | Phone's SUBSCRIBE | Phone lamp | Browser (unsolicited) |
+|---|---|---|---|
+| `ps_endpoints.mailboxes` only (D8 as written) | 404 | **no** (481 to every NOTIFY) | yes |
+| `ps_aors.mailboxes` only | 200, active | yes | **no** (the browser does not subscribe) |
+| both, `mwi_subscribe_replaces_unsolicited=no` (the default) | **500** | no | yes |
+| **both, `mwi_subscribe_replaces_unsolicited=yes`** | 200, active | **yes**: baresip showed "MWI", `MWI_NOTIFY yes 2/0`, 7 ms after the PUT | yes |
+
+(The last row was proved with a temporary static `[vmspike-phone]`
+endpoint in the container's `pjsip.conf`, since `ps_endpoints` has no
+`mwi_subscribe_replaces_unsolicited` column and the live schema was not
+to change. The file was restored and the container recreated.)
+
+**Result:** AC-03.20's lamp clause is met within 10 s (measured 7-9 ms)
+on both kinds of endpoint, **with a change to D8; the D8 fallback is not
+needed.**
+
+**Change to D8, accepted 2026-12-27 (main session, on the spike's evidence; it supersedes D8 where they differ):**
+
+1. Engine: the menuselect line becomes `make menuselect.makeopts &&
+   menuselect/menuselect --enable res_mwi_external --enable
+   res_ari_mailboxes --disable app_voicemail --disable app_minivm
+   menuselect.makeopts` (task 3.3).
+2. Projection: the extension projector writes the mailbox name to
+   **both** `ps_endpoints.mailboxes` (unsolicited, for the browser phone
+   and phones that do not subscribe) **and** `ps_aors.mailboxes` (for
+   phones that subscribe), and sets
+   **`ps_endpoints.mwi_subscribe_replaces_unsolicited = 'yes'`**. That
+   column does not exist yet: a realtime column added in this change's
+   migration (0036 or 0038, whichever owns the projection columns), with
+   the engine role's read grant, and reconcile comparing all three
+   values. Without it, setting both gives 500 to every subscribing phone.
+3. Tests: the slice-4 gate checks the lamp on a subscribing phone
+   (baresip) as well as on the browser endpoint.
+
+### Rig state after the spikes
+
+Engine back on `atsap-core:dev` (healthy, `app_voicemail` loaded as
+before); spike image, tmpfs volume `vmspike-media-play`, HTTP helper
+container, runtime dialplan, test endpoints/auths/aors/contacts,
+mailbox `vm_spike1` and stored recordings all removed; the engine's
+`pjsip.conf` restored. Schema version 35, clean. The app container was
+restarted once (09:14), because the spike started a second
+`atsap-api` process inside it by mistake (the HANDOFF §6 trap). That
+process ran for about 2 minutes with no calls in progress. After the
+restart there is one process, `/readyz` ok, licence `Valid`, ARI app
+`voip-app` registered.
