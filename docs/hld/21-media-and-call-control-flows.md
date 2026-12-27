@@ -130,6 +130,8 @@ platform must handle it, not only API-initiated transfers.
 
 ### 1.5 Park, retrieve, timeout
 
+> **Dropped from R1.0 per [D-107](../DECISIONS.md) (2026-12-27).** Retained as historical design reference only.
+
 ```text
 B parks A: pbx-core claims slot S in tenant lot L (Postgres, unique tenant+lot+slot)
   A → Parked: holding bridge P_S with MOH; slot announced to B (attended) or shown (console, lamp); B leaves

@@ -190,7 +190,7 @@ The first release a partner can buy, install and run a business on.
 | Capability | Business value |
 |---|---|
 | WebRTC softphone in the browser, nothing to install | Staff work anywhere; onboarding in minutes |
-| Full call handling — hold, transfer (blind and announced), park, pickup, conference, presence, hot-desking, ring groups, forwarding, follow-me, do not disturb, voicemail-to-email, caller-ID presentation of owned numbers | The everyday calls customers remember when they fail |
+| Full call handling — hold, transfer (blind and announced), pickup, conference, console presence, hot-desking, ring groups, forwarding, follow-me, do not disturb, voicemail-to-email, caller-ID presentation of owned numbers *(park and hardware BLF dropped, D-107)* | The everyday calls customers remember when they fail |
 | Queues with basic distribution, position announcements and queue callback | Callers are not lost in a queue |
 | Preview and power outbound dialling with enforced compliance — do-not-call, calling hours in the contact's time, opt-out, abandonment limits (D-45) | An outbound operation can run legally from day one |
 | Live supervision — listen, whisper, barge, each audited | Coaching and rescue on real calls from the first contact-centre deployment |
@@ -213,7 +213,7 @@ The first release a partner can buy, install and run a business on.
 |---|---|
 | Native mobile applications with push notification | A mobile becomes a real extension, not a diverted number |
 | Dynamic emergency calling (E911 / 112) | Legally required in most markets — a go-live gate, not a feature |
-| Fax to PDF and email | Unlocks healthcare, legal and government buyers |
+| ~~Fax to PDF and email~~ *(dropped, D-107)* | ~~Unlocks healthcare, legal and government buyers~~ *(Use external fax providers via API/webhooks if needed)* |
 | Bulk migration and import tooling | Migration from an incumbent system becomes affordable |
 
 ### 7.3 R2 — Contact centre and CRM

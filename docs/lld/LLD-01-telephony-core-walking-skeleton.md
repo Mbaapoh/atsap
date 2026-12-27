@@ -1283,6 +1283,8 @@ Decided design for both branches; the spike picks the branch, not the behaviour.
 
 ## 16. Park, retrieve, comeback (PB-11)
 
+> **Dropped from R1.0 per [D-107](../DECISIONS.md) (2026-12-27).** Retained as historical design reference only; do not implement unless reinstated by owner decision.
+
 `pbx-core` owns the lot, the slot claim (`parked_calls`, conditional
 updates, `ChooseSlot`, `Sweep`) and the comeback chain (LLD-03 §3.10).
 Telephony owns the media, the timer and the park's history
@@ -1806,6 +1808,13 @@ type ParticipantView struct { // CallControl.LiveParticipants rows (presence res
     leaves.
 
 ## 21. Device state for BLF and park lamps (PB-11, PB-18 seam)
+
+> **Scope update ([D-107](../DECISIONS.md), 2026-12-27):**
+> `DeviceStatePublisher` and `Stasis:` extension device state stay in
+> R1.0 alongside console presence (`LLD-03 §3.8`), and voicemail MWI
+> lamps (`PB-19`, `res_mwi_external`) are unaffected. Desk-phone
+> hardware BLF lamp subscriptions (`SPIKE-P1`) and park-slot device
+> states (`atsa-park-*`) are dropped from R1.0.
 
 No dialplan is generated (D-47), so lamps use ARI-controlled device
 states. `pbx-core` decides names and values (LLD-03 §3.8, `PresenceOf`);

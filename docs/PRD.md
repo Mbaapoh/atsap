@@ -116,7 +116,7 @@ Stated so they can be declined quickly rather than debated repeatedly. **None of
 | Custom reporting builder | Fixed reports plus data export in R1.0 |
 | White-label branding beyond name, logo and colours | Deferred |
 | Fax delivery (T.38 / G.711) | Dropped (D-107). Legacy telephony; partners with vertical fax mandates can connect external fax providers via API/webhooks. |
-| Call park orbits and hardware BLF lamp sync | Dropped (D-107). Legacy key-system workflows; modern teams use hold, blind/announced transfer, queues, and live console presence. |
+| Call park orbits and hardware BLF lamp sync | Dropped (D-107). Legacy key-system workflows; modern teams use hold, blind/announced transfer, queues, and live console presence. Voicemail MWI lamps (PB-19) are unaffected; console presence stays in R1.0 and keeps `Stasis:` extension device state. |
 | Paging and overhead intercom | Out of scope (A18, D-107). |
 
 **Scope control rule.** Any request outside §5.1 is recorded in the backlog with the requesting partner named, so demand is measured rather than argued. Only the Product Owner moves an item between releases, and only with a written note on the cost in time.
@@ -990,7 +990,7 @@ A feature without measurement cannot be improved or defended.
 | Release | Instrumented from day one |
 |---|---|
 | R1.0 | Call setup success, quality per participant, install time, licence activations and rejections, capacity-limit rejections, API call volume and latency, webhook delivery success, AI-streamed minutes per tenant |
-| R1.1 | Emergency-call tests, mobile notification delivery rate, fax success rate, migration completeness |
+| R1.1 | Emergency-call tests, mobile notification delivery rate, migration completeness *(fax dropped, D-107)* |
 | R2 | Talk time per agent-hour, abandonment rate, detection accuracy and false-machine rate, callback punctuality, CRM write success |
 | R3 | Connect-time distribution, first-wave fill rate, double-acceptance count (must be zero), ledger reconciliation variance, margin per call |
 

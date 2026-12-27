@@ -2337,10 +2337,13 @@ composite FK); BR-06 (external legs present per §3.12, origin
 ### 3.8 Presence and BLF (PB-18; US-03.3, AC-03.3)
 
 > **D-107 (2026-12-27):** **Console presence** (`WatchPresence`,
-> `extension_presence`, `pbx.presence_changed`) stays in R1.0 and needs
-> no `SPIKE-P1`. **Desk-phone hardware BLF lamps** (`DeviceStatePublisher`
-> / `SPIKE-P1`) are dropped from R1.0; references below remain historical
-> design context unless reinstated by owner decision.
+> `extension_presence`, `pbx.presence_changed`) and **`Stasis:`
+> extension device state** (`DeviceStatePublisher`, `LLD-01 §21`) stay
+> in R1.0 and need no `SPIKE-P1`. **Voicemail MWI lamps** (`PB-19`,
+> `§3.4`, `res_mwi_external`) are unaffected. Only **desk-phone hardware
+> BLF lamp subscriptions** (`SPIKE-P1`) and **park-slot device states**
+> (`atsa-park-*`) are dropped from R1.0; references below remain
+> historical design context unless reinstated by owner decision.
 
 **1. Trigger and actors.** Telephony `CallEventSink` events (participant
 ringing/connected/on hold/disconnected), registration changes, DND/hot-desk changes,
@@ -2374,8 +2377,8 @@ SPIKE-P1 *(dropped per [D-107](../DECISIONS.md))*.
 | `away` | owner set Away (console; no routing effect) | `NOT_INUSE` |
 | `available` | otherwise | `NOT_INUSE` |
 
-Park slots publish `Stasis:atsa-park-<lot hex>-<slot>` `INUSE` while
-occupied (§3.10). Agent state (§3.1.1) does not change presence values;
+~~Park slots publish `Stasis:atsa-park-<lot hex>-<slot>` `INUSE` while
+occupied (§3.10).~~ *(Park slots and park lamps dropped per D-107.)* Agent state (§3.1.1) does not change presence values;
 the live view (§3.3.4) shows it separately.
 
 **5. Data model — migration `0044_presence`**
@@ -2586,7 +2589,7 @@ fails, LLD-01 restores the bridge). Retriever is in the same tenant.
    class (no park bridge exists); the slot is announced to the parker on
    an attended phone park and always returned to the console/API.
    **The park timer is telephony's**, armed at `expires_at`.
-3. `DeviceStatePublisher.Set("atsa-park-<lot hex>-<slot>", INUSE)`.
+3. ~~`DeviceStatePublisher.Set("atsa-park-<lot hex>-<slot>", INUSE)`.~~ *(dropped per D-107)*
 4. Retrieve: dialled number = slot → `RetrieveSlot` marks the row
    `RETRIEVED` (conditional update on state `PARKED`) →
    `CallControl.Retrieve` moves the parkee back into the call's main
@@ -4185,10 +4188,10 @@ renumbering here.
 | `pbx-ivr-flow-graph` | B | Typed destinations, node-graph revisions, weekly schedules in a time zone, override, re-prompt, direct dial (§3.2.1) | **Implemented 2026-12-25** (D-91), archived 2026-12-25; before `pbx-queues` |
 | `pbx-number-inventory` | B | §3.12 owned numbers, evidence, presentation precedence (BR-06, AC-03.16); migration 0035 | **Designed (D-98).** First routing feature, after `pbx-ivr-flow-graph`; unblocks OB-12 (LLD-06) |
 | `pbx-extension-routing` | B | §3.6 forwarding, follow-me, DND; §3.13 codes for them (AC-03.15); 0037, 0039 | **Designed (D-98).** After `pbx-number-inventory` |
-| `pbx-presence` | B | §3.8 presence hub, console stream, `Stasis:` device state (AC-03.3); 0044 | **Designed (D-98).** After `pbx-extension-routing`; desk BLF after SPIKE-P1 |
+| `pbx-presence` | B | §3.8 presence hub, console stream, `Stasis:` extension device state (AC-03.3); 0044 | **Designed (D-98).** After `pbx-extension-routing`; console presence and `Stasis:` extension device state stay; desk-phone BLF dropped per D-107 |
 | `pbx-ring-groups` | B | §3.7 six strategies (AC-03.14); 0038 | **Designed (D-98).** After `pbx-presence` (skip busy/DND) |
 | `pbx-voicemail` | B | §3.4 mailboxes, deposit/retrieval, MWI, voicemail to email (US-03.5); 0043 | **Designed (D-98).** After `pbx-ring-groups`; SPIKE-V1 |
-| `pbx-pickup-park` | B | §3.9 pickup groups, §3.10 park lots (AC-03.13); 0040, 0041 | **Designed (D-98).** After `telephony-call-control` (LLD-01) |
+| `pbx-pickup-park` | B | §3.9 pickup groups (AC-03.13); 0040 *(§3.10 park lots / 0041 dropped per D-107)* | **Designed (D-98).** After `telephony-call-control` (LLD-01) |
 | `pbx-conference-rooms` | B | §3.11; 0042 | **Designed (D-98).** After `telephony-call-control` |
 | `pbx-hot-desk` | B | §3.14 (US-03.4); 0034 | **Designed (D-98).** After `pbx-voicemail` (shared phone PIN) |
 | `pbx-moh-classes` | B | §3.15; 0036 | **Designed (D-98).** After SPIKE-M1; earlier changes use the installation `default` class |

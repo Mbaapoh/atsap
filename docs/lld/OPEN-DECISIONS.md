@@ -18,7 +18,7 @@ owner may simply accept.
 | A2 | New dependency: phone-number parsing and line type | Adopt a libphonenumber port for Go | LLD-06 | **Dependency** |
 | A3 | New dependency: SFTP backup target | Defer to R1.1 (`pkg/sftp`) | LLD-12 | **Dependency** |
 | A4 | SIP password of a phone-bound extension stored encrypted (so it can be provisioned) | Yes, with an envelope key; changes LLD-03 §7.3 | LLD-12 OD-2 | **Security trade-off** |
-| A5 | Trust-on-first-use claim window for phones provisioned only by DHCP | **Decided (D-107):** Approved — off by default; when on, requires an allowed CIDR and bounded window (30 min default), HTTPS-only, for budget SIP phones lacking factory certs | LLD-12 OD-3 | **Security trade-off** |
+| A5 | Trust-on-first-use claim window for phones provisioned only by DHCP | **Decided (D-107):** Approved — off by default, armed per tenant, accepted once per registered MAC, requires an allowed CIDR and bounded window (30 min default), HTTPS-only, and audited, for budget SIP phones lacking factory certs | LLD-12 OD-3 | **Security trade-off** |
 | A6 | Object-store encryption keys | Platform-managed key per installation; tenant keys later | LLD-09 §11 | **Security trade-off** |
 | A7 | Recording and AI consent: does the AI tap need the same consent as recording? | Yes | LLD-09, LLD-10 | **Legal** |
 | A8 | Jurisdiction seeds for recording consent | US and CA seeded; unknown jurisdictions treated as all-party consent | LLD-09 | **Legal** |

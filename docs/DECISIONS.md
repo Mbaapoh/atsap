@@ -3978,11 +3978,12 @@ and `recording-store-s3` decisions.)*
   VVX/Edge E from R1.0 (backlog / on partner demand).
 - **HTTPS CIDR-locked claim window approved (`A5`, LLD-12 `OD-3`):**
   Approve the security trade-off of an optional trust-on-first-use HTTPS
-  claim window (**off by default**, mandatory allowed CIDR, bounded
-  duration defaulting to 30 min) so cheap SIP handsets lacking factory
-  X.509 client certificates can still auto-provision over encrypted
-  HTTPS without ever enabling TFTP, FTP, plain HTTP, or unauthenticated
-  LAN multicast PnP.
+  claim window (**off by default, armed per tenant, accepted once per
+  registered MAC**, mandatory allowed CIDR, bounded duration defaulting
+  to 30 min, HTTPS-only, **and audited**) so cheap SIP handsets lacking
+  factory X.509 client certificates can still auto-provision over
+  encrypted HTTPS without ever enabling TFTP, FTP, plain HTTP, or
+  unauthenticated LAN multicast PnP.
 - **Drop Fax (`FBR-R1-16`, `EPIC-13` fax stories, `PB-23`):** Remove
   T.38/G.711 fax-to-email from R1.1 and move it to product non-goals.
   Partners with vertical fax requirements can integrate external fax
@@ -3990,13 +3991,17 @@ and `recording-store-s3` decisions.)*
   carrier interop. (Migration tooling `FBR-R1-17` stays in R1.1.)
 - **Drop Call Park (`PB-11`, park orbits in `FBR-R1-01`/`US-03.2`/`AC-03.2`)
   and hardware BLF lamp sync (`SPIKE-P1`, desk-phone BLF half of
-  `PB-18`):** Move Call Park orbits and Asterisk `Stasis:` hardware BLF
-  lamp sync to non-goals / deferred unless specifically funded by a
-  partner. Modern call handling uses **Hold, Blind/Announced Transfer,
+  `PB-18`):** Move Call Park orbits and Asterisk desk-phone hardware BLF
+  lamp subscriptions (`SPIKE-P1`) and park-slot device states
+  (`atsa-park-*`) to non-goals / deferred unless specifically funded by
+  a partner. Modern call handling uses **Hold, Blind/Announced Transfer,
   Ad-hoc Conference, ACD Queues, and real-time Console Presence**
-  (`WatchPresence` / `extension_presence`, which remains R1.0 and
-  requires no `SPIKE-P1`). Reaffirms `A18` (paging/intercom out of R1.0)
-  and `PRD §5.3` (no analogue/FXO/FXS/PRI/ISDN).
+  (`WatchPresence` / `extension_presence`, which remains R1.0, **keeps
+  `Stasis:` extension device state** via `DeviceStatePublisher` /
+  `LLD-01 §21`, and requires no `SPIKE-P1`). **Voicemail MWI lamps
+  (`PB-19`, `LLD-03 §3.4`, `res_mwi_external`) are unaffected.**
+  Reaffirms `A18` (paging/intercom out of R1.0) and `PRD §5.3` (no
+  analogue/FXO/FXS/PRI/ISDN).
 
 **Rationale:** Hybrid seats (WebRTC browser phone plus any budget
 Chinese SIP IP phone mixed on the same tenant and queue) maximise
