@@ -47,9 +47,14 @@ var IdentityActions = []string{
 // pbx.queue.write and pbx.agent.manage (forcing another agent) are held by
 // TENANT_ADMIN through its wildcard. A supervisor gains force, with its
 // scoping, in pbx-supervision.
+//
+// The voicemail actions (pbx-voicemail design D9): pbx.self.voicemail lets
+// a member manage the mailbox and PIN of an extension they own;
+// pbx.voicemail.read_any and pbx.voicemail.write are TENANT_ADMIN's
+// through its wildcard.
 var DefaultPermissions = map[string][]string{
-	"AGENT":          {"call.read", "pbx.agent.self"},
-	"SUPERVISOR":     {"call.read", "call.terminate", "principal.read", "pbx.agent.self", "pbx.queue.read"},
+	"AGENT":          {"call.read", "pbx.agent.self", "pbx.self.voicemail"},
+	"SUPERVISOR":     {"call.read", "call.terminate", "principal.read", "pbx.agent.self", "pbx.queue.read", "pbx.self.voicemail"},
 	"TENANT_ADMIN":   append([]string{domain.Wildcard}, IdentityActions...),
 	"PLATFORM_ADMIN": append([]string{domain.Wildcard}, IdentityActions...),
 }
