@@ -93,9 +93,12 @@ type Service struct {
 	// caller (pbx-queues design D5).
 	queueEntries *QueueEntryDeps
 	zones        ports.TenantZones
-	flowGraphs   ivrflow.GraphValidator
-	rand         io.Reader
-	now          func() time.Time
+	// mailboxes is set by WithMailboxes: every extension has a mailbox,
+	// created and renamed with it (pbx-voicemail design D2).
+	mailboxes  ports.MailboxStore
+	flowGraphs ivrflow.GraphValidator
+	rand       io.Reader
+	now        func() time.Time
 }
 
 var _ ports.ConfigService = (*Service)(nil)
@@ -138,6 +141,16 @@ func NewService(
 func (s *Service) WithFlows(f ports.FlowStore) *Service {
 	clone := *s
 	clone.flows = f
+	return &clone
+}
+
+// WithMailboxes wires the voicemail mailbox store: CreateExtension then
+// inserts the extension's mailbox in its own transaction and
+// UpdateExtension keeps its name in step (pbx-voicemail design D2).
+// Production always wires it.
+func (s *Service) WithMailboxes(m ports.MailboxStore) *Service {
+	clone := *s
+	clone.mailboxes = m
 	return &clone
 }
 
@@ -237,6 +250,11 @@ func (s *Service) CreateExtension(ctx context.Context, cmd ports.CreateExtension
 		if err := s.store.Insert(ctx, tx, ext); err != nil {
 			return err
 		}
+		if s.mailboxes != nil {
+			if err := s.mailboxes.InsertMailbox(ctx, tx, cmd.TenantID, domain.NewMailbox(uuid.New(), ext)); err != nil {
+				return err
+			}
+		}
 		if err := s.projector.ProjectExtension(ctx, tx, ext); err != nil {
 			return err
 		}
@@ -285,6 +303,11 @@ func (s *Service) UpdateExtension(ctx context.Context, cmd ports.UpdateExtension
 
 		if err := s.store.Update(ctx, tx, after); err != nil {
 			return err
+		}
+		if s.mailboxes != nil && after.DisplayName != before.DisplayName {
+			if err := s.mailboxes.FollowExtension(ctx, tx, cmd.TenantID, after); err != nil {
+				return err
+			}
 		}
 		// Re-projected because device type selects the transport: a change
 		// the engine never learns about is a change that did not happen.
