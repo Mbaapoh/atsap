@@ -21,6 +21,7 @@ This file is the only one any agent may push straight to `develop`.
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
 | `pbx-voicemail` 1.1–1.5 (mailbox domain, migration 0036, service, API, console) | Claude Code | `change/pbx-voicemail` | 2026-12-27T11:00Z | PAUSED (Claude Code near its weekly limit); unreviewed partial work parked on `change/pbx-voicemail-slice1` (ab0dd7b) |
+| `product-scope-phones-and-legacy` PR #13 follow-up fixes | Antigravity | `fix/product-scope-phones-and-legacy` | 2026-12-27T15:12Z | in progress |
 
 ## Next free numbers
 
