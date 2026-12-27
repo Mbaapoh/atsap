@@ -3627,6 +3627,266 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/atsapbx.v1.GetQueueLiveResponse'
+  /atsapbx.v1.PbxService/ListMailboxes:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: ListMailboxes
+      description: |-
+        ListMailboxes returns a page of mailboxes ordered by number. With
+         pbx.voicemail.read_any it lists every mailbox of the tenant (owned_only
+         narrows it to the caller's own); with pbx.self.voicemail alone it lists
+         only the mailboxes of the extensions the caller owns, whatever
+         owned_only says. No refusal beyond authentication, tenancy and
+         permission.
+      operationId: atsapbx.v1.PbxService.ListMailboxes
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.ListMailboxesRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.ListMailboxesResponse'
+  /atsapbx.v1.PbxService/GetMailbox:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: GetMailbox
+      description: |-
+        GetMailbox reads one mailbox.
+
+         Errors: NOT_FOUND "Mailbox not found" (missing, another tenant's, or
+         not the caller's own without pbx.voicemail.read_any).
+      operationId: atsapbx.v1.PbxService.GetMailbox
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.GetMailboxRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.GetMailboxResponse'
+  /atsapbx.v1.PbxService/UpdateMailbox:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: UpdateMailbox
+      description: |-
+        UpdateMailbox changes the fields that are present and leaves the
+         absent ones as they are, then returns the mailbox as saved. The owner
+         may change notify_email only; pbx.voicemail.write may change every
+         field. An empty notify_email clears it (notices then go to the owner's
+         sign-in email).
+
+         Errors: NOT_FOUND "Mailbox not found"; PERMISSION_DENIED when the owner
+         sends enabled, max_messages or max_message_seconds without
+         pbx.voicemail.write (nothing is changed); INVALID_ARGUMENT "Between 10
+         and 600 seconds" (max_message_seconds), "Between 10 and 1000 messages"
+         (max_messages), "Enter a valid email address" (notify_email, at most
+         254 characters).
+      operationId: atsapbx.v1.PbxService.UpdateMailbox
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.UpdateMailboxRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.UpdateMailboxResponse'
+  /atsapbx.v1.PbxService/SetPhonePin:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: SetPhonePin
+      description: |-
+        SetPhonePin sets an extension's phone PIN (4-10 digits). The owner sets
+         their own extension's PIN; pbx.voicemail.write sets or resets any
+         extension's, and that reset also clears the failure count and any lock
+         so the new PIN works at once. Audited with the value redacted. Returns
+         the extension's mailbox as saved (pin_set true, pin_locked false).
+
+         Errors: NOT_FOUND "No such extension"; PERMISSION_DENIED for an
+         extension the caller does not own without pbx.voicemail.write;
+         INVALID_ARGUMENT "Use 4–10 digits that are not easy to guess" (not 4-10
+         digits, an ascending or descending run, one repeated digit, or the
+         extension number).
+      operationId: atsapbx.v1.PbxService.SetPhonePin
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.SetPhonePinRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.SetPhonePinResponse'
+  /atsapbx.v1.PbxService/GetVoicemailSettings:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: GetVoicemailSettings
+      description: |-
+        GetVoicemailSettings reads the tenant's voicemail settings (the
+         defaults when never saved: retention 180 days, link expiry 7 days, PIN
+         required from the mailbox's own phone). Needs pbx.voicemail.read_any
+         or pbx.voicemail.write.
+      operationId: atsapbx.v1.PbxService.GetVoicemailSettings
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.GetVoicemailSettingsRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.GetVoicemailSettingsResponse'
+  /atsapbx.v1.PbxService/UpdateVoicemailSettings:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: UpdateVoicemailSettings
+      description: |-
+        UpdateVoicemailSettings replaces the tenant's voicemail settings whole
+         (a zero is a value) and returns them as saved. Needs
+         pbx.voicemail.write; audited before and after.
+
+         Errors: INVALID_ARGUMENT "Keep messages between 7 and 3650 days"
+         (retention_days); INVALID_ARGUMENT "Links last between 1 and 30 days"
+         (email_link_days).
+      operationId: atsapbx.v1.PbxService.UpdateVoicemailSettings
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.UpdateVoicemailSettingsRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.UpdateVoicemailSettingsResponse'
   /atsapbx.v1.ReportingService/ListCallRecords:
     post:
       tags:
@@ -6045,6 +6305,25 @@ components:
           title: flow_id
       title: GetFlowRequest
       additionalProperties: false
+    atsapbx.v1.GetMailboxRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        mailboxId:
+          type: string
+          title: mailbox_id
+      title: GetMailboxRequest
+      additionalProperties: false
+    atsapbx.v1.GetMailboxResponse:
+      type: object
+      properties:
+        mailbox:
+          title: mailbox
+          $ref: '#/components/schemas/atsapbx.v1.Mailbox'
+      title: GetMailboxResponse
+      additionalProperties: false
     atsapbx.v1.GetMyAgentRequest:
       type: object
       properties:
@@ -6201,6 +6480,22 @@ components:
             STUN/TURN servers for browser media behind NAT (D-84). The
              credential is readable by signed-in tenants on purpose.
       title: GetSipRegistrarResponse
+      additionalProperties: false
+    atsapbx.v1.GetVoicemailSettingsRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+      title: GetVoicemailSettingsRequest
+      additionalProperties: false
+    atsapbx.v1.GetVoicemailSettingsResponse:
+      type: object
+      properties:
+        settings:
+          title: settings
+          $ref: '#/components/schemas/atsapbx.v1.VoicemailSettings'
+      title: GetVoicemailSettingsResponse
       additionalProperties: false
     atsapbx.v1.HangupCallRequest:
       type: object
@@ -6381,6 +6676,37 @@ components:
           title: numbers
       title: ListInboundNumbersResponse
       additionalProperties: false
+    atsapbx.v1.ListMailboxesRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        limit:
+          type: integer
+          title: limit
+          format: int32
+          description: Default 50, at most 200.
+        offset:
+          type: integer
+          title: offset
+          format: int32
+        ownedOnly:
+          type: boolean
+          title: owned_only
+          description: Only the mailboxes of extensions the caller owns.
+      title: ListMailboxesRequest
+      additionalProperties: false
+    atsapbx.v1.ListMailboxesResponse:
+      type: object
+      properties:
+        mailboxes:
+          type: array
+          items:
+            $ref: '#/components/schemas/atsapbx.v1.Mailbox'
+          title: mailboxes
+      title: ListMailboxesResponse
+      additionalProperties: false
     atsapbx.v1.ListQueuesRequest:
       type: object
       properties:
@@ -6533,6 +6859,104 @@ components:
           $ref: '#/components/schemas/atsapbx.v1.Agent'
       title: LogoutAgentResponse
       additionalProperties: false
+    atsapbx.v1.Mailbox:
+      type: object
+      properties:
+        mailboxId:
+          type: string
+          title: mailbox_id
+        extensionId:
+          type: string
+          title: extension_id
+          description: The extension the mailbox belongs to (SetPhonePin takes it).
+        extensionNumber:
+          type: string
+          title: extension_number
+          description: 'The mailbox number: always the extension''s number.'
+        name:
+          type: string
+          title: name
+          description: |-
+            Spoken and shown as the mailbox's name; follows the extension's
+             display name.
+        enabled:
+          type: boolean
+          title: enabled
+          description: |-
+            False: calls that are not answered end as they do without voicemail,
+             and a flow or queue destination naming it ends the call.
+        notifyEmail:
+          type: string
+          title: notify_email
+          description: 'Where message notices go; empty: the owner''s sign-in email.'
+        maxMessages:
+          type: integer
+          title: max_messages
+          format: int32
+          description: 10-1000, default 100.
+        maxMessageSeconds:
+          type: integer
+          title: max_message_seconds
+          format: int32
+          description: 10-600, default 180.
+        newCount:
+          type: integer
+          title: new_count
+          format: int32
+          description: Messages in the New folder.
+        savedCount:
+          type: integer
+          title: saved_count
+          format: int32
+          description: Messages in the Saved folder.
+        greetings:
+          title: greetings
+          description: Which greetings are recorded.
+          $ref: '#/components/schemas/atsapbx.v1.MailboxGreetings'
+        pinSet:
+          type: boolean
+          title: pin_set
+          description: |-
+            True when the extension has a phone PIN. The PIN itself is never
+             returned.
+        pinLocked:
+          type: boolean
+          title: pin_locked
+          description: |-
+            True while five wrong PINs in 15 minutes keep the PIN locked (15
+             minutes); an administrator's SetPhonePin clears it.
+        ownerPrincipalId:
+          type: string
+          title: owner_principal_id
+          description: The member the extension is assigned to; empty when unassigned.
+        ownerDisplayName:
+          type: string
+          title: owner_display_name
+      title: Mailbox
+      additionalProperties: false
+      description: |-
+        Mailbox is one extension's mailbox (pbx-voicemail design D2, D10). It
+         carries no PIN or hash, no stored-object, media or engine identifier.
+    atsapbx.v1.MailboxGreetings:
+      type: object
+      properties:
+        unavailable:
+          type: boolean
+          title: unavailable
+        busy:
+          type: boolean
+          title: busy
+        name:
+          type: boolean
+          title: name
+        temporary:
+          type: boolean
+          title: temporary
+      title: MailboxGreetings
+      additionalProperties: false
+      description: |-
+        MailboxGreetings says which of a mailbox's greetings are recorded. A
+         temporary greeting, while recorded, is played instead of the others.
     atsapbx.v1.NumberTaken:
       type: object
       properties:
@@ -7314,6 +7738,29 @@ components:
       type: object
       title: SetEmergencyProfileResponse
       additionalProperties: false
+    atsapbx.v1.SetPhonePinRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        extensionId:
+          type: string
+          title: extension_id
+        pin:
+          type: string
+          title: pin
+          description: '4-10 digits. Write-only: never returned, logged or audited.'
+      title: SetPhonePinRequest
+      additionalProperties: false
+    atsapbx.v1.SetPhonePinResponse:
+      type: object
+      properties:
+        mailbox:
+          title: mailbox
+          $ref: '#/components/schemas/atsapbx.v1.Mailbox'
+      title: SetPhonePinResponse
+      additionalProperties: false
     atsapbx.v1.SetScheduleOverrideRequest:
       type: object
       properties:
@@ -7469,6 +7916,45 @@ components:
           title: extension
           $ref: '#/components/schemas/atsapbx.v1.Extension'
       title: UpdateExtensionResponse
+      additionalProperties: false
+    atsapbx.v1.UpdateMailboxRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        mailboxId:
+          type: string
+          title: mailbox_id
+        enabled:
+          type: boolean
+          title: enabled
+          nullable: true
+        notifyEmail:
+          type: string
+          title: notify_email
+          description: Empty clears it.
+          nullable: true
+        maxMessages:
+          type: integer
+          title: max_messages
+          format: int32
+          nullable: true
+        maxMessageSeconds:
+          type: integer
+          title: max_message_seconds
+          format: int32
+          nullable: true
+      title: UpdateMailboxRequest
+      additionalProperties: false
+      description: UpdateMailboxRequest changes only the fields that are present.
+    atsapbx.v1.UpdateMailboxResponse:
+      type: object
+      properties:
+        mailbox:
+          title: mailbox
+          $ref: '#/components/schemas/atsapbx.v1.Mailbox'
+      title: UpdateMailboxResponse
       additionalProperties: false
     atsapbx.v1.UpdateOutboundPolicyRequest:
       type: object
@@ -7662,6 +8148,25 @@ components:
           $ref: '#/components/schemas/atsapbx.v1.Trunk'
       title: UpdateTrunkResponse
       additionalProperties: false
+    atsapbx.v1.UpdateVoicemailSettingsRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        settings:
+          title: settings
+          $ref: '#/components/schemas/atsapbx.v1.VoicemailSettings'
+      title: UpdateVoicemailSettingsRequest
+      additionalProperties: false
+    atsapbx.v1.UpdateVoicemailSettingsResponse:
+      type: object
+      properties:
+        settings:
+          title: settings
+          $ref: '#/components/schemas/atsapbx.v1.VoicemailSettings'
+      title: UpdateVoicemailSettingsResponse
+      additionalProperties: false
     atsapbx.v1.UpsertReasonCodeRequest:
       type: object
       properties:
@@ -7701,6 +8206,26 @@ components:
           $ref: '#/components/schemas/atsapbx.v1.ReasonCode'
       title: UpsertReasonCodeResponse
       additionalProperties: false
+    atsapbx.v1.VoicemailSettings:
+      type: object
+      properties:
+        retentionDays:
+          type: integer
+          title: retention_days
+          format: int32
+          description: How long a message is kept before it is deleted; 7-3650, default 180.
+        emailLinkDays:
+          type: integer
+          title: email_link_days
+          format: int32
+          description: How long a notice's link opens its message; 1-30, default 7.
+        requirePinOwnDevice:
+          type: boolean
+          title: require_pin_own_device
+          description: Whether a mailbox's own phone must enter the PIN (*97); default true.
+      title: VoicemailSettings
+      additionalProperties: false
+      description: VoicemailSettings is the tenant's voicemail policy.
     atsapbx.v1.CallRecord:
       type: object
       properties:

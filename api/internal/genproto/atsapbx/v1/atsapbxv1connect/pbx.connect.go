@@ -196,6 +196,22 @@ const (
 	PbxServiceRemoveQueueMemberProcedure = "/atsapbx.v1.PbxService/RemoveQueueMember"
 	// PbxServiceGetQueueLiveProcedure is the fully-qualified name of the PbxService's GetQueueLive RPC.
 	PbxServiceGetQueueLiveProcedure = "/atsapbx.v1.PbxService/GetQueueLive"
+	// PbxServiceListMailboxesProcedure is the fully-qualified name of the PbxService's ListMailboxes
+	// RPC.
+	PbxServiceListMailboxesProcedure = "/atsapbx.v1.PbxService/ListMailboxes"
+	// PbxServiceGetMailboxProcedure is the fully-qualified name of the PbxService's GetMailbox RPC.
+	PbxServiceGetMailboxProcedure = "/atsapbx.v1.PbxService/GetMailbox"
+	// PbxServiceUpdateMailboxProcedure is the fully-qualified name of the PbxService's UpdateMailbox
+	// RPC.
+	PbxServiceUpdateMailboxProcedure = "/atsapbx.v1.PbxService/UpdateMailbox"
+	// PbxServiceSetPhonePinProcedure is the fully-qualified name of the PbxService's SetPhonePin RPC.
+	PbxServiceSetPhonePinProcedure = "/atsapbx.v1.PbxService/SetPhonePin"
+	// PbxServiceGetVoicemailSettingsProcedure is the fully-qualified name of the PbxService's
+	// GetVoicemailSettings RPC.
+	PbxServiceGetVoicemailSettingsProcedure = "/atsapbx.v1.PbxService/GetVoicemailSettings"
+	// PbxServiceUpdateVoicemailSettingsProcedure is the fully-qualified name of the PbxService's
+	// UpdateVoicemailSettings RPC.
+	PbxServiceUpdateVoicemailSettingsProcedure = "/atsapbx.v1.PbxService/UpdateVoicemailSettings"
 )
 
 // PbxServiceClient is a client for the atsapbx.v1.PbxService service.
@@ -493,6 +509,56 @@ type PbxServiceClient interface {
 	// refusal reveals that it exists); INVALID_ARGUMENT for a malformed id
 	// or more than 200 ids.
 	GetQueueLive(context.Context, *connect.Request[v1.GetQueueLiveRequest]) (*connect.Response[v1.GetQueueLiveResponse], error)
+	// ListMailboxes returns a page of mailboxes ordered by number. With
+	// pbx.voicemail.read_any it lists every mailbox of the tenant (owned_only
+	// narrows it to the caller's own); with pbx.self.voicemail alone it lists
+	// only the mailboxes of the extensions the caller owns, whatever
+	// owned_only says. No refusal beyond authentication, tenancy and
+	// permission.
+	ListMailboxes(context.Context, *connect.Request[v1.ListMailboxesRequest]) (*connect.Response[v1.ListMailboxesResponse], error)
+	// GetMailbox reads one mailbox.
+	//
+	// Errors: NOT_FOUND "Mailbox not found" (missing, another tenant's, or
+	// not the caller's own without pbx.voicemail.read_any).
+	GetMailbox(context.Context, *connect.Request[v1.GetMailboxRequest]) (*connect.Response[v1.GetMailboxResponse], error)
+	// UpdateMailbox changes the fields that are present and leaves the
+	// absent ones as they are, then returns the mailbox as saved. The owner
+	// may change notify_email only; pbx.voicemail.write may change every
+	// field. An empty notify_email clears it (notices then go to the owner's
+	// sign-in email).
+	//
+	// Errors: NOT_FOUND "Mailbox not found"; PERMISSION_DENIED when the owner
+	// sends enabled, max_messages or max_message_seconds without
+	// pbx.voicemail.write (nothing is changed); INVALID_ARGUMENT "Between 10
+	// and 600 seconds" (max_message_seconds), "Between 10 and 1000 messages"
+	// (max_messages), "Enter a valid email address" (notify_email, at most
+	// 254 characters).
+	UpdateMailbox(context.Context, *connect.Request[v1.UpdateMailboxRequest]) (*connect.Response[v1.UpdateMailboxResponse], error)
+	// SetPhonePin sets an extension's phone PIN (4-10 digits). The owner sets
+	// their own extension's PIN; pbx.voicemail.write sets or resets any
+	// extension's, and that reset also clears the failure count and any lock
+	// so the new PIN works at once. Audited with the value redacted. Returns
+	// the extension's mailbox as saved (pin_set true, pin_locked false).
+	//
+	// Errors: NOT_FOUND "No such extension"; PERMISSION_DENIED for an
+	// extension the caller does not own without pbx.voicemail.write;
+	// INVALID_ARGUMENT "Use 4–10 digits that are not easy to guess" (not 4-10
+	// digits, an ascending or descending run, one repeated digit, or the
+	// extension number).
+	SetPhonePin(context.Context, *connect.Request[v1.SetPhonePinRequest]) (*connect.Response[v1.SetPhonePinResponse], error)
+	// GetVoicemailSettings reads the tenant's voicemail settings (the
+	// defaults when never saved: retention 180 days, link expiry 7 days, PIN
+	// required from the mailbox's own phone). Needs pbx.voicemail.read_any
+	// or pbx.voicemail.write.
+	GetVoicemailSettings(context.Context, *connect.Request[v1.GetVoicemailSettingsRequest]) (*connect.Response[v1.GetVoicemailSettingsResponse], error)
+	// UpdateVoicemailSettings replaces the tenant's voicemail settings whole
+	// (a zero is a value) and returns them as saved. Needs
+	// pbx.voicemail.write; audited before and after.
+	//
+	// Errors: INVALID_ARGUMENT "Keep messages between 7 and 3650 days"
+	// (retention_days); INVALID_ARGUMENT "Links last between 1 and 30 days"
+	// (email_link_days).
+	UpdateVoicemailSettings(context.Context, *connect.Request[v1.UpdateVoicemailSettingsRequest]) (*connect.Response[v1.UpdateVoicemailSettingsResponse], error)
 }
 
 // NewPbxServiceClient constructs a client for the atsapbx.v1.PbxService service. By default, it
@@ -890,75 +956,117 @@ func NewPbxServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(pbxServiceMethods.ByName("GetQueueLive")),
 			connect.WithClientOptions(opts...),
 		),
+		listMailboxes: connect.NewClient[v1.ListMailboxesRequest, v1.ListMailboxesResponse](
+			httpClient,
+			baseURL+PbxServiceListMailboxesProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("ListMailboxes")),
+			connect.WithClientOptions(opts...),
+		),
+		getMailbox: connect.NewClient[v1.GetMailboxRequest, v1.GetMailboxResponse](
+			httpClient,
+			baseURL+PbxServiceGetMailboxProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("GetMailbox")),
+			connect.WithClientOptions(opts...),
+		),
+		updateMailbox: connect.NewClient[v1.UpdateMailboxRequest, v1.UpdateMailboxResponse](
+			httpClient,
+			baseURL+PbxServiceUpdateMailboxProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("UpdateMailbox")),
+			connect.WithClientOptions(opts...),
+		),
+		setPhonePin: connect.NewClient[v1.SetPhonePinRequest, v1.SetPhonePinResponse](
+			httpClient,
+			baseURL+PbxServiceSetPhonePinProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("SetPhonePin")),
+			connect.WithClientOptions(opts...),
+		),
+		getVoicemailSettings: connect.NewClient[v1.GetVoicemailSettingsRequest, v1.GetVoicemailSettingsResponse](
+			httpClient,
+			baseURL+PbxServiceGetVoicemailSettingsProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("GetVoicemailSettings")),
+			connect.WithClientOptions(opts...),
+		),
+		updateVoicemailSettings: connect.NewClient[v1.UpdateVoicemailSettingsRequest, v1.UpdateVoicemailSettingsResponse](
+			httpClient,
+			baseURL+PbxServiceUpdateVoicemailSettingsProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("UpdateVoicemailSettings")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // pbxServiceClient implements PbxServiceClient.
 type pbxServiceClient struct {
-	createExtension       *connect.Client[v1.CreateExtensionRequest, v1.CreateExtensionResponse]
-	getExtension          *connect.Client[v1.GetExtensionRequest, v1.GetExtensionResponse]
-	listExtensions        *connect.Client[v1.ListExtensionsRequest, v1.ListExtensionsResponse]
-	updateExtension       *connect.Client[v1.UpdateExtensionRequest, v1.UpdateExtensionResponse]
-	deleteExtension       *connect.Client[v1.DeleteExtensionRequest, v1.DeleteExtensionResponse]
-	assignExtension       *connect.Client[v1.AssignExtensionRequest, v1.AssignExtensionResponse]
-	createFlow            *connect.Client[v1.CreateFlowRequest, v1.FlowResponse]
-	getFlow               *connect.Client[v1.GetFlowRequest, v1.FlowResponse]
-	listFlows             *connect.Client[v1.ListFlowsRequest, v1.ListFlowsResponse]
-	publishFlow           *connect.Client[v1.PublishFlowRequest, v1.FlowResponse]
-	rollbackFlow          *connect.Client[v1.RollbackFlowRequest, v1.FlowResponse]
-	deleteFlow            *connect.Client[v1.DeleteFlowRequest, v1.DeleteFlowResponse]
-	listFlowVersions      *connect.Client[v1.ListFlowVersionsRequest, v1.ListFlowVersionsResponse]
-	listHolidays          *connect.Client[v1.ListHolidaysRequest, v1.HolidaysResponse]
-	addHoliday            *connect.Client[v1.AddHolidayRequest, v1.HolidaysResponse]
-	deleteHoliday         *connect.Client[v1.DeleteHolidayRequest, v1.HolidaysResponse]
-	createSchedule        *connect.Client[v1.CreateScheduleRequest, v1.CreateScheduleResponse]
-	getSchedule           *connect.Client[v1.GetScheduleRequest, v1.GetScheduleResponse]
-	listSchedules         *connect.Client[v1.ListSchedulesRequest, v1.ListSchedulesResponse]
-	updateSchedule        *connect.Client[v1.UpdateScheduleRequest, v1.UpdateScheduleResponse]
-	deleteSchedule        *connect.Client[v1.DeleteScheduleRequest, v1.DeleteScheduleResponse]
-	setScheduleOverride   *connect.Client[v1.SetScheduleOverrideRequest, v1.SetScheduleOverrideResponse]
-	unassignExtension     *connect.Client[v1.UnassignExtensionRequest, v1.UnassignExtensionResponse]
-	regenerateSecret      *connect.Client[v1.RegenerateSecretRequest, v1.RegenerateSecretResponse]
-	getSipRegistrar       *connect.Client[v1.GetSipRegistrarRequest, v1.GetSipRegistrarResponse]
-	getOutboundPolicy     *connect.Client[v1.GetOutboundPolicyRequest, v1.GetOutboundPolicyResponse]
-	updateOutboundPolicy  *connect.Client[v1.UpdateOutboundPolicyRequest, v1.UpdateOutboundPolicyResponse]
-	resumeOutbound        *connect.Client[v1.ResumeOutboundRequest, v1.ResumeOutboundResponse]
-	createTrunk           *connect.Client[v1.CreateTrunkRequest, v1.CreateTrunkResponse]
-	listTrunks            *connect.Client[v1.ListTrunksRequest, v1.ListTrunksResponse]
-	updateTrunk           *connect.Client[v1.UpdateTrunkRequest, v1.UpdateTrunkResponse]
-	deleteTrunk           *connect.Client[v1.DeleteTrunkRequest, v1.DeleteTrunkResponse]
-	createRoute           *connect.Client[v1.CreateRouteRequest, v1.CreateRouteResponse]
-	listRoutes            *connect.Client[v1.ListRoutesRequest, v1.ListRoutesResponse]
-	deleteRoute           *connect.Client[v1.DeleteRouteRequest, v1.DeleteRouteResponse]
-	placeCall             *connect.Client[v1.PlaceCallRequest, v1.PlaceCallResponse]
-	hangupCall            *connect.Client[v1.HangupCallRequest, v1.HangupCallResponse]
-	setEmergencyProfile   *connect.Client[v1.SetEmergencyProfileRequest, v1.SetEmergencyProfileResponse]
-	getEmergencyProfile   *connect.Client[v1.GetEmergencyProfileRequest, v1.GetEmergencyProfileResponse]
-	createEmergencyNumber *connect.Client[v1.CreateEmergencyNumberRequest, v1.CreateEmergencyNumberResponse]
-	listEmergencyNumbers  *connect.Client[v1.ListEmergencyNumbersRequest, v1.ListEmergencyNumbersResponse]
-	deleteEmergencyNumber *connect.Client[v1.DeleteEmergencyNumberRequest, v1.DeleteEmergencyNumberResponse]
-	createInboundNumber   *connect.Client[v1.CreateInboundNumberRequest, v1.CreateInboundNumberResponse]
-	listInboundNumbers    *connect.Client[v1.ListInboundNumbersRequest, v1.ListInboundNumbersResponse]
-	deleteInboundNumber   *connect.Client[v1.DeleteInboundNumberRequest, v1.DeleteInboundNumberResponse]
-	loginAgent            *connect.Client[v1.LoginAgentRequest, v1.LoginAgentResponse]
-	logoutAgent           *connect.Client[v1.LogoutAgentRequest, v1.LogoutAgentResponse]
-	setAgentState         *connect.Client[v1.SetAgentStateRequest, v1.SetAgentStateResponse]
-	finishWrapUp          *connect.Client[v1.FinishWrapUpRequest, v1.FinishWrapUpResponse]
-	getMyAgent            *connect.Client[v1.GetMyAgentRequest, v1.GetMyAgentResponse]
-	listReasonCodes       *connect.Client[v1.ListReasonCodesRequest, v1.ListReasonCodesResponse]
-	upsertReasonCode      *connect.Client[v1.UpsertReasonCodeRequest, v1.UpsertReasonCodeResponse]
-	disableReasonCode     *connect.Client[v1.DisableReasonCodeRequest, v1.DisableReasonCodeResponse]
-	updateAgentSettings   *connect.Client[v1.UpdateAgentSettingsRequest, v1.UpdateAgentSettingsResponse]
-	getAgentSettings      *connect.Client[v1.GetAgentSettingsRequest, v1.GetAgentSettingsResponse]
-	createQueue           *connect.Client[v1.CreateQueueRequest, v1.CreateQueueResponse]
-	updateQueue           *connect.Client[v1.UpdateQueueRequest, v1.UpdateQueueResponse]
-	getQueue              *connect.Client[v1.GetQueueRequest, v1.GetQueueResponse]
-	listQueues            *connect.Client[v1.ListQueuesRequest, v1.ListQueuesResponse]
-	deleteQueue           *connect.Client[v1.DeleteQueueRequest, v1.DeleteQueueResponse]
-	addQueueMember        *connect.Client[v1.AddQueueMemberRequest, v1.AddQueueMemberResponse]
-	updateQueueMember     *connect.Client[v1.UpdateQueueMemberRequest, v1.UpdateQueueMemberResponse]
-	removeQueueMember     *connect.Client[v1.RemoveQueueMemberRequest, v1.RemoveQueueMemberResponse]
-	getQueueLive          *connect.Client[v1.GetQueueLiveRequest, v1.GetQueueLiveResponse]
+	createExtension         *connect.Client[v1.CreateExtensionRequest, v1.CreateExtensionResponse]
+	getExtension            *connect.Client[v1.GetExtensionRequest, v1.GetExtensionResponse]
+	listExtensions          *connect.Client[v1.ListExtensionsRequest, v1.ListExtensionsResponse]
+	updateExtension         *connect.Client[v1.UpdateExtensionRequest, v1.UpdateExtensionResponse]
+	deleteExtension         *connect.Client[v1.DeleteExtensionRequest, v1.DeleteExtensionResponse]
+	assignExtension         *connect.Client[v1.AssignExtensionRequest, v1.AssignExtensionResponse]
+	createFlow              *connect.Client[v1.CreateFlowRequest, v1.FlowResponse]
+	getFlow                 *connect.Client[v1.GetFlowRequest, v1.FlowResponse]
+	listFlows               *connect.Client[v1.ListFlowsRequest, v1.ListFlowsResponse]
+	publishFlow             *connect.Client[v1.PublishFlowRequest, v1.FlowResponse]
+	rollbackFlow            *connect.Client[v1.RollbackFlowRequest, v1.FlowResponse]
+	deleteFlow              *connect.Client[v1.DeleteFlowRequest, v1.DeleteFlowResponse]
+	listFlowVersions        *connect.Client[v1.ListFlowVersionsRequest, v1.ListFlowVersionsResponse]
+	listHolidays            *connect.Client[v1.ListHolidaysRequest, v1.HolidaysResponse]
+	addHoliday              *connect.Client[v1.AddHolidayRequest, v1.HolidaysResponse]
+	deleteHoliday           *connect.Client[v1.DeleteHolidayRequest, v1.HolidaysResponse]
+	createSchedule          *connect.Client[v1.CreateScheduleRequest, v1.CreateScheduleResponse]
+	getSchedule             *connect.Client[v1.GetScheduleRequest, v1.GetScheduleResponse]
+	listSchedules           *connect.Client[v1.ListSchedulesRequest, v1.ListSchedulesResponse]
+	updateSchedule          *connect.Client[v1.UpdateScheduleRequest, v1.UpdateScheduleResponse]
+	deleteSchedule          *connect.Client[v1.DeleteScheduleRequest, v1.DeleteScheduleResponse]
+	setScheduleOverride     *connect.Client[v1.SetScheduleOverrideRequest, v1.SetScheduleOverrideResponse]
+	unassignExtension       *connect.Client[v1.UnassignExtensionRequest, v1.UnassignExtensionResponse]
+	regenerateSecret        *connect.Client[v1.RegenerateSecretRequest, v1.RegenerateSecretResponse]
+	getSipRegistrar         *connect.Client[v1.GetSipRegistrarRequest, v1.GetSipRegistrarResponse]
+	getOutboundPolicy       *connect.Client[v1.GetOutboundPolicyRequest, v1.GetOutboundPolicyResponse]
+	updateOutboundPolicy    *connect.Client[v1.UpdateOutboundPolicyRequest, v1.UpdateOutboundPolicyResponse]
+	resumeOutbound          *connect.Client[v1.ResumeOutboundRequest, v1.ResumeOutboundResponse]
+	createTrunk             *connect.Client[v1.CreateTrunkRequest, v1.CreateTrunkResponse]
+	listTrunks              *connect.Client[v1.ListTrunksRequest, v1.ListTrunksResponse]
+	updateTrunk             *connect.Client[v1.UpdateTrunkRequest, v1.UpdateTrunkResponse]
+	deleteTrunk             *connect.Client[v1.DeleteTrunkRequest, v1.DeleteTrunkResponse]
+	createRoute             *connect.Client[v1.CreateRouteRequest, v1.CreateRouteResponse]
+	listRoutes              *connect.Client[v1.ListRoutesRequest, v1.ListRoutesResponse]
+	deleteRoute             *connect.Client[v1.DeleteRouteRequest, v1.DeleteRouteResponse]
+	placeCall               *connect.Client[v1.PlaceCallRequest, v1.PlaceCallResponse]
+	hangupCall              *connect.Client[v1.HangupCallRequest, v1.HangupCallResponse]
+	setEmergencyProfile     *connect.Client[v1.SetEmergencyProfileRequest, v1.SetEmergencyProfileResponse]
+	getEmergencyProfile     *connect.Client[v1.GetEmergencyProfileRequest, v1.GetEmergencyProfileResponse]
+	createEmergencyNumber   *connect.Client[v1.CreateEmergencyNumberRequest, v1.CreateEmergencyNumberResponse]
+	listEmergencyNumbers    *connect.Client[v1.ListEmergencyNumbersRequest, v1.ListEmergencyNumbersResponse]
+	deleteEmergencyNumber   *connect.Client[v1.DeleteEmergencyNumberRequest, v1.DeleteEmergencyNumberResponse]
+	createInboundNumber     *connect.Client[v1.CreateInboundNumberRequest, v1.CreateInboundNumberResponse]
+	listInboundNumbers      *connect.Client[v1.ListInboundNumbersRequest, v1.ListInboundNumbersResponse]
+	deleteInboundNumber     *connect.Client[v1.DeleteInboundNumberRequest, v1.DeleteInboundNumberResponse]
+	loginAgent              *connect.Client[v1.LoginAgentRequest, v1.LoginAgentResponse]
+	logoutAgent             *connect.Client[v1.LogoutAgentRequest, v1.LogoutAgentResponse]
+	setAgentState           *connect.Client[v1.SetAgentStateRequest, v1.SetAgentStateResponse]
+	finishWrapUp            *connect.Client[v1.FinishWrapUpRequest, v1.FinishWrapUpResponse]
+	getMyAgent              *connect.Client[v1.GetMyAgentRequest, v1.GetMyAgentResponse]
+	listReasonCodes         *connect.Client[v1.ListReasonCodesRequest, v1.ListReasonCodesResponse]
+	upsertReasonCode        *connect.Client[v1.UpsertReasonCodeRequest, v1.UpsertReasonCodeResponse]
+	disableReasonCode       *connect.Client[v1.DisableReasonCodeRequest, v1.DisableReasonCodeResponse]
+	updateAgentSettings     *connect.Client[v1.UpdateAgentSettingsRequest, v1.UpdateAgentSettingsResponse]
+	getAgentSettings        *connect.Client[v1.GetAgentSettingsRequest, v1.GetAgentSettingsResponse]
+	createQueue             *connect.Client[v1.CreateQueueRequest, v1.CreateQueueResponse]
+	updateQueue             *connect.Client[v1.UpdateQueueRequest, v1.UpdateQueueResponse]
+	getQueue                *connect.Client[v1.GetQueueRequest, v1.GetQueueResponse]
+	listQueues              *connect.Client[v1.ListQueuesRequest, v1.ListQueuesResponse]
+	deleteQueue             *connect.Client[v1.DeleteQueueRequest, v1.DeleteQueueResponse]
+	addQueueMember          *connect.Client[v1.AddQueueMemberRequest, v1.AddQueueMemberResponse]
+	updateQueueMember       *connect.Client[v1.UpdateQueueMemberRequest, v1.UpdateQueueMemberResponse]
+	removeQueueMember       *connect.Client[v1.RemoveQueueMemberRequest, v1.RemoveQueueMemberResponse]
+	getQueueLive            *connect.Client[v1.GetQueueLiveRequest, v1.GetQueueLiveResponse]
+	listMailboxes           *connect.Client[v1.ListMailboxesRequest, v1.ListMailboxesResponse]
+	getMailbox              *connect.Client[v1.GetMailboxRequest, v1.GetMailboxResponse]
+	updateMailbox           *connect.Client[v1.UpdateMailboxRequest, v1.UpdateMailboxResponse]
+	setPhonePin             *connect.Client[v1.SetPhonePinRequest, v1.SetPhonePinResponse]
+	getVoicemailSettings    *connect.Client[v1.GetVoicemailSettingsRequest, v1.GetVoicemailSettingsResponse]
+	updateVoicemailSettings *connect.Client[v1.UpdateVoicemailSettingsRequest, v1.UpdateVoicemailSettingsResponse]
 }
 
 // CreateExtension calls atsapbx.v1.PbxService.CreateExtension.
@@ -1281,6 +1389,36 @@ func (c *pbxServiceClient) GetQueueLive(ctx context.Context, req *connect.Reques
 	return c.getQueueLive.CallUnary(ctx, req)
 }
 
+// ListMailboxes calls atsapbx.v1.PbxService.ListMailboxes.
+func (c *pbxServiceClient) ListMailboxes(ctx context.Context, req *connect.Request[v1.ListMailboxesRequest]) (*connect.Response[v1.ListMailboxesResponse], error) {
+	return c.listMailboxes.CallUnary(ctx, req)
+}
+
+// GetMailbox calls atsapbx.v1.PbxService.GetMailbox.
+func (c *pbxServiceClient) GetMailbox(ctx context.Context, req *connect.Request[v1.GetMailboxRequest]) (*connect.Response[v1.GetMailboxResponse], error) {
+	return c.getMailbox.CallUnary(ctx, req)
+}
+
+// UpdateMailbox calls atsapbx.v1.PbxService.UpdateMailbox.
+func (c *pbxServiceClient) UpdateMailbox(ctx context.Context, req *connect.Request[v1.UpdateMailboxRequest]) (*connect.Response[v1.UpdateMailboxResponse], error) {
+	return c.updateMailbox.CallUnary(ctx, req)
+}
+
+// SetPhonePin calls atsapbx.v1.PbxService.SetPhonePin.
+func (c *pbxServiceClient) SetPhonePin(ctx context.Context, req *connect.Request[v1.SetPhonePinRequest]) (*connect.Response[v1.SetPhonePinResponse], error) {
+	return c.setPhonePin.CallUnary(ctx, req)
+}
+
+// GetVoicemailSettings calls atsapbx.v1.PbxService.GetVoicemailSettings.
+func (c *pbxServiceClient) GetVoicemailSettings(ctx context.Context, req *connect.Request[v1.GetVoicemailSettingsRequest]) (*connect.Response[v1.GetVoicemailSettingsResponse], error) {
+	return c.getVoicemailSettings.CallUnary(ctx, req)
+}
+
+// UpdateVoicemailSettings calls atsapbx.v1.PbxService.UpdateVoicemailSettings.
+func (c *pbxServiceClient) UpdateVoicemailSettings(ctx context.Context, req *connect.Request[v1.UpdateVoicemailSettingsRequest]) (*connect.Response[v1.UpdateVoicemailSettingsResponse], error) {
+	return c.updateVoicemailSettings.CallUnary(ctx, req)
+}
+
 // PbxServiceHandler is an implementation of the atsapbx.v1.PbxService service.
 type PbxServiceHandler interface {
 	// CreateExtension provisions an extension and makes it registrable by
@@ -1576,6 +1714,56 @@ type PbxServiceHandler interface {
 	// refusal reveals that it exists); INVALID_ARGUMENT for a malformed id
 	// or more than 200 ids.
 	GetQueueLive(context.Context, *connect.Request[v1.GetQueueLiveRequest]) (*connect.Response[v1.GetQueueLiveResponse], error)
+	// ListMailboxes returns a page of mailboxes ordered by number. With
+	// pbx.voicemail.read_any it lists every mailbox of the tenant (owned_only
+	// narrows it to the caller's own); with pbx.self.voicemail alone it lists
+	// only the mailboxes of the extensions the caller owns, whatever
+	// owned_only says. No refusal beyond authentication, tenancy and
+	// permission.
+	ListMailboxes(context.Context, *connect.Request[v1.ListMailboxesRequest]) (*connect.Response[v1.ListMailboxesResponse], error)
+	// GetMailbox reads one mailbox.
+	//
+	// Errors: NOT_FOUND "Mailbox not found" (missing, another tenant's, or
+	// not the caller's own without pbx.voicemail.read_any).
+	GetMailbox(context.Context, *connect.Request[v1.GetMailboxRequest]) (*connect.Response[v1.GetMailboxResponse], error)
+	// UpdateMailbox changes the fields that are present and leaves the
+	// absent ones as they are, then returns the mailbox as saved. The owner
+	// may change notify_email only; pbx.voicemail.write may change every
+	// field. An empty notify_email clears it (notices then go to the owner's
+	// sign-in email).
+	//
+	// Errors: NOT_FOUND "Mailbox not found"; PERMISSION_DENIED when the owner
+	// sends enabled, max_messages or max_message_seconds without
+	// pbx.voicemail.write (nothing is changed); INVALID_ARGUMENT "Between 10
+	// and 600 seconds" (max_message_seconds), "Between 10 and 1000 messages"
+	// (max_messages), "Enter a valid email address" (notify_email, at most
+	// 254 characters).
+	UpdateMailbox(context.Context, *connect.Request[v1.UpdateMailboxRequest]) (*connect.Response[v1.UpdateMailboxResponse], error)
+	// SetPhonePin sets an extension's phone PIN (4-10 digits). The owner sets
+	// their own extension's PIN; pbx.voicemail.write sets or resets any
+	// extension's, and that reset also clears the failure count and any lock
+	// so the new PIN works at once. Audited with the value redacted. Returns
+	// the extension's mailbox as saved (pin_set true, pin_locked false).
+	//
+	// Errors: NOT_FOUND "No such extension"; PERMISSION_DENIED for an
+	// extension the caller does not own without pbx.voicemail.write;
+	// INVALID_ARGUMENT "Use 4–10 digits that are not easy to guess" (not 4-10
+	// digits, an ascending or descending run, one repeated digit, or the
+	// extension number).
+	SetPhonePin(context.Context, *connect.Request[v1.SetPhonePinRequest]) (*connect.Response[v1.SetPhonePinResponse], error)
+	// GetVoicemailSettings reads the tenant's voicemail settings (the
+	// defaults when never saved: retention 180 days, link expiry 7 days, PIN
+	// required from the mailbox's own phone). Needs pbx.voicemail.read_any
+	// or pbx.voicemail.write.
+	GetVoicemailSettings(context.Context, *connect.Request[v1.GetVoicemailSettingsRequest]) (*connect.Response[v1.GetVoicemailSettingsResponse], error)
+	// UpdateVoicemailSettings replaces the tenant's voicemail settings whole
+	// (a zero is a value) and returns them as saved. Needs
+	// pbx.voicemail.write; audited before and after.
+	//
+	// Errors: INVALID_ARGUMENT "Keep messages between 7 and 3650 days"
+	// (retention_days); INVALID_ARGUMENT "Links last between 1 and 30 days"
+	// (email_link_days).
+	UpdateVoicemailSettings(context.Context, *connect.Request[v1.UpdateVoicemailSettingsRequest]) (*connect.Response[v1.UpdateVoicemailSettingsResponse], error)
 }
 
 // NewPbxServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -1969,6 +2157,42 @@ func NewPbxServiceHandler(svc PbxServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(pbxServiceMethods.ByName("GetQueueLive")),
 		connect.WithHandlerOptions(opts...),
 	)
+	pbxServiceListMailboxesHandler := connect.NewUnaryHandler(
+		PbxServiceListMailboxesProcedure,
+		svc.ListMailboxes,
+		connect.WithSchema(pbxServiceMethods.ByName("ListMailboxes")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceGetMailboxHandler := connect.NewUnaryHandler(
+		PbxServiceGetMailboxProcedure,
+		svc.GetMailbox,
+		connect.WithSchema(pbxServiceMethods.ByName("GetMailbox")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceUpdateMailboxHandler := connect.NewUnaryHandler(
+		PbxServiceUpdateMailboxProcedure,
+		svc.UpdateMailbox,
+		connect.WithSchema(pbxServiceMethods.ByName("UpdateMailbox")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceSetPhonePinHandler := connect.NewUnaryHandler(
+		PbxServiceSetPhonePinProcedure,
+		svc.SetPhonePin,
+		connect.WithSchema(pbxServiceMethods.ByName("SetPhonePin")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceGetVoicemailSettingsHandler := connect.NewUnaryHandler(
+		PbxServiceGetVoicemailSettingsProcedure,
+		svc.GetVoicemailSettings,
+		connect.WithSchema(pbxServiceMethods.ByName("GetVoicemailSettings")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceUpdateVoicemailSettingsHandler := connect.NewUnaryHandler(
+		PbxServiceUpdateVoicemailSettingsProcedure,
+		svc.UpdateVoicemailSettings,
+		connect.WithSchema(pbxServiceMethods.ByName("UpdateVoicemailSettings")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/atsapbx.v1.PbxService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case PbxServiceCreateExtensionProcedure:
@@ -2099,6 +2323,18 @@ func NewPbxServiceHandler(svc PbxServiceHandler, opts ...connect.HandlerOption) 
 			pbxServiceRemoveQueueMemberHandler.ServeHTTP(w, r)
 		case PbxServiceGetQueueLiveProcedure:
 			pbxServiceGetQueueLiveHandler.ServeHTTP(w, r)
+		case PbxServiceListMailboxesProcedure:
+			pbxServiceListMailboxesHandler.ServeHTTP(w, r)
+		case PbxServiceGetMailboxProcedure:
+			pbxServiceGetMailboxHandler.ServeHTTP(w, r)
+		case PbxServiceUpdateMailboxProcedure:
+			pbxServiceUpdateMailboxHandler.ServeHTTP(w, r)
+		case PbxServiceSetPhonePinProcedure:
+			pbxServiceSetPhonePinHandler.ServeHTTP(w, r)
+		case PbxServiceGetVoicemailSettingsProcedure:
+			pbxServiceGetVoicemailSettingsHandler.ServeHTTP(w, r)
+		case PbxServiceUpdateVoicemailSettingsProcedure:
+			pbxServiceUpdateVoicemailSettingsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -2362,4 +2598,28 @@ func (UnimplementedPbxServiceHandler) RemoveQueueMember(context.Context, *connec
 
 func (UnimplementedPbxServiceHandler) GetQueueLive(context.Context, *connect.Request[v1.GetQueueLiveRequest]) (*connect.Response[v1.GetQueueLiveResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.GetQueueLive is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) ListMailboxes(context.Context, *connect.Request[v1.ListMailboxesRequest]) (*connect.Response[v1.ListMailboxesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.ListMailboxes is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) GetMailbox(context.Context, *connect.Request[v1.GetMailboxRequest]) (*connect.Response[v1.GetMailboxResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.GetMailbox is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) UpdateMailbox(context.Context, *connect.Request[v1.UpdateMailboxRequest]) (*connect.Response[v1.UpdateMailboxResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.UpdateMailbox is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) SetPhonePin(context.Context, *connect.Request[v1.SetPhonePinRequest]) (*connect.Response[v1.SetPhonePinResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.SetPhonePin is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) GetVoicemailSettings(context.Context, *connect.Request[v1.GetVoicemailSettingsRequest]) (*connect.Response[v1.GetVoicemailSettingsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.GetVoicemailSettings is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) UpdateVoicemailSettings(context.Context, *connect.Request[v1.UpdateVoicemailSettingsRequest]) (*connect.Response[v1.UpdateVoicemailSettingsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.UpdateVoicemailSettings is not implemented"))
 }

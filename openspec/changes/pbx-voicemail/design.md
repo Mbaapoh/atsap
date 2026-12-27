@@ -735,6 +735,38 @@ Slice 3's contract has no new RPC: it documents the `voicemail` and
 `voicemail_main` refs on `FlowDestination` and the queue overflow kinds.
 Slices 5 and 6 add no RPC.
 
+**Contract notes (1.0c).** The six slice-1 RPCs are on `PbxService` with
+new messages only (`Mailbox`, `MailboxGreetings`, `VoicemailSettings` and
+their requests and responses); no existing message or field number is
+touched (`FlowMenuNode` included). Decisions the LLD left open:
+
+- `Mailbox` also carries `owner_principal_id` and `owner_display_name`
+  (the administrators' list shows the owner; the console compares the id
+  with its session to tell its own mailbox), and `extension_id` (what
+  `SetPhonePin` takes). The PIN appears only as the flags `pin_set` and
+  `pin_locked`; a W descriptor walk refuses any response field whose name
+  has a PIN, hash, media, storage, URL or engine token.
+- `ListMailboxes` pages as `ListExtensions` (`limit` default 50, at most
+  200, `offset`) and has `owned_only`, so an administrator who owns an
+  extension can load their own mailbox without paging the tenant's. For
+  a member with `pbx.self.voicemail` alone it is always only their own.
+- `UpdateMailbox` is a partial update with `optional` fields (LLD's `?`):
+  absent is unchanged, an empty `notify_email` clears it. An owner who
+  sends `enabled` or a limit is `PERMISSION_DENIED` and nothing changes.
+- `SetPhonePin` returns the extension's `Mailbox`, so the dialog shows
+  "set, not locked" from the server's answer; `UpdateVoicemailSettings`
+  replaces the settings whole, as `UpdateAgentSettings`.
+- Refusal texts beyond the LLD's three ("Between 10 and 600 seconds",
+  "Use 4–10 digits that are not easy to guess", "Keep messages between 7
+  and 3650 days") are added and frozen with them: "Between 10 and 1000
+  messages", "Links last between 1 and 30 days", "Enter a valid email
+  address" (at most 254 characters), `NOT_FOUND` "Mailbox not found" and
+  "No such extension". The console maps them from one table, as
+  `pbx-queues` ("Refusal texts are contract").
+- MSW: `console/src/api/mocks/voicemail.ts` answers as an administrator
+  who owns 1001 (`voicemailHandlers`, the default in `src/test/msw.ts`)
+  or as 1001's owner alone (`voicemailHandlersAs("owner")`).
+
 ## Risks
 
 - **The platform key is a single point of loss.** Losing
