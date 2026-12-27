@@ -243,6 +243,47 @@ func (c *Client) AddChannelToBridge(ctx context.Context, bridgeID, channelID str
 	return err
 }
 
+// CreateBridgeWithID creates a bridge under the caller-chosen id (a
+// queue's holding bridge, atsa-q-<entry>), so it can be found by name.
+func (c *Client) CreateBridgeWithID(ctx context.Context, bridgeID, bridgeType string) error {
+	q := url.Values{}
+	q.Set("bridgeId", bridgeID)
+	if bridgeType != "" {
+		q.Set("type", bridgeType)
+	}
+	_, err := c.do(ctx, http.MethodPost, "/bridges?"+q.Encode(), nil)
+	return err
+}
+
+// RemoveChannelFromBridge takes channelID out of bridgeID.
+func (c *Client) RemoveChannelFromBridge(ctx context.Context, bridgeID, channelID string) error {
+	q := url.Values{}
+	q.Set("channel", channelID)
+	_, err := c.do(ctx, http.MethodPost, fmt.Sprintf("/bridges/%s/removeChannel?%s", bridgeID, q.Encode()), nil)
+	return err
+}
+
+// StartBridgeMOH plays music on hold to bridgeID; an empty class is the
+// engine's default. SPIKE-Q2: bridge MOH, not channel MOH (no gap).
+func (c *Client) StartBridgeMOH(ctx context.Context, bridgeID, class string) error {
+	q := url.Values{}
+	if class != "" {
+		q.Set("mohClass", class)
+	}
+	path := fmt.Sprintf("/bridges/%s/moh", bridgeID)
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	_, err := c.do(ctx, http.MethodPost, path, nil)
+	return err
+}
+
+// StopBridgeMOH stops bridgeID's music on hold.
+func (c *Client) StopBridgeMOH(ctx context.Context, bridgeID string) error {
+	_, err := c.do(ctx, http.MethodDelete, fmt.Sprintf("/bridges/%s/moh", bridgeID), nil)
+	return err
+}
+
 // DestroyBridge tears down bridgeID.
 func (c *Client) DestroyBridge(ctx context.Context, bridgeID string) error {
 	_, err := c.do(ctx, http.MethodDelete, fmt.Sprintf("/bridges/%s", bridgeID), nil)
@@ -306,9 +347,23 @@ func (c *Client) SetChannelVariable(ctx context.Context, channelID, name, value 
 	return err
 }
 
+// StatusError is a non-2xx ARI response. Callers that must tell one
+// status from another (409 on a reused channel id, SPIKE-Q3) read Code
+// with errors.As.
+type StatusError struct {
+	Method string
+	Path   string
+	Code   int
+	Body   string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("ari: %s %s returned %d: %s", e.Method, e.Path, e.Code, e.Body)
+}
+
 // do performs an authenticated REST call against the ARI base URL and
-// returns the raw response body. A non-2xx status is returned as an error
-// including the response body for diagnostics.
+// returns the raw response body. A non-2xx status is returned as a
+// *StatusError including the response body for diagnostics.
 func (c *Client) do(ctx context.Context, method, path string, payload io.Reader) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, payload)
 	if err != nil {
@@ -328,7 +383,7 @@ func (c *Client) do(ctx context.Context, method, path string, payload io.Reader)
 		return nil, fmt.Errorf("ari: read response: %w", err)
 	}
 	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("ari: %s %s returned %d: %s", method, path, resp.StatusCode, bytes.TrimSpace(body))
+		return nil, &StatusError{Method: method, Path: path, Code: resp.StatusCode, Body: string(bytes.TrimSpace(body))}
 	}
 	return body, nil
 }

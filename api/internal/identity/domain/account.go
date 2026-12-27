@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -37,6 +38,10 @@ func ParseUserID(s string) (UserID, error) {
 // String returns the canonical UUID string form.
 func (id UserID) String() string { return uuid.UUID(id).String() }
 
+// LogValue logs the ID as its canonical string (slog's JSON handler
+// would print the array otherwise).
+func (id UserID) LogValue() slog.Value { return slog.StringValue(id.String()) }
+
 // IsZero reports whether id is the zero value.
 func (id UserID) IsZero() bool { return id == UserID{} }
 
@@ -58,6 +63,10 @@ func ParseSessionID(s string) (SessionID, error) {
 // String returns the canonical UUID string form.
 func (id SessionID) String() string { return uuid.UUID(id).String() }
 
+// LogValue logs the ID as its canonical string (slog's JSON handler
+// would print the array otherwise).
+func (id SessionID) LogValue() slog.Value { return slog.StringValue(id.String()) }
+
 // IsZero reports whether id is the zero value.
 func (id SessionID) IsZero() bool { return id == SessionID{} }
 
@@ -69,6 +78,10 @@ func NewIdentityProviderID() IdentityProviderID { return IdentityProviderID(uuid
 
 // String returns the canonical UUID string form.
 func (id IdentityProviderID) String() string { return uuid.UUID(id).String() }
+
+// LogValue logs the ID as its canonical string (slog's JSON handler
+// would print the array otherwise).
+func (id IdentityProviderID) LogValue() slog.Value { return slog.StringValue(id.String()) }
 
 // ParseIdentityProviderID parses s as an IdentityProviderID.
 func ParseIdentityProviderID(s string) (IdentityProviderID, error) {

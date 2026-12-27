@@ -79,13 +79,15 @@ var (
 	ErrEmergencyNumberProtected = errors.New("emergency number is built-in and cannot be removed")
 
 	// ErrExtensionInUse is deleting an extension an active flow revision
-	// still routes to (pbx-ivr-flow-graph design D7). It is reported as
-	// an *ExtensionInUseError naming the flows.
-	ErrExtensionInUse = errors.New("extension is used by an active flow")
+	// still routes to (pbx-ivr-flow-graph design D7), or a queue's
+	// destination names (pbx-queues D3). It is reported as an
+	// *ExtensionInUseError naming the flows and queues.
+	ErrExtensionInUse = errors.New("extension is in use")
 
 	// ErrFlowInUse is deleting a flow another flow's active revision still
-	// enters (design D7), reported as a *FlowInUseError.
-	ErrFlowInUse = errors.New("flow is entered by another active flow")
+	// enters (design D7), or a queue's destination names (pbx-queues D3),
+	// reported as a *FlowInUseError.
+	ErrFlowInUse = errors.New("flow is in use")
 
 	// ErrScheduleInUse is deleting a schedule an active revision still
 	// branches on (design D7), reported as a *ScheduleInUseError.
@@ -139,26 +141,30 @@ func (e *NumberTakenError) Unwrap() error { return ErrInboundNumberTaken }
 
 // ExtensionInUseError refuses an extension delete, naming the flows (of
 // the caller's own tenant, read under RLS) whose active revision routes to
-// it, sorted by name.
+// it and the queues whose overflow, no-agents or full destination is it,
+// each sorted by name.
 type ExtensionInUseError struct {
-	Flows []string
+	Flows  []string
+	Queues []string
 }
 
 func (e *ExtensionInUseError) Error() string {
-	return fmt.Sprintf("%v: %s", ErrExtensionInUse, strings.Join(e.Flows, ", "))
+	return fmt.Sprintf("%v: flows [%s], queues [%s]", ErrExtensionInUse, strings.Join(e.Flows, ", "), strings.Join(e.Queues, ", "))
 }
 
 // Unwrap lets callers branch on ErrExtensionInUse.
 func (e *ExtensionInUseError) Unwrap() error { return ErrExtensionInUse }
 
 // FlowInUseError refuses a flow delete, naming the other flows (of the
-// caller's own tenant) whose active revision enters it, sorted by name.
+// caller's own tenant) whose active revision enters it and the queues
+// whose overflow, no-agents or full destination is it, each sorted.
 type FlowInUseError struct {
-	Flows []string
+	Flows  []string
+	Queues []string
 }
 
 func (e *FlowInUseError) Error() string {
-	return fmt.Sprintf("%v: %s", ErrFlowInUse, strings.Join(e.Flows, ", "))
+	return fmt.Sprintf("%v: flows [%s], queues [%s]", ErrFlowInUse, strings.Join(e.Flows, ", "), strings.Join(e.Queues, ", "))
 }
 
 // Unwrap lets callers branch on ErrFlowInUse.

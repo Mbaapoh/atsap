@@ -6,6 +6,7 @@ import {
   AgentLoginState,
   AgentState,
   type Agent,
+  type AgentQueue,
   type ReasonCode as WireReasonCode,
 } from "../../api/gen/atsapbx/v1/pbx_pb";
 import { useSession } from "../auth/adapter";
@@ -31,10 +32,28 @@ export interface MyAgent {
   wrapUpUntil: Date | null;
   // version is the optimistic version, kept as text so the cached agent stays serialisable.
   version: string;
+  // queues are the agent's member queues, by name, with the callers
+  // waiting in each (GetMyAgentResponse.queues). The change RPCs return
+  // no queues, so a change keeps the last read list until the next poll.
+  queues: MyQueue[];
 }
 
-function toMyAgent(a: Agent | undefined): MyAgent {
+// MyQueue is one queue the agent is a member of.
+export interface MyQueue {
+  id: string;
+  name: string;
+  waiting: number;
+  // enabled is false when the membership is disabled: no calls are offered.
+  enabled: boolean;
+}
+
+function toMyQueue(q: AgentQueue): MyQueue {
+  return { id: q.queueId, name: q.name, waiting: q.waiting, enabled: q.enabled };
+}
+
+function toMyAgent(a: Agent | undefined, queues: MyQueue[]): MyAgent {
   return {
+    queues,
     state: a?.state ?? AgentState.LOGGED_OUT,
     reasonCode: a?.reasonCode ?? "",
     reasonLabel: a?.reasonLabel ?? "",
@@ -164,7 +183,8 @@ export function useMyAgent(poll = false) {
     queryKey: key,
     queryFn: async () => {
       try {
-        return toMyAgent((await pbx.getMyAgent({ tenantId })).agent);
+        const res = await pbx.getMyAgent({ tenantId });
+        return toMyAgent(res.agent, res.queues.map(toMyQueue));
       } catch (err) {
         if (errorDetail(err).kind === "not-found") return null;
         throw toApiError(err);
@@ -186,7 +206,8 @@ export function useAgentChanges() {
   const tenantId = useTenantId();
   const queryClient = useQueryClient();
   const key = useMyAgentKey();
-  const keep = (a: Agent | undefined) => queryClient.setQueryData(key, toMyAgent(a));
+  const keep = (a: Agent | undefined) =>
+    queryClient.setQueryData<MyAgent | null>(key, (before) => toMyAgent(a, before?.queues ?? []));
   const reread = () => queryClient.invalidateQueries({ queryKey: key });
   const login = useMutation<void, AgentRefusal, string>({
     mutationFn: (extensionId) => refuse(async () => { keep((await pbx.loginAgent({ tenantId, extensionId })).agent); }),

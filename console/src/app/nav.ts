@@ -11,15 +11,25 @@ export interface NavItem {
   // agentOnly hides the entry from members with no agent profile
   // (pbx-queues 1.6: GetMyAgent succeeds only for an agent).
   agentOnly?: boolean;
+  // queueReaders hides the entry from members who may not read queues
+  // (pbx-queues 2.6: administrators and supervisors).
+  queueReaders?: boolean;
+  // peopleReaders hides the entry from members without principal.read
+  // (pbx-queues 6.2: administrators and supervisors).
+  peopleReaders?: boolean;
+  // configReaders hides the entry from members without extension.read,
+  // trunk.read and route.read (pbx-queues 6.2: administrators only).
+  configReaders?: boolean;
 }
 
 export const primaryNav: NavItem[] = [
   { path: "/", label: "Overview" },
   { path: "/agent", label: "Agent", agentOnly: true },
-  { path: "/users", label: "Users" },
-  { path: "/extensions", label: "Extensions" },
-  { path: "/trunks", label: "Trunks & routes" },
+  { path: "/users", label: "Users", peopleReaders: true },
+  { path: "/extensions", label: "Extensions", configReaders: true },
+  { path: "/trunks", label: "Trunks & routes", configReaders: true },
   { path: "/flows", label: "Call flows", adminOnly: true },
+  { path: "/queues", label: "Queues", queueReaders: true },
   { path: "/schedules", label: "Schedules", adminOnly: true },
   { path: "/calls", label: "Call history" },
   { path: "/reports", label: "Reports" },

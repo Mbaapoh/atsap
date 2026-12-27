@@ -174,13 +174,13 @@ func (d *outboundDialog) hangup(t *testing.T) {
 }
 
 // hangupAnswered BYEs the most recent call this agent answered (UAS
-// side): the dialog confirmed by the ACK it received.
+// side): the dialog whose ACK it received last.
 func (a *agent) hangupAnswered(t *testing.T) {
 	t.Helper()
 	a.mu.Lock()
 	var dlg *uasDialog
 	for _, d := range a.answered {
-		if d.localTo != "" && (dlg == nil || d.cseq > dlg.cseq) {
+		if d.localTo != "" && (dlg == nil || d.confirmed > dlg.confirmed) {
 			c := *d
 			dlg = &c
 		}

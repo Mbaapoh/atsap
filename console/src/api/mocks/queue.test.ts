@@ -1,13 +1,24 @@
-import { create } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, it } from "vitest";
 import { server } from "../../test/msw";
 import { createApiClients } from "../clients";
 import { findErrorDetails } from "../errors";
-import { AgentState, FlowDestinationSchema, PbxService, QueueInUseSchema, QueueStrategy } from "../gen/atsapbx/v1/pbx_pb";
+import {
+  AgentState,
+  FlowDestinationSchema,
+  PbxService,
+  QueueEntryStatus,
+  QueueInUseSchema,
+  QueueSnapshotSchema,
+  QueueStrategy,
+  type GetQueueLiveResponse,
+  type QueueSnapshot,
+} from "../gen/atsapbx/v1/pbx_pb";
 import { createApiTransport } from "../transport";
 import { agentFixtures, pbxHandler } from "./agent";
-import { agentQueueFixtures, defaultQueueSettings, principalIds, queueIds, settingsWith } from "./queue";
+import { agentQueueFixtures, defaultQueueSettings, principalIds, queueIds, queueLiveFixtures, queueLiveGeneratedAt, settingsWith } from "./queue";
 
 // The queue mocks answer the generated client exactly as the 2.0c contract
 // says, so the Queues screen can be built on them before task 2.5.
@@ -128,5 +139,41 @@ describe("queue contract mocks", () => {
       ["Billing", 3],
       ["Support", 0],
     ]);
+  });
+
+  it("answer GetQueueLive with typed snapshots that satisfy the generated schema", async () => {
+    // Compile-time: the fixture is the generated type, and the generated
+    // client's response type is what the mock returns.
+    const fixture: QueueSnapshot = queueLiveFixtures.support;
+    expect(fromBinary(QueueSnapshotSchema, toBinary(QueueSnapshotSchema, fixture))).toEqual(fixture);
+
+    const c = pbx();
+    const one: GetQueueLiveResponse = await c.getQueueLive({ queueIds: [queueIds.support] });
+    expect(one.snapshots).toHaveLength(1);
+    const s = one.snapshots[0];
+    expect(s).toEqual(fixture);
+    expect(s?.queueId).toBe(queueIds.support);
+    expect(s?.generatedAt && timestampDate(s.generatedAt)).toEqual(queueLiveGeneratedAt);
+    expect(s?.waiting).toBe(2);
+    expect(s?.longestWaitMs).toBe(95_000n);
+    expect(s?.agentsByState).toMatchObject({ ready: 0, reserved: 1, notReady: 1 });
+    expect(s?.entries.map((e) => [e.position, e.status, e.priority])).toEqual([
+      [1, QueueEntryStatus.OFFERED, 5],
+      [2, QueueEntryStatus.WAITING, 0],
+    ]);
+    expect(s?.agents.map((a) => [a.principalId, a.state, a.reasonLabel])).toEqual([
+      [principalIds.ana, AgentState.RESERVED, ""],
+      [principalIds.ben, AgentState.NOT_READY, "Lunch"],
+    ]);
+
+    // Empty asks for every queue, ordered by name; a repeated id is answered once.
+    expect((await c.getQueueLive({})).snapshots.map((x) => x.name)).toEqual(["Billing", "Sales", "Support"]);
+    expect((await c.getQueueLive({ queueIds: [queueIds.sales, queueIds.sales] })).snapshots).toHaveLength(1);
+
+    const missing = await fail(c.getQueueLive({ queueIds: [queueIds.support, "00000000-0000-4000-8000-00000000dead"] }));
+    expect(codeOf(missing)).toBe(Code.NotFound);
+    expect(messageOf(missing)).toBe("No such queue");
+    const tooMany = Array.from({ length: 201 }, () => queueIds.support);
+    expect(codeOf(await fail(c.getQueueLive({ queueIds: tooMany })))).toBe(Code.InvalidArgument);
   });
 });

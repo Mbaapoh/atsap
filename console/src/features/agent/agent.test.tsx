@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
-import { AgentLoginState, AgentState, PbxService } from "../../api/gen/atsapbx/v1/pbx_pb";
+import { AgentState, PbxService } from "../../api/gen/atsapbx/v1/pbx_pb";
 import { agentFixtures, ConnectRefusal, pbxHandler, seededReasonCodes } from "../../api/mocks/agent";
 import { routes } from "../../app/routes";
 import { server } from "../../test/msw";
@@ -210,65 +210,69 @@ describe("agent page", () => {
     expect(await within(nav).findByRole("link", { name: "Agent" })).toHaveAttribute("href", "/agent");
   });
 
-  it("keeps the admin sections away from non-administrators", async () => {
-    renderApp(routes, "/agent", signedIn({ memberships: [{ ...tenantA, roles: ["AGENT"] }] }));
+  it("keeps the admin sections off the Agent page for everyone (they moved to Queues)", async () => {
+    renderApp(routes, "/agent");
     await screen.findByRole("button", { name: "Log in" });
     expect(screen.queryByRole("heading", { name: "Reason codes" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Agent settings" })).not.toBeInTheDocument();
   });
 });
 
-describe("agent administration", () => {
-  it("lists reason codes, saves a new one and disables one", async () => {
-    let saved: { code?: string; label?: string; phoneDigits?: string; productive?: boolean; alertAfterMinutes?: number } | undefined;
-    let disabled: string | undefined;
+// pbx-queues task 6.2 (product-owner verdict S6a, S17c): the agent's own
+// page lists their queues and never shows a supervisor's refusal.
+describe("agent page after the product-owner walk", () => {
+  it("lists the agent's queues with the callers waiting in each", async () => {
     server.use(
-      pbxHandler(m.upsertReasonCode, (req) => { saved = req; return { reasonCode: { code: req.code, label: req.label, enabled: true } }; }),
-      pbxHandler(m.disableReasonCode, (req) => { disabled = req.code; return { reasonCode: { code: req.code, label: "Lunch", enabled: false } }; }),
+      pbxHandler(m.getMyAgent, () => ({
+        agent: agentFixtures.ready,
+        queues: [
+          { queueId: "q1", name: "Sales", waiting: 0, enabled: true },
+          { queueId: "q2", name: "Support", waiting: 3, enabled: true },
+          { queueId: "q3", name: "VIP", waiting: 1, enabled: false },
+        ],
+      })),
+    );
+    await openAgentPage();
+    const list = await screen.findByRole("list", { name: "Your queues" });
+    const items = within(list).getAllByRole("listitem").map((li) => li.textContent);
+    expect(items).toEqual(["Sales: no callers waiting", "Support: 3 callers waiting", "VIP: 1 caller waiting (no calls offered to you)"]);
+  });
+
+  it("says when the agent is in no queue", async () => {
+    server.use(pbxHandler(m.getMyAgent, () => ({ agent: agentFixtures.ready, queues: [] })));
+    await openAgentPage();
+    expect(await screen.findByText("You are not in any queue. Ask an administrator to add you to one.")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Your queues" })).not.toBeInTheDocument();
+  });
+
+  it("never shows a supervisor's refusal on the agent's own page", async () => {
+    server.use(
+      pbxHandler(m.getMyAgent, () => ({ agent: agentFixtures.ready })),
+      pbxHandler(m.logoutAgent, () => new ConnectRefusal("permission_denied", "You don't supervise this agent")),
     );
     const user = userEvent.setup();
     await openAgentPage();
-    const section = await screen.findByRole("region", { name: "Reason codes" });
-    expect(await within(section).findByText("Lunch")).toBeInTheDocument();
-
-    await user.type(within(section).getByLabelText("Code"), "COACHING");
-    await user.type(within(section).getByLabelText("Label"), "Coaching");
-    await user.type(within(section).getByLabelText("Phone digits"), "6");
-    await user.click(within(section).getByLabelText("Counts as productive"));
-    await user.type(within(section).getByLabelText("Alert after (minutes)"), "30");
-    await user.click(within(section).getByRole("button", { name: "Save reason code" }));
-    await waitFor(() => expect(saved).toMatchObject({ code: "COACHING", label: "Coaching", phoneDigits: "6", productive: true, alertAfterMinutes: 30 }));
-
-    await user.click(within(section).getByRole("button", { name: "Disable Lunch" }));
-    await waitFor(() => expect(disabled).toBe("LUNCH"));
+    await user.click(await screen.findByRole("button", { name: "Log out" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("You do not have permission to do this.");
+    expect(screen.queryByText(/supervise/)).not.toBeInTheDocument();
   });
 
-  it("shows the field refusal for a bad code without the server's text", async () => {
-    server.use(pbxHandler(m.upsertReasonCode, () => new ConnectRefusal("already_exists", "Digits 2 are used by LUNCH")));
+  it("acts on the caller only: no request names another agent", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      pbxHandler(m.getMyAgent, () => ({ agent: agentFixtures.ready })),
+      pbxHandler(m.setAgentState, (req) => { bodies.push(req); return { agent: agentFixtures.notReady("LUNCH", "Lunch") }; }),
+      pbxHandler(m.logoutAgent, (req) => { bodies.push(req); return { agent: agentFixtures.loggedOut }; }),
+    );
     const user = userEvent.setup();
     await openAgentPage();
-    const section = await screen.findByRole("region", { name: "Reason codes" });
-    await user.type(within(section).getByLabelText("Code"), "X2");
-    await user.type(within(section).getByLabelText("Label"), "Two");
-    await user.click(within(section).getByRole("button", { name: "Save reason code" }));
-    expect(await within(section).findByRole("alert")).toHaveTextContent("Digits 2 are used by LUNCH");
-  });
-
-  it("reads and saves the agent settings", async () => {
-    let saved: { loginState?: AgentLoginState; offlineGraceSeconds?: number } | undefined;
-    server.use(pbxHandler(m.updateAgentSettings, (req) => { saved = req; return { settings: { loginState: req.loginState, offlineGraceSeconds: req.offlineGraceSeconds } }; }));
-    const user = userEvent.setup();
-    await openAgentPage();
-    const section = await screen.findByRole("region", { name: "Agent settings" });
-    const login = await within(section).findByLabelText("State after login");
-    await waitFor(() => expect(login).toHaveValue(String(AgentLoginState.READY)));
-    expect(within(section).getByLabelText("Offline grace (seconds)")).toHaveValue(60);
-    await user.selectOptions(login, String(AgentLoginState.NOT_READY));
-    await user.clear(within(section).getByLabelText("Offline grace (seconds)"));
-    await user.type(within(section).getByLabelText("Offline grace (seconds)"), "90");
-    await user.click(within(section).getByRole("button", { name: "Save settings" }));
-    await waitFor(() => expect(saved).toMatchObject({ tenantId: tenantA.tenantId, loginState: AgentLoginState.NOT_READY, offlineGraceSeconds: 90 }));
-    expect(await screen.findByText("Agent settings saved.")).toBeInTheDocument();
+    await waitFor(() => expect(within(screen.getByLabelText("Reason")).getByRole("option", { name: "Lunch" })).toBeInTheDocument());
+    await user.selectOptions(screen.getByLabelText("Reason"), "LUNCH");
+    await user.click(screen.getByRole("button", { name: "Not ready" }));
+    await expectStatus("Not ready: Lunch");
+    await user.click(screen.getByRole("button", { name: "Log out" }));
+    await expectStatus("Logged out");
+    expect(bodies).toHaveLength(2);
+    for (const b of bodies) expect((b as { principalId?: string }).principalId ?? "").toBe("");
   });
 });
-

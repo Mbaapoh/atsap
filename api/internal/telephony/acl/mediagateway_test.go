@@ -180,6 +180,7 @@ func TestMediaGatewayAdapter_RejectChannel_MapsCause(t *testing.T) {
 		{ports.RefusalUnavailable, "congestion"},
 		{ports.RefusalUnreachable, "no_answer"}, // SIP 480: an unreachable destination
 		{ports.RefusalForbidden, "rejected"},
+		{ports.RefusalBusy, "busy"}, // SIP 486, Q.850 17: a full queue (pbx-queues D6)
 	} {
 		t.Run(string(tc.cause), func(t *testing.T) {
 			var gotMethod, gotReason string

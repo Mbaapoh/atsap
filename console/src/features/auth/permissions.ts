@@ -41,6 +41,15 @@ export interface Permissions {
   // seesTenantCalls mirrors identity's SeesTenantCalls (administrators
   // and supervisors). Words only: the server decides which calls return.
   seesTenantCalls: boolean;
+  // readsQueues mirrors pbx.queue.read: administrators and supervisors.
+  readsQueues: boolean;
+  // readsPeople mirrors principal.read (the Users screen): administrators
+  // and supervisors.
+  readsPeople: boolean;
+  // readsTelephonyConfig mirrors extension.read, trunk.read and route.read
+  // (Extensions, Trunks & routes): only the administrator's wildcard holds
+  // them.
+  readsTelephonyConfig: boolean;
   // grantableRoles are the roles this person may be offered to grant.
   grantableRoles: readonly RoleInfo[];
 }
@@ -53,6 +62,9 @@ export function permissionsFor(roles: readonly string[]): Permissions {
   return {
     roles: [...roles],
     seesTenantCalls: canAdminister || roles.includes("SUPERVISOR"),
+    readsQueues: canAdminister || roles.includes("SUPERVISOR"),
+    readsPeople: canAdminister || roles.includes("SUPERVISOR"),
+    readsTelephonyConfig: canAdminister,
     canAdminister,
     isPlatformAdmin,
     grantableRoles: canAdminister ? ROLE_CATALOGUE.filter((r) => r.scope === "tenant" || isPlatformAdmin) : [],

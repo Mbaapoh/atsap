@@ -44,6 +44,10 @@ const (
 	EvOfferCancelled     AgentEventKind = "OfferCancelled"
 	EvReservationExpired AgentEventKind = "ReservationExpired"
 	EvWorkEnded          AgentEventKind = "WorkEnded"
+	// EvConnectFailed: the agent answered and was made Busy, but the
+	// engine could not bridge the call (telephony's connect_failed miss,
+	// pbx-queues task 3.3 correction).
+	EvConnectFailed      AgentEventKind = "ConnectFailed"
 	EvWrapUpEnded        AgentEventKind = "WrapUpEnded"
 	EvWrapUpExpired      AgentEventKind = "WrapUpExpired"
 	EvDeviceUnregistered AgentEventKind = "DeviceUnregistered"
@@ -176,6 +180,8 @@ func NextAgentState(cur AgentSnapshot, ev AgentEvent, p AgentPolicy, now time.Ti
 		return release(cur, EffectReservationExpired), nil
 	case EvWorkEnded:
 		return workEnded(cur, ev, p, now)
+	case EvConnectFailed:
+		return connectFailed(cur, ev)
 	case EvWrapUpEnded, EvWrapUpExpired:
 		if cur.State != AgentWrapUp {
 			return AgentTransition{}, illegal(cur, ev)
@@ -316,6 +322,20 @@ func workEnded(cur AgentSnapshot, ev AgentEvent, p AgentPolicy, now time.Time) (
 		n.State = AgentWrapUp
 		n.WrapUpUntil = now.Add(time.Duration(p.WrapUpSeconds) * time.Second)
 		return AgentTransition{Next: n, Changed: true}, nil
+	}
+	return settle(n), nil
+}
+
+// connectFailed undoes an answer the engine could not connect: the agent
+// leaves Busy as from a cancelled offer, the call is not counted and no
+// miss is, because the agent did answer.
+func connectFailed(cur AgentSnapshot, ev AgentEvent) (AgentTransition, error) {
+	if cur.State != AgentBusy || ev.Ref == "" || ev.Ref != cur.ReservedRef {
+		return AgentTransition{}, illegal(cur, ev)
+	}
+	n := clearReservation(cur)
+	if n.CallsSinceLogin > 0 {
+		n.CallsSinceLogin--
 	}
 	return settle(n), nil
 }

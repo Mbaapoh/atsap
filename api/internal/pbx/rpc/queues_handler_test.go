@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -538,4 +539,26 @@ func TestAgentSettings_Wire(t *testing.T) {
 	}))
 	requireRefusal(t, err, connect.CodeInvalidArgument, "offline_grace_seconds must be 15 to 600")
 	assert.True(t, strings.HasPrefix(e.agents.called, "Update"))
+}
+
+// GetMyAgentResponse.queues (field 2, the 2.0c contract) lists the agent's
+// member queues by name with the callers waiting in each and whether the
+// membership is enabled, on the wire (task 2.5).
+func TestGetMyAgent_ListsMemberQueuesOnTheWire(t *testing.T) {
+	e := newAgentEnv(t)
+	q1, q2 := uuid.New(), uuid.New()
+	e.agents.view.Queues = []ports.AgentQueueView{
+		{QueueID: q1, Name: "Sales", Waiting: 0, Enabled: false},
+		{QueueID: q2, Name: "Support", Waiting: 3, Enabled: true},
+	}
+	resp, err := e.client.GetMyAgent(context.Background(), connect.NewRequest(&atsapbxv1.GetMyAgentRequest{TenantId: e.tenant.String()}))
+	require.NoError(t, err)
+	got := resp.Msg.GetQueues()
+	require.Len(t, got, 2)
+	assert.Equal(t, q1.String(), got[0].GetQueueId())
+	assert.Equal(t, "Sales", got[0].GetName())
+	assert.False(t, got[0].GetEnabled())
+	assert.Equal(t, "Support", got[1].GetName())
+	assert.Equal(t, int32(3), got[1].GetWaiting())
+	assert.True(t, got[1].GetEnabled())
 }

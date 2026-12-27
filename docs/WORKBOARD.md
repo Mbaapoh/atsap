@@ -7,7 +7,6 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `pbx-queues` | Claude Code | `change/pbx-queues` | 0032 (agents), 0033 (queues), 0034 (queue entries), 0035 (queue events) | `api/proto/atsapbx/v1/pbx.proto` (agent, queue and queue-status RPCs) | Slices 1 (#6) merged; PR #7 (slices 2-5) awaiting cross-agent review; all code built (32/37); gates 3.7/4.4 running on the rig (owner approved deploy, spare ports) |
 | `collab-ci-workflow` | Antigravity | `fix/collab-ci-workflow` | none | none (`.github/workflows/collab-checks.yml`) | PR #5 open — awaiting review |
 | `ivr-menu-shortcuts` | Antigravity | `change/ivr-menu-shortcuts` | none (JSONB flow graph) | `api/proto/atsapbx/v1/pbx.proto` (`FlowMenuNode.direct_dial_allow = 8`) | draft PR #9 open (proposal); ready for Slice 1 |
 
@@ -19,8 +18,6 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `pbx-queues` 3.7 (slice-3 gate) | Claude Code | `change/pbx-queues` | 2026-12-27T05:00Z | in progress: sweep fixed (37d4f9a); redeploy + full E rerun |
-| `pbx-queues` 5.3 (slice-5 gate) | Claude Code | `change/pbx-queues` | 2026-12-27T07:00Z | in progress: R on the rig after the E rerun |
 
 ## Next free numbers
 
@@ -47,9 +44,10 @@ Pick up your list top to bottom; lock each item in "Task locks" first.
    never the owner's 5070/5071.
 
 **Claude Code**
-1. Finish `pbx-queues`: E gates 3.7/4.4, rig gate 5.3, change end
-   6.1-6.3; update PR #7; merge it once reviewed and green.
-2. Review #5, #8's follow-ups and every `ivr-menu-shortcuts` PR.
+1. ~~Finish `pbx-queues`~~ done: archived 2026-12-27, merged in #7
+   (378c4d1). Open: the owner's handset UAT (`docs/uat/queues.md`).
+2. Review #5 and every `ivr-menu-shortcuts` PR; then pick the next
+   change from HANDOFF.md §1.
 
 ## Open changes nobody has claimed
 

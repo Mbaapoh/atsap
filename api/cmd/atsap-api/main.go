@@ -59,6 +59,15 @@ const outboxPollInterval = 2 * time.Second
 // item 8: 5 s, installation scope; not yet configurable).
 const agentSweepInterval = 5 * time.Second
 
+// The startup sweep's bounds (LLD-01 §22): it lists the engine up to
+// startupSweepAttempts times, startupSweepBackoff apart, and gives up
+// after startupSweepTimeout in all, so startup is never held for long.
+const (
+	startupSweepAttempts = 5
+	startupSweepBackoff  = 2 * time.Second
+	startupSweepTimeout  = 30 * time.Second
+)
+
 func main() {
 	os.Exit(run())
 }
@@ -172,6 +181,17 @@ func run() int {
 			}
 		}
 	}()
+
+	// The startup sweep (LLD-01 §22 "App restarted, engine alive", no
+	// FL-04 re-adoption): before the app takes any ARI event, and before
+	// the queue dispatcher's recovery, hang up every channel the app owns
+	// and destroy every bridge it named. Bounded, so an unreachable engine
+	// never holds startup.
+	sweepCtx, cancelSweep := context.WithTimeout(ctx, startupSweepTimeout)
+	application.SweepEngineAtStartup(sweepCtx, acl.NewEngineSweepAdapter(ariClient), application.StartupSweepConfig{
+		AppName: cfg.ARIAppName, Attempts: startupSweepAttempts, Backoff: startupSweepBackoff,
+	}, logger)
+	cancelSweep()
 
 	go func() {
 		err := ariClient.StreamEvents(ctx, func(ev ari.Event) {
@@ -294,6 +314,19 @@ func run() int {
 	// the installer knows (pbx-sip-registrar-settings).
 	pbxSvc = pbxSvc.WithAssignments(pbxpostgres.NewAssignmentStore(), identityStore)
 	pbxSvc = pbxSvc.WithFlows(pbxpostgres.NewFlowStore())
+	// Queues and their members (pbx-queues design D3); this also enables
+	// the `queue` flow destination kind.
+	pbxSvc = pbxSvc.WithQueues(pbxpostgres.NewQueueStore(), pbxpostgres.NewAgentStore())
+	// A goto queue joins the caller (design D5): the entry, its ENTERQUEUE
+	// event, the outbox fact and acd_wake commit together.
+	pbxSvc = pbxSvc.WithQueueEntries(pbxapp.QueueEntryDeps{
+		Entries: pbxpostgres.NewQueueEntryStore(),
+		Events:  pbxpostgres.NewQueueEventStore(),
+		Outbox:  pbxpostgres.NewOutboxStore(),
+		Waker:   pbxpostgres.NewAgentStore(),
+		// The join-empty rule reads the queue's members (task 4.3).
+		Members: pbxpostgres.NewDispatchStore(),
+	})
 	// Stored IVR schedules (pbx-ivr-flow-graph D4); the tenant zone is
 	// identity's, read through pbx's TenantZones port (D-20).
 	pbxSvc = pbxSvc.WithSchedules(pbxpostgres.NewScheduleStore(), identityStore)
@@ -341,8 +374,14 @@ func run() int {
 	// attributes each by its source address and the number dialled (D-77).
 	callService.SetInboundAttributor(pbxingress.NewAttributor(pbxpostgres.NewIngressStore(appPool), logger))
 	// Agents (pbx-queues design D1): the state RPCs and the sweeper that
-	// runs their timers every 5 s on any instance. Queue memberships are
-	// wired here from task 2.3; until then a profile stands for one.
+	// runs their timers every 5 s on any instance. Queue memberships decide
+	// login ("not in any queue"), the acd_wake payload and the sweeper's
+	// logout of an agent left in no queue.
+	// The queue event log's monthly partitions, two months ahead (design
+	// D7): at start-up and then daily. Idempotent and serialized across
+	// instances; a failure is logged and the app goes on, since events
+	// then land in the DEFAULT partition.
+	go pbxapp.KeepQueueEventPartitions(ctx, appPool, pbxpostgres.NewQueueEventStore(), pbxapp.QueueEventPartitionsEvery, nil, logger)
 	agentSvc := pbxapp.NewAgentService(appPool, pbxapp.AgentDeps{
 		Agents:        pbxpostgres.NewAgentStore(),
 		Extensions:    pbxpostgres.NewStore(),
@@ -351,10 +390,54 @@ func run() int {
 		Principals:    identityStore,
 		Authz:         identitySvc,
 		Audit:         identityStore,
+		Memberships:   pbxpostgres.NewQueueStore(),
+		Events:        pbxpostgres.NewQueueEventStore(),
+	})
+	// Queue outcomes (design D4/D5): telephony reports answers, misses and
+	// ends through its QueueOutcome port, which pbx-core implements, and
+	// pbx-core cancels offers through telephony's QueueMedia. Both are
+	// telephony's ports; neither context imports the other.
+	queueOutcomes := pbxapp.NewQueueOutcomes(appPool, pbxapp.QueueOutcomeDeps{
+		Agents:  agentSvc,
+		Entries: pbxpostgres.NewQueueEntryStore(),
+		Events:  pbxpostgres.NewQueueEventStore(),
+		Queues:  pbxpostgres.NewQueueStore(),
+		Outbox:  pbxpostgres.NewOutboxStore(),
+		Locator: pbxpostgres.NewQueueEntryLocator(appPool),
+		Waker:   pbxpostgres.NewAgentStore(),
+		Logger:  logger,
+	})
+	queueOutcomes.SetMedia(callService)
+	callService.SetQueueOutcome(queueOutcomes)
+	// The queue dispatcher (design D5): this instance tries every enabled
+	// queue's lock every 5 s, plans on acd_wake and a 1 s tick, and rings
+	// agents through telephony's QueueMedia after each offer commits. The
+	// in-use test reads telephony's live calls. On shutdown it stops and
+	// releases its locks before the process exits.
+	dispatchSessions := pbxpostgres.NewDispatchSessions(appPool)
+	stopDispatcher := startQueueDispatcher(ctx, pbxapp.DispatcherDeps{
+		Locks:         dispatchSessions,
+		Candidates:    dispatchSessions,
+		Wakes:         dispatchSessions,
+		Queues:        pbxpostgres.NewQueueStore(),
+		Entries:       pbxpostgres.NewQueueEntryStore(),
+		Events:        pbxpostgres.NewQueueEventStore(),
+		Outbox:        pbxpostgres.NewOutboxStore(),
+		Agents:        pbxpostgres.NewAgentStore(),
+		Dispatch:      pbxpostgres.NewDispatchStore(),
+		Registrations: projector,
+		Addresser:     pbxasterisk.Addresser{},
+		LiveCalls:     callService,
+		Media:         callService,
+		Outcomes:      queueOutcomes,
+		// An exiting caller's destination resolves through the flow
+		// resolver (max wait, leave-empty; task 4.3).
+		Overflow: pbxSvc,
+		Logger:   logger,
 	})
 	logger.Info("agent sweeper started", "interval", agentSweepInterval.String())
-	go pbxapp.NewAgentSweeper(agentSvc, pbxpostgres.NewAgentSweepStore(appPool), logger).Run(ctx, agentSweepInterval)
-	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc),
+	go pbxapp.NewAgentSweeper(agentSvc, pbxpostgres.NewAgentSweepStore(appPool), logger).WithQueueOutcomes(queueOutcomes).Run(ctx, agentSweepInterval)
+	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc).WithQueues(pbxSvc),
 		connectrpc.WithInterceptors(authInterceptor))
 	handlers[pbxPath] = pbxRPC
 
@@ -389,8 +472,27 @@ func run() int {
 	<-ctx.Done()
 	logger.Info("shutting down")
 	_ = server.Shutdown(context.Background(), httpSrv, 10*time.Second)
+	stopDispatcher(10 * time.Second)
 	_ = amiClient.Close()
 	return 0
+}
+
+// startQueueDispatcher runs the queue dispatcher until ctx ends. The
+// returned wait blocks until it has stopped and released its locks, or
+// until timeout (the locks then go with the process's connections).
+func startQueueDispatcher(ctx context.Context, deps pbxapp.DispatcherDeps) (wait func(timeout time.Duration)) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		pbxapp.NewDispatcher(deps).Run(ctx)
+	}()
+	return func(timeout time.Duration) {
+		select {
+		case <-done:
+		case <-time.After(timeout):
+			deps.Logger.Warn("queue dispatcher did not stop in time; its locks go with the connections")
+		}
+	}
 }
 
 // runSubcommand runs an operator subcommand named by the first argument,

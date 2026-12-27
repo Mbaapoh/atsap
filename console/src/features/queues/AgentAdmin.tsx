@@ -11,11 +11,11 @@ import {
   useSaveAgentSettings,
   type ReasonCode,
   describeFailure,
-} from "./adapter";
+} from "../agent/adapter";
 
-// The administrator's sections of the Agent page: the tenant's reason
-// codes and agent policy (pbx-queues design D1, LLD-03 §3.1.1). Until the
-// Queues settings screen exists (slice 2) they live here.
+// The administrator's sections of the Queues screen: the tenant's reason
+// codes and agent policy (pbx-queues design D1, LLD-03 §3.1.1). Task 2.6
+// moved them from the Agent page to the Queues screen.
 export function AgentAdmin() {
   return (
     <>

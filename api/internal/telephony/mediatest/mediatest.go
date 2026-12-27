@@ -94,6 +94,26 @@ func Run(t *testing.T, gw ports.MediaGateway, obs WireObserver) {
 		// in the adapter's own tests.
 	})
 
+	t.Run("queue/holding-bridge-moh-and-explicit-originate", func(t *testing.T) {
+		// pbx-queues design D4 item 5: a named holding bridge with MOH,
+		// a caller moved out of it, and a leg under an explicit id.
+		require.NoError(t, gw.CreateBridgeWithID(ctx, "atsa-q-conformance", "holding"))
+		require.NoError(t, gw.AddChannelToBridge(ctx, "atsa-q-conformance", "chan-1"))
+		require.NoError(t, gw.StartBridgeMOH(ctx, "atsa-q-conformance", ""))
+		require.NoError(t, gw.StopBridgeMOH(ctx, "atsa-q-conformance"))
+		require.NoError(t, gw.SetChannelVariable(ctx, "chan-1", "ATSA_QUEUE_ENTRY", "conformance"))
+		require.NoError(t, gw.RemoveChannelFromBridge(ctx, "atsa-q-conformance", "chan-1"))
+		require.NoError(t, gw.DestroyBridge(ctx, "atsa-q-conformance"))
+
+		req := originateFixture()
+		req.ChannelID = "acdo-conformance-0"
+		ref, err := gw.OriginateWithID(ctx, req)
+		require.NoError(t, err)
+		require.NotEmpty(t, ref)
+		channelID, _, _ := obs.LastOriginate()
+		assert.Equal(t, req.ChannelID, channelID, "the explicit id must reach the wire unchanged")
+	})
+
 	t.Run("snoop/unimplemented-until-lld-10", func(t *testing.T) {
 		_, err := gw.StartSnoop(ctx, "chan-1", ports.SnoopRequest{Direction: "in"})
 		require.Error(t, err, "StartSnoop is declared but unimplemented in this change; LLD-10 inverts this scenario when ai-pipeline lands")
@@ -123,6 +143,18 @@ func RunFailure(t *testing.T, gw ports.MediaGateway) {
 	t.Run("playback/failure-propagates", func(t *testing.T) {
 		_, err := gw.StartPlayback(ctx, "chan-1", "sound:hello-world")
 		assert.Error(t, err)
+	})
+
+	t.Run("queue/failure-propagates", func(t *testing.T) {
+		assert.Error(t, gw.CreateBridgeWithID(ctx, "atsa-q-1", "holding"))
+		assert.Error(t, gw.StartBridgeMOH(ctx, "atsa-q-1", ""))
+		assert.Error(t, gw.StopBridgeMOH(ctx, "atsa-q-1"))
+		assert.Error(t, gw.RemoveChannelFromBridge(ctx, "atsa-q-1", "chan-1"))
+		assert.Error(t, gw.SetChannelVariable(ctx, "chan-1", "ATSA_QUEUE_ENTRY", "entry"))
+		explicit := originateFixture()
+		ref, err := gw.OriginateWithID(ctx, explicit)
+		require.Error(t, err)
+		assert.Empty(t, ref)
 	})
 
 	t.Run("destroy/failure-propagates", func(t *testing.T) {
