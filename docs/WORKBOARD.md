@@ -19,6 +19,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
+| `pbx-voicemail` 1.2 (migration 0036 and mailbox/settings/PIN stores) | Antigravity | `change/pbx-voicemail` | 2026-12-27T15:24Z | in progress |
 
 ## Next free numbers
 
