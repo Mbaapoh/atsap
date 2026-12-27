@@ -17,6 +17,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
+| `ivr-menu-shortcuts` 1.2–1.3, 2.1–2.2 | Antigravity | `change/ivr-menu-shortcuts` | 2026-12-27T06:46Z | in progress: domain validation, flowdoc JSONB, stepDirectDial no-oracle + unit tests |
 
 ## Next free numbers
 
