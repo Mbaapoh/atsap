@@ -9,7 +9,15 @@ they win and this file is wrong.
 
 **Continuing next week? Read [HANDOFF.md](HANDOFF.md) first.**
 
-**Last updated:** 2026-12-26 (D-104 settles the open product questions). Earlier: 2026-12-25. `pbx-ivr-flow-graph` is implemented (25/25,
+**Last updated:** 2026-12-27 (`pbx-queues` done: 37/37 tasks, migrations
+0032–0035, PR #6 merged and PR #7 open for review). Agents log in from the
+console and set their state. Queues are configured in the console and
+entered from a call flow. One dispatcher per queue offers callers by six
+strategies, and callers hear MOH with position and wait announcements. A
+caller leaves by overflow, full, join-empty or leave-empty, and a status
+panel is polled every 5 s. The owner still has to run the handset UAT
+`docs/uat/queues.md`. Earlier: 2026-12-26 (D-104 settles the open product
+questions); 2026-12-25. `pbx-ivr-flow-graph` is implemented (25/25,
 D-91, archived 2026-12-25): typed destinations, multi-level node graphs,
 schedules in an IANA zone with override, re-prompt, direct dial and delete
 guards; accepted with findings. `console-a11y-scan` is code complete
@@ -65,8 +73,8 @@ removes before the R1.0 gate. The full list is in
 *Architecture review 2026-11-07* below; the per-change history is in the
 *Done* table.
 
-**Next work:** `pbx-queues` (`pbx-ivr-flow-graph` is implemented, D-91, 25/25, archived 2026-12-25)
-(ACD, agents, hot-desk), then voicemail and recording, then
+**Next work:** `pbx-queues` is done (2026-12-27). Next are voicemail and
+recording (hot-desk is `pbx-hot-desk`), then
 `reporting-cdr-ledger` (D-92) and the remaining LLD-09 quality and
 retention work. MFA and company-domain SSO remain before GA. Hold,
 transfer, park and conference (FBR-R1-01) are not scheduled yet and must
@@ -91,7 +99,7 @@ A row is ticked only when its proof ran green. "Code merged" is not proof.
 | Phase | A partner can… | Backend | Console | Status |
 |---|---|---|---|---|
 | **A** | install it, licence it, make and receive real calls, configured entirely in the UI | **Done**: every console slice A endpoint exists, and every before-pilot item is closed | **A1–A5 screens done** (`console-foundation`, `console-admin-screens`), plus click-to-call, the live call session, browser calling with TURN, T-6 health with alerts, outbound classes, Google sign-in, the fraud guard, a hardened scanned Asterisk image | **Done** 2026-11-04 (pilot-ready; MFA before GA) |
-| **B** | run it as a business phone system: users ↔ extensions, IVR, queues and agents, CDR and reporting, voicemail, recording | **In progress**: ownership (D-87), call-record reporting read model (D-88), IVR routing and single-level menu (D-89, D-90). Refactor flagged: IVR model (D-91), CDR ledger (D-92) | Call flows, Reports, "Assigned to" delivered and proven in the browser and on the rig (`console-review-fixes`); IVR flow graph, then queues and recording | In progress |
+| **B** | run it as a business phone system: users ↔ extensions, IVR, queues and agents, CDR and reporting, voicemail, recording | **In progress**: ownership (D-87), call-record reporting read model (D-88), IVR routing and menu (D-89, D-90), IVR flow graph (D-91), queues and agents (`pbx-queues`, 2026-12-27). Refactor flagged: CDR ledger (D-92) | Call flows, Reports, "Assigned to", the IVR flow graph, the Agent page and Queues (with status panel) delivered and proven in the browser and on the rig; recording next | In progress |
 | **C** | run an outbound operation (compliance first, then the power dialler) | — | — | Not started |
 
 **Proof tiers:** U unit · I integration (real Postgres) · W wire · E e2e
@@ -187,7 +195,10 @@ that link.
    destinations, multi-level menus as a node graph, weekly schedules in a
    time zone, override, re-prompt, direct dial. It must come before queues,
    because a queue is a new destination kind.
-4. `pbx-queues`: ACD queues, agents and state, hot-desking (US-03.4).
+4. ~~`pbx-queues`~~ **done 2026-12-27** (D-104): ACD queues, console
+   agents and state, the `queue` destination kind and queue status.
+   Hot-desking (US-03.4) is `pbx-hot-desk`. Owner step: the handset UAT
+   `docs/uat/queues.md`.
 5. LLD-09 `reporting`: ~~read model, attribution, agent-scoped history,
    audited export~~ **done 2026-11-04** (D-88); `reporting-cdr-ledger`
    (event-fed, append-only CDR, D-92) and quality remain.
@@ -200,9 +211,9 @@ that link.
 
 | LLD | Context | Status |
 |---|---|---|
-| [LLD-01](lld/LLD-01-telephony-core-walking-skeleton.md) | telephony-core | Implemented: originate/bridge/hangup, arriving calls, either-party hang-up ends a two-party call |
+| [LLD-01](lld/LLD-01-telephony-core-walking-skeleton.md) | telephony-core | Implemented: originate/bridge/hangup, arriving calls, either-party hang-up ends a two-party call; §23.1 queue media, one lock per live call and the startup sweep (`pbx-queues`, 2026-12-27) |
 | [LLD-02](lld/LLD-02-identity.md) | identity | Revision 2 implemented, plus Google sign-in over generic OIDC (D-83). Designed (revision 4): `identity-mfa` (before GA), company-domain OIDC, `identity-scim` |
-| [LLD-03](lld/LLD-03-pbx-core.md) | pbx-core | Phase A implemented, plus trunk health, carrier ingress, outbound classes, fraud guard and TURN. Phase B: ownership, IVR routing and single-level menu implemented; IVR flow graph (§3.2.1, D-91) implemented 2026-12-25 (archived 2026-12-25); queues and voicemail designed |
+| [LLD-03](lld/LLD-03-pbx-core.md) | pbx-core | Phase A implemented, plus trunk health, carrier ingress, outbound classes, fraud guard and TURN. Phase B: ownership, IVR routing and single-level menu implemented; IVR flow graph (§3.2.1, D-91) implemented 2026-12-25 (archived 2026-12-25); agents and queues (§3.1.1, §3.3) implemented 2026-12-27 (`pbx-queues`); queue callback, supervision and voicemail designed |
 | [LLD-08](lld/LLD-08-licensing.md) | licensing | Implemented, including the licence RPCs and the daily confirmation (`local` confirmer, D-102). Pending: the `remote` confirmer, fingerprinting and the CLI |
 | [LLD-11](lld/LLD-11-entitlement.md) | entitlement (module gating) | Designed; after Phase A |
 | [LLD-09](lld/LLD-09-reporting.md) | reporting | First slice implemented (D-88: read model, attribution, audited export); CDR ledger (D-92), quality and retention designed |
@@ -252,12 +263,12 @@ that link.
 | 2026-12-25 | `licensing-daily-confirmation` | 7/7 | U I E; confirmer port, `local` confirmer, hourly `ConfirmationWorker` (D-102); full integration on `atsapbx_test`, full Go e2e, race (§6 container), live worker proof on the rig |
 | 2026-12-25 | `console-a11y-scan` | 5/5 | U C B R; axe WCAG 2.0/2.1/2.2 A/AA scan on every console B and R test through `e2e/support/test.ts`, an expiring exclusion list (empty), an import guard (D-103). B 58 and R 39 green with zero findings at 1.2; at 1.4 console lint, typecheck, U/C 638/638 with coverage (console floors ratcheted), npm audit, gitleaks, OSV and govulncheck. Not re-run at 1.4: B, R (next IVR gate). Not run: console UAT, product-owner keyboard and screen-reader spot-check. Archived 2026-12-25 |
 | 2026-12-25 | `pbx-ivr-flow-graph` | 25/25 | U I E A; typed destinations, node-graph revisions (v1 converted on read), IANA-zone schedules with override, re-prompt and direct dial, delete guards for extensions, flows and schedules (D-91; migrations 0026-0029; G7 and F5 found and fixed by gates). Slice 3/4 gate: full Go I on `atsapbx_test` (41), full Go e2e (36), race, console C 676, B 64, R 43, `uat-inbound`; change end: console UAT 3, `uat-auto`, `uat-placement`, `make sca`, secrets, ratchet (Go unit 82.2%); product-owner acceptance with findings. Not run: handset steps of `docs/uat/ivr-menu.md` 9-16 and the timed AC-03.6 walk (owner steps). Archived 2026-12-25 |
+| 2026-12-27 | `pbx-queues` | 37/37 | U I W E A C B R; console agents and state, queues and members, the `queue` destination kind, a dispatcher per queue under an advisory lock with recovery, six strategies, announcements and EWT, overflow/full/join-empty/leave-empty, `queue_events`, polled `GetQueueLive` (D-104; migrations 0032-0035; PR #6 merged, PR #7). Gates found and fixed the app-restart sweep (3.7) and a live-call race (5.3, one lock per call). Change end: full Go e2e (38 ok, 2050 PASS, spare ports 5090-5093), race, I on `atsapbx_test_claude` (45), console C 873, B 94, R 54, UAT 3, `make quality`, ratchet (Go unit 85.5%), `uat-auto`, `uat-placement`, `uat-inbound`; product-owner acceptance with notes (AC-03.18 adopted). Not run: the handset UAT `docs/uat/queues.md` (owner step) |
 
 ## Active changes
 
 | Change | State | Tasks |
 |---|---|---|
-| `pbx-ivr-flow-graph` | **Implemented 2026-12-25 (D-91), archived 2026-12-25**: all 25 tasks ticked; acceptance with findings (see Open gaps) | 25/25 |
 | `console-a11y-scan` | Code complete (D-103); 1.4 gates recorded in `coverage.md`. Open: product-owner acceptance, tick, archive | 4/5 |
 
 ## Open gaps
@@ -279,6 +290,14 @@ design; *accepted* = no fix planned.
 | A hang-up between call setup releasing its lock and the legs being originated can still ring the legs (they are torn down when the hang-up is processed) | pbx-queues 5.3 gate (call-lock race fix) | **Low** — *hardening* |
 | When `finalizeTermination` fails at `Terminate` or `saveCall`, the in-memory call (and now its bridge-creation slot) is never removed | pbx-queues 5.3 gate review (pre-existing) | **Low** — *hardening*: a memory leak per failed teardown |
 | Agents lack `extension.read`, so an agent with several extensions gets no extension chooser at login (the console uses the default) | pbx-queues 6.2 acceptance | **Low** — *pilot*: a scoped "my extensions" read for agents |
+| Handset UAT `docs/uat/queues.md` (15 steps: MOH, announcements, strategies, overflow, logout during a call, on handsets) not run | pbx-queues 6.1 | Low: owner step; the data path is proven at U, I, E |
+| A logged-in agent whose phone is unregistered counts as staffed for join-empty and leave-empty (Asterisk's `joinempty=unavailable` does not), so a caller can wait on music until the maximum wait | pbx-queues 4.3, acceptance S13 | Low: the wait still ends; revisit with `pbx-presence` |
+| An EWT over 30 min, or an unknown EWT in `ewt` mode, plays "Thank you for your patience" (the core sounds have no "more than" or "please continue to hold") | pbx-queues 4.1, acceptance S12 | Medium: with the prompt library |
+| "Already on a call" and recovery read telephony's in-memory `LiveCalls`, and dispatcher connections grow as queues × instances, so it is single-instance only | pbx-queues design Risks | Accepted: single instance (D-73); before scale-out |
+| `GetQueueLive` makes one identity `GetPrincipal` call per member on every 5 s poll (N+1) | pbx-queues 5.1 review, acceptance S16 | Low: a batch principal lookup before large queues |
+| The agent offline grace (60 s) is timed in memory, so a restart starts it again | pbx-queues 1.3-1.5 | Accepted |
+| Agents log in from the console only (no `*45`/`*46`, no hot-desk). Forcing an agent is API-only, and supervisors act tenant-wide (no `queue_supervisors`) | pbx-queues design D1, D10 | *B*: §3.13 feature codes, `pbx-hot-desk`, `pbx-supervision` |
+| Known minor audio edges: a follow-on announcement can clip just after the agent is bridged, and MOH can overlap a prompt on a failed connect | pbx-queues 4.2 review | Low: revisit if the handset UAT hears it |
 | ~~No TURN relay for browser media~~ | console-browser-phone G1 | Closed: `pbx-turn-media` configures STUN/TURN and dev coturn (D-84); the browser passes it to SIP.js |
 | TURN credentials are static in Phase A and readable by signed-in tenants | pbx-turn-media G1 | Accepted: required for browser allocation; rotate from the secret store |
 | The browser phone needs the SIP password per session; no user↔extension ownership | console-browser-phone G2 | Accepted: Phase B `pbx-extension-assignment` |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Bounded context** | `pbx-core` (Tier 1 — see [`04-bounded-contexts.md` §10](../hld/04-bounded-contexts.md#10-bounded-context-build--dependency-graph)) |
-| **Status** | **Phase A implemented & archived; Phase B in progress** — ownership, reporting attribution, IVR time-routing, the IVR menu and the IVR flow graph (§3.2.1, archived 2026-12-25) are delivered; queues/agents and voicemail are designed in §3.3–3.4, not built |
+| **Status** | **Phase A implemented & archived; Phase B in progress** — ownership, reporting attribution, IVR time-routing, the IVR menu and the IVR flow graph (§3.2.1, archived 2026-12-25) are delivered; agents and queues (§3.1.1, §3.3, `pbx-queues`, 2026-12-27) are implemented; queue callback, supervision and voicemail are designed (§3.3.3, §3.17, §3.4), not built |
 | **Traces to** | BRD FBR-R1-01/§16; PRD principle 4, EPIC-03 (US-03.1–03.10, AC-03.1–03.10), EPIC-10 (console), INV-01/INV-03/INV-10; TRD domain model; HLD [01-architecture.md](../hld/01-architecture.md) §1.2, [03-domain-model.md](../hld/03-domain-model.md) §5, [04-bounded-contexts.md](../hld/04-bounded-contexts.md) §2, [05-security.md](../hld/05-security.md), [17-data-model-erd.md](../hld/17-data-model-erd.md), [18-phase-a-user-flows.md](../hld/18-phase-a-user-flows.md); DECISIONS D-02, D-22, D-24, D-41, D-43, D-46, D-47 |
 | **Why this is LLD-03** | LLD-01 proved the media path and LLD-02 landed identity; neither made a single extension exist. Every remaining LLD needs configuration that Asterisk can act on: `compliance` gates dialling that `pbx-core` routes, `reporting` reports on calls `pbx-core` places, and the console (D-46) has nothing to configure until this exists. D-26 (dependency-first) puts it here. |
 
@@ -11,6 +11,7 @@
 
 | Date | Change |
 |---|---|
+| 2026-12-27 | **§3.1.1 and §3.3 implemented** (`pbx-queues`, D-104; PR #6, PR #7). Migrations 0032 (agents), 0033 (queues), 0034 (queue entries) and 0035 (queue events) replace the provisional 0045–0048 (D-100). As built: console agent states, reason codes and the sweeper; queues, members and the `queue` destination kind; the dispatcher under a per-queue advisory lock with recovery; the six strategies; announcements and EWT; overflow, join and leave rules; `queue_events`; and the polled `GetQueueLive` snapshot. The departures are recorded at the head of §3.1.1 and §3.3: the offer id as the reservation ref, serialised joins, recovery (b) left to the sweeper, the D-101 tenant lookups, the `LiveCalls` in-memory read, unregistered agents counted as staffed, one announcement per tick, the `queue-thankyou` fallback, and the startup sweep. Open: callback, supervision, `*45`/`*46`, hot-desk, MOH classes, and the handset UAT `docs/uat/queues.md` (owner). |
 | 2026-12-25 | **§3.2.1 implemented** (`pbx-ivr-flow-graph`, D-91; archived 2026-12-25). As built: migrations 0026 (graph revisions, `schema_version` 2), 0027 (carrier ingress matches a flow's number, fixing G7), 0028 (`ivr_schedules`, IANA zone, override, tenant zone) and 0029 (graph-only revisions); pure `internal/pbx/ivrflow` (validator, adapter) and `internal/pbx/postgres/flowdoc` (codec). Registered kinds: `extension`, `flow`, `hangup`, `external`; the rest are refused until their change ships. Publish, create and rollback share one validation naming the node; deletes of extensions, flows and schedules lock the row and refuse while an active revision uses it (`ExtensionInUse`, `FlowInUse`, `ScheduleInUse` details), and publish takes `FOR KEY SHARE` on what it references (SHARE deadlocked). Menus: timeout 1-60 s, retries 0-5 re-prompts then the fallback (`ivr_no_input`/`ivr_invalid_input` if none), direct dial collects up to the tenant's extension length (2 s inter-digit), a dialled number resolved at call time. External legs are screened at publish (blocked prefixes) and again at dial time (`ivr_external_refused`). v1 revisions are converted to graphs on read, never rewritten. Open: prompt library, "invalid option" announcement, named repeat/back, direct-dial allow list, tenant-level outbound class for `external` (design D6), `TestFlow`. |
 | 2026-11-02 | **§7.1: WEBRTC extensions are projected as browser endpoints** (`console-browser-phone`, D-81). Migration 0018 adds the realtime columns; a WEBRTC endpoint uses the configured WebRTC transport, DTLS media, ICE, AVPF and RTCP multiplexing, with ulaw/alaw (the engine has no codec_opus). The console registers it with SIP.js over WS on the dev rig (WSS in production) and the password is entered, never read back. `from_domain` is the installation's domain, not the engine hostname. |
 | 2026-11-02 | **§7.5/§7.6: trunk health follows HLD T-6** (`pbx-trunk-health-thresholds`, D-80). Checks every 10 s; 3 consecutive failures or a >20 % call-setup failure rate over a rolling 60 s window (min 5) make a trunk Degraded; recovery needs 5 continuous healthy minutes. Configuration failures stay Unhealthy at once. Observations are stored in `trunk_health_samples`; a failure transition emails the tenant administrators and `ATSAPBX_CARRIER_ALERT_EMAILS` (BR-08). |
@@ -214,6 +215,24 @@ type ExtensionAssignment struct {   // configuration: "this is Ana's line"
 
 #### 3.1.1 Agents and agent state (IC-03; IC-10 reservation contract)
 
+**Implemented 2026-12-27 (`pbx-queues`, D-104 OQ-1 (a); migration
+`0032_agents`):** the state machine (`NextAgentState`), reason codes,
+tenant agent settings, the 5 s sweeper and the console Agent page. Login
+is from the console only, at an owned extension that has a registered
+device. **Not yet built from this section:**
+- the dialler rows (`ClaimLongestReady`, `Leg*`, `CampaignStopped`,
+  `ReservationReleased`, `CallbackAborted`);
+- `*45`/`*46`;
+- hot-desk login;
+- `DndOn` and `MembershipDisabled`;
+- supervisor scoping, since supervisors act tenant-wide and a forced
+  change is API-only.
+
+Departures and gap-fills are in the change's `design.md` (`openspec/changes/archive/2026-12-27-pbx-queues/`): "As built" 1.1 and
+1.3–1.5. The offline grace is timed in memory, so a restart starts the
+60 s again. The sweeper's cross-tenant read is `agent_sweep_candidates()`
+(D-101).
+
 An **agent** is a tenant membership that takes queue or campaign calls.
 The agent row is the single source of truth for availability: the queue
 dispatcher (§3.3.1), the dialler pacer (LLD-06 §5.4, §6.3) and the live
@@ -349,7 +368,7 @@ Up to 30 tenant codes; a code may be disabled (kept for reports) but not
 deleted once used. `alert_after_minutes` (optional) marks the agent red
 in the live view; it never changes state.
 
-**5. Data model — migration `0045_agents`**
+**5. Data model — migration `0032_agents`** (as built; provisional `0045`, D-100)
 
 ```sql
 CREATE TABLE agent_reason_codes (
@@ -623,7 +642,7 @@ Every destination is an **extension**, and there is **one menu level**.
 
 **Implemented 2026-12-25 (`pbx-ivr-flow-graph`, archived 2026-12-25):** the
 target model below, as the 2026-12-25 change-log row records. **Not yet
-built from this section:** queue/voicemail destinations, prompt upload and
+built from this section:** voicemail destinations (queue: `pbx-queues`, 2026-12-27), prompt upload and
 `TestFlow`.
 
 **Target model (`pbx-ivr-flow-graph`, before `pbx-queues`):**
@@ -675,12 +694,57 @@ not shipped (D-91).
 | `voicemail_main` | none (caller's own mailbox) or mailbox id | `pbx-voicemail` (§3.4) | the retrieval program |
 | `park_lot` | lot id | `pbx-pickup-park` (§3.10) | park in the next free slot (transfer target only) |
 | `conference` | room id | `pbx-conference-rooms` (§3.11) | the room entry program |
-| `queue` | queue id + `priority` (0–9, default 0) | `pbx-queues` (§3.3) | a queue entry (§3.3.1) |
+| `queue` | queue id + `priority` (0–9, default 0) | implemented in `pbx-queues` (§3.3, 2026-12-27; the ref is JSON `{"queue_id", "priority"}`) | a queue entry (§3.3.1) |
 
 A **park slot** and a **feature code** are not destinations: they are
 dialled numbers recognised by §3.13, never stored in a revision.
 
 ### 3.3 Queues and automatic call distribution (IC-01, IC-02, IC-04, IC-05; US-03.9, US/AC-03.17)
+
+**Implemented 2026-12-27 (`pbx-queues`, D-104; migrations 0032–0035; PR #6
+and PR #7):** queues and members, the `queue` destination kind, the
+dispatcher and recovery (§3.3.1), the six R1.0 strategies in penalty tiers,
+announcements and EWT, the overflow, join and leave rules (§3.3.2),
+`queue_events` (§3.3.5), and a polled status snapshot. The snapshot is
+`GetQueueLive`, a subset of §3.3.4, with no stream. **Not yet built from
+this section:**
+- callback (§3.3.3, `pbx-queue-callback`);
+- `StreamQueueLive`, LiveHub and `queue_supervisors` (`pbx-supervision`);
+- `moh_class_id`;
+- re-adoption after a restart (FL-04);
+- the `pbx_acd_db_unavailable` metric.
+
+**As built, where it departs from the text below.** The sections below
+already mark three departures inline: `reserved_ref` = the offer id, "full"
+counts waiting plus offered with joins serialised, and recovery item (b)
+is left to the sweeper. The others are summarised here, with detail in the
+change's `design.md` (`openspec/changes/archive/2026-12-27-pbx-queues/`):
+- **The tenant of an outcome or a queue to lock.** `QueueOutcome` names
+  no tenant, so pbx-core finds it through `queue_entry_tenant(entry,
+  offer)`. The dispatcher manager finds every tenant's enabled queues
+  through `queue_dispatch_candidates()`. Both are D-101 flag-gated reads
+  in 0034 that return ids only.
+- **Eligibility "already on a call"** reads telephony's in-memory
+  `LiveCalls.List(tenant)` once per plan, not the §3.8 presence hub, so it
+  works on a single instance only. Telephony reads and writes a live call
+  only under that call's lock, and `List` reads per-call snapshots
+  (LLD-01 §23.1 as built).
+- **Staffed** (join-empty, leave-empty) counts a logged-in agent whose
+  phone is unregistered. This differs from Asterisk's
+  `joinempty=unavailable`; revisit with `pbx-presence`.
+- **`DueAnnouncements`** returns at most one announcement per dispatcher
+  tick. The one due second plays on a later tick, which gives the 10 s
+  spacing. Only a `waiting` entry hears one.
+- **Announcement recordings.** The engine's core sounds have no "more
+  than" and no "please continue to hold". An EWT over 30 min, and an
+  unknown EWT in `ewt` mode, play `queue-thankyou` until the prompt
+  library exists.
+- **App restart.** Telephony's startup sweep (LLD-01 §22) hangs up the
+  app's channels before the dispatcher starts. Recovery then closes every
+  open entry `lost`.
+- **Narrowed for R1.0.** The queue number is stored and shown but not
+  dialled. Columns with no behaviour (`callback_*`, `moh_class_id`,
+  `monitoring_allowed`, `recording_policy`) are not created.
 
 Queues are a `pbx-core` aggregate (HLD 04 §2). `pbx-core` decides who is
 offered which caller; `telephony-core` holds the waiting callers and the
@@ -724,17 +788,17 @@ queue that has a waiting entry (queue `weight`, 0–9, default 0).
 | `pbx.supervise.listen` / `.whisper` / `.barge` | SUPERVISOR (scoped), TENANT_ADMIN | §3.17 |
 | `pbx.supervise.settings` | TENANT_ADMIN | Tenant monitoring switch (§3.17) |
 
-**Migrations (provisional labels 0045–0049, D-100: each change takes the next free number when proposed)**
+**Migrations (D-100: each change takes the next free number when proposed). `pbx-queues` shipped 0032–0035 (provisional 0045–0048); `0049` is still a provisional label**
 
 | Migration | Contents | Section |
 |---|---|---|
-| `0045_agents` | `agents`, `agent_reason_codes`, `tenant_agent_settings` | §3.1.1 |
-| `0046_queues` | `queues`, `queue_members`, `queue_supervisors` | §3.3 |
-| `0047_queue_entries` | `queue_entries` (live entries and callbacks) | §3.3.1–§3.3.3 |
-| `0048_queue_events` | `queue_events` (append-only, monthly partitions) | §3.3.5 |
+| `0032_agents` | `agents`, `agent_reason_codes`, `tenant_agent_settings` | §3.1.1 |
+| `0033_queues` | `queues`, `queue_members` (`queue_supervisors` deferred to `pbx-supervision`) | §3.3 |
+| `0034_queue_entries` | `queue_entries` (live entries; the callback columns and states come with `pbx-queue-callback`) | §3.3.1–§3.3.3 |
+| `0035_queue_events` | `queue_events` (append-only, monthly partitions) | §3.3.5 |
 | `0049_supervision` | `tenant_supervision_settings` (`monitor_sessions` is LLD-01's 0033) | §3.17 |
 
-**Data model — migration `0046_queues`**
+**Data model — migration `0033_queues`** (as built; provisional `0046`)
 
 ```sql
 CREATE TABLE queues (
@@ -965,7 +1029,7 @@ Queue entry (`queue_entries.status`):
 Dispatcher ownership: `Standby → Acquiring (try lock every 5 s) →
 Recovering (item 9) → Active → Standby` (lock or connection lost).
 
-**5. Data model — migration `0047_queue_entries`**
+**5. Data model — migration `0034_queue_entries`** (as built; provisional `0047`)
 
 ```sql
 CREATE TABLE queue_entries (
@@ -1437,7 +1501,7 @@ Ours: push on commit, 2 s stale marker; full wallboard is R2.
 
 #### 3.3.5 Queue event log, service level and abandon rate
 
-**`queue_events` (migration `0048_queue_events`)** is the append-only
+**`queue_events` (migration `0035_queue_events`; provisional `0048`)** is the append-only
 equivalent of Asterisk's `queue_log`: reporting (LLD-09) and the live
 view's "today" figures read it; nothing updates or deletes a row except
 the retention job.
@@ -1498,12 +1562,18 @@ ahead.
 
 **Delivery (one OpenSpec change each, after `pbx-ivr-flow-graph`,
 `pbx-presence` and `pbx-hot-desk`, because hot-desked agents must ring at
-the desk; order as in §12):** `pbx-agents` (§3.1.1, `0045`, `*45`/`*46`, reason
+the desk; order as in §12):** `pbx-agents` (§3.1.1, `*45`/`*46`, reason
 codes, `AgentStates` port for LLD-06) → `pbx-queues` (§3.3–§3.3.2,
-§3.3.4–§3.3.5, `0046`–`0048`, `queue` destination kind) →
+§3.3.4–§3.3.5, `queue` destination kind) →
 `pbx-queue-callback` (§3.3.3) → `pbx-supervision` (§3.17, `0049`, after
 `telephony-call-control` and SPIKE-Q1). `dialer-agent-session` (LLD-06)
 needs `pbx-agents` first.
+
+*As delivered (D-104 OQ-1 (a)):* `pbx-queues` shipped the console half of
+`pbx-agents` with the queues, in migrations 0032–0035, before
+`pbx-presence` and `pbx-hot-desk`. Agents log in at an owned extension,
+not a hot desk. The phone codes `*45`/`*46` and the dialler rows of the
+`AgentStates` port stay with `pbx-agents` (§3.13) and `dialer-agent-session`.
 
 ### 3.4 Voicemail (PB-19; US-03.5) — Phase B
 
@@ -4112,8 +4182,8 @@ renumbering here.
 | `pbx-conference-rooms` | B | §3.11; 0042 | **Designed (D-98).** After `telephony-call-control` |
 | `pbx-hot-desk` | B | §3.14 (US-03.4); 0034 | **Designed (D-98).** After `pbx-voicemail` (shared phone PIN) |
 | `pbx-moh-classes` | B | §3.15; 0036 | **Designed (D-98).** After SPIKE-M1; earlier changes use the installation `default` class |
-| `pbx-agents` | B | §3.1.1 agent states, reason codes, `*45`/`*46`, `AgentStates` port for the dialler; 0045 | **Designed (D-98).** After `pbx-presence` and `pbx-hot-desk`; before LLD-06 `dialer-agent-session` |
-| `pbx-queues` | B | §3.3–§3.3.2, §3.3.4–§3.3.5: queues, members, dispatcher, announcements/EWT, overflow, live view, `queue_events`, `queue` destination kind (IC-01/02/04; OD-7); 0046–0048 | **Designed (D-98).** After `pbx-agents` and `pbx-ivr-flow-graph`; SPIKE-Q2, SPIKE-Q3 |
+| `pbx-agents` | B | §3.1.1 agent states, reason codes, `*45`/`*46`, `AgentStates` port for the dialler | **Partly delivered by `pbx-queues`** (D-104 OQ-1 (a)): console agent states, reason codes and the sweeper are implemented (migration 0032). Still to do: `*45`/`*46` (after §3.13), hot-desk login and the dialler rows of `AgentStates` (before LLD-06 `dialer-agent-session`) |
+| `pbx-queues` | B | §3.1.1 (console agents), §3.3–§3.3.2, §3.3.4 (polled snapshot), §3.3.5: queues, members, dispatcher, announcements/EWT, overflow, queue status, `queue_events`, `queue` destination kind (IC-01–IC-04; OD-7 as AC-03.18); migrations 0032–0035 | **Implemented 2026-12-27** (D-104; PR #6, PR #7). SPIKE-Q2 and SPIKE-Q3 passed. Not built here: `queue_supervisors`, `StreamQueueLive` (`pbx-supervision`), callback (`pbx-queue-callback`) and `moh_class_id`. Owner step: the handset UAT `docs/uat/queues.md` |
 | `pbx-queue-callback` | B | §3.3.3 queue callback (AC-03.17) | **Designed (D-98).** After `pbx-queues` and `pbx-number-inventory`; LLD-04 gate kind `QUEUE_CALLBACK` |
 | `pbx-supervision` | B | §3.17 listen/whisper/barge policy, tenant switch, audit (AC-16.1–16.2); 0049 | **Designed (D-98).** After `pbx-queues` and `telephony-call-control` (LLD-01 §20); SPIKE-Q1 |
 | `pbx-ivr-flows` | B | Full flow builder/IVR UI on top of routing and menu | Later |

@@ -11,7 +11,7 @@ and are they designed?" in one place. **A flow marked *Missing* has no
 design anywhere and must get one (LLD section plus OpenSpec scenarios)
 before it is proposed.**
 
-**Reviewed:** 2026-11-07 (architecture review, D-91 to D-94); realtime sequences added in [21-media-and-call-control-flows.md](21-media-and-call-control-flows.md) (D-95, D-96).
+**Reviewed:** 2026-11-07 (architecture review, D-91 to D-94); IC-01 to IC-04 marked Built 2026-12-27 (`pbx-queues`); realtime sequences added in [21-media-and-call-control-flows.md](21-media-and-call-control-flows.md) (D-95, D-96).
 
 **Status key:**
 - **Built:** implemented and proven on the tiers in PROGRESS.
@@ -75,10 +75,10 @@ dialling and its abandonment rules are **R1.0** (D-45, D-97); predictive is
 
 | ID | Flow | Release | Design | Status |
 |---|---|---|---|---|
-| IC-01 | Queue entry from IVR/DID; position/wait announcements; MOH | R1.0 | LLD-03 §3.3, HLD-21 §3 | Designed |
-| IC-02 | ACD distribution (ring-all, longest-idle, round-robin, skills/penalty) | R1.0 | LLD-03 §3.3 | Designed (skills-based routing: R2) |
-| IC-03 | Agent state: log in/out, ready, not ready (reason codes), wrap-up | R1.0 | LLD-03 §3.1/3.3 | Designed |
-| IC-04 | Queue overflow / max wait / no agents → destination | R1.0 | LLD-03 §3.3 | Designed |
+| IC-01 | Queue entry from IVR/DID; position/wait announcements; MOH | R1.0 | LLD-03 §3.3, HLD-21 §3 | Built (`pbx-queues`, 2026-12-27: a flow option or DID flow enters the queue; MOH, position and EWT announcements; LLD-03 §3.3 and LLD-01 §23.1 "As built"). Hearing it on handsets is `docs/uat/queues.md` (owner step). Queue numbers are not dialled internally yet |
+| IC-02 | ACD distribution (ring-all, longest-idle, round-robin, skills/penalty) | R1.0 | LLD-03 §3.3 | Built (`pbx-queues`, 2026-12-27: six strategies in penalty tiers, priority, queue weight, one dispatcher per queue with recovery). Skills-based routing: R2 |
+| IC-03 | Agent state: log in/out, ready, not ready (reason codes), wrap-up | R1.0 | LLD-03 §3.1/3.3 | Built (`pbx-queues`, 2026-12-27; LLD-03 §3.1.1): from the console Agent page only. `*45`/`*46` and hot-desk login are designed, not built |
+| IC-04 | Queue overflow / max wait / no agents → destination | R1.0 | LLD-03 §3.3 | Built (`pbx-queues`, 2026-12-27; LLD-03 §3.3.2): max wait, full (SIP 486 or busy tone), join-empty, leave-empty and a loop guard of 5 hops. A logged-in agent with an unregistered phone counts as staffed |
 | IC-05 | Queue callback (keep place, call back) | R1.0 (AC-03.17) | HLD-21 §3 | Designed |
 | IC-06 | Agent screen-pop / CTI with caller context | R2 | HLD-21 §8 | Designed (connectors R2) |
 | IC-07 | Disposition and after-call work (manual; AI optional) | R2 (EPIC-18); R1.0 manual disposition has no PRD story | LLD-06 §6, EPIC-18 | **Missing** (R1.0 story needed if wanted) |
