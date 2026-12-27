@@ -657,7 +657,7 @@ Node =
   goto     { destination: Destination }
   hangup   { reason }
 Destination { kind: extension | flow | hangup | queue | ring_group | voicemail | voicemail_main
-              | conference | park_lot | external, ref }   // kinds and refs: table below
+              | conference | park_lot /* dropped R1.0, D-107 */ | external, ref }   // kinds and refs: table below
 Schedule  { id, name, time_zone (IANA; tenant default), ranges: [{weekday, start, end}],
             override: none | open_until_next | closed_until_next | open | closed }
 ```
@@ -692,12 +692,12 @@ not shipped (D-91).
 | `ring_group` | ring group id | `pbx-ring-groups` (§3.7) | a `RingPlan` (§3.5.2) |
 | `voicemail` | mailbox id + greeting (`unavailable`\|`busy`) | `pbx-voicemail` (§3.4) | the deposit program |
 | `voicemail_main` | none (caller's own mailbox) or mailbox id | `pbx-voicemail` (§3.4) | the retrieval program |
-| `park_lot` | lot id | `pbx-pickup-park` (§3.10) | park in the next free slot (transfer target only) |
+| ~~`park_lot`~~ | ~~lot id~~ | ~~`pbx-pickup-park` (§3.10)~~ | *Dropped from R1.0 per [D-107](../DECISIONS.md) (call park retired).* |
 | `conference` | room id | `pbx-conference-rooms` (§3.11) | the room entry program |
 | `queue` | queue id + `priority` (0–9, default 0) | implemented in `pbx-queues` (§3.3, 2026-12-27; the ref is JSON `{"queue_id", "priority"}`) | a queue entry (§3.3.1) |
 
-A **park slot** and a **feature code** are not destinations: they are
-dialled numbers recognised by §3.13, never stored in a revision.
+A **feature code** (and formerly a **park slot**, dropped from R1.0 per [D-107](../DECISIONS.md)) is not a destination: it is a
+dialled number recognised by §3.13, never stored in a revision.
 
 ### 3.3 Queues and automatic call distribution (IC-01, IC-02, IC-04, IC-05; US-03.9, US/AC-03.17)
 
@@ -1929,13 +1929,13 @@ type Program struct { Entry Command; /* D-91 command set + Collect + Record */ }
 | Action | Default roles | Covers |
 |---|---|---|
 | `pbx.self.routing` | AGENT, SUPERVISOR, TENANT_ADMIN | Own forwarding, follow-me, DND (owned extensions only, D-87) |
-| `pbx.routing.write` | TENANT_ADMIN | Any extension's routing; ring groups; pickup groups; feature codes; MOH; park lots; conference rooms |
+| `pbx.routing.write` | TENANT_ADMIN | Any extension's routing; ring groups; pickup groups; feature codes; MOH; conference rooms *(park lots dropped per [D-107](../DECISIONS.md))* |
 | `pbx.routing.read` | SUPERVISOR, TENANT_ADMIN | Read the above |
 | `pbx.self.voicemail` / `pbx.voicemail.read_any` / `pbx.voicemail.write` | AGENT+ / TENANT_ADMIN / TENANT_ADMIN | §3.4 |
 | `pbx.presence.read` | AGENT, SUPERVISOR, TENANT_ADMIN | §3.8 |
-| `call.control` / `call.control.any` | every role that can `call.place` (LLD-01 rule) / SUPERVISOR, TENANT_ADMIN | Hold, transfer, park one's own call / anyone's (cross-LLD names, LLD-01) |
+| `call.control` / `call.control.any` | every role that can `call.place` (LLD-01 rule) / SUPERVISOR, TENANT_ADMIN | Hold, transfer one's own call / anyone's *(call park dropped per [D-107](../DECISIONS.md))* (cross-LLD names, LLD-01) |
 | `call.pickup` / `call.pickup.any` | AGENT+ / none (grant to receptionists) | Console pickup within one's groups / of any extension (§3.9) |
-| `call.park` / `call.park.retrieve` | AGENT+ / AGENT+ | `ParkCall` / `RetrieveParkedCall` (§3.10) |
+| ~~`call.park` / `call.park.retrieve`~~ | ~~AGENT+ / AGENT+~~ | ~~`ParkCall` / `RetrieveParkedCall` (§3.10)~~ *Dropped from R1.0 per [D-107](../DECISIONS.md).* |
 | `conference.moderate` | AGENT+ (room moderators only) | Mute, remove, lock in a room (§3.11) |
 | `pbx.number.write` / `pbx.number.verify` | TENANT_ADMIN | §3.12 inventory |
 | `pbx.callerid.choose` | TENANT_ADMIN | Per-call presentation number on `PlaceCall` |
@@ -1967,7 +1967,7 @@ Migration numbers in the table below are provisional labels (D-100).
 | `0038_ring_groups` | `ring_groups`, `ring_group_members` | §3.7 |
 | `0039_feature_codes` | `feature_codes` | §3.13 |
 | `0040_pickup_groups` | `pickup_groups`, `pickup_group_members` | §3.9 |
-| `0041_park_lots` | `park_lots`, `parked_calls` | §3.10 |
+| ~~`0041_park_lots`~~ | ~~`park_lots`, `parked_calls`~~ | §3.10 *(dropped from R1.0 per [D-107](../DECISIONS.md))* |
 | `0042_conference_rooms` | `conference_rooms` | §3.11 |
 | `0043_voicemail` | mailboxes, messages, greetings, `extension_pins` | §3.4 |
 | `0034_hot_desk` | `extensions.hot_desk_device`, `hot_desk_sessions`, `tenant_hot_desk_settings` (number released by LLD-01) | §3.14 |
@@ -1975,8 +1975,8 @@ Migration numbers in the table below are provisional labels (D-100).
 
 #### 3.5.5 Numbering plan
 
-Extension numbers, ring-group numbers, park-lot and slot numbers,
-conference-room numbers and shared-mailbox numbers share one tenant
+Extension numbers, ring-group numbers,
+conference-room numbers and shared-mailbox numbers *(park-lot/slot numbers dropped per [D-107](../DECISIONS.md))* share one tenant
 numbering plan. A pure `NumberingPlan.Claim(number, owner)` refuses a
 collision across all of them (`AlreadyExists` "That number is already
 used by <kind> <name>"), and no plan number may start with `*`
@@ -3289,16 +3289,16 @@ class as a looped bridge playback driven by telephony.
 | OD-12 | Hot-desking (US-03.4) has no acceptance criterion. Add one? | **Yes, as AC-03.21:** "A person logs in at a hot-desk phone with their extension and PIN; within 5 seconds calls to their extension ring that phone, calls from it present their number and use their calling permissions, and its message lamp shows their voicemail; logging out, the maximum session time or the daily logout time restores the phone, and a call in progress is never ended by logout." |
 | OD-13 | INV-01 at a hot desk: whose location and callback number does an emergency call carry? | **The desk's location, the person's callback number** (item 10 of §3.14). Alternative: the desk's callback number too — simpler, but a callback would ring the desk's own number, which does not ring while someone is logged in (OD-5) |
 
-**Open spikes:** SPIKE-P1 (BLF pattern hints, §3.8), SPIKE-M1 (realtime
+**Open spikes:** ~~SPIKE-P1 (BLF pattern hints, §3.8)~~ *(retired per [D-107](../DECISIONS.md); console presence keeps `Stasis:` device state without desk-phone BLF subscriptions)*, SPIKE-M1 (realtime
 MOH, §3.15), SPIKE-V1 (voicemail playback to the phone: object-store URL
 via the engine's HTTP media cache vs a staged engine copy, §3.4), plus
-HLD-21 §10.1 (phone REFER into Stasis), which park-by-transfer depends on.
+HLD-21 §10.1 (phone REFER into Stasis) for phone-initiated transfers *(park-by-transfer dropped per [D-107](../DECISIONS.md))*.
 
 **Delivery order (one OpenSpec change each, after `pbx-ivr-flow-graph`):**
 `pbx-number-inventory` (§3.12; unblocks OB-12) → `pbx-extension-routing`
 (§3.6, §3.13 codes for it) → `pbx-presence` (§3.8) → `pbx-ring-groups`
-(§3.7) → `pbx-voicemail` (§3.4) → `pbx-pickup-park` (§3.9–3.10, after
-`telephony-call-control`) → `pbx-conference-rooms` (§3.11) →
+(§3.7) → `pbx-voicemail` (§3.4) → `pbx-pickup` (§3.9, after
+`telephony-call-control`; §3.10 call park dropped per [D-107](../DECISIONS.md)) → `pbx-conference-rooms` (§3.11) →
 `pbx-hot-desk` (§3.14) → `pbx-moh-classes` (§3.15, after SPIKE-M1;
 earlier changes use the installation `default`).
 
