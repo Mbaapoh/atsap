@@ -296,6 +296,10 @@ type queueHarness struct {
 	entry   ports.QueueEntryID
 	call    *domain.Call
 	qBridge string
+	// callerID is the caller's participant id, read once at construction:
+	// q.call is the service's live call, so a test that hangs up while
+	// Leave runs must not read its participants without the call's lock.
+	callerID string
 }
 
 const callerChan = "chan-arriving"
@@ -312,9 +316,10 @@ func queuedCaller(t *testing.T, join ports.IVRQueueJoin, answer bool) *queueHarn
 	h.svc.SetQueueOutcome(outcome)
 	tenant := shareddomain.NewTenantID()
 	arriveTestCall(t, h, tenant.String())
+	call := lastSavedCall(t, h)
 	return &queueHarness{
 		harness: h, outcome: outcome, tenant: tenant, entry: join.EntryID,
-		call: lastSavedCall(t, h), qBridge: "atsa-q-" + join.EntryID.String(),
+		call: call, qBridge: "atsa-q-" + join.EntryID.String(), callerID: call.Participants[0].ID.String(),
 	}
 }
 
@@ -363,7 +368,7 @@ func (q *queueHarness) legLeft(t *testing.T, leg ports.OriginateRequest) {
 func (q *queueHarness) callerLeft(t *testing.T) {
 	t.Helper()
 	require.NoError(t, q.svc.ParticipantLeft(context.Background(), q.tenant.String(), q.call.ID.String(),
-		q.call.Participants[0].ID.String()))
+		q.callerID))
 }
 
 // mainBridge is the call's main bridge: the caller was joined to it when

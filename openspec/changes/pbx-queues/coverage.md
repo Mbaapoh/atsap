@@ -643,3 +643,29 @@ mutex held around `followIVRResolution` and `ParticipantLeft`/`releaseArrivedSet
 call's event goroutine); a test-side change would only hide it.
 
 **Verdict: slice-5 gate NOT GREEN** because of the race. R, B, C, I and E are green.
+
+## Final verification after the race fix (4dbb73a), 2026-12-27, rig at HEAD 4dbb73a plus two test-only edits
+
+The owner's baresip phones were not running. Spare ports only (5090-5093). Each rig command ran under the rig lock (`flock /tmp/atsapbx-rig.lock`).
+
+| # | Command | Result (verbatim) | Verdict |
+|---|---|---|---|
+| 1 | `docker compose --env-file .env -f deploy/docker-compose.yml build app`; `up -d --no-deps --no-build app` | `build rc=0`, `up rc=0`; schema `35\|f`; `"licensing: entitlement in force","state":"Valid"`; `"telephony: startup sweep done","reason":"app_restart","channels_hung_up":0,"bridges_destroyed":0,"failures":0` | green |
+| 2a | race, HANDOFF §6 container (`golang:1.26.12-bookworm`, `GOTOOLCHAIN=local`) `go test ./... -race -cover -count=1` | rc=1, 34 `ok`, `FAIL atsap-api/internal/telephony/application 2.746s`, 1 `WARNING: DATA RACE`: write `domain.(*Call).AddParticipant` ← `connectArrived` ← `Leave` (queue.go:1012) against **read `(*queueHarness).callerLeft()` queue_test.go:366**. The product pair from the slice-5 gate is gone | RED (test defect) |
+| 2b | the race again with `-count=50 -run 'TestQueueMedia_LeaveRacingTheCallerHangingUp\|TestQueueMedia_LeaveAndHangupShareTheCallLock'`, after the fix below | `ok atsap-api/internal/telephony/application 7.248s` | green |
+| 2c | race, the whole repo (as 2a) | rc=0, 35 `ok`, 0 FAIL, 0 `DATA RACE`; `ok atsap-api/internal/telephony/application 3.721s coverage: 87.9% of statements` | **green** |
+| 3a | `make rig-restore`; then from `api/`: `E2E_PHONE_PORT=5090 E2E_CARRIER_PORT=5091 E2E_AGENT_A_PORT=5092 E2E_AGENT_B_PORT=5093 E2E_DISRUPTIVE=1 E2E_DATABASE_URL=…/atsapbx go test -tags e2e -count=1 -p 1 -timeout 60m -v ./...` | restore rc=0; rc=1, 37 `ok`, `FAIL atsap-api/internal/pbx/e2e 759.011s`, 1 SKIP (`TestTrustedKeys_InjectedBuildTrustsTwo`), `--- FAIL: TestQueues_LongestIdleDistributesToLongerIdleAgentFirst (28.86s)` `inbound_test.go:216 … expected: 200 actual: 500 … BYE must be answered` | RED (test defect) |
+| 3b | the failed test alone, with `-count=3`, after the fix below | 3 × `--- PASS: TestQueues_LongestIdleDistributesToLongerIdleAgentFirst (39.6s)`, `ok atsap-api/internal/pbx/e2e 118.932s` | green |
+| 3c | `make rig-restore`, then the full e2e command again (as 3a) | restore rc=0; rc=0, 38 `ok` (`ok atsap-api/internal/pbx/e2e 754.226s`), 2050 PASS, 0 FAIL, 1 SKIP (`TestTrustedKeys_InjectedBuildTrustsTwo`, as before) | **green** |
+| 4 | from `console/`: `ATSAPBX_RIG_REQUIRED=1 npx playwright test --project=integration --workers=1` | `54 passed (4.1m)` | **green** |
+| 5 | `golangci-lint run --build-tags integration,e2e ./...` (2.13.1), run before and after the edits | `0 issues.` rc=0 | **green** |
+| 6a | I (extra: the fix changed telephony product code): `DATABASE_URL=…atsapbx_app…/atsapbx_test_claude ENGINE_DATABASE_URL=…atsapbx_app…/atsapbx_test_claude go test -tags integration -count=1 -p 1 -timeout 30m ./...` | rc=1, 44 `ok`, `FAIL atsap-api/internal/postgres 121.490s`: `TestLicensingSchema_EngineRoleCannotReadIt`, `TestPbxSchema_EngineRoleReadsOnlyTheProjection` (`An error is expected but got nil`). **My setup error:** ENGINE_DATABASE_URL used the app role, but COLLABORATION §4 says `asterisk_engine` | invalid run |
+| 6b | the same, with `ENGINE_DATABASE_URL=postgres://asterisk_engine:…/atsapbx_test_claude` | rc=0, 45 `ok`, no FAIL, no "Dirty database version" | **green** |
+
+**Test defects fixed (test only):**
+- Race (2a): the harness's `callerLeft` read `q.call.Participants[0]`, and `q.call` is the service's live `*domain.Call`, with no lock while `Leave` appended to it. `queueHarness` now keeps `callerID`, read once in `queuedCaller` (`api/internal/telephony/application/queue_test.go`). `TestQueueMedia_LeaveAndHangupShareTheCallLock` already did this.
+- E (3a): the agent UA's `hangupAnswered` picked the "most recent" dialog by the highest INVITE CSeq. The engine (pjsip) starts each dialog's CSeq at a random number, so on call 3 agent A could pick call 1's ended dialog: Asterisk answered the BYE with `500`, and the test cleanup then hung up call 3. The caller leg's SoftHangupRequest came at 22:53:42.469Z, right after the failed BYE and before the agent leg's. Dialogs are now ordered by the ACK that confirmed them (`uasDialog.confirmed`, in `api/internal/pbx/e2e/placement_test.go` and `inbound_test.go`).
+
+After the disruptive tests: app, asterisk and postgres Up (healthy); schema `35|f`; licence `Valid`; `/healthz` 200; `0 active channels`; no `carrier-*` container; no rig-lock holder left. The restarted app logged `"startup sweep done","channels_hung_up":2,"bridges_destroyed":1,"failures":0`.
+
+**Verdicts:** **3.7: GREEN.** The race tier is green, and E is green over every package. Slice-3/4 rows all pass in 3c. **5.3: GREEN.** Race, E, R, I and lint are green here. B and C were green at the slice-5 gate, and 4dbb73a and these edits touch no console code. Not ticked and not committed (QA).

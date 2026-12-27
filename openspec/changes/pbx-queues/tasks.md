@@ -79,7 +79,7 @@ after `calls-role-scoping`.
 - [x] 3.4 Application: `QueueService.Join` behind `IVRFlow.Resolve` for kind `queue`, and the `QueueOutcome` implementation. `Answered` runs under a 1.5 s statement timeout. `Missed` triggers autopause. `Ended` triggers `WorkEnded` and wrap-up. `CallerLeft` abandons the entry and cancels the offer. Outbox `pbx.queue_entry_*` events (design D5). Tiers: U, I.
 - [x] 3.5 Application: the dispatcher. It holds a session advisory lock per queue on a dedicated connection, with the manager retrying every 5 s. It listens on `LISTEN acd_wake` with a 1 s tick, plans, reserves, marks the entry offered, commits, then calls `Offer`. On no answer it re-offers or waits `retry_seconds`. The in-use filter reads `LiveCalls.List` (design D5). Tier: I (two dispatchers, one lock; takeover after the connection is killed; the notify arrives only after commit).
 - [x] 3.6 Application: recovery on acquiring a queue (lock order: the entry before its agents, as the 3.4 outcomes do, or the sweeper and an outcome can deadlock) (entries with no live call close `lost`, agents are released or get `WorkEnded`, stray offer legs are hung up). The sweeper returns an expired queue reservation's entry to `waiting`. Tier: I.
-- [ ] 3.7 **Slice-3 gate.** E: a carrier call goes to a flow, then a queue, then an agent; `longest_idle` order over two agents; `ring_all` where the first answer wins and the sibling stops without a miss; two misses give `NotReady(missed)` and the call goes to the other agent; the caller hangs up while an agent rings and is recorded as abandoned; an app restart closes entries `lost`; a 20 s Postgres stop keeps MOH and makes no offer. Also full I, race and lint. Owner consent for 1001 and 1002. Tier: E.
+- [x] 3.7 **Slice-3 gate.** E: a carrier call goes to a flow, then a queue, then an agent; `longest_idle` order over two agents; `ring_all` where the first answer wins and the sibling stops without a miss; two misses give `NotReady(missed)` and the call goes to the other agent; the caller hangs up while an agent rings and is recorded as abandoned; an app restart closes entries `lost`; a 20 s Postgres stop keeps MOH and makes no offer. Also full I, race and lint. Owner consent for 1001 and 1002. Tier: E.
 
 ## 4. Slice: announcements and the end of the wait
 
@@ -93,7 +93,7 @@ after `calls-role-scoping`.
 - [x] 5.0c **Contract (slice 5).** `GetQueueLive` proto and snapshot messages (no engine identifiers), regenerated Go, OpenAPI and TS, `docs/API.md` row, MSW handler — W
 - [x] 5.1 Domain and application: `BuildQueueSnapshot` and `GetQueueLive` (`pbx.queue.read`, no engine identifiers), plus proto, OpenAPI, TS and `docs/API.md` (design D8). Tiers: U, I, W.
 - [x] 5.2 Console: the status panel on the Queues screen, polled every 5 s with "updated N s ago", not offered to agents. Tiers: C, B, R.
-- [ ] 5.3 **Slice-5 gate.** R: with a caller waiting on the rig, the panel shows one waiting and the agent states; full I; console C, B and R; race. Tier: E.
+- [x] 5.3 **Slice-5 gate.** R: with a caller waiting on the rig, the panel shows one waiting and the agent states; full I; console C, B and R; race. Tier: E.
 
 ## 6. Change end
 

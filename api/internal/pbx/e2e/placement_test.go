@@ -84,6 +84,7 @@ type agent struct {
 	byes    atomic.Int32
 	// inbound dialogs this agent answered, by Call-ID: enough to BYE them.
 	answered map[string]*uasDialog
+	acks     uint64 // ACKs received, to order the confirmed dialogs
 }
 
 type uasDialog struct {
@@ -92,6 +93,9 @@ type uasDialog struct {
 	localTo       string // To header value of the ACK, with our tag
 	remoteContact string // Contact URI of the INVITE
 	cseq          uint32
+	// confirmed orders the dialogs by their ACK: the INVITE's CSeq cannot,
+	// the engine starts each dialog's CSeq at a random number.
+	confirmed uint64
 }
 
 func startAgent(t *testing.T, host string, port int, user string) *agent {
@@ -132,6 +136,8 @@ func startAgent(t *testing.T, host string, port int, user string) *agent {
 		defer a.mu.Unlock()
 		if d, ok := a.answered[req.CallID().Value()]; ok {
 			d.localTo = req.GetHeader("To").Value()
+			a.acks++
+			d.confirmed = a.acks
 		}
 	})
 	srv.OnBye(func(req *sip.Request, tx sip.ServerTransaction) {
