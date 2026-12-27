@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -29,7 +30,7 @@ func TestValidateDirectDialAllow(t *testing.T) {
 		}
 		require.NoError(t, domain.ValidateDirectDialAllow(ok))
 
-		tooMany := append(ok, "999")
+		tooMany := append(slices.Clone(ok), "999")
 		err := domain.ValidateDirectDialAllow(tooMany)
 		require.ErrorIs(t, err, domain.ErrGraphDirectDialAllow)
 	})
@@ -72,7 +73,7 @@ func TestValidateMenuLimits_DirectDialAllow(t *testing.T) {
 	})
 }
 
-func TestMenuNode_AllowsDirectDialAndPrefix(t *testing.T) {
+func TestMenuNode_AllowsDirectDial(t *testing.T) {
 	m := domain.MenuNode{DirectDialAllow: []string{"100", "200-299", "0200-0299"}}
 
 	assert.True(t, m.AllowsDirectDial("100"))
@@ -87,18 +88,21 @@ func TestMenuNode_AllowsDirectDialAndPrefix(t *testing.T) {
 	leadingZero := domain.MenuNode{DirectDialAllow: []string{"0200-0299"}}
 	assert.True(t, leadingZero.AllowsDirectDial("0250"))
 	assert.False(t, leadingZero.AllowsDirectDial("250"))
-	assert.True(t, leadingZero.AllowsDirectDialPrefix("0"))
-	assert.True(t, leadingZero.AllowsDirectDialPrefix("02"))
-	assert.False(t, leadingZero.AllowsDirectDialPrefix("2"))
-
-	assert.True(t, m.AllowsDirectDialPrefix("1"))
-	assert.True(t, m.AllowsDirectDialPrefix("20"))
-	assert.False(t, m.AllowsDirectDialPrefix("3"))
-	assert.False(t, m.AllowsDirectDialPrefix("1000"))
 
 	unrestricted := domain.MenuNode{}
 	assert.True(t, unrestricted.AllowsDirectDial("9999"))
-	assert.True(t, unrestricted.AllowsDirectDialPrefix("9"))
+}
+
+func TestExtensionNumbers_Filter(t *testing.T) {
+	m := domain.MenuNode{DirectDialAllow: []string{"200"}}
+	filtered := domain.ExtensionNumbers{"100", "200", "2001", "4000"}.Filter(m.AllowsDirectDial)
+
+	assert.Equal(t, 3, filtered.MaxExtensionLength())
+	assert.True(t, filtered.HasExtensionPrefix("2"))
+	assert.True(t, filtered.HasExtensionPrefix("200"))
+	assert.False(t, filtered.HasExtensionPrefix("2001"))
+	assert.False(t, filtered.HasExtensionPrefix("1"))
+	assert.False(t, filtered.HasExtensionPrefix("4"))
 }
 
 func TestStep_DirectDialAllowList(t *testing.T) {
@@ -117,6 +121,51 @@ func TestStep_DirectDialAllowList(t *testing.T) {
 		assert.Equal(t, domain.NodeID("bad"), n1)
 	})
 
+	t.Run("disallowed extension sharing prefix with allowed entry does not collect", func(t *testing.T) {
+		// Repro: allow ["200"], press "2". With disallowed "2001" in tenant vs
+		// empty tenant directory, both must fail identically without collecting.
+		g := ddGraph(true, 0, "bad")
+		g.Nodes["main"].Menu.DirectDialAllow = []string{"200"}
+
+		n1, a1, c1 := domain.Step(g, "main", 0, digit("2"), stepNow, tenantNumbers("2001"))
+		n2, a2, c2 := domain.Step(g, "main", 0, digit("2"), stepNow, tenantNumbers())
+		assert.Equal(t, n2, n1)
+		assert.Equal(t, a2, a1)
+		assert.Equal(t, c2, c1)
+		assert.Equal(t, domain.NodeID("bad"), n1)
+		for _, c := range c1 {
+			assert.NotEqual(t, domain.CommandCollect, c.Kind)
+		}
+	})
+
+	t.Run("max extension length ignores disallowed longer extensions", func(t *testing.T) {
+		g := ddGraph(true, 0, "bad")
+		g.Nodes["main"].Menu.DirectDialAllow = []string{"200-299"}
+
+		n1, a1, c1 := domain.Step(g, "main", 0, digitAfter("20", "0"), stepNow, tenantNumbers("200", "4000"))
+		n2, a2, c2 := domain.Step(g, "main", 0, digitAfter("20", "0"), stepNow, tenantNumbers("200"))
+		assert.Equal(t, n2, n1)
+		assert.Equal(t, a2, a1)
+		assert.Equal(t, c2, c1)
+		assert.Contains(t, c1, routeNumber("200"))
+		for _, c := range c1 {
+			assert.NotEqual(t, domain.CommandCollect, c.Kind)
+		}
+	})
+
+	t.Run("single-key option with only disallowed prefix routes immediately", func(t *testing.T) {
+		g := ddGraph(true, 0, "bad")
+		g.Nodes["main"].Menu.DirectDialAllow = []string{"200-299"}
+
+		n1, a1, c1 := domain.Step(g, "main", 0, digit("1"), stepNow, tenantNumbers("150", "200"))
+		n2, a2, c2 := domain.Step(g, "main", 0, digit("1"), stepNow, tenantNumbers("200"))
+		assert.Equal(t, n2, n1)
+		assert.Equal(t, a2, a1)
+		assert.Equal(t, c2, c1)
+		assert.Equal(t, domain.NodeID("sales"), n1)
+		assert.Equal(t, []domain.Command{stopCmd, routeExt("e-sales")}, c1)
+	})
+
 	t.Run("allowed extension collects and dials normally", func(t *testing.T) {
 		g := ddGraph(true, 0, "bad")
 		g.Nodes["main"].Menu.DirectDialAllow = []string{"200-299"}
@@ -130,19 +179,45 @@ func TestStep_DirectDialAllowList(t *testing.T) {
 		assert.Contains(t, c3, routeNumber("250"))
 	})
 
-	t.Run("disallowed collected number on terminator # fails without routing", func(t *testing.T) {
+	t.Run("disallowed shorter extension fails on # and inter-digit timeout", func(t *testing.T) {
 		g := ddGraph(true, 0, "bad")
-		g.Nodes["main"].Menu.DirectDialAllow = []string{"200"}
-		dir := tenantNumbers("200", "250")
+		g.Nodes["main"].Menu.DirectDialAllow = []string{"2000-2099"}
+		dir := tenantNumbers("20", "2001")
 
-		n, _, cmds := domain.Step(g, "main", 0, digitAfter("25", "#"), stepNow, dir)
-		assert.Equal(t, domain.NodeID("bad"), n)
-		for _, c := range cmds {
+		nHash, _, cHash := domain.Step(g, "main", 0, digitAfter("20", "#"), stepNow, dir)
+		assert.Equal(t, domain.NodeID("bad"), nHash)
+		for _, c := range cHash {
 			if c.Kind == domain.CommandRoute {
-				assert.NotEqual(t, "250", c.Destination.Ref)
+				assert.NotEqual(t, "20", c.Destination.Ref)
 				assert.Equal(t, "e-bad", c.Destination.Ref)
 			}
 		}
+
+		nTimeout, _, cTimeout := domain.Step(g, "main", 0, interDigit("20"), stepNow, dir)
+		assert.Equal(t, domain.NodeID("bad"), nTimeout)
+		for _, c := range cTimeout {
+			if c.Kind == domain.CommandRoute {
+				assert.NotEqual(t, "20", c.Destination.Ref)
+				assert.Equal(t, "e-bad", c.Destination.Ref)
+			}
+		}
+	})
+
+	t.Run("direct_dial false ignores the allow list", func(t *testing.T) {
+		g := ddGraph(false, 0, "bad")
+		g.Nodes["main"].Menu.DirectDialAllow = []string{"200-299"}
+		dir := tenantNumbers("150", "200")
+
+		nOpt, _, cOpt := domain.Step(g, "main", 0, digit("1"), stepNow, dir)
+		assert.Equal(t, domain.NodeID("sales"), nOpt)
+		assert.Equal(t, []domain.Command{stopCmd, routeExt("e-sales")}, cOpt)
+
+		nBad, _, cBad := domain.Step(g, "main", 0, digit("2"), stepNow, dir)
+		assert.Equal(t, domain.NodeID("bad"), nBad)
+		for _, c := range cBad {
+			assert.NotEqual(t, domain.CommandCollect, c.Kind)
+		}
+		assert.Zero(t, dir.asked)
 	})
 
 	t.Run("empty allow list keeps all tenant extensions reachable", func(t *testing.T) {

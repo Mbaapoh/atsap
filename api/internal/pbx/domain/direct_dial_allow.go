@@ -18,7 +18,8 @@ var ErrGraphDirectDialAllow = errors.New("direct dial allow list is invalid")
 // entries. An empty slice allows all tenant extensions. Each entry must be
 // a numeric extension (1-16 ASCII digits, leading zeros preserved) or an
 // ascending inclusive same-length numeric range (start-end with
-// len(start) == len(end) and start <= end).
+// len(start) == len(end) and start <= end). Entries are not trimmed:
+// surrounding whitespace is refused.
 func ValidateDirectDialAllow(entries []string) error {
 	if len(entries) > MaxDirectDialAllowEntries {
 		return fmt.Errorf("%w: at most %d entries", ErrGraphDirectDialAllow, MaxDirectDialAllowEntries)
@@ -43,26 +44,6 @@ func (m MenuNode) AllowsDirectDial(number string) bool {
 			continue
 		}
 		if len(number) == len(start) && number >= start && number <= end {
-			return true
-		}
-	}
-	return false
-}
-
-// AllowsDirectDialPrefix reports whether prefix could still complete to a
-// number allowed by m's direct-dial allow list. An empty list allows every
-// prefix.
-func (m MenuNode) AllowsDirectDialPrefix(prefix string) bool {
-	if len(m.DirectDialAllow) == 0 {
-		return true
-	}
-	k := len(prefix)
-	for _, entry := range m.DirectDialAllow {
-		start, end, ok := parseAllowEntry(entry)
-		if !ok || k > len(start) {
-			continue
-		}
-		if prefix >= start[:k] && prefix <= end[:k] {
 			return true
 		}
 	}

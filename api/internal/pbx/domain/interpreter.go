@@ -26,12 +26,15 @@ type Calendar interface {
 
 // Directory answers what a direct-dial menu needs to know about the
 // tenant's extension numbers (design D8): how long the longest is, and
-// whether any starts with the digits collected so far. It is injected so
-// Step stays pure; the application loads the numbers when the call
-// arrives, and resolves a dialled number under RLS at call time.
+// whether any starts with the digits collected so far. A menu with an
+// allow list calls Filter to restrict the directory to allowed numbers
+// for both prefix and max-length checks. It is injected so Step stays
+// pure; the application loads the numbers when the call arrives, and
+// resolves a dialled number under RLS at call time.
 type Directory interface {
 	MaxExtensionLength() int
 	HasExtensionPrefix(digits string) bool
+	Filter(allow func(string) bool) Directory
 }
 
 // Lookups is everything Step may consult besides the revision: the
@@ -64,6 +67,17 @@ func (n ExtensionNumbers) HasExtensionPrefix(digits string) bool {
 		}
 	}
 	return false
+}
+
+// Filter returns the subset of numbers satisfying allow.
+func (n ExtensionNumbers) Filter(allow func(string) bool) Directory {
+	out := make(ExtensionNumbers, 0, len(n))
+	for _, number := range n {
+		if allow(number) {
+			out = append(out, number)
+		}
+	}
+	return out
 }
 
 // FlowLookups joins a calendar and a directory into Step's Lookups.
@@ -288,8 +302,11 @@ func stepDirectDial(m MenuNode, ev Event, dir Directory) (Event, []Command) {
 	case !isDialDigit(ev.Digit):
 		return Event{Kind: EventDigit, Digit: ev.Digit}, nil
 	}
+	if len(m.DirectDialAllow) > 0 {
+		dir = dir.Filter(m.AllowsDirectDial)
+	}
 	number := ev.Collected + ev.Digit
-	if !dir.HasExtensionPrefix(number) || !m.AllowsDirectDialPrefix(number) {
+	if !dir.HasExtensionPrefix(number) {
 		if ev.Collected == "" {
 			return ev, nil // an option or invalid input, as without direct dial
 		}
@@ -298,9 +315,6 @@ func stepDirectDial(m MenuNode, ev Event, dir Directory) (Event, []Command) {
 	_, option := m.Options[number]
 	waitForOption := option && ev.Collected == ""
 	if !waitForOption && len(number) >= dir.MaxExtensionLength() {
-		if !m.AllowsDirectDial(number) {
-			return Event{Kind: EventRouteFailed}, nil
-		}
 		return ev, dialNumber(number)
 	}
 	return ev, []Command{{Kind: CommandStopPlayback},

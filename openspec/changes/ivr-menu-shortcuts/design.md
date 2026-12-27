@@ -15,15 +15,14 @@
 - **Proto contract:** add `repeated string direct_dial_allow = 8;` to `FlowMenuNode` (fields `1..7` already in use; `8` is free and untouched by `pbx-queues`).
 - **Domain model:** add `DirectDialAllow []string` to `domain.MenuNode`.
   - Empty slice = **all tenant extensions allowed** (default, preserves existing behavior).
-  - Non-empty slice = capped at `MaxDirectDialAllowEntries = 64` entries per menu. Each entry (after trimming whitespace) must be either:
+  - Non-empty slice = capped at `MaxDirectDialAllowEntries = 64` entries per menu. Entries are **not** trimmed at the API/domain boundary (surrounding whitespace is refused; the console editor trims comma-separated tokens before submitting). Each entry must be either:
     - a single numeric extension matching `^[0-9]{1,16}$` (leading zeros preserved exactly, e.g. `"0200"`), or
     - an ascending inclusive same-length numeric range matching `^[0-9]{1,16}-[0-9]{1,16}$` with `len(start) == len(end)` and `start <= end` (so leading zeros like `"0200-0299"` are unambiguous; `"200-299"` matches `"200"`..`"299"`, while `"90-110"` and `"300-200"` are rejected).
   - Validation always runs on publish even when `direct_dial` is `false`, so invalid entries are never stored silently. At runtime the allow list is ignored when `direct_dial` is `false`.
 - **No-oracle enforcement in `stepDirectDial`:**
-  - When `len(m.DirectDialAllow) > 0`, digit collection **intersects** `dir.HasExtensionPrefix(number)` with `m.AllowsDirectDialPrefix(number)`.
-  - Specifically, `HasAllowedExtensionPrefix(number)` returns true only if some entry in `m.DirectDialAllow` matches a prefix of `number` (for a range `[start, end]` of length `L`, a prefix `p` of length `k <= L` is allowed iff `len(p) <= L` and `start[:k] <= p <= end[:k]`).
-  - If `!dir.HasExtensionPrefix(number) || !m.AllowsDirectDialPrefix(number)`, `stepDirectDial` takes the exact same branch as an unknown extension (`ev, nil` when `ev.Collected == ""`, `EventRouteFailed` when `ev.Collected != ""`). A disallowed extension that exists never collects extra digits or behaves differently from an unknown one — **zero existence oracle**.
-  - Before `dialNumber(number)`, `stepDirectDial` also requires `m.AllowsDirectDial(number)` (exact length match within a single entry or range).
+  - When `len(m.DirectDialAllow) > 0`, `stepDirectDial` limits the `Directory` to allowed numbers via `dir = dir.Filter(m.AllowsDirectDial)` before calling `dir.HasExtensionPrefix(number)` and `dir.MaxExtensionLength()`.
+  - Because both prefix matching and maximum length see only allowed tenant extensions, a disallowed extension — including one sharing a prefix with an allowed entry (e.g. `2001` when only `200` is allowed) or a longer extension affecting `MaxExtensionLength` — behaves identically to an unknown extension (**zero existence oracle**).
+  - On `#` termination and `EventInterDigitTimeout` (after the single-key option check), `stepDirectDial` checks `m.AllowsDirectDial(ev.Collected)` and returns `EventRouteFailed` when disallowed, so a disallowed shorter extension can never be dialled.
 - **JSONB codec (`flowdoc`) & rollback impact:**
   - `flowdoc` decodes with `DisallowUnknownFields()`. The new field uses `json:"direct_dial_allow,omitempty"`.
   - Existing stored JSONB graphs lack `direct_dial_allow`, decode as `nil`, and allow all tenant extensions (no migration needed).

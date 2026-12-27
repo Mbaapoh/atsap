@@ -24,7 +24,7 @@ D-104 settled three open IVR acceptance items with industry-standard defaults:
   - Add `repeated string direct_dial_allow = 8;` to `FlowMenuNode` in `api/proto/atsapbx/v1/pbx.proto`.
   - Add `DirectDialAllow []string` (`json:"direct_dial_allow,omitempty"`) to `domain.MenuNode` and JSONB flow-graph codec (`api/internal/pbx/postgres/flowdoc/`).
   - Validate allow-list entries in `domain` and publish validation (even when `direct_dial` is `false`, so invalid config is never saved silently); enforce at runtime only when `direct_dial` is `true`.
-  - Enforce the allow list in `domain.stepDirectDial` by **intersecting** `dir.HasExtensionPrefix(number)` with `m.AllowsDirectDialPrefix(number)` so a disallowed existing extension and an unknown extension fail identically (zero existence oracle).
+  - Enforce the allow list in `domain.stepDirectDial` by limiting the `Directory` to allowed numbers (`dir.Filter(m.AllowsDirectDial)`) for both `HasExtensionPrefix` and `MaxExtensionLength`, and checking `m.AllowsDirectDial(ev.Collected)` on `#`/inter-digit timeout, so a disallowed existing extension and an unknown extension fail identically (zero existence oracle).
   - Add an optional allow-list field in the console flow editor when `direct_dial` is enabled, with inline format validation.
 
 ## Out of Scope
