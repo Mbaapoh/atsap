@@ -20,7 +20,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `pbx-voicemail` 1.0c (slice-1 contract: mailboxes, PIN, settings) | Claude Code | `change/pbx-voicemail` | 2026-12-27T10:00Z | in progress |
+| `pbx-voicemail` 1.1–1.5 (mailbox domain, migration 0036, service, API, console) | Claude Code | `change/pbx-voicemail` | 2026-12-27T11:00Z | in progress |
 
 ## Next free numbers
 
