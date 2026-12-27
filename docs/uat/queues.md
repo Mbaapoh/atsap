@@ -2,19 +2,19 @@
 
 User Acceptance Testing for `pbx-queues` (design D1–D10). The automated
 tiers prove the state machine, dispatch, media and status snapshot (see
-`openspec/changes/pbx-queues/coverage.md`). This pass is what the people
+`openspec/changes/archive/2026-12-27-pbx-queues/coverage.md`). This pass is what the people
 see and hear: an agent logs in on the Agent page, a caller comes in from a
 carrier through a call flow into a queue, hears music and their position,
 and is connected to an agent; the misses, the abandon and the ends of the
 wait behave as configured; a supervisor watches the queue.
 
-The step numbers 2 to 11 are the ones `openspec/changes/pbx-queues/acceptance.md`
+The step numbers 2 to 11 are the ones `openspec/changes/archive/2026-12-27-pbx-queues/acceptance.md`
 cites (rows S1–S19). **Every step that needs a real call is an owner step**:
 it uses the owner's handsets, and nobody else may stop or start them.
 
 **Traceability:** BRD FBR-R1-01, FBR-R1-06, FBR-R1-08; PRD EPIC-03
 (US-03.9, AC-03.18), EPIC-10 (US-10.9, AC-10.5–10.9); HLD-20 IC-01 to
-IC-04; specs `openspec/changes/pbx-queues/specs/queues/spec.md` and
+IC-04; specs `openspec/changes/archive/2026-12-27-pbx-queues/specs/queues/spec.md` and
 `specs/call-flows/spec.md`; D-87, D-91, D-104.
 
 ## 1. Environment
@@ -56,4 +56,4 @@ executed record (section 3).
 
 | Step | Date | Who | Result |
 |---|---|---|---|
-| 1–15 | | Owner, two handsets and a caller | **OWNER STEP, pending.** The automated tiers that cover each step are listed per scenario in `openspec/changes/pbx-queues/coverage.md`; the carrier-to-agent call with music, position, ring all, missed offers, abandon, overflow and busy are proven by the Go e2e tier (`api/internal/pbx/e2e`, green at the "Final verification after the race fix" gate, 38 packages ok) and the status panel by the console R spec |
+| 1–15 | | Owner, two handsets and a caller | **OWNER STEP, pending.** The automated tiers that cover each step are listed per scenario in `openspec/changes/archive/2026-12-27-pbx-queues/coverage.md`; the carrier-to-agent call with music, position, ring all, missed offers, abandon, overflow and busy are proven by the Go e2e tier (`api/internal/pbx/e2e`, green at the "Final verification after the race fix" gate, 38 packages ok) and the status panel by the console R spec |
