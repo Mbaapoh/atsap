@@ -93,16 +93,16 @@ func toProtoVoicemailSettings(s domain.VoicemailSettings) *atsapbxv1.VoicemailSe
 func mapVoicemailErr(err error) error {
 	switch {
 	case errors.Is(err, ports.ErrMailboxNotFound):
-		return connect.NewError(connect.CodeNotFound, errors.New(msgMailboxNotFound))
+		return connect.NewError(connect.CodeNotFound, errors.New(msgMailboxNotFound)) //nolint:staticcheck // user-facing refusal text
 	case errors.Is(err, ports.ErrNoSuchExtension):
-		return connect.NewError(connect.CodeNotFound, errors.New(msgNoSuchExtension))
+		return connect.NewError(connect.CodeNotFound, errors.New(msgNoSuchExtension)) //nolint:staticcheck // user-facing refusal text
 	case errors.Is(err, identityports.ErrPermissionDenied):
 		return connect.NewError(connect.CodePermissionDenied, errors.New("permission denied"))
 	case errors.Is(err, ports.ErrInvalidInput):
 		return connect.NewError(connect.CodeInvalidArgument, errors.New(err.Error()))
 	default:
 		slog.Error("voicemail rpc failed", "error", err)
-		return connect.NewError(connect.CodeInternal, errors.New(msgVoicemailUnavail))
+		return connect.NewError(connect.CodeInternal, errors.New(msgVoicemailUnavail)) //nolint:staticcheck // user-facing refusal text
 	}
 }
 

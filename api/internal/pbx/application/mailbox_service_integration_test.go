@@ -132,6 +132,7 @@ func TestUpdateMailbox_OwnerSetsNotifyEmailAndItIsAudited(t *testing.T) {
 	_, err = h.mailboxes.GetMailbox(adminCtx, h.tenant, uuid.New())
 	require.ErrorIs(t, err, ports.ErrMailboxNotFound)
 
+	h.clock.advance(time.Second)
 	view, err = h.mailboxes.UpdateMailbox(adminCtx, ports.UpdateMailboxCommand{
 		TenantID: h.tenant, MailboxID: id,
 		Update: domain.MailboxUpdate{Enabled: ptr(false), MaxMessages: ptr(50), MaxMessageSeconds: ptr(120), NotifyEmail: ptr("")},
