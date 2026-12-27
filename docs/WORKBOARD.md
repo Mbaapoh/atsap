@@ -10,7 +10,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 | `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes), 0037 (tenant keys, hand-off journal), 0038 (messages) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | draft PR #11 (proposal approved); slice 0 done (4/46); slice 1 in progress |
 | `recording-store-s3` | Claude Code | `change/recording-store-s3` | 0039 (tenant buckets, reserved) | none yet (BYO-bucket RPCs added by its own contract task) | proposal draft PR #12; blocked on owner approval of minio-go v7 + MinIO image |
 | `ivr-menu-shortcuts` | Antigravity | `change/ivr-menu-shortcuts` | none (JSONB flow graph) | `api/proto/atsapbx/v1/pbx.proto` (`FlowMenuNode.direct_dial_allow = 8`) | proposal approved (PR #9); implementing Slice 1 |
-| `product-scope-phones-and-legacy` | Antigravity | `fix/product-scope-phones-and-legacy` | none (docs) | `docs/DECISIONS.md` (D-107; D-106 left free for `pbx-voicemail`), `docs/lld/OPEN-DECISIONS.md`, `docs/PRD.md`, `docs/BRD.md`, `docs/lld/LLD-12-provisioning-and-lifecycle.md`, `docs/lld/LLD-03-pbx-core.md`, `docs/hld/20-call-flow-catalogue.md`, `docs/HANDOFF.md`, `docs/PROGRESS.md` | PR #13 open; ready for Claude Code review (D-107; D-106 left free for pbx-voicemail) |
+| `product-scope-phones-and-legacy` | Antigravity | `fix/product-scope-phones-and-legacy` | none (docs) | `docs/DECISIONS.md` (D-107; D-106 left free for `pbx-voicemail`), `docs/lld/OPEN-DECISIONS.md`, `docs/PRD.md`, `docs/BRD.md`, `docs/lld/LLD-12-provisioning-and-lifecycle.md`, `docs/lld/LLD-03-pbx-core.md`, `docs/lld/LLD-01-telephony-core-walking-skeleton.md`, `docs/hld/10-non-goals.md`, `docs/hld/20-call-flow-catalogue.md`, `docs/hld/21-media-and-call-control-flows.md`, `docs/HANDOFF.md`, `docs/PROGRESS.md` | PR #13 open; addressing Claude Code review findings (D-107; D-106 left free for pbx-voicemail) |
 
 ## Task locks
 
@@ -21,6 +21,7 @@ This file is the only one any agent may push straight to `develop`.
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
 | `pbx-voicemail` 1.0c (slice-1 contract: mailboxes, PIN, settings) | Claude Code | `change/pbx-voicemail` | 2026-12-27T10:00Z | in progress |
+| `product-scope-phones-and-legacy` review-fixes | Antigravity | `fix/product-scope-phones-and-legacy` | 2026-12-27T08:18Z | addressing PR #13 review findings |
 
 ## Next free numbers
 
