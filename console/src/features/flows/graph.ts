@@ -353,6 +353,107 @@ export function setOptionKey(d: Draft, id: string, index: number, key: string): 
   return { ...d, nodes: { ...d.nodes, [id]: { ...n, options: n.options.map((o, i) => (i === index ? { ...o, key } : o)) } } };
 }
 
+// ---- Menu shortcuts (ivr-menu-shortcuts, design D1) ----
+
+// buildParentReverseEdges indexes incoming step edges along the paths
+// that enclose a submenu: menu.options, play.next, and
+// schedule.{open,closed,holiday} (menu.noInput and menu.invalid excluded
+// per design D1), and records which node IDs are menus.
+function buildParentReverseEdges(d: Draft): { incoming: Map<string, string[]>; menus: Set<string> } {
+  const incoming = new Map<string, string[]>();
+  const menus = new Set<string>();
+  const add = (from: string, to: string) => {
+    if (to === "") return;
+    const list = incoming.get(to);
+    if (list) list.push(from);
+    else incoming.set(to, [from]);
+  };
+  for (const [id, node] of Object.entries(d.nodes)) {
+    switch (node.type) {
+      case "menu":
+        menus.add(id);
+        for (const opt of node.options) add(id, opt.to);
+        break;
+      case "play":
+        add(id, node.next);
+        break;
+      case "schedule":
+        add(id, node.open);
+        add(id, node.closed);
+        add(id, node.holiday);
+        break;
+      case "goto":
+      case "hangup":
+        break;
+    }
+  }
+  return { incoming, menus };
+}
+
+// reachableWithout returns every node reachable from d.entry without
+// passing through `blocked`. Nodes outside this set are either
+// unreachable or descendants reachable only through `blocked` (e.g. a
+// child menu whose Back option points back to `blocked`).
+function reachableWithout(d: Draft, blocked: string): Set<string> {
+  const seen = new Set<string>();
+  const visit = (id: string) => {
+    if (id === "" || id === blocked || seen.has(id) || !(id in d.nodes)) return;
+    seen.add(id);
+    for (const slot of childSlots(d, id)) visit(targetOf(d, slot));
+  };
+  visit(d.entry);
+  return seen;
+}
+
+// parentMenus returns the nearest enclosing menu node ID(s) that reach
+// `menuId` via menu.options, play.next, or schedule.{open,closed,holiday},
+// sorted deterministically by node ID. Cycle-safe: stops on visited nodes
+// and ignores back-edges from descendants reachable only through `menuId`.
+export function parentMenus(d: Draft, menuId: string): string[] {
+  if (d.nodes[menuId]?.type !== "menu") return [];
+  const allowed = reachableWithout(d, menuId);
+  const { incoming, menus } = buildParentReverseEdges(d);
+  const visited = new Set<string>([menuId]);
+  const parents = new Set<string>();
+  const walkBack = (cur: string) => {
+    for (const prev of incoming.get(cur) ?? []) {
+      if (visited.has(prev) || !allowed.has(prev)) continue;
+      visited.add(prev);
+      if (menus.has(prev)) parents.add(prev);
+      else walkBack(prev);
+    }
+  };
+  walkBack(menuId);
+  return [...parents].toSorted();
+}
+
+// repeatMenu compiles the "Repeat this menu" shortcut to a menu.options
+// edge pointing back to `menuId` (not a goto node).
+export function repeatMenu(d: Draft, menuId: string, optionIndex: number): Draft {
+  const n = d.nodes[menuId];
+  if (n?.type !== "menu" || optionIndex < 0 || optionIndex >= n.options.length) return d;
+  return setTarget(d, { from: menuId, branch: optionIndex }, menuId);
+}
+
+// backToParentMenu compiles the "Back to previous menu" shortcut to a
+// menu.options edge pointing at an enclosing parent menu (not a goto
+// node). When `parentId` is omitted it applies only when there is a
+// single unambiguous parent; when provided it must be one of
+// parentMenus(d, menuId).
+export function backToParentMenu(d: Draft, menuId: string, optionIndex: number, parentId?: string): Draft {
+  const n = d.nodes[menuId];
+  if (n?.type !== "menu" || optionIndex < 0 || optionIndex >= n.options.length) return d;
+  const parents = parentMenus(d, menuId);
+  let target: string | undefined;
+  if (parentId !== undefined) {
+    if (parents.includes(parentId)) target = parentId;
+  } else if (parents.length === 1) {
+    target = parents[0];
+  }
+  if (target === undefined) return d;
+  return setTarget(d, { from: menuId, branch: optionIndex }, target);
+}
+
 // ---- Wire conversion ----
 
 // draftFromWire reads a flow's graph (a v1 revision arrives converted by

@@ -2,14 +2,17 @@ import { describe, expect, it } from "vitest";
 import type { FlowGraph } from "../../api/gen/atsapbx/v1/pbx_pb";
 import {
   addOption,
+  backToParentMenu,
   branchName,
   chooseThen,
   draftFromWire,
   draftToWire,
   entrySlot,
   localProblem,
+  parentMenus,
   patchMenu,
   removeOption,
+  repeatMenu,
   serverProblem,
   setOptionKey,
   setPrompt,
@@ -232,5 +235,187 @@ describe("serverProblem", () => {
     expect(serverProblem(draft, "nope", "other")).toBeNull();
     const orphan: Draft = { ...draft, nodes: { ...draft.nodes, lost: { type: "goto", kind: "external", value: "+1" } } };
     expect(serverProblem(orphan, "lost", "policy")).toBeNull();
+  });
+});
+
+describe("menu shortcuts", () => {
+  const menu = (options: { key: string; to: string }[], extra?: { noInput?: string; invalid?: string }): Draft["nodes"][string] => ({
+    type: "menu",
+    prompt: "p",
+    timeout: "5",
+    retries: "0",
+    directDial: false,
+    options,
+    noInput: extra?.noInput ?? "",
+    invalid: extra?.invalid ?? "",
+  });
+
+  it("returns no parent menus for the entry menu, missing nodes, or non-menu nodes", () => {
+    const d: Draft = {
+      entry: "hours",
+      nodes: {
+        hours: { type: "schedule", scheduleId: "s1", open: "main", closed: "bye", holiday: "" },
+        main: menu([{ key: "*", to: "main" }, { key: "1", to: "sub" }]),
+        sub: menu([{ key: "*", to: "main" }, { key: "9", to: "backPlay" }]),
+        backPlay: { type: "play", prompt: "p", next: "main" },
+        bye: { type: "hangup", reason: "done" },
+      },
+    };
+    expect(parentMenus(d, "main")).toEqual([]);
+    expect(parentMenus(d, "missing")).toEqual([]);
+    expect(parentMenus(d, "hours")).toEqual([]);
+    expect(parentMenus(d, "sub")).toEqual(["main"]);
+  });
+
+  it("finds a direct parent and parents reached through play or schedule branches", () => {
+    const d: Draft = {
+      entry: "root",
+      nodes: {
+        root: menu([
+          { key: "1", to: "direct" },
+          { key: "2", to: "intro" },
+          { key: "3", to: "hoursOpen" },
+          { key: "4", to: "hoursClosed" },
+          { key: "5", to: "hoursHoliday" },
+          { key: "6", to: "missing" },
+          { key: "7", to: "" },
+        ]),
+        direct: menu([]),
+        intro: { type: "play", prompt: "p", next: "afterPlay" },
+        afterPlay: menu([]),
+        hoursOpen: { type: "schedule", scheduleId: "s1", open: "viaOpen", closed: "", holiday: "" },
+        viaOpen: menu([]),
+        hoursClosed: { type: "schedule", scheduleId: "s2", open: "", closed: "viaClosed", holiday: "" },
+        viaClosed: menu([]),
+        hoursHoliday: { type: "schedule", scheduleId: "s3", open: "", closed: "", holiday: "viaHoliday" },
+        viaHoliday: menu([]),
+      },
+    };
+    expect(parentMenus(d, "direct")).toEqual(["root"]);
+    expect(parentMenus(d, "afterPlay")).toEqual(["root"]);
+    expect(parentMenus(d, "viaOpen")).toEqual(["root"]);
+    expect(parentMenus(d, "viaClosed")).toEqual(["root"]);
+    expect(parentMenus(d, "viaHoliday")).toEqual(["root"]);
+  });
+
+  it("returns only the nearest enclosing menu in a 3-level chain with back-edges", () => {
+    const d: Draft = {
+      entry: "root",
+      nodes: {
+        root: menu([{ key: "1", to: "mid" }]),
+        mid: menu([{ key: "1", to: "leaf" }, { key: "*", to: "root" }]),
+        leaf: menu([{ key: "*", to: "mid" }]),
+      },
+    };
+    expect(parentMenus(d, "root")).toEqual([]);
+    expect(parentMenus(d, "mid")).toEqual(["root"]);
+    expect(parentMenus(d, "leaf")).toEqual(["mid"]);
+  });
+
+  it("returns multiple parent menus sorted deterministically by node ID", () => {
+    const d: Draft = {
+      entry: "top",
+      nodes: {
+        top: menu([{ key: "1", to: "menuZ" }, { key: "2", to: "menuA" }]),
+        menuZ: menu([{ key: "1", to: "shared" }]),
+        menuA: menu([{ key: "1", to: "shared" }]),
+        shared: menu([]),
+      },
+    };
+    expect(parentMenus(d, "shared")).toEqual(["menuA", "menuZ"]);
+  });
+
+  it("terminates safely on cycles among intermediate non-menu nodes", () => {
+    const d: Draft = {
+      entry: "main",
+      nodes: {
+        main: menu([{ key: "1", to: "playA" }]),
+        playA: { type: "play", prompt: "a", next: "playB" },
+        playB: { type: "play", prompt: "b", next: "playA" },
+        sub: menu([]),
+      },
+    };
+    const cyclic: Draft = {
+      ...d,
+      nodes: {
+        ...d.nodes,
+        hours: { type: "schedule", scheduleId: "s1", open: "playA", closed: "sub", holiday: "" },
+        playB: { type: "play", prompt: "b", next: "hours" },
+      },
+    };
+    expect(parentMenus(cyclic, "sub")).toEqual(["main"]);
+  });
+
+  it("ignores menu noInput and invalid branches when discovering parent menus", () => {
+    const d: Draft = {
+      entry: "main",
+      nodes: {
+        main: menu([], { noInput: "onNoInput", invalid: "onInvalid" }),
+        onNoInput: menu([]),
+        onInvalid: menu([]),
+      },
+    };
+    expect(parentMenus(d, "onNoInput")).toEqual([]);
+    expect(parentMenus(d, "onInvalid")).toEqual([]);
+  });
+
+  it("compiles repeatMenu to a menu option edge without creating a goto node", () => {
+    const d: Draft = {
+      entry: "main",
+      nodes: {
+        main: menu([{ key: "*", to: "sales" }]),
+        sales: { type: "goto", kind: "extension", value: "1001" },
+      },
+    };
+    const next = repeatMenu(d, "main", 0);
+    expect(next.nodes.main).toMatchObject({ options: [{ key: "*", to: "main" }] });
+    expect(thenOf(next, walk(next), { from: "main", branch: 0 })).toBe("step");
+    expect(valueOf(next, { from: "main", branch: 0 })).toBe("main");
+    const sent = draftToWire(next, extensions);
+    expect(sent.nodes?.main).toMatchObject({ kind: { case: "menu", value: { options: { "*": "main" } } } });
+    expect(Object.keys(sent.nodes ?? {})).toEqual(["main"]);
+
+    expect(repeatMenu(d, "missing", 0)).toBe(d);
+    expect(repeatMenu(d, "sales", 0)).toBe(d);
+    expect(repeatMenu(d, "main", -1)).toBe(d);
+    expect(repeatMenu(d, "main", 1)).toBe(d);
+  });
+
+  it("compiles backToParentMenu to a menu option edge without creating a goto node", () => {
+    const single: Draft = {
+      entry: "main",
+      nodes: {
+        main: menu([{ key: "1", to: "sub" }]),
+        sub: menu([{ key: "*", to: "sales" }]),
+        sales: { type: "goto", kind: "extension", value: "1001" },
+      },
+    };
+    const wiredSingle = backToParentMenu(single, "sub", 0);
+    expect(wiredSingle.nodes.sub).toMatchObject({ options: [{ key: "*", to: "main" }] });
+    expect(thenOf(wiredSingle, walk(wiredSingle), { from: "sub", branch: 0 })).toBe("step");
+    expect(valueOf(wiredSingle, { from: "sub", branch: 0 })).toBe("main");
+    const sent = draftToWire(wiredSingle, extensions);
+    expect(sent.nodes?.sub).toMatchObject({ kind: { case: "menu", value: { options: { "*": "main" } } } });
+    expect(Object.keys(sent.nodes ?? {}).toSorted()).toEqual(["main", "sub"]);
+
+    const multi: Draft = {
+      entry: "top",
+      nodes: {
+        top: menu([{ key: "1", to: "menuZ" }, { key: "2", to: "menuA" }]),
+        menuZ: menu([{ key: "1", to: "shared" }]),
+        menuA: menu([{ key: "1", to: "shared" }]),
+        shared: menu([{ key: "*", to: "" }]),
+      },
+    };
+    expect(backToParentMenu(multi, "shared", 0)).toBe(multi);
+    expect(backToParentMenu(multi, "shared", 0, "top")).toBe(multi);
+    expect(backToParentMenu(multi, "shared", 0, "menuZ").nodes.shared).toMatchObject({ options: [{ key: "*", to: "menuZ" }] });
+
+    const entryOnly: Draft = { entry: "main", nodes: { main: menu([{ key: "*", to: "" }]) } };
+    expect(backToParentMenu(entryOnly, "main", 0)).toBe(entryOnly);
+    expect(backToParentMenu(single, "missing", 0)).toBe(single);
+    expect(backToParentMenu(single, "sales", 0)).toBe(single);
+    expect(backToParentMenu(single, "sub", -1)).toBe(single);
+    expect(backToParentMenu(single, "sub", 1)).toBe(single);
   });
 });
