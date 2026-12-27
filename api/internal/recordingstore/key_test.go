@@ -18,6 +18,7 @@ func TestKey_Constructors(t *testing.T) {
 	greet := uuid.New()
 
 	assert.True(t, (recordingstore.Key{}).IsZero())
+	assert.Equal(t, "platform:local", recordingstore.PlatformLocal.String())
 
 	mk := recordingstore.VoicemailMessageKey(tenant, mailbox, msg)
 	assert.False(t, mk.IsZero())
