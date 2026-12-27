@@ -36,20 +36,18 @@ An IVR menu node SHALL accept an optional `direct_dial_allow` list (at most 64 e
 ### Requirement: Menu revisions are validated before publish
 
 The system SHALL refuse to publish or activate a revision that has a
-missing entry, a menu or play step without a prompt, an unreachable node, a dead end
+missing entry, a menu without a prompt, an unreachable node, a dead end
 (a node with no next step that is not a destination or a hang-up), a
 reference to a missing node, a cycle that can be taken without caller
 input, menu nesting deeper than five (counting flow hops), an unknown
 destination kind or one reserved for a later change, an invalid
 `direct_dial_allow` entry or more than 64 entries on a menu node, a
-missing extension, flow or schedule, a reference to another tenant's
-object (refused as not found, revealing nothing of it), or an external
-number the tenant's outbound policy refuses. Each refusal SHALL name the
-node. In the console a refusal that names a node SHALL appear on that
-node's field, focused and marked invalid, with the administrator's input
-kept. A published revision SHALL be immutable, a publish SHALL apply to
-the next call, and a call in progress SHALL keep the revision it started
-on.
+missing extension, flow, schedule or queue, a disabled queue, a queue
+priority outside 0–9, a reference to another tenant's object (refused as
+not found, revealing nothing of it), or an external number the tenant's
+outbound policy refuses. Each refusal SHALL name the node. A published
+revision SHALL be immutable, a publish SHALL apply to the next call, and
+a call in progress SHALL keep the revision it started on.
 
 #### Scenario: Invalid direct-dial allow-list entry is refused
 - **WHEN** an administrator publishes a menu with `"300-200"`, `"90-110"`, `"abc"`, or an empty entry in `direct_dial_allow`
@@ -59,13 +57,13 @@ on.
 - **WHEN** an administrator publishes an option to a missing extension
 - **THEN** the publish is refused naming the node, and the previous revision remains active
 
-#### Scenario: A play step without a prompt is refused
-- **WHEN** an administrator publishes a `play` step with no prompt
-- **THEN** the publish is refused naming the node, and the previous revision remains active
-
 #### Scenario: A reserved destination kind is refused
-- **WHEN** a revision routes to a `queue` before queues exist
-- **THEN** the publish is refused
+- **WHEN** a revision routes to a `ring_group` before ring groups exist
+- **THEN** the publish is refused as not yet available
+
+#### Scenario: A missing or disabled queue is refused
+- **WHEN** an administrator publishes a revision whose `goto` names a queue that does not exist, is disabled, or belongs to another tenant
+- **THEN** the publish is refused naming the node (another tenant's queue as not found), and the previous revision remains active
 
 #### Scenario: Too deep a menu is refused
 - **WHEN** menus nest six levels deep
@@ -73,6 +71,10 @@ on.
 
 #### Scenario: A menu without a prompt is refused
 - **WHEN** an administrator publishes a revision with a menu node that has no prompt
+- **THEN** the publish is refused naming the node, and the previous revision remains active
+
+#### Scenario: A play step without a prompt is refused
+- **WHEN** an administrator publishes a `play` step with no prompt
 - **THEN** the publish is refused naming the node, and the previous revision remains active
 
 #### Scenario: A refused prompt is shown on the node's field
