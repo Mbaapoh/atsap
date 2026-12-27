@@ -21,6 +21,7 @@ This file is the only one any agent may push straight to `develop`.
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
 | `pbx-voicemail` 0.1–0.4 (test plan, D-106 docs, SPIKE-V1, SPIKE-V2) | Claude Code | `change/pbx-voicemail` | 2026-12-27T09:00Z | in progress |
+| `ivr-menu-shortcuts` 3.1 | Antigravity | `change/ivr-menu-shortcuts` | 2026-12-27T08:03Z | in progress: parentMenus + repeatMenu/backToParentMenu helpers & unit tests |
 
 ## Next free numbers
 
