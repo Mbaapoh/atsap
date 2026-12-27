@@ -49,7 +49,11 @@ note_fail() {
     failures=$((failures + 1))
 }
 
-branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || echo "DETACHED")"
+if [ -n "${GITHUB_HEAD_REF:-}" ]; then
+    branch="$GITHUB_HEAD_REF"
+else
+    branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || echo "DETACHED")"
+fi
 workboard="docs/WORKBOARD.md"
 
 echo "== 1. Branch & direct-commit policy (branch: $branch) =="
