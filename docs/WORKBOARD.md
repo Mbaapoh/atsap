@@ -7,7 +7,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes), 0037 (tenant keys, hand-off journal), 0038 (messages) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | draft PR #11 (proposal approved); 5/46 (slice 0 + 1.0c contract); Antigravity taking over slice 1 (1.1-1.5) from `change/pbx-voicemail-slice1` (owner approved 2026-12-27) |
+| `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes), 0037 (tenant keys, hand-off journal), 0038 (messages) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | draft PR #11 (proposal approved); 5/46 ticked; Antigravity took over slice 1 (1.1 pushed `aa946e4`, awaiting CI; next 1.2) |
 | `recording-store-s3` | Claude Code | `change/recording-store-s3` | 0039 (tenant buckets, reserved) | none yet (BYO-bucket RPCs added by its own contract task) | draft PR #12 (proposal approved); minio-go v7 + MinIO image approved by the owner 2026-12-27; starts after pbx-voicemail slice 2 |
 | `ivr-menu-shortcuts` | Antigravity | `change/ivr-menu-shortcuts` | none (JSONB flow graph) | `api/proto/atsapbx/v1/pbx.proto` (`FlowMenuNode.direct_dial_allow = 8`) | proposal approved (PR #9); implementing Slice 1 |
 | `product-scope-phones-and-legacy` | Antigravity | `fix/product-scope-phones-and-legacy` | none (docs) | `docs/DECISIONS.md` (D-107; D-106 left free for `pbx-voicemail`), `docs/lld/OPEN-DECISIONS.md`, `docs/PRD.md`, `docs/BRD.md`, `docs/lld/LLD-12-provisioning-and-lifecycle.md`, `docs/lld/LLD-03-pbx-core.md`, `docs/lld/LLD-01-telephony-core-walking-skeleton.md`, `docs/hld/10-non-goals.md`, `docs/hld/20-call-flow-catalogue.md`, `docs/hld/21-media-and-call-control-flows.md`, `docs/HANDOFF.md`, `docs/PROGRESS.md` | PR #13 open; updated (`5d95bff`); ready for re-review (D-107; D-106 left free for pbx-voicemail) |
@@ -21,7 +21,6 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `pbx-voicemail` 1.1 (mailbox/settings/PIN domain) | Antigravity | `change/pbx-voicemail` | 2026-12-27T15:15Z | in progress (owner-approved slice 1 takeover from `change/pbx-voicemail-slice1`) |
 
 ## Next free numbers
 
