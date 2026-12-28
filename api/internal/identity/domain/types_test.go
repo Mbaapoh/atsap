@@ -95,3 +95,14 @@ func TestApiKey_Usable(t *testing.T) {
 func TestSystemActorID_IsStable(t *testing.T) {
 	assert.Equal(t, "00000000-0000-0000-0000-000000000000", domain.SystemActorID.String())
 }
+
+func TestRoleNames_DistinctInOrderFirstHeld(t *testing.T) {
+	bindings := []domain.RoleBinding{
+		{Role: "PLATFORM_ADMIN", Scope: domain.ScopeTenant},
+		{Role: "AGENT", Scope: domain.ScopeTenant},
+		{Role: "PLATFORM_ADMIN", Scope: domain.ScopeSystem},
+	}
+	assert.Equal(t, []string{"PLATFORM_ADMIN", "AGENT"}, domain.RoleNames(bindings))
+	assert.Empty(t, domain.RoleNames(nil))
+	assert.NotNil(t, domain.RoleNames(nil), "an empty list, never null on the wire")
+}

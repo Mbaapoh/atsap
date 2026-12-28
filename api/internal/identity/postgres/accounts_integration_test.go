@@ -383,3 +383,20 @@ func applicationSecret() (raw, digest string, err error) {
 	sum := sha256.Sum256([]byte(raw))
 	return raw, hex.EncodeToString(sum[:]), nil
 }
+
+// TestAccounts_ListMembershipsNamesARoleOnce: one role bound at tenant and
+// at system scope (the bootstrap administrator) is listed once.
+func TestAccounts_ListMembershipsNamesARoleOnce(t *testing.T) {
+	store, tenantA, _ := newStore(t)
+	ctx := context.Background()
+	ana := member(t, store, tenantA, "ana")
+	for _, scope := range []string{domain.ScopeTenant, domain.ScopeSystem} {
+		require.NoError(t, store.CreateRoleBinding(ctx, domain.RoleBinding{PrincipalID: ana.ID, TenantID: tenantA, Role: "PLATFORM_ADMIN", Scope: scope}))
+	}
+	require.NoError(t, store.CreateRoleBinding(ctx, domain.RoleBinding{PrincipalID: ana.ID, TenantID: tenantA, Role: "AGENT", Scope: domain.ScopeTenant}))
+
+	ms, err := store.ListMemberships(ctx, ana.UserID)
+	require.NoError(t, err)
+	require.Len(t, ms, 1)
+	assert.Equal(t, []string{"AGENT", "PLATFORM_ADMIN"}, ms[0].Roles)
+}

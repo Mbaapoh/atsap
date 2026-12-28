@@ -114,6 +114,23 @@ type RoleBinding struct {
 	CreatedAt time.Time
 }
 
+// RoleNames returns the distinct role names of a set of bindings, in the
+// order first held. One role may be bound at several scopes (the
+// bootstrap administrator holds PLATFORM_ADMIN at tenant and at system
+// scope); a role is still one role.
+func RoleNames(bindings []RoleBinding) []string {
+	seen := make(map[string]struct{}, len(bindings))
+	roles := make([]string, 0, len(bindings))
+	for _, b := range bindings {
+		if _, ok := seen[b.Role]; ok {
+			continue
+		}
+		seen[b.Role] = struct{}{}
+		roles = append(roles, b.Role)
+	}
+	return roles
+}
+
 // APIKey is a machine credential. The raw key exists only in the
 // response that creates it; this record holds a digest and nothing from
 // which the key can be recovered.

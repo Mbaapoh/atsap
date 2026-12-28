@@ -646,11 +646,8 @@ func liveError(st ports.LiveState) error {
 func rolesOf(bindings []domain.RoleBinding) []string {
 	// Bindings only — principal.Role is deliberately NOT included: it is
 	// the role provisioned with, and authorizes nothing (see rolesFor).
-	roles := make([]string, 0, len(bindings))
-	for _, b := range bindings {
-		roles = append(roles, b.Role)
-	}
-	return roles
+	// A role bound at several scopes is named once.
+	return domain.RoleNames(bindings)
 }
 
 func scopesOf(bindings []domain.RoleBinding) []string {

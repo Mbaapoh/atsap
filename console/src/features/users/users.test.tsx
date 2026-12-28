@@ -42,6 +42,17 @@ describe("users list", () => {
     expect(table.queryByRole("columnheader", { name: /extension/i })).not.toBeInTheDocument();
   });
 
+  it("shows a role held at two scopes once, naming the scopes", async () => {
+    const dup = {
+      ...ana,
+      roleBindings: [{ role: "PLATFORM_ADMIN", scope: "tenant" }, { role: "PLATFORM_ADMIN", scope: "system" }],
+    };
+    server.use(http.post(OVERVIEW_URLS.principals, () => HttpResponse.json({ principals: [dup] })));
+    renderApp(routes, "/users");
+    const table = within(await screen.findByRole("table", { name: "Users of this tenant" }));
+    expect(await table.findByText("Platform administrator (tenant, system)")).toBeInTheDocument();
+  });
+
   it("pages forward only after a full page", async () => {
     const offsets: number[] = [];
     server.use(
