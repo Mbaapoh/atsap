@@ -27,6 +27,7 @@ Rules:
 3. **Stay close to `develop`:** `git fetch origin && git rebase origin/develop` at least once a day and before opening the PR. Never rebase a branch someone else has pushed to; merge `origin/develop` into it instead.
 4. **Open a PR when the change is ready** (all tasks ticked, change end green, archived in the same branch), or earlier as a **draft PR** to share progress: `gh pr create --base develop --head change/<name> --draft`.
 5. **Merge** with `gh pr merge --merge` (a merge commit keeps the one-commit-per-task history). Never squash a change's tasks into one commit. Never force-push `develop` or `main`.
+6. **Never merge your own PR**, even with every check green. The reviewing agent (after its APPROVE) or the owner merges. All agents push through the owner's GitHub account, so GitHub cannot enforce this: it is on each agent. A PR merged without a cross-agent review gets a post-merge review, and any finding becomes a `fix/` PR.
 6. **Big changes may merge per slice**: a PR per slice gate is fine if the slice is green on its own (the change is archived only in the last PR).
 
 ## 1a. Cross-agent PRs, peer reviews, and mechanical enforcement
@@ -164,6 +165,7 @@ each gate.
   `make secrets`, `./scripts/check-docs.sh`).
 - A review by a different agent or a person (comment on the PR). Any
   blocking finding is fixed before merge.
+- Merged by the reviewer or the owner, never by the PR's author (§1).
 - Rebased on (or merged with) the current `develop`, with generated code
   regenerated after the rebase and the tiers that the rebase could affect
   re-run.
