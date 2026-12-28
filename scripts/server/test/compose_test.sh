@@ -215,6 +215,10 @@ openbao_on_internal_secrets_network_only() {
     assert_eq "$(jq -r '.services.openbao.networks | keys | join(",")' <<<"$j")" secrets "$e openbao networks"
     assert_eq "$(jq -r '.services.openbao.networks.secrets.aliases | join(",")' <<<"$j")" openbao.internal "$e alias"
     assert_eq "$(jq -r '.networks.secrets.internal' <<<"$j")" true "$e secrets network internal"
+    # Task 2.6: Postgres joins secrets for OpenBao's database engine; no
+    # other voip service does (8200 reachable from secrets only).
+    assert_eq "$(jq -r '.services.postgres.networks | keys | join(",")' <<<"$j")" secrets,voip "$e postgres networks"
+    assert_eq "$(jq -r '[.services | to_entries[] | select(.value.networks | has("secrets") and has("voip")) | .key] | join(",")' <<<"$j")" postgres "$e only postgres on both networks"
     assert_eq "$(jq -r '.networks.secrets.ipam.config[0].subnet' <<<"$j")" "$(hostenv "$e" SECRETS_SUBNET)" "$e secrets subnet"
     assert_eq "$(jq -r '[.services | to_entries[] | select(.value.labels["traefik.enable"]? == "true") | .key] | join(",")' <<<"$j")" \
       web "$e: only web is routed by Traefik"

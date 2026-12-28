@@ -18,7 +18,6 @@ import (
 	pbxports "atsap-api/internal/pbx/ports"
 
 	connectrpc "connectrpc.com/connect"
-	"github.com/jackc/pgx/v5/pgxpool"
 	natsgo "github.com/nats-io/nats.go"
 
 	"atsap-api/cmd/atsap-api/internal/wiring"
@@ -96,14 +95,16 @@ func run() int {
 	defer stop()
 
 	// --- Postgres: app pool (RLS-scoped, atsapbx_app) ---
-	appPool, err := corepostgres.Open(ctx, cfg.DatabaseURL)
+	appPool, err := corepostgres.Open(ctx, cfg.DatabaseURL,
+		corepostgres.WithPasswordFile(cfg.DatabasePasswordFile), corepostgres.WithLogger(logger))
 	if err != nil {
 		logger.Error("failed to open app database pool", "error", err)
 		return 1
 	}
 	defer appPool.Close()
 
-	if err := corepostgres.MigrateUp(cfg.DatabaseURL, "migrations"); err != nil {
+	if err := corepostgres.MigrateUp(cfg.DatabaseURL, "migrations",
+		corepostgres.WithPasswordFile(cfg.DatabasePasswordFile), corepostgres.WithLogger(logger)); err != nil {
 		logger.Error("failed to run migrations", "error", err)
 		return 1
 	}
@@ -113,7 +114,8 @@ func run() int {
 	// deliberately bypasses RLS to read across every tenant's outbox
 	// rows (docs/hld/03-domain-model.md §5) — WithTenant's per-transaction
 	// SET LOCAL app.tenant_id would be meaningless for it.
-	workerPGPool, err := pgxpool.New(ctx, cfg.DatabaseWorkerURL)
+	workerPGPool, err := corepostgres.NewPool(ctx, cfg.DatabaseWorkerURL,
+		corepostgres.WithPasswordFile(cfg.DatabaseWorkerPasswordFile), corepostgres.WithLogger(logger))
 	if err != nil {
 		logger.Error("failed to open outbox worker database pool", "error", err)
 		return 1

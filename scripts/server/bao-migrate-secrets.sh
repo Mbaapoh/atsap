@@ -28,9 +28,8 @@
 # deploy's one-shot Agent) and, once /readyz is ready, shreds secrets/ and
 # the secret lines of .env (D14.5 steps 3 and 4).
 #
-# A root token is needed to write: BAO_TOKEN, or production's hidden
-# prompt, or on staging one generated with the on-host unseal key (OQ-12b;
-# the same ceremony as the runbook's, one share). It is revoked at the end.
+# A root token is needed to write (bao-root.sh, sent with this script): it
+# is revoked at the end.
 # Values travel through the environment of `docker exec` and its stdin,
 # never a command line, and nothing here prints a secret.
 #
@@ -116,57 +115,13 @@ esac
 
 # --- Token -----------------------------------------------------------------
 
-bao() {
-  local env=(-e BAO_TOKEN)
-  [ -z "${BAO_ADDR:-}" ] || env+=(-e BAO_ADDR)
-  docker exec -i "${env[@]}" "$CTR" bao "$@"
-}
-
-status="$(docker exec "$CTR" bao status -format=json 2>/dev/null || true)"
-[ "$(jq -r '.initialized // false' <<<"$status" 2>/dev/null)" = true ] || die "OpenBao is not initialised: run bao-init.sh first"
-[ "$(jq -r '.sealed' <<<"$status")" = false ] || die "OpenBao is sealed: unseal it first"
-
-# root_from_key <key file>: a root token from the unauthenticated
-# sys/generate-root endpoints with staging's single unseal key share.
-root_from_key() {
-  local att otp nonce enc b64 tok i out=""
-  att="$(docker exec "$CTR" bao write -format=json -f sys/generate-root/attempt 2>/dev/null)" \
-    || die "a root generation is already in progress: cancel it (bao operator generate-root -cancel)"
-  otp="$(jq -r .data.otp <<<"$att")" nonce="$(jq -r .data.nonce <<<"$att")"
-  if ! enc="$(tr -d '\n' < "$1" | docker exec -i "$CTR" bao write -format=json sys/generate-root/update \
-    nonce="$nonce" key=- | jq -er .data.encoded_token)"; then
-    # Leave no attempt open, or every later run stops at "in progress".
-    docker exec "$CTR" bao operator generate-root -cancel >/dev/null 2>&1 || true
-    die "root token generation with the unseal key failed (attempt cancelled)"
-  fi
-  b64="$enc"
-  while [ $(( ${#b64} % 4 )) -ne 0 ]; do b64+="="; done
-  enc="$(printf '%s' "$b64" | base64 -d | od -An -v -tx1 | tr -d ' \n')"
-  tok="$(printf '%s' "$otp" | od -An -v -tx1 | tr -d ' \n')"
-  for ((i = 0; i < ${#enc}; i += 2)); do
-    printf -v out '%s\\x%02x' "$out" $(( 0x${enc:i:2} ^ 0x${tok:i:2} ))
-  done
-  printf '%b' "$out"
-}
-
-if [ -z "${BAO_TOKEN:-}" ]; then
-  if [ "$ENV_NAME" = staging ] && [ -n "$KEY_FILE" ] && [ -r "$KEY_FILE" ]; then
-    BAO_TOKEN="$(root_from_key "$KEY_FILE")"
-    echo "== root token generated with staging's unseal key (revoked at the end)"
-  else
-    [ -t 0 ] || die "BAO_TOKEN is not set and there is no terminal to ask for it"
-    read -rsp "Root token (input hidden): " BAO_TOKEN; echo
-  fi
-fi
-export BAO_TOKEN
-[ -n "$BAO_TOKEN" ] || die "empty token"
-self="$(bao token lookup -format=json 2>/dev/null)" || die "the token is not valid"
-jq -e '.data.policies | index("root")' <<<"$self" >/dev/null || die "the token is not a root token"
+# shellcheck source=scripts/server/bao-root.sh
+. "$(dirname "${BASH_SOURCE[0]}")/bao-root.sh"
+bao_require_unsealed
+bao_root_acquire
 revoke() {
   rm -f "${ERR_FILE:-}"
-  if [ "$KEEP_ROOT" -eq 0 ] && [ -n "${BAO_TOKEN:-}" ]; then
-    bao token revoke -self >/dev/null 2>&1 || echo "WARNING: could not revoke the root token" >&2
-  fi
+  bao_root_revoke
 }
 trap revoke EXIT
 

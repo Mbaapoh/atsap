@@ -61,7 +61,7 @@ login() {
     exec psql -X -w -At -h "$1" -U "$2" -d "$3" -c "select 1"' sh "$1" "$2" "${DB[$2]}" >/dev/null 2>&1
 }
 secret_of() { cat "$W/secrets/${FILE[$1]}"; }
-stage() { bash "$STAGE" --container "$1" --secrets "$W/secrets" --superuser asterisk; }
+stage() { local c="$1"; shift; bash "$STAGE" --container "$c" --secrets "$W/secrets" --superuser asterisk "$@"; }
 wait_tcp() {
   local _
   for _ in $(seq 1 120); do docker exec "$1" pg_isready -q -h 127.0.0.1 >/dev/null 2>&1 && return 0; sleep 1; done
@@ -148,9 +148,59 @@ refuses_malformed_secret() {
   login "$ID-legacy" atsapbx_app "$(secret_of atsapbx_app)" || fail "role changed on refusal"
 }
 
+# rotator_sql <container> <password> <sql>: runs sql as atsap_bao_rotator
+# over the network, as OpenBao's database engine connects.
+rotator_sql() {
+  printf '%s\n' "$2" | docker exec -i -e PGCONNECT_TIMEOUT=5 "$ID-client" sh -c '
+    IFS= read -r PGPASSWORD; export PGPASSWORD
+    exec psql -X -w -At -v ON_ERROR_STOP=1 -h "$1" -U atsap_bao_rotator -d atsapbx -c "$2"' sh "$1" "$3"
+}
+
+# Task 2.6: OpenBao's login, created once with its first password, holding
+# ADMIN OPTION on the two app roles only.
+rotator_created_with_admin_on_app_roles_only() {
+  new_secret "$W/secrets/bao_rotator_password"
+  stage "$ID-legacy" > "$T/out"
+  assert_contains "$T/out" 'role atsap_bao_rotator: created'
+  local first; first="$(cat "$W/secrets/bao_rotator_password")"
+  # What OpenBao's static role does: change an app role's password.
+  rotator_sql "$ID-legacy" "$first" "ALTER ROLE atsapbx_app PASSWORD 'k-rotated-by-openbao-0123456789'" >/dev/null 2>&1 \
+    || fail "the rotator cannot change atsapbx_app's password"
+  login "$ID-legacy" atsapbx_app k-rotated-by-openbao-0123456789 || fail "rotated password refused"
+  if rotator_sql "$ID-legacy" "$first" "ALTER ROLE asterisk_engine PASSWORD 'k-not-allowed-0123456789'" >/dev/null 2>&1; then
+    fail "the rotator changed asterisk_engine's password"
+  fi
+  if rotator_sql "$ID-legacy" "$first" "ALTER ROLE asterisk PASSWORD 'k-not-allowed-0123456789'" >/dev/null 2>&1; then
+    fail "the rotator changed the superuser's password"
+  fi
+  login "$ID-legacy" asterisk_engine "$(secret_of asterisk_engine)" || fail "asterisk_engine changed"
+  docker logs "$ID-legacy" > "$T/log" 2>&1
+  assert_not_contains "$T/log" "$first"
+}
+
+rotator_password_never_reset() {
+  local first; first="$(cat "$W/secrets/bao_rotator_password")"
+  new_secret "$W/secrets/bao_rotator_password" # as if KV held another value
+  stage "$ID-legacy" --static-roles > "$T/out"
+  assert_contains "$T/out" 'role atsap_bao_rotator: exists, password left to OpenBao'
+  rotator_sql "$ID-legacy" "$first" "select 1" >/dev/null 2>&1 || fail "the rotator's password was reset"
+}
+
+# With --static-roles the app roles' passwords are OpenBao's: not set, not
+# checked against files, which may be empty (the deploy's Agent renders
+# them empty once a stack is switched).
+static_roles_left_to_openbao() {
+  : > "$W/secrets/app_db_password"; : > "$W/secrets/worker_db_password"
+  stage "$ID-legacy" --static-roles > "$T/out"
+  assert_contains "$T/out" 'passwords owned by OpenBao'
+  assert_not_contains "$T/out" 'role atsapbx_app:'
+  login "$ID-legacy" atsapbx_app k-rotated-by-openbao-0123456789 || fail "the stage reset atsapbx_app"
+}
+
 for t in legacy_accepts_dev_password_before legacy_migrated_in_place rerun_changes_nothing \
   rotated_secret_takes_over no_secret_in_server_log fresh_first_start_waits_for_init \
-  refuses_missing_roles refuses_malformed_secret; do
+  refuses_missing_roles refuses_malformed_secret rotator_created_with_admin_on_app_roles_only \
+  rotator_password_never_reset static_roles_left_to_openbao; do
   run_test "$t"
 done
 finish

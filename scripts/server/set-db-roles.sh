@@ -14,6 +14,17 @@
 #   atsap_outbox_worker  worker_db_password   (DATABASE_WORKER_URL)
 #   <superuser>          postgres_password    (cdr_pgsql, cel_pgsql)
 #
+# --static-roles (task 2.6): OpenBao's database engine owns atsapbx_app's
+# and atsap_outbox_worker's passwords (static roles); this stage then
+# neither sets nor checks them, beyond refusing the development password.
+#
+# atsap_bao_rotator (task 2.6, design D14.4), OpenBao's own login: when
+# bao_rotator_password is non-empty and the role does not exist, it is
+# created (LOGIN CREATEROLE, nothing else) with that first password. An
+# existing role's password is never touched: OpenBao rotates it
+# (rotate-root) and no person knows it. Whenever the role exists, it holds
+# ADMIN OPTION on the two app roles, and on nothing else.
+#
 # deploy/postgres/init creates the first three with a development password
 # (deploy.sh scrubs it to PASSWORD NULL on the host before a first start).
 # For each role: if the secret already authenticates over the network,
@@ -30,12 +41,14 @@ set -euo pipefail
 DEV_PASSWORD=devpassword123
 die() { echo "set-db-roles: $*" >&2; exit 1; }
 
-CONTAINER="" SECRETS="" SUPERUSER="" TIMEOUT="${SET_DB_ROLES_TIMEOUT:-180}"
+CONTAINER="" SECRETS="" SUPERUSER="" STATIC=0 TIMEOUT="${SET_DB_ROLES_TIMEOUT:-180}"
+ROTATOR=atsap_bao_rotator
 while [ $# -gt 0 ]; do
   case "$1" in
     --container) CONTAINER="${2:?}"; shift 2 ;;
     --secrets) SECRETS="${2:?}"; shift 2 ;;
     --superuser) SUPERUSER="${2:?}"; shift 2 ;;
+    --static-roles) STATIC=1; shift ;;
     *) die "unknown argument: $1" ;;
   esac
 done
@@ -44,12 +57,12 @@ done
 [[ "$SUPERUSER" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || die "invalid superuser name"
 
 # role secret-file database (the database the role's client connects to).
-ROLES=(
-  "asterisk_engine engine_db_password atsapbx"
-  "atsapbx_app app_db_password atsapbx"
-  "atsap_outbox_worker worker_db_password atsapbx"
-  "${SUPERUSER} postgres_password postgres"
-)
+ROLES=("asterisk_engine engine_db_password atsapbx")
+APP_ROLES=(atsapbx_app atsap_outbox_worker)
+if [ "$STATIC" -eq 0 ]; then
+  ROLES+=("atsapbx_app app_db_password atsapbx" "atsap_outbox_worker worker_db_password atsapbx")
+fi
+ROLES+=("${SUPERUSER} postgres_password postgres")
 
 secret() {
   local file="$SECRETS/$1" v
@@ -91,11 +104,13 @@ authenticates() {
     exec psql -X -w -At -h "$addr" -U "$1" -d "$2" -c "select 1"' sh "$1" "$2" >/dev/null 2>&1
 }
 
+role_exists() { [ "$(printf "select 1 from pg_roles where rolname = '%s';\n" "$1" | su_sql)" = 1 ]; }
 missing=""
 for entry in "${ROLES[@]}"; do
   read -r role _ <<<"$entry"
-  [ "$(printf "select 1 from pg_roles where rolname = '%s';\n" "$role" | su_sql)" = 1 ] || missing+=" $role"
+  role_exists "$role" || missing+=" $role"
 done
+for role in "${APP_ROLES[@]}"; do role_exists "$role" || missing+=" $role"; done
 [ -z "$missing" ] || die "roles missing in the database:${missing}"
 
 for entry in "${ROLES[@]}"; do
@@ -115,3 +130,30 @@ for entry in "${ROLES[@]}"; do
   ! authenticates "$role" "$db" "$DEV_PASSWORD" || die "role ${role} still accepts the development password"
 done
 echo "database roles verified: ${#ROLES[@]} authenticate with their secrets only"
+if [ "$STATIC" -eq 1 ]; then
+  for role in "${APP_ROLES[@]}"; do
+    ! authenticates "$role" atsapbx "$DEV_PASSWORD" || die "role ${role} still accepts the development password"
+  done
+  echo "roles ${APP_ROLES[*]}: passwords owned by OpenBao (static roles), not set here"
+fi
+
+# OpenBao's login (see the header).
+ROTATOR_PW=""
+[ ! -s "$SECRETS/bao_rotator_password" ] || ROTATOR_PW="$(secret bao_rotator_password)"
+if ! role_exists "$ROTATOR" && [ -n "$ROTATOR_PW" ]; then
+  printf "SET log_statement = 'none';\nSET log_min_error_statement = panic;\nCREATE ROLE %s LOGIN CREATEROLE NOSUPERUSER NOCREATEDB NOREPLICATION NOBYPASSRLS PASSWORD '%s';\n" \
+    "$ROTATOR" "$ROTATOR_PW" | su_sql || die "CREATE ROLE ${ROTATOR} failed"
+  authenticates "$ROTATOR" atsapbx "$ROTATOR_PW" || die "role ${ROTATOR} does not authenticate with its first password"
+  echo "role ${ROTATOR}: created with its first password (bao-db-static.sh --enable hands it to OpenBao)"
+elif role_exists "$ROTATOR"; then
+  echo "role ${ROTATOR}: exists, password left to OpenBao"
+fi
+if role_exists "$ROTATOR"; then
+  printf 'GRANT %s TO %s WITH ADMIN OPTION;\n' "$(IFS=,; echo "${APP_ROLES[*]}")" "$ROTATOR" | su_sql 2>/dev/null \
+    || die "GRANT to ${ROTATOR} failed"
+  # ADMIN OPTION on exactly the two app roles, and no other membership.
+  got="$(printf "select string_agg(r.rolname || ':' || m.admin_option, ',' order by r.rolname) from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles u on u.oid = m.member where u.rolname = '%s';\n" "$ROTATOR" | su_sql)"
+  [ "$got" = "atsap_outbox_worker:true,atsapbx_app:true" ] || die "role ${ROTATOR} has unexpected memberships: ${got}"
+  attrs="$(printf "select concat(rolsuper::int, rolcreaterole::int, rolcreatedb::int, rolreplication::int, rolbypassrls::int) from pg_roles where rolname = '%s';\n" "$ROTATOR" | su_sql)"
+  [ "$attrs" = "01000" ] || die "role ${ROTATOR} has attributes beyond LOGIN CREATEROLE"
+fi

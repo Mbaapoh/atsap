@@ -94,6 +94,11 @@ else
   [ -d "$SECRETS" ] || install -d -m 0700 "$SECRETS"
 fi
 chmod 0700 "$SECRETS"
+# APP_DB_PASSWORD and WORKER_DB_PASSWORD are in no engine template: in
+# legacy mode they are generated here for the privileged stage; from
+# OpenBao they are not read at all (task 2.6: once the static roles own
+# them, the deploy's Agent renders them empty).
+[ "$GENERATE" -eq 1 ] || SECRET_VARS=(ARI_PASSWORD AMI_PASSWORD ENGINE_DB_PASSWORD POSTGRES_PASSWORD)
 for name in "${SECRET_VARS[@]}"; do
   file="$SECRETS/$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
   if [ ! -e "$file" ] && [ "$GENERATE" -eq 0 ]; then

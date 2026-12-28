@@ -41,18 +41,47 @@ type Pool struct {
 	pool *pgxpool.Pool
 }
 
-// Open creates a connection pool for databaseURL. Callers must call
-// Close when done.
-func Open(ctx context.Context, databaseURL string) (*Pool, error) {
-	pool, err := pgxpool.New(ctx, databaseURL)
+// Open creates a connection pool for databaseURL and pings it. Callers
+// must call Close when done.
+func Open(ctx context.Context, databaseURL string, opts ...Option) (*Pool, error) {
+	pool, err := NewPool(ctx, databaseURL, opts...)
 	if err != nil {
-		return nil, fmt.Errorf("open postgres pool: %w", err)
+		return nil, err
 	}
-	if err := pool.Ping(ctx); err != nil {
+	err = pool.Ping(ctx)
+	if isInvalidPassword(err) {
+		// Refused with a password that was just rotated: the next connect
+		// waits for the file to change (WithPasswordFile).
+		err = pool.Ping(ctx)
+	}
+	if err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("ping postgres: %w", err)
 	}
 	return &Pool{pool: pool}, nil
+}
+
+// NewPool creates a raw pgxpool for databaseURL (the outbox worker's pool
+// uses it directly). With WithPasswordFile, every new connection reads the
+// password from the file, and a connect refused with SQLSTATE 28P01 makes
+// the next one wait for the file to change (task 2.6).
+func NewPool(ctx context.Context, databaseURL string, opts ...Option) (*pgxpool.Pool, error) {
+	o := buildOptions(opts)
+	cfg, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		// pgx's parse errors can quote the URL; never pass them on.
+		return nil, errors.New("open postgres pool: invalid database URL")
+	}
+	if o.passwordFile != "" {
+		src := newPasswordSource(o)
+		cfg.BeforeConnect = src.beforeConnect
+		cfg.ConnConfig.Tracer = &staleTracer{src: src, next: cfg.ConnConfig.Tracer}
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("open postgres pool: %w", err)
+	}
+	return pool, nil
 }
 
 // Close releases all connections in the pool.
@@ -76,6 +105,9 @@ func (p *Pool) WithTenant(ctx context.Context, tenantID domain.TenantID, fn func
 	}
 
 	tx, err := p.pool.Begin(ctx)
+	if isInvalidPassword(err) {
+		tx, err = p.pool.Begin(ctx) // once, with the rotated password
+	}
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
@@ -107,7 +139,35 @@ func (p *Pool) WithTenant(ctx context.Context, tenantID domain.TenantID, fn func
 // there is nothing left to gate — every environment runs the same
 // migrations to the same version. Tenants are provisioned through
 // identity, not conjured by a migration.
-func MigrateUp(databaseURL, dir string) error {
+//
+// With WithPasswordFile the URL's password is the file's at the moment it
+// runs; a refusal with SQLSTATE 28P01 waits for the file to change and
+// retries once.
+func MigrateUp(databaseURL, dir string, opts ...Option) error {
+	o := buildOptions(opts)
+	if o.passwordFile == "" {
+		return migrateUp(databaseURL, dir)
+	}
+	src := newPasswordSource(o)
+	for attempt := 0; ; attempt++ {
+		pw, err := src.current(context.Background())
+		if err != nil {
+			return fmt.Errorf("migrate up: %w", err)
+		}
+		u, err := withPassword(databaseURL, pw)
+		if err != nil {
+			return fmt.Errorf("migrate up: %w", err)
+		}
+		err = migrateUp(u, dir)
+		if attempt == 0 && isInvalidPassword(err) {
+			src.markStale(pw)
+			continue
+		}
+		return err
+	}
+}
+
+func migrateUp(databaseURL, dir string) error {
 	m, err := migrate.New("file://"+dir, migrateURL(databaseURL))
 	if err != nil {
 		return fmt.Errorf("open migrator: %w", err)

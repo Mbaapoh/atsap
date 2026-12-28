@@ -224,7 +224,9 @@ wipe "$PENDING/db"
 mkdir -m 0700 "$PENDING/db"
 for f in engine_db_password app_db_password worker_db_password; do cp "$(new_file "$f")" "$PENDING/db/$f"; done
 cp "$SEC/postgres_password" "$PENDING/db/postgres_password"
-bash ./set-db-roles.sh --container "$PG_CID" --secrets "$PENDING/db" --superuser "$PGUSER_NAME"
+DB_ROLE_ARGS=()
+if [ "$OPENBAO" -eq 1 ] && [ "$(cat "$SEC/db_source")" = static ]; then DB_ROLE_ARGS+=(--static-roles); fi
+bash ./set-db-roles.sh --container "$PG_CID" --secrets "$PENDING/db" --superuser "$PGUSER_NAME" "${DB_ROLE_ARGS[@]}"
 wipe "$PENDING/db"
 
 if [ "$OPENBAO" -eq 1 ]; then

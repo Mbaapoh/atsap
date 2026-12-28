@@ -34,10 +34,13 @@ stack() {
   cat > "$s/set-db-roles.sh" <<'EOF'
 #!/usr/bin/env bash
 echo set-db-roles >> "$DEPLOY_LOG"
-dir=secrets
-while [ $# -gt 0 ]; do case "$1" in --secrets) dir="$2"; shift 2 ;; *) shift ;; esac; done
+dir=secrets static=0
+while [ $# -gt 0 ]; do case "$1" in --secrets) dir="$2"; shift 2 ;; --static-roles) static=1; shift ;; *) shift ;; esac; done
 echo "set-db-roles-from $dir" >> "$DEPLOY_LOG"
-for f in postgres_password engine_db_password app_db_password worker_db_password; do
+[ "$static" -eq 0 ] || echo "set-db-roles-static-roles" >> "$DEPLOY_LOG"
+files="postgres_password engine_db_password"
+[ "$static" -eq 1 ] || files+=" app_db_password worker_db_password"
+for f in $files; do
   [ -s "$dir/$f" ] || { echo "set-db-roles: secret $f missing" >&2; exit 1; }
 done
 EOF
@@ -180,6 +183,7 @@ migrated() {
   deploy "$s" --env "$env" "$TAG" >/dev/null 2>&1 || fail "the slice-1 deploy failed"
   : > "$T/log.txt"
   cp -R "$s/secrets" "$T/kv"
+  echo kv > "$T/kv/db_source"
   echo "migrated 2026-12-28T00:00:00Z" > "$T/etc/$env/openbao-migrated"
   mkdir -p "$T/run/$env" "$s/openbao/agent"
   cp "$ROOT/deploy/docker-compose.openbao-agent.yml" "$s/"
@@ -236,6 +240,19 @@ openbao_keeps_plain_files_when_not_ready() {
   [ ! -e "$T/run/staging/deploy" ] || fail "the deploy's rendered values were left on the run directory"
 }
 
+# Task 2.6: once the static roles own the app roles' passwords, the deploy's
+# Agent renders db_source=static and empty app role files, and the
+# privileged stage is told to leave those roles alone.
+openbao_static_roles_left_to_openbao() {
+  local s; s="$(migrated staging)"
+  odeploy "$s" --env staging "$TAG" >/dev/null 2>&1 || fail "first OpenBao deploy"
+  assert_not_contains "$T/log.txt" "set-db-roles-static-roles"
+  echo static > "$T/kv/db_source"; : > "$T/kv/app_db_password"; : > "$T/kv/worker_db_password"
+  : > "$T/log.txt"
+  odeploy "$s" --env staging "$TAG" > "$T/out" 2>&1 || { cat "$T/out" >&2; fail "deploy with static roles"; }
+  assert_contains "$T/log.txt" "set-db-roles-static-roles"
+}
+
 openbao_second_deploy_needs_no_plain_file() {
   local s; s="$(migrated staging)"
   odeploy "$s" --env staging "$TAG" >/dev/null 2>&1 || fail "first OpenBao deploy"
@@ -259,7 +276,7 @@ for t in order_is_render_postgres_roles_up_reconcile_smoke reads_root_host_env_n
   finds_host_env_without_env_flag legacy_host_env_warns refuses_without_host_env refuses_env_mismatch \
   app_gets_app_env_without_superuser_password bootstrap_host_env_outside_stack_dir \
   refuses_without_openbao_host_side openbao_order_and_shred_after_ready openbao_keeps_plain_files_when_not_ready \
-  openbao_second_deploy_needs_no_plain_file refuses_shredded_stack_without_marker; do
+  openbao_second_deploy_needs_no_plain_file openbao_static_roles_left_to_openbao refuses_shredded_stack_without_marker; do
   run_test "$t"
 done
 finish

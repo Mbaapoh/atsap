@@ -71,18 +71,39 @@ template {
   contents             = "{{ with secret \"atsapbx/data/deploy/postgres\" }}{{ .Data.data.password }}{{ end }}"
 }
 
-# Transitional (layout.md): the privileged stage sets these two roles'
-# passwords until task 2.6 hands them to database/static-creds.
+# The app roles (task 2.6): while app/database holds their passwords, the
+# privileged stage sets them; once bao-db-static.sh has switched the stack
+# (source=static), OpenBao's static roles own them, these two files are
+# empty and db_source tells deploy.sh to leave both roles alone.
+template {
+  destination          = "/run/atsapbx/deploy/secrets/db_source"
+  perms                = "0600"
+  error_on_missing_key = true
+  contents             = "{{ with secret \"atsapbx/data/app/database\" }}{{ if eq (index .Data.data \"source\") \"static\" }}static{{ else }}kv{{ end }}{{ end }}"
+}
+
 template {
   destination          = "/run/atsapbx/deploy/secrets/app_db_password"
   perms                = "0600"
   error_on_missing_key = true
-  contents             = "{{ with secret \"atsapbx/data/app/database\" }}{{ .Data.data.app_password }}{{ end }}"
+  contents             = "{{ with secret \"atsapbx/data/app/database\" }}{{ if ne (index .Data.data \"source\") \"static\" }}{{ .Data.data.app_password }}{{ end }}{{ end }}"
 }
 
 template {
   destination          = "/run/atsapbx/deploy/secrets/worker_db_password"
   perms                = "0600"
   error_on_missing_key = true
-  contents             = "{{ with secret \"atsapbx/data/app/database\" }}{{ .Data.data.worker_password }}{{ end }}"
+  contents             = "{{ with secret \"atsapbx/data/app/database\" }}{{ if ne (index .Data.data \"source\") \"static\" }}{{ .Data.data.worker_password }}{{ end }}{{ end }}"
+}
+
+# OpenBao's own database login (task 2.6): bao-db-static.sh --prepare puts
+# a first password here, the privileged stage creates atsap_bao_rotator
+# with it, and --enable hands it to the database engine, rotates it with
+# rotate-root (so no person knows the current one) and removes the field.
+# Empty when absent.
+template {
+  destination          = "/run/atsapbx/deploy/secrets/bao_rotator_password"
+  perms                = "0600"
+  error_on_missing_key = true
+  contents             = "{{ with secret \"atsapbx/data/deploy/postgres\" }}{{ with index .Data.data \"bao_rotator_password\" }}{{ . }}{{ end }}{{ end }}"
 }
