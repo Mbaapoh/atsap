@@ -79,6 +79,19 @@ if [ -z "$LOG_DIR" ] || [ ! -d "$LOG_DIR" ] || [ ! -w "$LOG_DIR" ]; then
   exit 1
 fi
 
+# OpenBao's host side (task 2.2): the TLS material and the audit directory
+# the bootstrap creates, and the pinned secrets subnet. Without them Docker
+# would create root-owned empty directories and the server could not start.
+for k in SECRETS_SUBNET OPENBAO_TLS_DIR OPENBAO_AUDIT_DIR; do
+  v="$(hostenv "$k")"
+  if [ -z "$v" ] || { [ "$k" != SECRETS_SUBNET ] && [ ! -d "$v" ]; }; then
+    echo "refused: ${k} (${v:-unset in host.env}) is missing:" \
+      "re-run scripts/server/bootstrap.sh --env ${ENV_NAME} on the host" >&2
+    exit 1
+  fi
+done
+[ -f openbao/openbao.hcl ] || { echo "refused: the bundle has no openbao/openbao.hcl" >&2; exit 1; }
+
 # First deploy only: an .env from the example, with a random JWT signing
 # key. Its development credentials are replaced below (render-app-env.sh).
 if [ ! -f .env ]; then
@@ -177,7 +190,7 @@ curl -fsS -o /dev/null "https://${SITE}/"
 
 # Remove only older AtsaPBX images no container uses (the host is shared,
 # and the other stack may run another tag: docker refuses to remove an
-# image a container uses).
+# image a container uses). OpenBao's image is tagged by release and kept.
 docker images --format '{{.Repository}}:{{.Tag}}' 'ghcr.io/mbaapoh/atsap-*' \
-  | grep -v -e ":${TAG}$" -e ':staging$' -e ':buildcache$' | xargs -r docker rmi >/dev/null 2>&1 || true
+  | grep -v -e ":${TAG}$" -e ':staging$' -e ':buildcache$' -e '/atsap-openbao:' | xargs -r docker rmi >/dev/null 2>&1 || true
 echo "deployed ${TAG} to ${ENV_NAME}"

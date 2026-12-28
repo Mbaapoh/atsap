@@ -20,6 +20,12 @@
 #   bash scripts/server/bootstrap.sh --env staging --print-firewall
 #   bash scripts/server/bootstrap.sh --env staging --print-logrotate
 #   bash scripts/server/bootstrap.sh --env staging --print-acquis
+#   bash scripts/server/bootstrap.sh --env staging --print-openbao-logrotate
+#
+# And, for the K tests, issue the stack's OpenBao internal CA and server
+# certificate into two directories (no root, no chown, nothing else):
+#
+#   bash scripts/server/bootstrap.sh --env staging --openbao-tls <ca dir> <tls dir>
 #
 # Per environment:
 #   staging    /opt/atsapbx       user deploy       compose project atsapbx
@@ -52,15 +58,29 @@
 #     behind Traefik is covered; attacking IPs are shared with, and the
 #     community blocklist received from, CrowdSec's central API; no
 #     console enrolment (host-wide, shared by both stacks);
-#   - unattended security upgrades (host-wide).
+#   - unattended security upgrades (host-wide);
+#   - OpenBao's host side (task 2.2, design D14.1): warns when
+#     swap is on (OpenBao does not lock its memory; accepted risk, D-109); the stack's internal
+#     CA (/etc/atsapbx/<env>/openbao/ca, root 0700, key 0600) and the
+#     server certificate for openbao.internal (1 year, reissued within 30
+#     days of expiry; tls/ is 0750 root:65532 and the key 0440, so only
+#     root and the server's uid read it); the audit directory
+#     /var/lib/atsapbx/<env>/openbao-audit (65532, 0700) with 90 days of
+#     logrotate and SIGHUP; staging's unseal key directory (root 0700,
+#     OQ-12b; bao-init.sh writes the key); a timer renewing the issuer
+#     token (bao-configure.sh writes it) every 12 hours.
 set -euo pipefail
 
-USAGE="usage: bootstrap.sh --env staging|production [--print-host-env|--print-host-env-path|--print-firewall|--print-logrotate|--print-acquis]"
-ENV_NAME="" PRINT=""
+USAGE="usage: bootstrap.sh --env staging|production [--print-host-env|--print-host-env-path|--print-firewall|--print-logrotate|--print-acquis|--print-openbao-logrotate|--openbao-tls <ca dir> <tls dir>]"
+ENV_NAME="" PRINT="" TLS_ONLY="" TEST_CA_DIR="" TEST_TLS_DIR=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --env) ENV_NAME="${2:-}"; shift 2 ;;
-    --print-host-env | --print-host-env-path | --print-firewall | --print-logrotate | --print-acquis) PRINT="${1#--print-}"; shift ;;
+    --print-host-env | --print-host-env-path | --print-firewall | --print-logrotate | --print-acquis \
+      | --print-openbao-logrotate) PRINT="${1#--print-}"; shift ;;
+    --openbao-tls)
+      [ $# -ge 3 ] || { echo "$USAGE" >&2; exit 2; }
+      TLS_ONLY=1 TEST_CA_DIR="$2" TEST_TLS_DIR="$3"; shift 3 ;;
     *) echo "$USAGE" >&2; exit 2 ;;
   esac
 done
@@ -76,6 +96,7 @@ case "$ENV_NAME" in
     SITE_ADDRESS=atsap.uat.mbaapoh.com
     TRAEFIK_ROUTER=atsapbx-uat
     VOIP_SUBNET="${VOIP_SUBNET:-10.201.1.0/24}"
+    SECRETS_SUBNET="${SECRETS_SUBNET:-10.201.3.0/24}"
     SIP_PORT=5160 SIP_TLS_PORT=5161 RTP_START=20000 RTP_END=20199
     TURN_PORT=3479 TURN_TLS_PORT=5350 TURN_RELAY_START=49408 TURN_RELAY_END=49535
     PROFILES=staging SMTP_ADDR=mailpit:1025 SMTP_INSECURE=true
@@ -92,6 +113,7 @@ case "$ENV_NAME" in
     SITE_ADDRESS=atsap.mbaapoh.com
     TRAEFIK_ROUTER=atsapbx-prod
     VOIP_SUBNET="${VOIP_SUBNET:-10.201.2.0/24}"
+    SECRETS_SUBNET="${SECRETS_SUBNET:-10.201.4.0/24}"
     SIP_PORT=5060 SIP_TLS_PORT=5061 RTP_START=10000 RTP_END=10999
     TURN_PORT=3478 TURN_TLS_PORT=5349 TURN_RELAY_START=49152 TURN_RELAY_END=49407
     PROFILES="" SMTP_ADDR="" SMTP_INSECURE=false
@@ -112,6 +134,17 @@ PREV_HOST_ENV="$HOST_ENV_FILE"
 ASTERISK_LOG_DIR="/var/log/atsapbx/${ENV_NAME}/asterisk"
 LOGROTATE_FILE="/etc/logrotate.d/atsapbx-${ENV_NAME}-asterisk"
 ACQUIS_FILE="/etc/crowdsec/acquis.d/atsapbx-${ENV_NAME}-asterisk.yaml"
+# OpenBao's host side (task 2.2). The server runs as distroless's nonroot
+# uid in its image (deploy/openbao/Dockerfile).
+OPENBAO_UID=65532
+OPENBAO_DIR="${HOST_ENV_DIR}/openbao"
+OPENBAO_CA_DIR="${OPENBAO_DIR}/ca"
+OPENBAO_TLS_DIR="${OPENBAO_DIR}/tls"
+OPENBAO_AUDIT_DIR="/var/lib/atsapbx/${ENV_NAME}/openbao-audit"
+OPENBAO_LOGROTATE_FILE="/etc/logrotate.d/atsapbx-${ENV_NAME}-openbao-audit"
+# Staging only (OQ-12b): where bao-init.sh writes the one unseal key.
+OPENBAO_UNSEAL_DIR=""
+[ "$ENV_NAME" != staging ] || OPENBAO_UNSEAL_DIR="${OPENBAO_DIR}/unseal"
 
 # The allow-list: SIP_ALLOW from the caller, else the one already recorded.
 if [ -z "${SIP_ALLOW:-}" ] && [ -f "$PREV_HOST_ENV" ]; then
@@ -131,6 +164,7 @@ SITE_ADDRESS=${SITE_ADDRESS}
 TRAEFIK_ROUTER=${TRAEFIK_ROUTER}
 PUBLIC_IP=${PUBLIC_IP}
 VOIP_SUBNET=${VOIP_SUBNET}
+SECRETS_SUBNET=${SECRETS_SUBNET}
 ENGINE_CONF_GID=${ENGINE_CONF_GID}
 SIP_PORT=${SIP_PORT}
 SIP_TLS_PORT=${SIP_TLS_PORT}
@@ -144,6 +178,9 @@ SIP_ALLOW=${SIP_ALLOW}
 SMTP_ADDR=${SMTP_ADDR}
 SMTP_INSECURE=${SMTP_INSECURE}
 ASTERISK_LOG_DIR=${ASTERISK_LOG_DIR}
+OPENBAO_TLS_DIR=${OPENBAO_TLS_DIR}
+OPENBAO_AUDIT_DIR=${OPENBAO_AUDIT_DIR}
+OPENBAO_UNSEAL_DIR=${OPENBAO_UNSEAL_DIR}
 EOF
 }
 
@@ -198,7 +235,87 @@ labels:
 EOF
 }
 
+# 90 days of OpenBao's file audit log (design D14.1). The server keeps the
+# file open, so after the move SIGHUP makes it reopen a new one.
+openbao_logrotate_conf() {
+  cat <<EOF
+# Written by scripts/server/bootstrap.sh --env ${ENV_NAME} (prod-readiness 2.2).
+${OPENBAO_AUDIT_DIR}/audit.log {
+    daily
+    rotate 90
+    maxage 90
+    missingok
+    notifempty
+    compress
+    delaycompress
+    dateext
+    # logrotate needs a user NAME for create; OpenBao runs as the numeric
+    # distroless user 65532, which has none on the host. nocreate: the HUP
+    # below makes OpenBao reopen its audit file, creating it as itself.
+    nocreate
+    sharedscripts
+    postrotate
+        docker ps -q --filter label=com.docker.compose.project=${PROJECT} --filter label=com.docker.compose.service=openbao | xargs -r docker kill --signal=HUP >/dev/null 2>&1 || true
+    endscript
+}
+EOF
+}
+
+# openbao_tls <ca dir> <tls dir>: the stack's internal CA (10 years,
+# created once) and the server certificate for openbao.internal (1 year,
+# reissued within 30 days of expiry or when the CA changed). Prints
+# "renewed" when it wrote a new server certificate. Keys are EC P-256 and
+# never printed. As root it also sets the owners: the CA is root's alone;
+# the server key is readable by root and the OpenBao uid only.
+openbao_tls() (
+  # A subshell: the umask stays here.
+  ca="$1" tls="$2"
+  umask 077
+  mkdir -p "$ca" "$tls"
+  chmod 0700 "$ca"
+  if [ ! -s "$ca/ca.key" ] || [ ! -s "$ca/ca.crt" ]; then
+    openssl req -x509 -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:P-256 -sha256 -days 3650 \
+      -subj "/CN=AtsaPBX ${ENV_NAME} OpenBao internal CA" \
+      -addext basicConstraints=critical,CA:TRUE,pathlen:0 -addext keyUsage=critical,keyCertSign,cRLSign \
+      -keyout "$ca/ca.key.new" -out "$ca/ca.crt.new" 2>/dev/null
+    mv "$ca/ca.key.new" "$ca/ca.key"; mv "$ca/ca.crt.new" "$ca/ca.crt"
+  fi
+  chmod 0600 "$ca/ca.key"
+  chmod 0644 "$ca/ca.crt"
+  if [ -s "$tls/server.crt" ] && [ -s "$tls/server.key" ] \
+    && openssl x509 -checkend $((30 * 86400)) -noout -in "$tls/server.crt" >/dev/null \
+    && openssl verify -CAfile "$ca/ca.crt" "$tls/server.crt" >/dev/null 2>&1 \
+    && cmp -s "$ca/ca.crt" "$tls/ca.crt"; then
+    return 0
+  fi
+  tmp="$(mktemp -d)"
+  openssl req -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:P-256 -sha256 \
+    -subj "/CN=openbao.internal" -keyout "$tmp/server.key" -out "$tmp/server.csr" 2>/dev/null
+  printf '%s\n' "basicConstraints=critical,CA:FALSE" "keyUsage=critical,digitalSignature" \
+    "extendedKeyUsage=serverAuth" "subjectAltName=DNS:openbao.internal" > "$tmp/ext"
+  openssl x509 -req -sha256 -days 365 -in "$tmp/server.csr" -CA "$ca/ca.crt" -CAkey "$ca/ca.key" \
+    -set_serial "0x$(openssl rand -hex 16)" -extfile "$tmp/ext" -out "$tmp/server.crt" 2>/dev/null
+  cp "$ca/ca.crt" "$tmp/ca.crt"
+  chmod 0644 "$tmp/server.crt" "$tmp/ca.crt"
+  chmod 0440 "$tmp/server.key"
+  chmod 0755 "$tls"
+  if [ "$(id -u)" -eq 0 ]; then
+    chown root:"$OPENBAO_UID" "$tmp/server.key" "$tls"
+    chmod 0750 "$tls"
+  fi
+  mv -f "$tmp/ca.crt" "$tls/ca.crt"; mv -f "$tmp/server.key" "$tls/server.key"; mv -f "$tmp/server.crt" "$tls/server.crt"
+  rm -rf "$tmp"
+  echo renewed
+)
+
+if [ -n "$TLS_ONLY" ]; then
+  case "$ENV_NAME" in staging | production) ;; *) echo "$USAGE" >&2; exit 2 ;; esac
+  openbao_tls "$TEST_CA_DIR" "$TEST_TLS_DIR" >/dev/null
+  exit 0
+fi
+
 case "$PRINT" in
+  openbao-logrotate) openbao_logrotate_conf; exit 0 ;;
   host-env) ENGINE_CONF_GID="${ENGINE_CONF_GID:-1000}"; host_env; exit 0 ;;
   host-env-path) echo "$HOST_ENV_FILE"; exit 0 ;;
   firewall) IFACE="<iface>" KEEP_OLD=0; fw_rules; exit 0 ;;
@@ -210,6 +327,13 @@ DEPLOY_PUBKEY="${DEPLOY_PUBKEY:-$DEFAULT_PUBKEY}"
 [ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
 [ -n "$DEPLOY_PUBKEY" ] || { echo "DEPLOY_PUBKEY is required for --env ${ENV_NAME}" >&2; exit 1; }
 command -v docker >/dev/null || { echo "docker is expected on this host" >&2; exit 1; }
+# OpenBao 2.x does not lock its memory, so with swap on its secrets could be
+# paged to disk. On this shared host the owner keeps swap on and accepts that
+# risk (D-109, 2026-12-28: reading swap needs root, which already exposes the
+# secrets); revisit on a dedicated production host. Warn, don't refuse.
+if [ -n "$(swapon --noheadings 2>/dev/null || true)" ]; then
+  echo "WARNING: swap is on; OpenBao memory may be paged to disk (accepted risk, D-109)" >&2
+fi
 docker network inspect traefik_public >/dev/null || { echo "network traefik_public missing" >&2; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
 
@@ -235,7 +359,8 @@ cmd="\${SSH_ORIGINAL_COMMAND:-}"
 case "\$cmd" in
   "tar -C ${APP_DIR} -xzf -")
     exec tar -C ${APP_DIR} --no-same-owner --exclude=./host.env --exclude=host.env \\
-      --exclude=./secrets --exclude=secrets --exclude=./engine-conf --exclude=engine-conf -xzf - ;;
+      --exclude=./secrets --exclude=secrets --exclude=./engine-conf --exclude=engine-conf \\
+      --exclude=./openbao/issuer.token --exclude=openbao/issuer.token -xzf - ;;
   "docker login ghcr.io -u "*" --password-stdin")
     user="\${cmd#docker login ghcr.io -u }"; user="\${user% --password-stdin}"
     [[ "\$user" =~ ^[A-Za-z0-9-]{1,39}\$ ]] || { echo "refused" >&2; exit 1; }
@@ -324,6 +449,67 @@ chmod 2770 "$ASTERISK_LOG_DIR"
 logrotate_conf > "$LOGROTATE_FILE"
 chmod 0644 "$LOGROTATE_FILE"
 logrotate --debug "$LOGROTATE_FILE" >/dev/null 2>&1 || { echo "logrotate rejects ${LOGROTATE_FILE}" >&2; exit 1; }
+
+echo "== OpenBao host side: ${OPENBAO_DIR}, ${OPENBAO_AUDIT_DIR}"
+install -d -m 0755 -o root -g root "$OPENBAO_DIR"
+chown root:root "$OPENBAO_DIR"; chmod 0755 "$OPENBAO_DIR"
+if [ "$(openbao_tls "$OPENBAO_CA_DIR" "$OPENBAO_TLS_DIR")" = renewed ]; then
+  echo "issued the openbao.internal server certificate (1 year)"
+  # A running server reloads its listener certificate on SIGHUP.
+  docker ps -q --filter "label=com.docker.compose.project=${PROJECT}" --filter label=com.docker.compose.service=openbao \
+    | xargs -r docker kill --signal=HUP >/dev/null
+fi
+if [ -n "$OPENBAO_UNSEAL_DIR" ]; then
+  install -d -m 0700 -o root -g root "$OPENBAO_UNSEAL_DIR"
+  chown root:root "$OPENBAO_UNSEAL_DIR"; chmod 0700 "$OPENBAO_UNSEAL_DIR"
+fi
+install -d -m 0755 /var/lib/atsapbx "$(dirname "$OPENBAO_AUDIT_DIR")"
+install -d -m 0700 -o "$OPENBAO_UID" -g "$OPENBAO_UID" "$OPENBAO_AUDIT_DIR"
+chown "$OPENBAO_UID:$OPENBAO_UID" "$OPENBAO_AUDIT_DIR"; chmod 0700 "$OPENBAO_AUDIT_DIR"
+openbao_logrotate_conf > "$OPENBAO_LOGROTATE_FILE"
+chmod 0644 "$OPENBAO_LOGROTATE_FILE"
+logrotate --debug "$OPENBAO_LOGROTATE_FILE" >/dev/null 2>&1 || { echo "logrotate rejects ${OPENBAO_LOGROTATE_FILE}" >&2; exit 1; }
+# The issuer token (bao-configure.sh writes it into the stack directory) is
+# periodic (72 h): renewed every 12 hours here, so it outlives a sealed day.
+install -m 0755 /dev/stdin /usr/local/bin/atsapbx-bao-issuer-renew <<'RENEW_EOF'
+#!/usr/bin/env bash
+# Renews one stack's OpenBao issuer token (prod-readiness 2.3), from a
+# systemd timer bootstrap.sh installs. Never prints the token: the renew
+# answer carries it, so that output goes to /dev/null.
+set -euo pipefail
+env="${1:?usage: atsapbx-bao-issuer-renew staging|production}"
+hostenv="/etc/atsapbx/${env}/host.env"
+get() { awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "$hostenv"; }
+file="$(get STACK_DIR)/openbao/issuer.token"
+[ -s "$file" ] || exit 0 # not configured yet
+ctr="$(docker ps -q --filter "label=com.docker.compose.project=$(get COMPOSE_PROJECT_NAME)" \
+  --filter label=com.docker.compose.service=openbao)"
+[ -n "$ctr" ] || { echo "openbao is not running" >&2; exit 1; }
+BAO_TOKEN="$(cat "$file")" docker exec -e BAO_TOKEN "$ctr" bao token renew >/dev/null 2>&1 \
+  || { echo "issuer token renewal failed (sealed, or expired: re-run bao-configure.sh)" >&2; exit 1; }
+echo "issuer token renewed"
+RENEW_EOF
+cat > "/etc/systemd/system/atsapbx-${ENV_NAME}-bao-issuer-renew.service" <<EOF
+[Unit]
+Description=Renew the AtsaPBX ${ENV_NAME} OpenBao issuer token
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/atsapbx-bao-issuer-renew ${ENV_NAME}
+EOF
+cat > "/etc/systemd/system/atsapbx-${ENV_NAME}-bao-issuer-renew.timer" <<EOF
+[Unit]
+Description=Renew the AtsaPBX ${ENV_NAME} OpenBao issuer token every 12 hours
+
+[Timer]
+OnCalendar=*-*-* 00/12:17:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now "atsapbx-${ENV_NAME}-bao-issuer-renew.timer"
 
 echo "== CrowdSec"
 if ! command -v cscli >/dev/null; then

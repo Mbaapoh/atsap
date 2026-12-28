@@ -19,8 +19,10 @@ TAG=0123456789abcdef0123456789abcdef01234567
 # /etc/atsapbx). Prints the stack directory.
 stack() {
   local env="$1" s="$T/opt/$1"
-  mkdir -p "$s/conf.prod" "$s/postgres" "$T/bin" "$T/etc/$env" "$T/log/$env"
+  mkdir -p "$s/conf.prod" "$s/postgres" "$s/openbao" "$T/bin" "$T/etc/$env" "$T/log/$env" \
+    "$T/etc/$env/openbao/tls" "$T/lib/$env/openbao-audit"
   cp "$ROOT/scripts/server/deploy.sh" "$ROOT/deploy/docker-compose.server.yml" "$s/"
+  cp "$ROOT/deploy/openbao/openbao.hcl" "$s/openbao/"
   cp "$ROOT"/core/conf.prod/*.conf.tmpl "$s/conf.prod/"
   cp -R "$ROOT/deploy/postgres/init" "$s/postgres/"
   cp "$ROOT/.env.example" "$s/env.example"
@@ -52,6 +54,8 @@ EOF
   chmod +x "$T/bin/docker" "$T/bin/curl"
   bash "$BOOTSTRAP" --env "$env" --print-host-env \
     | sed -e "s|^STACK_DIR=.*|STACK_DIR=$s|" -e "s|^ASTERISK_LOG_DIR=.*|ASTERISK_LOG_DIR=$T/log/$env|" \
+      -e "s|^OPENBAO_TLS_DIR=.*|OPENBAO_TLS_DIR=$T/etc/$env/openbao/tls|" \
+      -e "s|^OPENBAO_AUDIT_DIR=.*|OPENBAO_AUDIT_DIR=$T/lib/$env/openbao-audit|" \
     > "$T/etc/$env/host.env"
   echo "$s"
 }
@@ -148,9 +152,20 @@ bootstrap_host_env_outside_stack_dir() {
   done
 }
 
+# Task 2.2: before anything restarts, the deploy refuses a host whose
+# bootstrap has not created OpenBao's TLS and audit directories.
+refuses_without_openbao_host_side() {
+  local s; s="$(stack staging)"
+  rm -r "$T/lib/staging/openbao-audit"
+  if deploy "$s" --env staging "$TAG" > "$T/out" 2>&1; then fail "deployed without the audit directory"; fi
+  assert_contains "$T/out" "refused: OPENBAO_AUDIT_DIR"
+  assert_eq "$(cat "$T/log.txt" 2>/dev/null | grep -c '^docker compose' || true)" 0 "compose ran"
+}
+
 for t in order_is_render_postgres_roles_up_reconcile_smoke reads_root_host_env_not_stack_copy \
   finds_host_env_without_env_flag legacy_host_env_warns refuses_without_host_env refuses_env_mismatch \
-  app_gets_app_env_without_superuser_password bootstrap_host_env_outside_stack_dir; do
+  app_gets_app_env_without_superuser_password bootstrap_host_env_outside_stack_dir \
+  refuses_without_openbao_host_side; do
   run_test "$t"
 done
 finish

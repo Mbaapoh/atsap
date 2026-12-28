@@ -4421,6 +4421,31 @@ monitoring stack, CI scanners)
 
 
 **Ports on the one public IPv4 (owner, 2026-12-28):** production takes the standard ports (SIP 5060/5061, RTP 10000-10999, TURN 3478); staging moves to offset ports (SIP 5160/5161, RTP 20000-20199, TURN 3479/5350 with relay 49408-49535; design D2) in slice 1, before production starts, so no renumbering later. UAT softphones set the custom port. A second IPv4 (about €0.60/month) was offered and declined for now.
+
+**OpenBao image, accepted residual risk (owner, 2026-12-28):** OpenBao
+2.7.4 (newest release; pinned by digest, run as the static `bao` binary on
+the app's distroless base, which removes busybox) still carries
+`go-jose/v3` 3.0.5 with one HIGH finding, CVE-2026-116587
+(GO-2026-6810), with no fixed release. It is reachable only through the
+Okta, JWT/OIDC and Kubernetes auth methods; AtsaPBX mounts only AppRole and
+token. The owner accepts it with compensating controls: no policy grants
+`sys/auth/*` (no auth method can be enabled), OpenBao is internal-only
+(no published port), CI's image scan allow-lists exactly that CVE ID with
+an expiry date and the finding is re-checked monthly, and OpenBao is
+upgraded as soon as a release fixes it.
+
+**OpenBao on the shared host (owner, 2026-12-28):** OpenBao 2.x cannot
+lock its memory, so with swap on its secrets could be paged to disk; the
+owner keeps swap on for the host's other services and accepts that risk
+(reading swap needs root, which already exposes the secrets; staging holds
+test data), to revisit on a dedicated production host. Root-token
+regeneration from the unseal shares stays enabled
+(`disable_unauthed_generate_root_endpoints = false`), so OpenBao can be
+reconfigured after the root token is revoked; it still needs the unseal
+threshold (2 of 3 shares in production). The owner also freed the host
+for AtsaPBX: SonarQube deleted with its data; Keycloak, the
+residencecallens WordPress site and fintech-showcase's Keycloak Postgres
+stopped with restart disabled (data kept).
 ---
 
 ## Known and accepted limitations

@@ -424,5 +424,7 @@ Staging (S/X), after deploying `2ad4017`, run by Claude Code:
 | res_pgsql after rotation | `Connected to atsapbx@postgres, port 5432 with username asterisk_engine`; a realtime query runs |
 | `devpassword` in deployed files (excl. scripts, init SQL) | 0 |
 | External TCP scan of 65.21.108.94 | 5038, 8088, 5432, 4222, 8222 closed; 5160 open only to the allow-listed IP; 8080 open is the host's Keycloak, not AtsaPBX |
-| `audit.sh` / `checks/engine-secrets.sh` on staging | run after this branch deploys (below) |
+| `audit.sh --env staging` (after deploying `38fb668` and re-running bootstrap) | `audit: ok (staging): no dev password, secret modes, host.env owner, no internal port published` |
+| `checks/engine-secrets.sh --env staging` | `engine-secrets: ok` (AMI refuses the dev value; asterisk_engine, atsapbx_app, atsap_outbox_worker accept their secrets and refuse the dev value) |
+| `host.env` | moved to `/etc/atsapbx/staging/host.env` by bootstrap; stack-dir copy removed |
 | S: a call with two-way audio via 5160 from the owner's IP | **PENDING THE OWNER** |

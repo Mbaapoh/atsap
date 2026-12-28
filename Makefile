@@ -209,7 +209,7 @@ docs: ## Doc wiring checks (HLD markers, decision refs, internal links)
 check-collab: ## Multi-agent branch, WORKBOARD.md claim and task-lock checks (COLLABORATION.md)
 	./scripts/check-collab.sh
 
-ops-check: ## K tier for the server stack: shellcheck, compose per env, render and .env fixtures, deploy step order and host.env, security log to CrowdSec, audit.sh decisions, DB role stage, secret rotation (+ engine load if CORE_IMAGE is set)
+ops-check: ## K tier for the server stack: shellcheck, compose per env, render and .env fixtures, deploy step order and host.env, security log to CrowdSec, audit.sh decisions, DB role stage, secret rotation, OpenBao policies and server (+ engine load if CORE_IMAGE is set)
 	@if command -v shellcheck >/dev/null; then shellcheck -x scripts/server/*.sh scripts/server/checks/*.sh scripts/server/test/*.sh; \
 	else docker run --rm -v "$(CURDIR):/mnt" -w /mnt koalaman/shellcheck:stable -x scripts/server/*.sh scripts/server/checks/*.sh scripts/server/test/*.sh; fi
 	bash scripts/server/test/compose_test.sh
@@ -218,8 +218,9 @@ ops-check: ## K tier for the server stack: shellcheck, compose per env, render a
 	bash scripts/server/test/deploy_test.sh
 	bash scripts/server/test/audit_test.sh
 	bash scripts/server/test/security_log_test.sh
-	@if docker info >/dev/null 2>&1; then bash scripts/server/test/db_roles_test.sh && bash scripts/server/test/rotate_test.sh; \
-	else echo "db_roles_test and rotate_test skipped: Docker is not available"; fi
+	@if docker info >/dev/null 2>&1; then bash scripts/server/test/db_roles_test.sh && bash scripts/server/test/rotate_test.sh \
+		&& bash scripts/server/test/bao_policy_test.sh && bash scripts/server/test/bao_server_test.sh; \
+	else echo "db_roles_test, rotate_test, bao_policy_test and bao_server_test skipped: Docker is not available"; fi
 	@if [ -n "$${CORE_IMAGE:-}" ]; then bash scripts/server/test/engine_load_test.sh; \
 	else echo "engine_load_test skipped: set CORE_IMAGE (e.g. atsap-core:dev or atsap-core:local)"; fi
 
@@ -291,19 +292,25 @@ image-scan: docker-build ## Trivy: fixable HIGH/CRITICAL in the production image
 		--format sarif --output $(REPORTS)/trivy-core.sarif atsap-core:local >/dev/null 2>&1 || true
 	$(TOOL) trivy image --quiet --timeout 20m --scanners vuln --skip-java-db-update --ignore-unfixed \
 		--severity HIGH,CRITICAL --exit-code 1 atsap-core:local
+	# OpenBao (task 2.2, D-109): strict like the API image, with exactly one
+	# dated allow-list entry (the accepted, unreachable go-jose v3 finding).
+	$(TOOL) trivy image --quiet --timeout 20m --scanners vuln --skip-java-db-update \
+		--ignorefile quality/trivyignore-openbao --severity HIGH,CRITICAL --exit-code 1 atsap-openbao:local
 
 sbom: docker-build ## CycloneDX SBOM per production image
 	mkdir -p $(REPORTS)
 	$(TOOL) trivy image --quiet --timeout 20m --format cyclonedx --output $(REPORTS)/sbom-atsap-api.cdx.json atsap-api:local
 	$(TOOL) trivy image --quiet --timeout 20m --format cyclonedx --output $(REPORTS)/sbom-atsap-core.cdx.json atsap-core:local
+	$(TOOL) trivy image --quiet --timeout 20m --format cyclonedx --output $(REPORTS)/sbom-atsap-openbao.cdx.json atsap-openbao:local
 
 quality: lint console-lint coverage console-test sca secrets console-audit ## The hermetic quality gate: lint, coverage, SCA, secrets, audit (both stacks)
 
 ##@ Images, UAT and deploy
 
 .PHONY: docker-build images-push uat-auto uat-placement uat-inbound deploy
-docker-build: ## Build production images for the app and Asterisk
-	docker build -t atsap-api:local api && docker build -t atsap-core:local core
+docker-build: ## Build production images for the app, Asterisk and OpenBao
+	docker build -t atsap-api:local api && docker build -t atsap-core:local core \
+		&& docker build -t atsap-openbao:local deploy/openbao
 
 images-push: ## Build, tag and push images to REGISTRY (IMAGE_TAG; defaults above)
 	set -eu; \

@@ -48,6 +48,15 @@ jobs:
           - image: atsap-web
             context: .
             file: deploy/web/Dockerfile
+          # The OpenBao server (prod-readiness 2.2, D14.9): tagged by the
+          # OpenBao release, not the commit, and built reproducibly (bases
+          # pinned by digest, fixed timestamps, no provenance manifest), so
+          # a deploy pulls the same image and never restarts (seals) the
+          # server; only an upgrade changes the tag in the compose file.
+          - image: atsap-openbao
+            context: deploy/openbao
+            file: deploy/openbao/Dockerfile
+            fixed_tag: "2.7.4"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Log in to GHCR
@@ -59,18 +68,32 @@ jobs:
           # (a public key, from a secret so it can rotate). Production
           # builds never pass it and trust only the vendor key (D-52).
           extra=()
+          push=(--push)
           if [ "${{ matrix.image }}" = atsap-api ]; then
             extra=(--build-arg "DEV_LICENCE_PUBKEY=${{ secrets.STAGING_DEV_LICENCE_PUBKEY }}")
+          fi
+          tags=(--tag "ghcr.io/mbaapoh/${{ matrix.image }}:${{ github.sha }}" --tag "ghcr.io/mbaapoh/${{ matrix.image }}:staging")
+          if [ -n "${{ matrix.fixed_tag }}" ]; then
+            # A fixed tag (the OpenBao image) must never change digest once
+            # pushed: a new digest recreates the OpenBao container, which
+            # starts sealed (production would need the owner's shares).
+            # Build it once; later runs reuse it.
+            if docker buildx imagetools inspect "ghcr.io/mbaapoh/${{ matrix.image }}:${{ matrix.fixed_tag }}" >/dev/null 2>&1; then
+              echo "${{ matrix.image }}:${{ matrix.fixed_tag }} already exists; not rebuilding"
+              exit 0
+            fi
+            tags=(--tag "ghcr.io/mbaapoh/${{ matrix.image }}:${{ matrix.fixed_tag }}")
+            extra+=(--build-arg SOURCE_DATE_EPOCH=0 --provenance=false)
+            push=(--output "type=registry,rewrite-timestamp=true")
           fi
           docker buildx build \
             --platform linux/arm64 \
             "${extra[@]}" \
             --file "${{ matrix.file }}" \
-            --tag "ghcr.io/mbaapoh/${{ matrix.image }}:${{ github.sha }}" \
-            --tag "ghcr.io/mbaapoh/${{ matrix.image }}:staging" \
+            "${tags[@]}" \
             --cache-from "type=registry,ref=ghcr.io/mbaapoh/${{ matrix.image }}:buildcache" \
             --cache-to "type=registry,ref=ghcr.io/mbaapoh/${{ matrix.image }}:buildcache,mode=max" \
-            --push \
+            "${push[@]}" \
             "${{ matrix.context }}"
 
   deploy:
@@ -102,7 +125,8 @@ jobs:
           EOF
       - name: Copy the stack
         run: |
-          mkdir -p bundle/postgres bundle/conf.prod
+          mkdir -p bundle/postgres bundle/conf.prod bundle/openbao
+          cp deploy/openbao/openbao.hcl bundle/openbao/
           cp deploy/docker-compose.server.yml scripts/server/deploy.sh scripts/server/render-engine-conf.sh \
             scripts/server/render-app-env.sh scripts/server/set-db-roles.sh \
             scripts/server/rotate-engine-secrets.sh bundle/

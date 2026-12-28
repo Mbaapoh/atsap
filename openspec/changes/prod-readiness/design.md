@@ -1168,6 +1168,315 @@ needs its own Postgres and Redis); Docker secrets in Swarm mode (no
 rotation, Transit or audit; Swarm not used); keep D3's files (no audit,
 no automatic rotation, KEK on the host).
 
+### D14.9 OpenBao vetting (0.5)
+
+Vetted 2026-12-28 (task 0.5; row in `docs/TOOLSET.md`).
+
+- **Version:** **2.7.4**, the latest release (2026-12-17), from the
+  official `quay.io/openbao/openbao` (`ghcr.io/openbao/openbao` serves the
+  same index digest `sha256:6e7c059d…969908`). It passes the two-week rule
+  on 2026-12-31, before slice 2 needs it. 2.7.3 is older but worse (go-jose
+  v4 4.1.4, affected).
+- **Findings:** `govulncheck` (binary mode) and OSV-Scanner report
+  `github.com/go-jose/go-jose/v3` 3.0.5 (GO-2026-6810 RSA-JWK CPU DoS,
+  HIGH 7.5; 6811 CBC-HMAC panic; 6812/6813 nested-JSON stack exhaustion),
+  **no fix exists for v3**. OSV also reports busybox 1.38.0-r9 (wget,
+  awk, ash; fixed in r11). go-jose v4 4.1.9 and the Go 1.27.5 stdlib
+  are clean. Trivy 0.75.0 (amd64 and arm64 per-platform digests, cached
+  DB of 2026-11-05: two fresh DB downloads failed on the network)
+  reports exactly one HIGH, go-jose v3 CVE-2026-116587 (= GO-2026-6810),
+  no CRITICAL, no HIGH in the Alpine packages.
+- **Reachability:** go-jose v3 enters the binary only through the Okta
+  auth method (`okta-sdk-golang/v2`) and `hashicorp/cap` 0.14 (JWT/OIDC
+  and Kubernetes auth methods). D14.3 mounts only AppRole and token; no
+  machine policy may write `sys/auth`, and the root token is revoked, so
+  no request reaches a go-jose v3 parser. Upstream `main` has already
+  dropped v3 (Okta removed, `cap` 0.16); the next release should be clean.
+- **Image form (recommended):** build our own minimal image: `COPY` the
+  static `/usr/bin/bao` from the official digest onto
+  `gcr.io/distroless/static-debian12:nonroot` (the app image's base),
+  run as non-root with `disable_mlock = true`, exec-form healthcheck
+  `bao status`. That removes busybox, apk, su-exec and the shell
+  entrypoint (the official entrypoint's `chown`s are replaced by the
+  volume's ownership set in `bootstrap.sh`). The rejected alternative,
+  the official Alpine image unchanged, keeps the busybox findings
+  (unreachable: nothing feeds untrusted input to wget, awk or the shell).
+- **Decision needed from the owner (security trade-off):** accepting the
+  residual HIGH go-jose v3 finding as not reachable, with a written
+  waiver (task 2.2), an `audit.sh` check that `bao auth list` shows only
+  `approle/` and `token/`, and a re-vet on each OpenBao release, moving to
+  the first one without go-jose v3. Until the owner accepts, the image is
+  not pinned in a compose file.
+
+### Contract notes (2.0c)
+
+Frozen for 2.2–2.8: `deploy/openbao/layout.md` (paths, fields, the
+files the app's Agent renders) and `deploy/openbao/policies/*.hcl`,
+checked by `scripts/server/test/bao_policy_test.sh`. Decisions the
+design left open:
+
+- **No environment segment in paths.** Each environment has its own
+  server (D14.1), so the layout and the policy files are identical in
+  both; separation comes from the server, not a path prefix.
+- **No glob in any policy path**, which narrows D14.3's shorthand
+  (`atsapbx/data/app/*`, `transit/*/atsapbx-storage-kek`): every value
+  path and every Transit operation (`encrypt`, `decrypt`, `rewrap`,
+  `keys` read) is named, so a new secret is readable by nobody until a
+  policy names it. No `list`, no `sudo`, no `sys/` except the backup's
+  `sys/storage/raft/snapshot` read (whether Raft's snapshot needs
+  `sudo` could not be checked on the in-memory dev server; 2.2 confirms
+  on Raft and adjusts only that line).
+- **One KV entry per shared value**, not a copy under `app/` as D14.4
+  listed: `engine/ari` and `engine/ami` are read by the app and the
+  deploy, `coturn/turn` by the app, the deploy and coturn, so a rotation
+  writes one place and the sides cannot drift. `rotate` may create,
+  read and update the three `engine/*` entries only.
+- **`app/database` is transitional** (`app_password`,
+  `worker_password`): the migration (2.4) copies slice 1's database
+  passwords there unchanged, read by the app's Agent and by the deploy's
+  privileged stage; 2.6 switches both files to `database/static-creds/*`
+  and destroys the entry and its policy lines.
+- **The issuer's wrapping is enforced by policy**, not by the caller:
+  `min_wrapping_ttl = "1s"`, `max_wrapping_ttl = "120s"` on each role's
+  `secret-id`; an unwrapped request or a 300 s wrap is a 403 (the
+  harness proves it).
+- **`<NAME>_FILE`** (`api/internal/config`): applies to every variable
+  `Load` reads. The file's content minus one trailing `\n` (or `\r\n`)
+  is the value; `NAME` and `NAME_FILE` both non-empty stops start-up;
+  an empty variable counts as unset (compose's `${X:-}`), and so does an
+  empty file (the "is required" check then speaks); an unreadable,
+  missing, directory or over-64 KiB file stops start-up naming the
+  variable and the path, never content, before any "is required".
+  Agent files live in `/run/atsapbx/secrets/` (the `app-secrets` tmpfs).
+- **`DATABASE_PASSWORD_FILE` / `DATABASE_WORKER_PASSWORD_FILE`**: the
+  matching URL must be a `postgres://` URL with a user and **no**
+  password (a password in both stops start-up); `Load` composes the URL
+  with the percent-encoded password, so today's pool and `MigrateUp` work
+  unchanged, and keeps the paths on `Config`
+  (`DatabasePasswordFile`, `DatabaseWorkerPasswordFile`) for 2.6's
+  per-connection re-read in `BeforeConnect`.
+- **Policy harness:** green for fmt, the no-glob rules, the full
+  capability matrix (each consumer × 70-odd paths, deny by default) and
+  live 200/403 reads on a dev-mode container; its last test
+  (`test_configure_creates_approles`) is red until 2.3 adds
+  `bao-configure.sh` (invoked with `BAO_CONTAINER` and `BAO_TOKEN`; 2.3
+  may change the invocation, not the asserted roles), and 2.3 wires the
+  file into `make ops-check`. The image is `OPENBAO_IMAGE`, defaulting
+  to the digest under vetting (task 0.5).
+
+**`KeyWrapper` port (agreed shape; pbx-voicemail owns the code).**
+`pbx-voicemail`'s port is not on `develop` yet (its 2.1), so the shape
+is recorded here and must be copied into `pbx-voicemail`'s design D13
+before its 2.1 lands (coordination item for the main session). In
+`api/internal/recordingstore`:
+
+```go
+// KEKID names the key that wrapped a data key. Opaque to the store:
+// persisted in storage_keys.kek_id and handed back, never parsed outside
+// the wrapper ("local:<id>", "transit:atsapbx-storage-kek:v<n>").
+type KEKID string
+
+// DEKBinding is what a wrapped data key is bound to; the wrapper builds
+// the AAD "atsapbx-dek-v1" | tenant_id | version from it.
+type DEKBinding struct {
+	Tenant  shareddomain.TenantID
+	Version int32
+}
+
+type KeyWrapper interface {
+	// Wrap wraps dek with the current key; id is what Unwrap needs.
+	Wrap(ctx context.Context, b DEKBinding, dek []byte) (wrapped []byte, id KEKID, err error)
+	// Unwrap returns the data key wrapped under id for b.
+	Unwrap(ctx context.Context, b DEKBinding, id KEKID, wrapped []byte) (dek []byte, err error)
+	// CurrentID names the key Wrap uses now (rewrap's "previous" test).
+	CurrentID(ctx context.Context) (KEKID, error)
+	// CanUnwrap reports whether id is still usable (in the keyring;
+	// for Transit, at or above min_decryption_version): start-up check.
+	CanUnwrap(ctx context.Context, id KEKID) (bool, error)
+}
+
+// Rewrapper is optional: rewrap uses it when from and the current id
+// share a backend, so the data key never leaves it (transit/rewrap).
+type Rewrapper interface {
+	Rewrap(ctx context.Context, b DEKBinding, from KEKID, wrapped []byte) ([]byte, KEKID, error)
+}
+```
+
+Errors use the store's sentinels: `ErrUnavailable` (backend sealed or
+down, retry; the hand-off keeps the spool), `ErrRefused` (unknown or
+retired `kek_id`), `ErrCorrupt` (authentication failed: wrong tenant or
+version binding). No error, log or audit row carries key material;
+`dek` slices are the caller's to zero.
+
+### As built (2.2, 2.3), 2026-12-28
+
+Departures and details (files: `deploy/openbao/{Dockerfile,openbao.hcl}`,
+the `openbao`, `openbao-unsealer` services and `secrets` network in
+`deploy/docker-compose.server.yml`, `scripts/server/{bao-init,bao-configure}.sh`,
+`scripts/server/checks/openbao.sh`, `api/cmd/openbao-unsealer`; tests
+`scripts/server/test/{bao_policy,bao_server,compose,deploy}_test.sh`, all in
+`make ops-check`):
+
+- **Image** (D14.9): `deploy/openbao/Dockerfile` copies `/usr/bin/bao`
+  from the pinned 2.7.4 index digest onto
+  `gcr.io/distroless/static-debian12:nonroot`, itself pinned by digest
+  (the app image uses the tag); uid 65532; `/openbao/data` and
+  `/openbao/audit` baked 0700 so named volumes inherit the owner. Built
+  in the staging workflow's arm64 matrix as
+  `ghcr.io/mbaapoh/atsap-openbao:2.7.4`, **tagged by release, not
+  commit**, reproducibly (`SOURCE_DATE_EPOCH=0`, no provenance manifest),
+  so an ordinary deploy never recreates, and so never seals, the server;
+  an upgrade changes the tag in compose and the Dockerfile together.
+  `make image-scan` builds and scans it strictly with
+  `quality/trivyignore-openbao`: exactly `CVE-2026-116587
+  exp:2027-01-28` (Trivy stops ignoring it on that date: the monthly
+  re-check). Verified locally: 0 findings with the file, 1 HIGH without.
+  Promotion (D10, slice 8) must carry this tag unchanged.
+- **No `disable_mlock`**: OpenBao 2.x has no mlock (the field is
+  ignored with an "unknown field" warning), which is the state D14.1
+  asked for. `bootstrap.sh` therefore **warns while swap is on**; the
+  owner keeps swap on for the shared host and accepts the risk (D-109).
+- **Audit devices are declarative** (OpenBao 2.x refuses
+  `sys/audit` over the API): both devices (`file` to
+  `/openbao/audit/audit.log` 0600, `stdout`) are in `openbao.hcl`; logrotate
+  (90 days, `dateext`, `create 0600 65532`, `docker kill --signal=HUP`) is
+  `bootstrap.sh --print-openbao-logrotate`. SIGHUP reopens both (checked).
+- **Unauthenticated root generation is re-enabled**
+  (`disable_unauthed_generate_root_endpoints = false` on the listener).
+  OpenBao 2.7 disables it by default and its CLI `operator generate-root`
+  calls the authenticated `sys/generate-root-token/*`; with the root
+  token revoked (D14.2) that would lock configuration out forever. The
+  ceremony therefore uses `sys/generate-root/{attempt,update}` (unseal
+  shares, threshold) and decodes the OTP-XORed token locally
+  (`bao_server_test.sh` `root_from_key`); the 2.8 runbook must use that
+  form. Rekey stays authenticated (default): it runs under the generated
+  root.
+- **Per-environment paths** (one host, two stacks): host.env gains
+  `SECRETS_SUBNET` (staging 10.201.3.0/24, production 10.201.4.0/24),
+  `OPENBAO_TLS_DIR` (`/etc/atsapbx/<env>/openbao/tls`, 0750 root:65532,
+  key 0440), `OPENBAO_AUDIT_DIR` (`/var/lib/atsapbx/<env>/openbao-audit`,
+  not the task's single `/var/lib/atsapbx/openbao-audit`), and
+  `OPENBAO_UNSEAL_DIR` (staging only, root 0700). The CA (10 years, P-256)
+  is `/etc/atsapbx/<env>/openbao/ca/` (root 0700, key 0600, never mounted);
+  the server certificate (`DNS:openbao.internal`, 1 year) is reissued by a
+  bootstrap re-run within 30 days of expiry, then SIGHUP. `deploy.sh`
+  refuses before anything restarts if these are missing; the deploy gate's
+  tar never overwrites `openbao/issuer.token`.
+- **Healthcheck** is `bao read sys/health sealedcode=200 uninitcode=200`
+  (exec form, no shell): healthy while the API answers, sealed or not, so a
+  sealed or uninitialised server does not fail `up --wait`; readiness of
+  the app is gated by the Agent (2.4) and alerting (2.8).
+- **The unsealer is a Go sidecar in the app image**
+  (`api/cmd/openbao-unsealer`, stdlib only), not the OpenBao image: the
+  distroless image has no shell for a loop, and keeping it out of the
+  server image means changing it never restarts the server. It polls
+  `sys/seal-status` every 10 s over TLS (only the stack's CA), sends the
+  key from the root-only file (mounted read-only; container user 0 with
+  every capability dropped, read-only root) when initialised and sealed,
+  and logs state changes only, never the key. Checked against a real
+  server: unsealed within one interval of a restart.
+- **`bao-init.sh`**: production refuses unless stdin and stdout are a
+  terminal, then runs `operator init -key-shares=3 -key-threshold=2`
+  through `docker exec -it` so the output reaches the owner's terminal
+  only. Staging (1/1) keeps the init answer in memory, writes the key
+  0400, unseals, and hands the root token to `bao-configure.sh`, which
+  revokes it; nothing is printed.
+- **`bao-configure.sh`** needs a root token (env or hidden prompt;
+  passed to the container as `docker exec -e BAO_TOKEN`, on no command
+  line) and **always revokes it at the end** (also tokens from later
+  ceremonies), then proves the token no longer works. It refuses: a
+  non-root token, a policy file naming `sys/auth`, any auth method beyond
+  `token/` and `approle/` (D-109), an existing mount of another type, an
+  existing Transit key whose settings differ (never altered). The
+  **database engine is only mounted**: its connection as
+  `atsap_bao_rotator` and the static roles are task 2.6 (the role does
+  not exist yet). The issuer token is **periodic 72 h**, renewed every
+  12 h by `atsapbx-<env>-bao-issuer-renew.timer` (bootstrap), so it
+  survives a sealed day; a still-valid one is kept on re-runs.
+- **Raft snapshot needs no `sudo`**: `backup.hcl`'s `read` on
+  `sys/storage/raft/snapshot` saves a snapshot on Raft (checked), so the
+  2.0c contract line stands.
+- **S checks**: `scripts/server/checks/openbao.sh --env <env>` (unsealed;
+  no published port; 8200 refused from the default network; TLS by name
+  from `secrets`; another CA refused). The root-token S check is
+  `bao-configure.sh`'s own post-revocation lookup in its output.
+
+### SPIKE-PR4 result (2.1, database static role; 2026-12-28)
+
+Throwaway run: OpenBao 2.7.4 (the TOOLSET index digest) in dev mode, its
+Agent (AppRole, one file template), `postgres:16-alpine` and a pgx v5.9.2
+`pgxpool` prober, all on an `--internal` Docker network with no published
+port; removed afterwards. Static role `app_role`, `rotation_period` 60 s,
+managed by a CREATEROLE role holding ADMIN OPTION on `app_role` only.
+Pool: MinConns 3, MaxConnLifetime 10 s ± 4 s (forced churn), 4 workers at
+10 queries/s, two connections held for the whole run (one idle in an open
+transaction). Six scheduled and two forced rotations measured.
+
+- **Open connections survive.** Both held connections (same backend pids,
+  the open transaction included) kept working through every rotation;
+  0 failures.
+- **A new connection with the old password** fails with SQLSTATE
+  **28P01**, immediately after OpenBao's `ALTER ROLE`.
+- **Scheduled rotation → Agent re-render: 0.1–1.2 s.** The Agent schedules
+  its next read from the secret's `ttl`, so the file follows each
+  scheduled rotation within about a second (OpenBao itself rotates up to
+  ~3 s after the TTL runs out). During that gap the file holds a password
+  Postgres already refuses.
+- **A forced `database/rotate-role` is NOT seen by the Agent** until the
+  TTL it last read runs out, i.e. up to a full `rotation_period` (7 days
+  on production). `SIGHUP` reloads the config but does not re-read the
+  secret, and `template_config.static_secret_render_interval` (10 s
+  tested) does not apply to static credentials. Without a retry, every
+  new connection failed for those 36 s (1,009 failed queries, ~30 failed
+  connects/s as the pool refilled MinConns). **Restarting the Agent**
+  re-rendered within 0.6 s.
+- **Static-role creation rotates at once** (no `skip_import_rotation`):
+  the imported password stops working the moment the role is written.
+  `rotate-root` on the rotator worked; its initial password then fails.
+- The Agent image runs as uid 100 (`openbao`); the tmpfs volume must be
+  owned by it (it writes a temp file and renames), and the app must be
+  able to read the rendered file (group or mode).
+
+**Pick-up: re-read the file per new connection, never restart.**
+`BeforeConnect` reading the file plus a 28P01 guard gave **0 failed
+queries** through a forced rotation and an Agent restart 15 s later (one
+failed pool connect; requests waiting for a connection stalled up to
+11 s, then succeeded). pgx has no connect-retry hook (`pgconn` stops at
+28P01 and `Unwrap()` hands repositories the raw pool), so the guard is
+built from two hooks: a `ConnectTracer` (`ConnConfig.Tracer`) that marks
+the password stale on 28P01, and `BeforeConnect`, which while stale waits
+(≤ 60 s, context-bounded) for the file content to change before reading
+it. A restart instead would drop every in-flight request, and the app
+would still need the same wait at start.
+
+**D14.4 holds**: static roles are right (open connections untouched, no
+pool swap). Two corrections follow.
+
+**What 2.6 must change in the app (`internal/postgres`, both pools):**
+1. Build each pool with `pgxpool.ParseConfig(url-without-password)`;
+   `BeforeConnect` sets `cc.Password` from `DatabasePasswordFile` /
+   `DatabaseWorkerPasswordFile` (trim one trailing newline) on every
+   connect; the worker pool moves from `pgxpool.New` to the same helper.
+2. Install a `pgx.ConnectTracer` on `ConnConfig.Tracer` that sets a
+   per-pool stale flag on SQLSTATE 28P01; `BeforeConnect` then waits up
+   to 60 s (or the context) for the file's content to differ from the
+   password that failed, logs the wait (never the value), clears the flag.
+   Wrap the existing tracer if one is set.
+3. Retry once at the pool's own entry points the app owns (`Open`'s
+   ping; `WithTenant`'s `Begin`) on 28P01; raw-pool callers are covered by
+   the wait in 2, which makes the next connect use the new file.
+4. `MigrateUp` builds its URL from the file at the moment it runs (start
+   only), with the same one-retry-after-change.
+5. Leave `MaxConnLifetime` at its default (1 h): rotation needs no churn.
+
+**And in 2.6's operations, not the app:** a forced `rotate-role` (the
+staging S test, the runbook) must be followed by restarting the app's
+Agent container — so the Agent must re-authenticate on restart (the
+wrapped `secret_id` question of this spike's AppRole item), or the
+runbook rotates by shortening the TTL instead. The privileged stage must
+create the static role only once the Agent is running and the app reads
+`*_FILE`, since creation rotates the password at once (D14.5 step 5).
+
 ## Risks / Trade-offs
 
 - [Asterisk TLS reload drops TLS flows] → spike 0.2; fallback restart in

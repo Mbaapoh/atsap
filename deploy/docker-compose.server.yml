@@ -18,8 +18,8 @@
 # websecure, resolver le): the web container joins it with labels and
 # publishes no port. Only Asterisk's SIP and RTP ports are published, and
 # the host firewall limits them (bootstrap.sh). Postgres, NATS, the app,
-# ARI/AMI and Mailpit stay internal. Every service has a memory limit: the
-# host is shared by both stacks and other services.
+# ARI/AMI, Mailpit and OpenBao stay internal. Every service has a memory
+# limit: the host is shared by both stacks and other services.
 # Staging is not production: test data only, never customer data.
 
 name: ${COMPOSE_PROJECT_NAME:?set in host.env}
@@ -148,15 +148,93 @@ services:
     depends_on: [app]
     networks: [voip, traefik_public]
 
+  # The stack's secrets manager (prod-readiness task 2.2, design D14.1,
+  # D-109): our image of the vetted OpenBao release (deploy/openbao/
+  # Dockerfile: the static bao binary on distroless), single-node Raft on
+  # openbao-data, TLS for openbao.internal from the stack's internal CA
+  # (bootstrap.sh), file audit to a host directory (logrotate + SIGHUP)
+  # plus stdout. Only on the internal `secrets` network: no published port,
+  # no Traefik router. The tag names the OpenBao release and changes only
+  # with an upgrade (a new image restarts the server, which then needs
+  # unsealing: production by the owner's shares, OQ-12).
+  openbao:
+    image: ghcr.io/mbaapoh/atsap-openbao:2.7.4
+    restart: unless-stopped
+    mem_limit: 256m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      # For the bao CLI inside the container (healthcheck, bao-init.sh,
+      # bao-configure.sh); the server itself reads openbao.hcl.
+      BAO_ADDR: https://127.0.0.1:8200
+      BAO_CACERT: /openbao/tls/ca.crt
+      BAO_TLS_SERVER_NAME: openbao.internal
+    volumes:
+      - openbao-data:/openbao/data
+      - ./openbao/openbao.hcl:/openbao/config/openbao.hcl:ro
+      - ${OPENBAO_TLS_DIR:?set in host.env}:/openbao/tls:ro
+      - ${OPENBAO_AUDIT_DIR:?set in host.env}:/openbao/audit
+    # Healthy while the API answers, sealed or not: a sealed or not yet
+    # initialised server must not fail a deploy (the Agent's health gates
+    # the app, task 2.4; OpenBaoSealed alerts, task 2.8).
+    healthcheck:
+      test: ["CMD", "/usr/bin/bao", "read", "-format=json", "sys/health", "sealedcode=200", "uninitcode=200"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: 50m
+        max-file: "5"
+    networks:
+      secrets:
+        aliases: [openbao.internal]
+
+  # Staging only (OQ-12b): unseals staging's OpenBao after every start
+  # with the one key bao-init.sh wrote root-only on the host. Root in the
+  # container (the key file is root's 0400) with every capability dropped.
+  # Production has no unsealer: the owner unseals with 2 of 3 shares.
+  openbao-unsealer:
+    image: ghcr.io/mbaapoh/atsap-api:${IMAGE_TAG:?}
+    profiles: [staging]
+    entrypoint: ["/usr/local/bin/openbao-unsealer"]
+    user: "0:0"
+    restart: unless-stopped
+    mem_limit: 32m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      BAO_ADDR: https://openbao.internal:8200
+      BAO_CACERT: /openbao/tls/ca.crt
+      BAO_UNSEAL_KEY_FILE: /run/openbao-unseal/unseal.key
+    volumes:
+      - ${OPENBAO_TLS_DIR:?set in host.env}/ca.crt:/openbao/tls/ca.crt:ro
+      - ${OPENBAO_UNSEAL_DIR:-/nonexistent}:/run/openbao-unseal:ro
+    depends_on: [openbao]
+    networks: [secrets]
+
 networks:
   # Pinned per stack (host.env) so manager.conf can permit exactly it.
   voip:
     ipam:
       config:
         - subnet: ${VOIP_SUBNET:?}
+  # OpenBao's network (design D14.1): internal (no route out, nothing
+  # published), pinned per stack because the AppRoles bind their
+  # secret_ids and tokens to exactly this subnet (bao-configure.sh).
+  secrets:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${SECRETS_SUBNET:?set in host.env}
   traefik_public:
     external: true
 
 volumes:
   postgres-data:
   asterisk-data:
+  openbao-data:
