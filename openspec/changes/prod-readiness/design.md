@@ -503,7 +503,13 @@ in `pjsip.conf` `[global]`; `servername` in `http.conf` with no version.
   reads `/etc/atsapbx/<--env>/host.env`. Until the bootstrap is re-run, both
   fall back to the stack directory's copy with a WARNING, so CI deploys keep
   working. `ATSAPBX_ETC_DIR` overrides `/etc/atsapbx` for the K tests.
-  *Host step:* re-run `bootstrap.sh --env staging` as root.
+  *Host step:* re-run `bootstrap.sh --env staging` as root **only after
+  the first deploy carrying this layout** (it deletes the stack directory's
+  copy, which the previously deployed `deploy.sh` and
+  `rotate-engine-secrets.sh` still read). After that, rolling back by
+  redeploying an older SHA needs `host.env` back in the stack directory
+  first: `install -m 0644 /etc/atsapbx/<env>/host.env <stack dir>/`
+  (as root); the runbook says so.
 - *app.env.* `render-app-env.sh` also writes `app.env` (0600, atomic,
   idempotent): `.env` without its `POSTGRES_` lines. It is the app
   service's only `env_file`. So the superuser password reaches the postgres

@@ -72,6 +72,10 @@ check_modes() {
     [ "$(stat -c '%U' "$f")" = "$DEPLOY_USER" ] || bad "$f is not owned by ${DEPLOY_USER}"
   done < <(find "$d" -type f)
   [ "$(stat -c '%U' "$HOST_ENV")" = "$ROOT_USER" ] || bad "$HOST_ENV is not owned by ${ROOT_USER}"
+  [ "$(stat -c '%a' "$HOST_ENV")" = 644 ] || bad "$HOST_ENV is not 0644"
+  # The legacy copy in the deploy-owned stack directory could be replaced
+  # by the deploy user; bootstrap removes it once this layout is deployed.
+  [ ! -e "$STACK_DIR/host.env" ] || bad "a legacy copy remains at $STACK_DIR/host.env (re-run bootstrap)"
 }
 
 # 3. Running containers of this stack: environment and published ports.

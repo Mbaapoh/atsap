@@ -166,3 +166,11 @@ script's own checks cover AMI and the three roles.
   re-render in place, then `manager reload` and `module reload res_ari.so`,
   makes ARI and AMI accept the new values and refuse the old ones, through
   the same `nc` login the script makes.
+
+## Rolling back to a deploy from before the host.env move
+
+Since prod-readiness 1.7, `host.env` lives in `/etc/atsapbx/<env>/` and
+bootstrap removes the copy in the stack directory. A `deploy.sh` from an
+older SHA still reads the stack-directory copy, so before redeploying an
+older SHA, as root: `install -m 0644 /etc/atsapbx/<env>/host.env
+/opt/atsapbx/` (staging). Remove it again after rolling forward.
