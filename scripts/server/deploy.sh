@@ -109,9 +109,25 @@ bash ./set-db-roles.sh --container "$PG_CID" --secrets ./secrets --superuser "$P
 # Make the engine's projected rows match the platform after every deploy,
 # so a new projected column (e.g. 0040's endpoint NAT settings) reaches
 # extensions that were projected before it. Idempotent; it only repairs
-# divergence and prints a summary, never a secret.
+# divergence.
+#
+# The CI log is public (the repository is public), and the report names
+# tenants, extensions and trunks, so the full report goes to a root-only
+# file on the host and only counts are printed. Exit 1 means something
+# needs a human decision (an engine row this platform did not write, a
+# trunk that lost its secret): the deploy itself succeeded, so warn and
+# carry on to the smoke test instead of failing.
 echo "== reconcile"
-"${COMPOSE[@]}" exec -T app /usr/local/bin/atsap-api pbx reconcile --fix
+( umask 077; mkdir -p ./logs )
+RECON_LOG="./logs/reconcile-$(date -u +%Y%m%dT%H%M%SZ).log"
+rc=0
+( umask 077; "${COMPOSE[@]}" exec -T app /usr/local/bin/atsap-api pbx reconcile --fix > "$RECON_LOG" 2>&1 ) || rc=$?
+summary="$(grep -E '^(Checked|Repaired) [0-9]+' "$RECON_LOG" | tr '\n' ' ')"
+case "$rc" in
+  0) echo "reconcile: ok. ${summary}" ;;
+  1) echo "WARNING: reconcile left items needing a human decision. ${summary}(full report on the host: /opt/atsapbx/${RECON_LOG#./})" ;;
+  *) echo "WARNING: reconcile exited ${rc}. ${summary}(full report on the host: /opt/atsapbx/${RECON_LOG#./})" ;;
+esac
 
 echo "== smoke"
 for _ in $(seq 1 30); do

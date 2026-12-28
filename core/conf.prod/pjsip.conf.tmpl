@@ -50,3 +50,10 @@ local_net = 192.168.0.0/16
 type = transport
 protocol = ws
 bind = 0.0.0.0:8088
+; The browser phone's SDP and ICE host candidate must carry the public
+; address, not the container's, or browser audio depends on the browser's
+; own STUN until TURN (slice 4). Signalling arrives through the proxy.
+external_media_address = ${PUBLIC_IP}
+local_net = 172.16.0.0/12
+local_net = 10.0.0.0/8
+local_net = 192.168.0.0/16
