@@ -122,7 +122,7 @@ echo "== reconcile"
 RECON_LOG="./logs/reconcile-$(date -u +%Y%m%dT%H%M%SZ).log"
 rc=0
 ( umask 077; "${COMPOSE[@]}" exec -T app /usr/local/bin/atsap-api pbx reconcile --fix > "$RECON_LOG" 2>&1 ) || rc=$?
-summary="$(grep -E '^(Checked|Repaired) [0-9]+' "$RECON_LOG" | tr '\n' ' ')"
+summary="$( { grep -E '^(Checked|Repaired) [0-9]+' "$RECON_LOG" || true; } | tr '\n' ' ')"
 case "$rc" in
   0) echo "reconcile: ok. ${summary}" ;;
   1) echo "WARNING: reconcile left items needing a human decision. ${summary}(full report on the host: /opt/atsapbx/${RECON_LOG#./})" ;;
