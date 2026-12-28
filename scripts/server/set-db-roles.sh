@@ -22,8 +22,9 @@
 # locks this stage out). Then every role must authenticate with its secret
 # and must refuse the development password. Idempotent: a re-run with the
 # same secrets changes nothing. Secrets never appear on a command line or
-# in the server log: they travel on stdin, and the session raises
-# log_min_error_statement so a failing statement is not logged.
+# in the server log: they travel on stdin, and the session turns
+# log_statement off (a server with log_statement=all would log the ALTER)
+# and raises log_min_error_statement so a failing statement is not logged.
 set -euo pipefail
 
 DEV_PASSWORD=devpassword123
@@ -103,7 +104,7 @@ for entry in "${ROLES[@]}"; do
     echo "role ${role}: unchanged"
     continue
   fi
-  printf "SET log_min_error_statement = panic;\nALTER ROLE \"%s\" PASSWORD '%s';\n" "$role" "${PW[$role]}" | su_sql \
+  printf "SET log_statement = 'none';\nSET log_min_error_statement = panic;\nALTER ROLE \"%s\" PASSWORD '%s';\n" "$role" "${PW[$role]}" | su_sql \
     || die "ALTER ROLE ${role} failed"
   echo "role ${role}: password set from secrets"
 done

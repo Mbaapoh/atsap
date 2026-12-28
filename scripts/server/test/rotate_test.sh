@@ -142,7 +142,8 @@ cp -R "$ROOT/deploy/postgres/init" "$W/init"
 chmod -R a+rX "$W/init"
 docker network create "$ID-net" >/dev/null
 docker run -d --name "$ID-pg" --network "$ID-net" -e POSTGRES_DB=asterisk -e POSTGRES_USER=asterisk \
-  -e POSTGRES_PASSWORD=devpassword123 -v "$W/init:/docker-entrypoint-initdb.d:ro" "$IMAGE" >/dev/null
+  -e POSTGRES_PASSWORD=devpassword123 -v "$W/init:/docker-entrypoint-initdb.d:ro" "$IMAGE" \
+  postgres -c log_statement=all >/dev/null
 docker run -d --name "$ID-client" --network "$ID-net" --entrypoint sleep "$IMAGE" infinity >/dev/null
 
 # --- Stacks, as the bundle and a first deploy leave them -----------------
@@ -155,10 +156,12 @@ deploy_stack() {
   cp "$ROOT"/scripts/server/{rotate-engine-secrets,render-engine-conf,render-app-env,set-db-roles}.sh "$s/"
   cp "$ROOT/deploy/docker-compose.server.yml" "$s/"
   cp "$ROOT"/core/conf.prod/*.conf.tmpl "$s/conf.prod/"
-  bash "$ROOT/scripts/server/bootstrap.sh" --env "$env" --print-host-env | sed "s|^STACK_DIR=.*|STACK_DIR=$s|" > "$s/host.env"
+  # host.env where the bootstrap puts it (root's /etc/atsapbx/<env>, task 1.7).
+  mkdir -p "$W/etc/$env"
+  bash "$ROOT/scripts/server/bootstrap.sh" --env "$env" --print-host-env | sed "s|^STACK_DIR=.*|STACK_DIR=$s|" > "$W/etc/$env/host.env"
   { cat "$HERE/fixtures/app.env"; echo "ATSAPBX_JWT_KEY=k-tier-jwt-key"; } > "$s/.env"
   bash "$s/render-engine-conf.sh" --templates "$s/conf.prod" --secrets "$s/secrets" --out "$s/engine-conf" \
-    --env-file "$s/.env" --env-file "$s/host.env" >/dev/null
+    --env-file "$s/.env" --env-file "$W/etc/$env/host.env" >/dev/null
   bash "$s/render-app-env.sh" --secrets "$s/secrets" --env-file "$s/.env" >/dev/null
   bash "$s/set-db-roles.sh" --container "$ID-pg" --secrets "$s/secrets" --superuser asterisk >/dev/null
 }
@@ -166,12 +169,13 @@ deploy_stack() {
 use_stack() {
   S="$W/stacks/$1"
   echo "$1" > "$W/stacks/active"
-  SHIM_PROJECT="$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$S/host.env")"
+  SHIM_PROJECT="$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$W/etc/$1/host.env")"
   export S SHIM_PROJECT
   docker exec "$ID-ast" /fake/load ari
   docker exec "$ID-ast" /fake/load ami
 }
 
+export ATSAPBX_ETC_DIR="$W/etc"
 deploy_stack staging
 deploy_stack production
 docker run -d --name "$ID-ast" --network "$ID-net" --network-alias asterisk --entrypoint /fake/start \
@@ -222,6 +226,9 @@ assert_rotated() {
   grep -q "^DATABASE_WORKER_URL=postgres://atsap_outbox_worker:$(value_of worker_db_password "$T/new")@" "$S/.env" \
     || fail ".env DATABASE_WORKER_URL"
   assert_contains "$S/.env" "ATSAPBX_JWT_KEY=k-tier-jwt-key"
+  # The app's env file follows, still without the superuser's settings.
+  grep -q "^DATABASE_URL=postgres://atsapbx_app:$(value_of app_db_password "$T/new")@" "$S/app.env" || fail "app.env DATABASE_URL"
+  assert_eq "$(grep -c '^POSTGRES_' "$S/app.env" || true)" 0 "POSTGRES_ keys in app.env"
   assert_contains "$S/engine-conf/ari.conf" "password = $(value_of ari_password "$T/new")"
   assert_contains "$S/engine-conf/manager.conf" "secret = $(value_of ami_password "$T/new")"
   assert_contains "$S/engine-conf/res_pgsql.conf" "dbpass = $(value_of engine_db_password "$T/new")"

@@ -57,7 +57,7 @@ function people() {
 async function openQueues(state = signedIn()) {
   renderApp(routes, "/queues", state);
   expect(await screen.findByRole("heading", { level: 1, name: "Queues" })).toBeInTheDocument();
-  return userEvent.setup();
+  return userEvent.setup({ delay: null });
 }
 
 // openAdd opens the Add dialog once the destination lookups have loaded.

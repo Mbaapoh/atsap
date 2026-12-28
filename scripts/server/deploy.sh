@@ -10,7 +10,10 @@
 #   deploy.sh [--env staging|production] <40-hex image tag>
 #
 # The environment comes from --env (the current gate passes it) or, for the
-# D-108 gate that passes only the tag, from host.env; both must agree.
+# D-108 gate that passes only the tag, from the host.env whose STACK_DIR is
+# this directory; both must agree. host.env is /etc/atsapbx/<env>/host.env
+# (root's, task 1.7); a stack directory's own host.env is read only while
+# that file does not exist yet, with a warning.
 set -euo pipefail
 STACK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$STACK_DIR"
@@ -20,20 +23,40 @@ if [ "${1:-}" = "--env" ]; then ENV_ARG="${2:?usage: deploy.sh [--env staging|pr
 TAG="${1:?usage: deploy.sh [--env staging|production] <image-tag>}"
 [[ "$TAG" =~ ^[0-9a-f]{40}$ ]] || { echo "image tag must be a 40-hex commit" >&2; exit 2; }
 
-[ -f host.env ] || {
-  echo "host.env missing in ${STACK_DIR}: run scripts/server/bootstrap.sh --env <env> on the host first" >&2
+# host.env is root's (bootstrap.sh writes /etc/atsapbx/<env>/host.env,
+# 0644), outside this deploy-owned directory, so the deploy user cannot
+# replace the settings it deploys with. ATSAPBX_ETC_DIR is for the K tests.
+ETC_DIR="${ATSAPBX_ETC_DIR:-/etc/atsapbx}"
+hostenv_of() { awk -v k="$2" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "$1"; }
+HOST_ENV=""
+if [ -n "$ENV_ARG" ]; then
+  [ ! -f "$ETC_DIR/$ENV_ARG/host.env" ] || HOST_ENV="$ETC_DIR/$ENV_ARG/host.env"
+else
+  for f in "$ETC_DIR"/*/host.env; do
+    if [ -f "$f" ] && [ "$(hostenv_of "$f" STACK_DIR)" = "$STACK_DIR" ]; then HOST_ENV="$f"; break; fi
+  done
+fi
+if [ -z "$HOST_ENV" ] && [ -f host.env ]; then
+  # A stack bootstrapped before task 1.7: still deployable, until the
+  # bootstrap is re-run (it moves the file and removes this one).
+  HOST_ENV="$STACK_DIR/host.env"
+  echo "WARNING: host.env is still in the stack directory, where the deploy user can replace it:" \
+    "re-run scripts/server/bootstrap.sh --env ${ENV_ARG:-<env>} on the host to move it to ${ETC_DIR}/<env>/host.env"
+fi
+[ -n "$HOST_ENV" ] || {
+  echo "host.env missing in ${ETC_DIR}/${ENV_ARG:-<env>}/: run scripts/server/bootstrap.sh --env <env> on the host first" >&2
   exit 1
 }
-hostenv() { awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' host.env; }
+hostenv() { hostenv_of "$HOST_ENV" "$1"; }
 ENV_NAME="$(hostenv ATSAPBX_ENV)"
 case "$ENV_NAME" in staging | production) ;; *) echo "host.env: ATSAPBX_ENV must be staging or production" >&2; exit 1 ;; esac
 [ -z "$ENV_ARG" ] || [ "$ENV_ARG" = "$ENV_NAME" ] || {
-  echo "refused: --env ${ENV_ARG} but ${STACK_DIR} is ${ENV_NAME}" >&2; exit 1
+  echo "refused: --env ${ENV_ARG} but ${HOST_ENV} is ${ENV_NAME}" >&2; exit 1
 }
-[ "$(hostenv STACK_DIR)" = "$STACK_DIR" ] || { echo "host.env STACK_DIR is not ${STACK_DIR}" >&2; exit 1; }
+[ "$(hostenv STACK_DIR)" = "$STACK_DIR" ] || { echo "refused: ${HOST_ENV} STACK_DIR is not ${STACK_DIR}" >&2; exit 1; }
 SITE="$(hostenv SITE_ADDRESS)"
 PROJECT="$(hostenv COMPOSE_PROJECT_NAME)"
-COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.server.yml --env-file .env --env-file host.env)
+COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.server.yml --env-file .env --env-file "$HOST_ENV")
 echo "== ${ENV_NAME}: ${PROJECT} at ${SITE}, image ${TAG}"
 
 # One deploy or secret rotation at a time (rotate-engine-secrets.sh takes
@@ -71,12 +94,14 @@ echo "== engine configuration"
 # Generates missing secrets (0600) and renders conf.prod; refuses, before
 # anything restarts, on a development default or an unrendered variable.
 bash ./render-engine-conf.sh --templates ./conf.prod --secrets ./secrets --out ./engine-conf \
-  --env-file .env --env-file host.env
+  --env-file .env --env-file "$HOST_ENV"
 
 echo "== app credentials"
 # .env's ARI/AMI credentials and database passwords from the same secrets
 # (task 1.3). On a stack deployed before 1.3 this replaces its development
-# values in place; every other line of .env is kept.
+# values in place; every other line of .env is kept. It also writes app.env
+# (.env without the Postgres superuser's settings), the app container's
+# only env file (task 1.7).
 bash ./render-app-env.sh --secrets ./secrets --env-file .env
 
 # No development password stays on the host: the example has served its
@@ -135,8 +160,8 @@ rc=0
 summary="$( { grep -E '^(Checked|Repaired) [0-9]+' "$RECON_LOG" || true; } | tr '\n' ' ')"
 case "$rc" in
   0) echo "reconcile: ok. ${summary}" ;;
-  1) echo "WARNING: reconcile left items needing a human decision. ${summary}(full report on the host: /opt/atsapbx/${RECON_LOG#./})" ;;
-  *) echo "WARNING: reconcile exited ${rc}. ${summary}(full report on the host: /opt/atsapbx/${RECON_LOG#./})" ;;
+  1) echo "WARNING: reconcile left items needing a human decision. ${summary}(full report on the host: ${STACK_DIR}/${RECON_LOG#./})" ;;
+  *) echo "WARNING: reconcile exited ${rc}. ${summary}(full report on the host: ${STACK_DIR}/${RECON_LOG#./})" ;;
 esac
 
 echo "== smoke"

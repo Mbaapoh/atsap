@@ -109,9 +109,46 @@ refuses_leftover_devpassword_untouched() {
   [ -z "$(find "$T" -maxdepth 1 -name '.env.*')" ] || fail "temporary file left behind"
 }
 
+# Task 1.7 (review of #21): the app container gets app.env, which is .env
+# without the Postgres superuser's settings (compose still interpolates
+# POSTGRES_PASSWORD from .env for the postgres service only).
+app_env_has_no_superuser_password() {
+  secrets; legacy_env
+  run >/dev/null
+  [ -f "$T/app.env" ] || fail "app.env not written"
+  assert_eq "$(mode_of "$T/app.env")" 600 "app.env mode"
+  assert_not_contains "$T/app.env" "$(s postgres_password)"
+  assert_eq "$(grep -c '^POSTGRES_' "$T/app.env")" 0 "no POSTGRES_ key in app.env"
+  grep -v '^POSTGRES_' "$T/.env" > "$T/want"
+  cmp -s "$T/want" "$T/app.env" || fail "app.env is not .env without its POSTGRES_ lines"
+  grep -q "^DATABASE_URL=postgres://atsapbx_app:$(s app_db_password)@" "$T/app.env" || fail "app.env lacks DATABASE_URL"
+  assert_eq "$(grep '^ATSAPBX_JWT_KEY=' "$T/app.env")" ATSAPBX_JWT_KEY=0123abcd
+}
+
+app_env_rerun_identical_and_follows_rotation() {
+  secrets; legacy_env
+  run >/dev/null
+  local ino; ino="$(stat -c %i "$T/app.env")"
+  run >/dev/null
+  assert_eq "$(stat -c %i "$T/app.env")" "$ino" "app.env not rewritten on a re-run"
+  rm "$T/secrets/app_db_password"; secrets
+  run >/dev/null
+  grep -q "^DATABASE_URL=postgres://atsapbx_app:$(s app_db_password)@" "$T/app.env" || fail "app.env did not follow the rotation"
+}
+
+app_env_untouched_on_refusal() {
+  secrets; legacy_env
+  run >/dev/null
+  cp "$T/app.env" "$T/before"
+  echo 'ATSAPBX_SMTP_PASSWORD=devpassword123' >> "$T/.env"
+  if run 2>/dev/null; then fail "succeeded with a dev password left"; fi
+  cmp -s "$T/before" "$T/app.env" || fail "app.env changed on refusal"
+}
+
 for t in rewrites_legacy_env_from_secrets keeps_other_lines appends_missing_and_dedupes \
   second_run_is_identical follows_a_rotated_secret refuses_missing_secret_untouched \
-  refuses_leftover_devpassword_untouched; do
+  refuses_leftover_devpassword_untouched app_env_has_no_superuser_password \
+  app_env_rerun_identical_and_follows_rotation app_env_untouched_on_refusal; do
   run_test "$t"
 done
 finish

@@ -61,6 +61,9 @@ renders_real_templates() {
   assert_contains "$T/out/res_pgsql.conf" "dbpass = $(cat "$T/secrets/engine_db_password")"
   assert_contains "$T/out/cdr_pgsql.conf" "password = $(cat "$T/secrets/postgres_password")"
   assert_contains "$T/out/cel_pgsql.conf" "user = asterisk"
+  # Task 1.7: without it Asterisk warns and assumes LATIN9.
+  assert_contains "$T/out/cdr_pgsql.conf" "encoding = UTF8"
+  assert_contains "$T/out/cel_pgsql.conf" "encoding = UTF8"
 }
 
 ami_permits_only_internal_network() {
