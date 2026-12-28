@@ -6,9 +6,10 @@ transport, TLS and TURN", HLD-07 §1–2 and §5, HLD-09 §6 (health); LLD-01
 §22 (an app restart ends calls today); LLD-12 Part B (backup format and
 retention, OD-7); D-54 (licence keys), D-69 (one HTTPS origin), D-73
 (single instance), D-84 (TURN), D-101 (roles from the installer), D-105
-(GitHub Actions, gitflow), D-106 (recording store, KEK), D-107 (phones).
+(GitHub Actions, gitflow), D-106 (recording store, KEK; `pbx-voicemail`
+design D13), D-107 (phones).
 Read those first. This file records what the change decides on top of
-them, and where it departs. Owner questions OQ-1 to OQ-10 are in
+them, and where it departs. Owner questions OQ-1 to OQ-12 are in
 `proposal.md`; a section that depends on one names it.
 
 ## Context
@@ -41,9 +42,9 @@ zero-downtime upgrade: deploys happen in a window and may end calls
 `deploy/docker-compose.staging.yml` becomes `deploy/docker-compose.server.yml`,
 used by both hosts. What differs is data, never structure:
 
-| Per host (`/opt/atsapbx/host.env`, not secret, written by bootstrap) | Secret (`/opt/atsapbx/secrets/`, `0600`, host only) |
+| Per host (`/opt/atsapbx/host.env`, not secret, written by bootstrap) | Secret (slice 1: `/opt/atsapbx/secrets/`, `0600`; from slice 2: the environment's OpenBao, D14) |
 |---|---|
-| `ATSAPBX_ENV` (`staging`/`production`), `SITE_ADDRESS`, `PUBLIC_IP`, `SIP_ALLOW` (5060 allow-list), RTP and TURN ranges, `ALERT_EMAIL`, maintenance window | ARI, AMI, engine-role, Postgres superuser, app role, JWT key, TURN shared secret, storage KEK, backup repository password, SMTP credential, licence token |
+| `ATSAPBX_ENV` (`staging`/`production`), `SITE_ADDRESS`, `PUBLIC_IP`, `SIP_ALLOW` (5060 allow-list), RTP and TURN ranges, `ALERT_EMAIL`, maintenance window | ARI, AMI, engine-role, Postgres superuser, app roles (static database roles from slice 2), JWT key, media signing key, Google OIDC client secret, TURN shared secret, storage KEK (a Transit key from slice 2, never on the host), backup repository password, SMTP credential, licence token |
 
 `scripts/staging/` moves to `scripts/server/` with a `--env` argument;
 the staging workflow calls the same `deploy.sh staging <sha>`. Mailpit
@@ -62,7 +63,7 @@ Internet ──5061/tcp SIP-TLS ─────────▶ Asterisk (direct,
 Allow-list ─5060/udp,tcp SIP ────────▶ Asterisk (carriers, allow-listed sites)
 Internet ──10000-10999/udp RTP/SRTP ─▶ Asterisk (direct)
 Internet ──3478/udp,tcp, 5349/tcp, 49152-49407/udp ─▶ coturn (host network)
-Internal only: Postgres 5432, NATS 4222, ARI/AMI 8088/5038 (except /ws), app 8080 and /metrics, Prometheus, Alertmanager, exporters
+Internal only: Postgres 5432, NATS 4222, ARI/AMI 8088/5038 (except /ws), app 8080 and /metrics, Prometheus, Alertmanager, exporters, OpenBao 8200 (the `secrets` network only, D14)
 ```
 
 SIP and RTP never pass an L7 proxy: SDP, Via and Contact carry
@@ -81,6 +82,11 @@ The RTP range widens from 10000–10200 to 10000–10999 (500 concurrent
 calls, HLD-06 §3.1 launch capacity, at two ports each).
 
 ## D3. Engine secrets: generated on the host, rendered into `conf.prod`
+
+*Slice 1 as written below; slice 2 (D14) moves every value into
+OpenBao: generation and rotation write KV, the deploy's one-shot Agent
+feeds `render-engine-conf.sh`, and the rendered set lives on tmpfs. The
+templates, the named-variable rendering and the refusal rules stay.*
 
 `core/conf.prod/` holds templates (`*.conf.tmpl`) for `ari.conf`,
 `manager.conf`, `http.conf`, `pjsip.conf` (global, transports only),
@@ -238,7 +244,10 @@ the rate limiter uses). Nothing else in the entry changes.
 non-zero on any miss: sshd settings, ufw active, DOCKER-USER rules in
 place, CrowdSec and bouncer running with both chains, unattended
 upgrades enabled, no container port published outside the D2 list
-(`docker ps` format), secrets `0600` and owned by root/deploy, no
+(`docker ps` format), secrets `0600` and owned by root/deploy (from
+slice 2: OpenBao unsealed, the init root token revoked, both audit
+devices enabled, no plain secret file on disk outside `openbao-data`
+except Alertmanager's send credential), no
 `devpassword` in the rendered engine config or `.env`, certificate valid
 for > 14 days. It runs daily (result as a metric, D9) and in every
 slice gate on both hosts.
@@ -261,13 +270,20 @@ zone) and by the deploy script before every production deploy:
 
 1. `pg_dump -Fc` of `atsapbx` and the CDR/CEL database from inside the
    Postgres container (no client tools on the host or in the API image).
-2. A tarball of `/opt/atsapbx/secrets`, `.env` and `host.env`.
+2. An OpenBao Raft snapshot (`bao operator raft snapshot save` with the
+   `backup` AppRole, D14): KV, the database engine's state and the
+   Transit KEK, still encrypted by OpenBao's barrier; plus `host.env`,
+   the internal CA and OpenBao's audit log. (Until slice 2 lands: a
+   tarball of `/opt/atsapbx/secrets` and `.env`.) **No unseal share is
+   ever in a backup:** a snapshot is useless without 2 of the owner's 3
+   shares, so a stolen backup with its repository password still yields
+   no secret and no recording.
 3. The recording store's local volume when it exists (`pbx-voicemail`'s
-   `local` adapter; objects are already envelope-encrypted, D-106).
-   **The storage KEK is in `secrets/`, so a restore of the tarball
-   restores the KEK; the owner also keeps an offline copy**, because a
-   backup set whose only KEK copy is inside itself is lost with its
-   password.
+   `local` adapter; objects are already envelope-encrypted, D-106). The
+   data keys in the database dump are wrapped by the Transit KEK, which
+   comes back with the snapshot; for 35 days after the local-to-Transit
+   migration (D14.6) the owner also keeps the retired local KEK offline
+   for older snapshots.
 4. `restic backup` to the off-host repository (OQ-4), then `restic
    forget --keep-daily 7 --keep-weekly 4 --prune` (LLD-12 OD-7, ≤ 35
    days, which also bounds deleted-recording residue, AC-07.3), then
@@ -275,15 +291,19 @@ zone) and by the deploy script before every production deploy:
 5. Writes `atsapbx_backup_last_success_timestamp_seconds` to the
    node_exporter textfile directory.
 
-The repository password is a host secret; the owner holds an offline
-copy (the restore drill proves the offline copy works). Weekly,
+The repository password is in KV (`backup/`); the owner holds an
+offline copy, which a restore needs first because OpenBao is restored
+from the backup (the restore drill proves the offline copy works). A
+restore runs in this order: OpenBao from the snapshot, unsealed with
+the owner's shares, `secret_id`s reissued; then the databases; then the
+stack, which reads its secrets from the restored OpenBao. Weekly,
 `restore-verify.sh` restores the latest snapshot's dump into a scratch
 Postgres container on the host, compares table row counts with the
 dump's TOC, drops it, and writes a success timestamp metric (LLD-12 B5
-step 5, host-level). **The restore drill** (task 6.4) rebuilds a fresh
-throwaway host from the off-host backup using only the runbook and the
-owner's offline secrets, and must reach a ready stack with matching
-counts; its date is recorded and a release is refused when the last
+step 5, host-level). **The restore drill** (task 7.4) rebuilds a fresh
+throwaway host from the off-host backup using only the runbook, the
+owner's offline repository password and unseal shares, and must reach a
+ready stack with matching counts and a stored voicemail that plays; its date is recorded and a release is refused when the last
 drill is older than 90 days (release checklist). This is operator
 backup for the vendor's own host; LLD-12's in-app `atsapbx-ctl` backup
 for partner installations stays with `lifecycle-backup-restore`.
@@ -312,8 +332,9 @@ No per-participant state, no storage (DT-10).
 **Stack (OQ-5).** Prometheus (15 days retention, 2 GB cap), Alertmanager,
 node_exporter (with the textfile directory) and blackbox_exporter, on the
 internal network of each host. Scrapes: app, node, CrowdSec's metrics
-endpoint, Traefik's metrics, blackbox probes (HTTPS `/readyz`, TLS
-expiry on 443, 5061 and 5349). Alert rules (`deploy/monitoring/alerts.yml`):
+endpoint, Traefik's metrics, OpenBao's `/v1/sys/metrics` on its
+internal listener (D14), blackbox probes (HTTPS `/readyz`, TLS expiry
+on 443, 5061, 5349 and OpenBao's internal 8200). Alert rules (`deploy/monitoring/alerts.yml`):
 
 | Alert | Condition | Severity |
 |---|---|---|
@@ -328,6 +349,11 @@ expiry on 443, 5061 and 5349). Alert rules (`deploy/monitoring/alerts.yml`):
 | SignInFailures | failed sign-ins > 30/min for 5 min | warn |
 | VoiceQualityDegraded | HLD-07 §5 rule | warn |
 | OutboxPublisherLagging | HLD-07 §5 rule | page |
+| OpenBaoSealed | `vault_core_unsealed` (OpenBao keeps the `vault_` prefix) = 0 for 1 min | page |
+| OpenBaoDown | OpenBao scrape failing 2 min | page |
+| OpenBaoAuditFailing | audit log request failures > 0 in 5 min | page |
+| SecretRotationFailed | a static role's password older than 1.5 × its rotation period, or a failed `secret_id` renewal timer | warn |
+| BaoSnapshotStale | last Raft snapshot in a backup > 26 h | page |
 
 Alertmanager sends mail through the SMTP relay (OQ-6) to
 `ALERT_EMAIL`, tagged with the environment; a `Watchdog` alert that
@@ -364,9 +390,12 @@ restart Asterisk; an app restart still ends calls (LLD-01 §22).
 
 **Secrets and log hygiene (public repository).** GitHub holds only
 `PROD_SSH_KEY`, `PROD_HOST`, `PROD_KNOWN_HOSTS` (production environment)
-and the staging equivalents; the licence token, engine secrets and SMTP
-credential exist only on the host. Workflows never run `set -x`, `env`,
-`printenv` or `docker compose config`; remote commands print only
+and the staging equivalents; the licence token, engine secrets, SMTP
+credential and every OpenBao credential exist only in the host's
+OpenBao (D14); `secret_id`s are minted on the host, never by a
+workflow. Workflows never run `set -x`, `env`,
+`printenv` or `docker compose config`, and never read a value with
+`bao read`/`bao kv get` into a variable or echo a token; remote commands print only
 status lines; values derived from secrets are masked with
 `::add-mask::`. `scripts/check-workflow-hygiene.sh` (run by CI on every
 PR) fails on those patterns in `.github/workflows/` and
@@ -385,7 +414,7 @@ therefore compares the previous image's highest migration with the
 database's version: equal → redeploy only; database newer → restore the
 pre-deploy dump taken in D10 step 6 (the window bounds what is lost:
 data written between deploy and rollback), then redeploy. The runbook
-gives both paths; the drill (task 8.4) times the slower one on staging
+gives both paths; the drill (task 9.4) times the slower one on staging
 against the 30-minute target (AC-09.4). Expand/contract and a canary
 (HLD-06 §2) are what remove the restore path later.
 
@@ -412,7 +441,7 @@ On top of the house tiers (U, I, W, E, C, B, R, A):
 
 | Tier | What it is |
 |---|---|
-| K | Config and script checks, hermetic, in CI: `shellcheck`; `docker compose config -q` per env; template rendering on a fixture asserting no `devpassword` and no unrendered `${`; Asterisk loading the rendered config in a throwaway container (`asterisk -cx "core show settings"` exits 0, modules loaded); `promtool check rules`; `amtool check-config`; `cscli hubtest run`; the workflow hygiene check |
+| K | Config and script checks, hermetic, in CI: `shellcheck`; `docker compose config -q` per env; template rendering on a fixture asserting no `devpassword` and no unrendered `${`; Asterisk loading the rendered config in a throwaway container (`asterisk -cx "core show settings"` exits 0, modules loaded); `promtool check rules`; `amtool check-config`; `cscli hubtest run`; the workflow hygiene check; the OpenBao policy harness and Agent template rendering against a dev-mode OpenBao container (D14.3) |
 | S | On the staging host, deployed by the pipeline: a scripted check run over SSH (`audit.sh`, registration and call checks) |
 | X | From outside: the security-scan workflow, the external probe, a SIP client registering over TLS from the owner's network |
 | P | On the production host, after the owner's approval |
@@ -420,6 +449,299 @@ On top of the house tiers (U, I, W, E, C, B, R, A):
 Rig work (E, R) needs the rig lock; staging work (S) needs a **staging
 lock** row on the workboard, because a staging check and a deploy can
 collide.
+
+## D14. Secrets management with OpenBao (slice 2)
+
+Owner decision 2026-12-28: OpenBao (the MPL-2.0 fork of HashiCorp
+Vault) manages secrets on **both** hosts; staging mirrors production.
+The server image (and the official Go client, should a task need it)
+was approved the same day (OQ-11). It supersedes D3's "generated into
+files on the host": slice 1 still lands first, as the stepping stone,
+and slice 2 moves its values into OpenBao unchanged before rotating
+anything.
+
+### D14.1 Topology
+
+```text
+                 ┌──────────────── one host (staging or production) ─────────────────┐
+ Owner (SSH) ──▶ │ bao-init / unseal / generate-root (owner's 2 of 3 shares)          │
+                 │                                                                     │
+                 │  network "secrets" (internal, not published, no egress needed)      │
+                 │  ┌──────────────┐  TLS 8200  ┌──────────────────────────────────┐   │
+                 │  │ openbao      │◀───────────│ openbao-agent (app sidecar)      │   │
+                 │  │ Raft: vol    │            │  AppRole "app" → templates to    │   │
+                 │  │ openbao-data │            │  tmpfs app-secrets (0400)        │   │
+                 │  │ audit: file  │            │  API proxy on a Unix socket      │   │
+                 │  │ + stdout     │            └───────────────┬──────────────────┘   │
+                 │  │ engines: KV, │                            │ files + socket        │
+                 │  │ database,    │                    ┌───────▼───────┐               │
+                 │  │ Transit(KEK) │                    │ app (*_FILE,   │──▶ Postgres  │
+                 │  └──────┬───────┘                    │ Transit calls) │  (static     │
+                 │         │ ALTER ROLE … PASSWORD      └────────────────┘   roles)     │
+                 │         └──────────────▶ Postgres (atsap_bao_rotator)                │
+                 │  deploy.sh ─ issuer token ─▶ wrapped secret_id ─▶ one-shot Agent     │
+                 │     (deploy/rotate/backup)  ─▶ engine-conf, coturn conf (tmpfs)     │
+                 │  Prometheus ──▶ /v1/sys/metrics (internal listener)                 │
+                 └─────────────────────────────────────────────────────────────────────┘
+```
+
+- **One server per environment**, a container in the server compose,
+  image pinned by digest. Integrated **Raft** storage on the dedicated
+  `openbao-data` volume (single node; Raft is the supported storage and
+  gives `raft snapshot` for backups). `disable_mlock = true` with host
+  swap off, as recommended for Raft.
+- **Not exposed.** Only the `secrets` Docker network reaches 8200; it is
+  never published, Traefik has no router for it, and the external scan
+  (D7) and `audit.sh` check that. Members of `secrets`: the server, the
+  app's Agent, the deploy's one-shot Agent, Prometheus. The app itself
+  is not on `secrets`: it talks to its Agent through a Unix socket.
+- **TLS on the listener** with a certificate for `openbao.internal`
+  issued by an internal CA that `bootstrap.sh` creates (`openssl`, CA
+  key `0600` on the host, in the backup); renewed by the bootstrap
+  before 30 days; its expiry is probed (D9 `CertExpiring`). OpenBao's
+  own PKI engine is not used for its own listener (it would need itself
+  to start).
+- **Audit:** a file audit device on `openbao-audit`
+  (`/var/lib/atsapbx/openbao-audit`, logrotate 90 days with `SIGHUP`,
+  in the nightly backup, kept with the other host logs and shipped
+  off-host when log shipping arrives) and a second device to stdout
+  (Docker's JSON log), because OpenBao refuses every request when no
+  audit device can write; values are HMAC'd (the default), never in
+  clear.
+
+### D14.2 Unseal (OQ-12)
+
+| Option | After a restart | Fits a single Hetzner host? |
+|---|---|---|
+| **Shamir, 3 shares, threshold 2, held by the owner (recommended)** | Sealed until the owner enters 2 shares over SSH (`bao operator unseal`) | Yes. No other provider; nothing on the host can unseal it |
+| Auto-unseal via Transit on another OpenBao | Unseals itself if the other server is up | Needs a second always-on server outside this host (cost, a new root of trust); using staging's for production couples the environments |
+| Auto-unseal via a cloud KMS (AWS, GCP, Azure) | Unseals itself | Hetzner has no KMS: a new provider and account, and the KMS credential sits on the host, so a host compromise can unseal anyway |
+| Static key seal (key file on the host) | Unseals itself | The key lies next to the data: protects nothing on a stolen disk or snapshot |
+
+**Recommendation: Shamir.** The shares live apart: the owner's password
+manager, an offline copy (paper or encrypted USB) in a separate place,
+and a third custodian or safe the owner chooses; no share is ever on a
+server, in a backup or in GitHub. **Trade-off:** after any unplanned
+restart (host reboot, Hetzner maintenance, OOM of the container)
+OpenBao stays sealed, the app cannot (re)start, and service resumes only
+when the owner unseals (D14.8). Planned reboots happen in the window
+with the owner present. If the owner later wants unattended recovery,
+Transit auto-unseal from a small second server in another location is
+the upgrade path (a migration with `-migrate`, not a rebuild).
+
+**Init and root token.** `bao-init.sh` is an owner step over SSH:
+`operator init -key-shares=3 -key-threshold=2`, printed only to the
+owner's terminal. The root token runs `bao-configure.sh` once and is
+revoked at its end. Later configuration changes use `operator
+generate-root` with the shares (a ceremony in the runbook) and revoke
+the new root token when done. No root token is in use after init.
+
+### D14.3 Auth and policies
+
+- **AppRole for every machine consumer**: `app` (the app's Agent),
+  `deploy` (the deploy's one-shot Agent: read the engine, coturn and
+  alerting values), `rotate` (write the rotatable KV values; used only by
+  `rotate-engine-secrets.sh`), `backup` (`sys/storage/raft/snapshot`
+  read and the backup repository password), `coturn`, `alerting`. Each
+  role: `secret_id_bound_cidrs` and `token_bound_cidrs` = the `secrets`
+  network, token TTL 1 h renewable to 24 h.
+- **`secret_id` delivery.** GitHub never holds an OpenBao credential
+  (the deploy job reaches the host by SSH only, D10). On the host, an
+  **issuer** periodic token (policy: create `secret_id`s for those
+  roles, **response-wrapped**, wrap TTL 120 s; nothing else) in
+  `/opt/atsapbx/openbao/issuer.token` (`0600`, renewed daily by a timer)
+  mints a wrapped `secret_id` per run: the deploy's is one-use with a
+  15-minute TTL; the app Agent's has a 7-day TTL (so the Agent can log
+  in again after its own restart) and is replaced on every deploy and by
+  a daily timer, which destroys the previous accessor. The Agent unwraps
+  it (`secret_id_response_wrapping_path`), so a wrapping token seen
+  twice or late is refused and noticed. The role ids are not secret.
+- **Least privilege:** one policy per consumer in
+  `deploy/openbao/policies/`; the app reads `atsapbx/data/app/*`, its two
+  `database/static-creds/*`, and only `encrypt`, `decrypt`, `rewrap` and
+  key metadata read on `transit/*/atsapbx-storage-kek`; no consumer can
+  read another's paths, list the mount root, rotate the Transit key or
+  touch `sys/`. A policy harness (K) proves each allow and deny against a
+  dev-mode server in CI.
+
+### D14.4 Secrets engines
+
+**KV v2 at `atsapbx/`** for static values, versioned:
+`app/` (JWT signing key, media signing key, ARI and AMI passwords for
+the app's clients, SMTP credential, Google OIDC client secret, licence
+token, TURN shared secret), `engine/` (ARI, AMI, `asterisk_engine`
+password), `coturn/` (the TURN shared secret), `alerting/` (the SMTP
+send credential), `backup/` (the backup repository password; the owner
+also keeps it offline, D8), `deploy/` (the Postgres superuser password,
+used only by the privileged stage).
+
+**Database secrets engine: static roles, not dynamic credentials.**
+How the app connects: `cmd/atsap-api/main.go` opens `appPool`
+(`postgres.Open(cfg.DatabaseURL)`, role `atsapbx_app`), runs
+`MigrateUp(cfg.DatabaseURL)` with the same role, and opens the outbox
+`workerPGPool` (`pgxpool.New(cfg.DatabaseWorkerURL)`, role
+`atsap_outbox_worker`, the only BYPASSRLS role). Dynamic credentials do
+not fit:
+
+- migrations run as `atsapbx_app` and the tables are **owned** by it
+  (D-101); objects created by a per-lease role would be owned by a role
+  that is later dropped, and every RLS policy, grant and the 0016
+  pattern name the fixed roles;
+- the worker role needs BYPASSRLS, which a creation statement could
+  grant only if OpenBao's connection were a superuser;
+- D-101 says roles come from the installer, never from the app or a
+  plugin at runtime;
+- a lease ending under a live `pgxpool` would force a pool swap with
+  in-flight transactions, where a password change does not: Postgres
+  checks the password only when a connection opens, so open connections
+  survive a rotation.
+
+So **static roles** rotate the password of the two existing roles
+(`rotation_period` 168 h on production, 24 h on staging so the path runs
+daily). OpenBao connects as `atsap_bao_rotator` (CREATEROLE with ADMIN
+OPTION on those two roles only, created by the privileged stage), whose
+own password is rotated by `database/rotate-root` right after setup, so
+no person knows it. The Agent renders each current password to a file
+and re-renders when the static credential's TTL says a rotation
+happened. The app gets `DATABASE_PASSWORD_FILE` and
+`DATABASE_WORKER_PASSWORD_FILE` (URLs without passwords);
+`internal/postgres` sets the password in `pgxpool`'s `BeforeConnect`
+from the file for each new connection (and builds the migrate URL from
+it), and on SQLSTATE 28P01 waits up to 60 s for the file to change and
+retries once, which closes the gap between OpenBao's `ALTER ROLE` and
+the Agent's re-render (measured by spike 2.1). **`asterisk_engine` stays
+in KV**, rotated in the window by `rotate-engine-secrets.sh`, because
+the engine reads its password from `res_pgsql.conf` and an automatic
+rotation at an arbitrary time would break its next reconnect.
+
+**Transit** holds the recording store's platform key-encryption key
+(D14.6).
+
+### D14.5 How consumers get their secrets
+
+**Recommended: an OpenBao Agent sidecar** (the same approved image, `bao
+agent`) rather than the app's own client at start:
+
+- the app image is distroless with no shell, and the app already reads
+  its configuration from the environment; a generic `<NAME>_FILE`
+  convention in `internal/config` (file wins; both set refuses start)
+  lets it read Agent-rendered files on the `app-secrets` tmpfs volume
+  (`0400`, never on disk) with no OpenBao code in the app;
+- auth, token renewal and re-rendering stay in the Agent; the app never
+  holds a `secret_id`;
+- the few live calls the app does make (Transit, D14.6) go to the
+  Agent's **API proxy** on a Unix socket in the same volume with
+  `use_auto_auth_token`, through a small `net/http` JSON client in
+  `api/internal/secrets/openbao`. So **no new Go module is needed**; the
+  approved `github.com/openbao/openbao/api` stays unused unless a task
+  shows a need, and is then vetted in TOOLSET (task 0.5).
+
+**Asterisk and coturn** read configuration files, so the deploy runs a
+one-shot Agent (`deploy` role, `exit_after_auth`) that renders their
+values into a root-only tmpfs file; `render-engine-conf.sh` (D3, the
+same templates and refusal rules) renders `conf.prod` onto the
+`engine-conf` tmpfs mount, and coturn's `static-auth-secret` likewise;
+the input file is shredded. ARI and AMI therefore come from KV at every
+deploy and rotation, and no rendered engine file survives a reboot.
+
+**Migration from the slice-1 files and D-108's GitHub secrets and host
+`.env`, without downtime:** (1) OpenBao is deployed and configured
+beside the running stack (nothing reads it yet); (2)
+`bao-migrate-secrets.sh` copies every current value into KV
+**unchanged**; (3) the next deploy starts the Agent and recreates the
+app reading `*_FILE`: the same values, so sessions (same JWT key),
+engine and database connections are unaffected, and the only
+interruption is an ordinary deploy's app restart; (4) once `/readyz` is
+ready the host files and the secret lines of `.env` are shredded and
+`audit.sh` starts enforcing `no_plain_secrets_on_disk`; (5) only then
+are values rotated, one by one (database static roles first, then the
+window rotation of the engine values). GitHub keeps only the SSH deploy
+credentials. Rollback during migration: the files are shredded only
+after step 4, so until then a redeploy of the previous release reads
+them.
+
+### D14.6 The recording store's KEK in Transit
+
+`pbx-voicemail` (D-106, its design D13) wraps each tenant's data key with
+a platform KEK held by a `KeyWrapper` keyring of
+`ATSAPBX_STORAGE_KEK`(`_PREVIOUS`) in the app's environment. With
+OpenBao, the KEK becomes the Transit key `atsapbx-storage-kek`
+(`aes256-gcm96`, `exportable=false`, `allow_plaintext_backup=false`,
+`deletion_allowed=false`), so **the KEK never exists on the app host or
+in the app's memory**: the app sends a data key to Transit to wrap (on a
+tenant's first write) and the wrapped blob to unwrap (cache misses,
+10 minutes, as today). The AAD `"atsapbx-dek-v1" | tenant_id | version`
+goes as Transit's `associated_data` (spike 2.1; fallback a derived key
+with that `context`). `kek_id` is `transit:atsapbx-storage-kek:v<n>`.
+
+- **Rotation replaces `rewrap`'s key handling:** an operator with the
+  runbook's ceremony token runs `transit/keys/atsapbx-storage-kek/rotate`;
+  `atsap-api storage rewrap` then pages the rows under older versions
+  and calls `transit/rewrap`, so the data key is never in clear even in
+  the app; when none remain, the operator raises `min_decryption_version`
+  (the equivalent of dropping the previous KEK). Versions are trimmed
+  only after 35 days, so every snapshot within retention (D8) still
+  decrypts. The start-up check refuses a `kek_id` below
+  `min_decryption_version`, naming the id and count.
+- **Migration from the local KEK:** `ATSAPBX_STORAGE_KEK_BACKEND=transit`
+  with the old local KEK as the keyring's previous key; `rewrap` unwraps
+  locally and wraps through Transit (the one moment a data key is in the
+  app's memory, as today); then the local KEK is removed from the host.
+  The owner keeps it offline for 35 days, because older backups hold
+  data keys wrapped by it, then destroys it.
+- **Transit unavailable** (sealed, down): `KeyWrapper` returns
+  `ErrUnavailable`; the hand-off (pbx-voicemail D12) keeps the recording
+  in the spool and retries; playback of a tenant whose key is not cached
+  fails with the ordinary "could not be played" message. Calls are
+  unaffected.
+- **Losing OpenBao's data loses every recording** (as losing the KEK
+  did): the Raft snapshot is in every backup (D8) and the unseal shares
+  are offline; the drill (task 7.4) proves a voicemail plays after a
+  restore.
+
+**Who builds what:** `pbx-voicemail` implements the `KeyWrapper` port
+and the local keyring (its 2.1) and `rewrap` (its 2.6). It is asked to
+declare the port network-capable (context and error on every call,
+`kek_id` opaque, an optional `Rewrapper` capability that `rewrap` uses
+when the current and previous ids share a backend) before its 2.1
+lands; this change's task 2.0c records the agreed shape. **This change
+implements the Transit adapter, the migration and the rotation
+runbook** (task 2.7), after `pbx-voicemail` merges into `develop`.
+`recording-store-s3` extends `rewrap` to the bucket secrets it wraps;
+with Transit it uses the same adapter.
+
+### D14.7 What uses which secret, after slice 2
+
+| Consumer | Reads (path) | How |
+|---|---|---|
+| app | `app/*`, `database/static-creds/{app,worker}`, Transit KEK ops | Agent files + API proxy socket |
+| Asterisk | `engine/*` | deploy's one-shot Agent → `render-engine-conf.sh` → tmpfs |
+| coturn | `coturn/*` | deploy's one-shot Agent → tmpfs |
+| Alertmanager | `alerting/*` | rendered at deploy to a root-only file **on disk** (deliberate exception, D14.8) |
+| backup timer | `backup/*`, Raft snapshot | its own wrapped `secret_id` per run |
+| privileged stage | `deploy/*` (superuser) | deploy's one-shot Agent, in memory only |
+
+### D14.8 Failure modes
+
+| Situation | Running calls | App | Engine | Alert |
+|---|---|---|---|---|
+| OpenBao sealed or down while the stack runs | continue | keeps serving with the values and connections it holds; `/readyz` stays ready; readiness detail and `atsapbx_dependency_up{dependency="openbao"}` show it degraded; Transit operations for uncached tenants fail as `ErrUnavailable` (voicemail waits in the spool); database rotation pauses (the password does not change while sealed, so new connections still work) | unaffected | **OpenBaoSealed** / **OpenBaoDown** (page) |
+| Agent token reaches its 24 h maximum while sealed | continue | as above; files keep the last values | unaffected | same |
+| App (re)start while sealed | — (an app restart ends calls anyway, LLD-01 §22) | blocked: the Agent is not healthy, so the app does not start; no partial start with missing secrets | unaffected | AppNotReady and OpenBaoSealed |
+| Host reboot | ended by the reboot | blocked until the owner unseals and the stack is deployed again (the deploy re-renders tmpfs) | blocked (no rendered config) | OpenBaoSealed from the host (Alertmanager's SMTP credential is on disk for exactly this) and the external probe's `ops-alert` issue (D9) |
+| Audit device cannot write | continue | OpenBao refuses requests if **both** devices fail | unaffected | OpenBaoAuditFailing; DiskFilling first |
+| Static-role rotation fails | continue | old password still valid | unaffected | SecretRotationFailed |
+| Raft snapshot missing | — | — | — | BaoSnapshotStale (with BackupStale) |
+
+Unseal resumes service without a redeploy when the stack was already
+running; after a reboot, `deploy.sh <env> <current tag>` re-renders.
+
+**Alternatives:** HashiCorp Vault (BSL since 1.15: not open source;
+rejected); Infisical or SOPS with age (SOPS keeps encrypted files in git
+and has no dynamic database credentials, Transit or audit; Infisical
+needs its own Postgres and Redis); Docker secrets in Swarm mode (no
+rotation, Transit or audit; Swarm not used); keep D3's files (no audit,
+no automatic rotation, KEK on the host).
 
 ## Risks / Trade-offs
 
@@ -434,6 +756,20 @@ collide.
   release notes.
 - [The KEK or backup password is lost] → owner's offline copies, proven
   by the drill.
+- [OpenBao sealed after an unplanned reboot: no service until the owner
+  unseals] → OQ-12 trade-off; OpenBaoSealed pages from the host and the
+  external probe opens an issue; reboots planned in the window; Transit
+  auto-unseal from a second server is the upgrade path.
+- [Unseal shares lost] → 3 shares, threshold 2, kept apart; losing two
+  loses OpenBao and with it every recording: the runbook's yearly share
+  check (the owner proves 2 shares unseal staging).
+- [The host issuer token is root-equivalent for minting `secret_id`s] →
+  wraps only, for listed roles, CIDR-bound to the `secrets` network,
+  `0600`; a host compromise is already total (D-108: docker group).
+- [Static-role rotation races a new connection] → retry once on
+  28P01 after the file changes (D14.4), measured by spike 2.1.
+- [Audit device full blocks OpenBao] → two devices, logrotate, DiskFilling
+  warns first.
 - [Traefik on staging is shared with the owner's other services] → our
   routers live in their own dynamic file; the security scan covers only
   our ports; a staging Traefik upgrade is the owner's.
@@ -451,10 +787,13 @@ collide.
 1. Merge `staging-deploy`; this change's slice 1 moves staging onto the
    server compose and `conf.prod`: staging's secrets are generated on
    the next deploy (the dev passwords disappear from staging).
-2. Slices 2–7 land on staging one gate at a time.
-3. Slice 8 creates the production host (OQ-1/2), runs bootstrap, then the
-   first release goes through the promotion path; the restore drill and
-   the security scan pass before any data is entered (OQ-3).
+2. Slice 2 moves staging's secrets into OpenBao without downtime
+   (D14.5): copy unchanged, switch readers, shred files, then rotate.
+3. Slices 3–8 land on staging one gate at a time.
+4. Slice 9 creates the production host (OQ-1/2), runs bootstrap, then the
+   first release goes through the promotion path; OpenBao is initialised
+   and unsealed there by the owner (OQ-12); the restore drill and the
+   security scan pass before any data is entered (OQ-3).
 
 Rollback of this change itself: `staging-deploy.yml` can still deploy a
 previous `develop` SHA; the compose rename is reversible.

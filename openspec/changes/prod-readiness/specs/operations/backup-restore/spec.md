@@ -30,7 +30,7 @@ provider location from the host.
 
 #### Scenario: Recordings are included once a recording store exists
 - **WHEN** the installation keeps recordings or voicemail on local storage
-- **THEN** the nightly backup includes them, and the recording encryption key is recoverable from the backup and from the operator's offline copy
+- **THEN** the nightly backup includes them, and the platform key that wraps their data keys is recoverable from the backup's secrets-manager snapshot only with the owner's unseal shares
 
 ### Requirement: Backup retention is bounded
 
