@@ -1,0 +1,7 @@
+; RTP, deployed stacks (prod-readiness design D3). The range equals the
+; one the compose file publishes and the host firewall opens (host.env).
+[general]
+rtpstart = ${RTP_START}
+rtpend = ${RTP_END}
+strictrtp = yes
+icesupport = yes

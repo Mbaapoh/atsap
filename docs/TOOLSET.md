@@ -224,6 +224,24 @@ Google client. `github.com/go-jose/go-jose/v4` (Apache-2.0) is their
 transitive JOSE dependency; it is pinned at the fixed release selected
 by OSV-Scanner.
 
+### Server and operations tools (D-109, `prod-readiness`)
+
+Approved by the owner on 2026-12-28 for the staging and production
+stacks on the shared Hetzner host. None is linked into the Go binary or
+shipped in the console. Each is pinned (version and image digest, or
+distribution package) and scanned with Trivy and OSV-Scanner by the
+task that first adds it; a row says "vetting open" until that is done
+and clean.
+
+| Tool | Licence | Where | Version / pin | Vetting (§6) |
+|---|---|---|---|---|
+| **OpenBao server** (`quay.io/openbao/openbao`; also the Agent, the staging unsealer and the CI dev-mode container) | MPL-2.0 (run as a separate process, never linked) | server compose, `secrets` network only (OQ-11) | Candidate **2.7.4**, index digest `sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908` (released 2026-12-17) | **Vetting open, not clean (2026-12-28, linux/arm64):** OSV-Scanner 2.6.0 finds `github.com/go-jose/go-jose/v3` 3.0.5 in `/usr/bin/bao` (GO-2026-6810 DoS on RSA JWKs, 7.5; GO-2026-6811/6812/6813; no fix released) and `busybox` 1.38.0-r9 in the Alpine 3.25.1 base (fix 1.38.0-r11). Trivy 0.75.0 reports the go-jose finding as HIGH (DB from 2026-11-05; a fresh DB download failed on the network). Not pinned until a release is clean or the owner accepts a written waiver (task 2.2) |
+| OpenBao Go client `github.com/openbao/openbao/api` | MPL-2.0 (used unmodified) | only if a task imports it; the design needs none (D14.5) | not imported | Vetted (`govulncheck`, OSV) only if a task imports it |
+| **restic** | BSD-2-Clause | host package, installed by `bootstrap.sh` (OQ-4); repository on the same host under `/var/backups/atsapbx/<env>` | distribution package, version recorded by task 7.1 | Vetting open (task 7.1) |
+| **Prometheus**, **Alertmanager**, **node_exporter**, **blackbox_exporter** | Apache-2.0 | server compose, one set per stack, internal only, `mem_limit` each (OQ-5) | images pinned by digest in task 8.3 | Vetting open (task 8.3) |
+| **nmap** | NPSL | ephemeral CI job only (`security-scan.yml`), never shipped (OQ-7) | runner package, version logged by the job | CI-only; licence rule for shipped code does not apply |
+| **sslscan** | GPL-3.0 | ephemeral CI job only, never shipped (OQ-7) | runner package, version logged by the job | CI-only; licence rule for shipped code does not apply |
+
 ## 6. Dependency Addition Protocol
 
 If an engineer or AI agent identifies a genuine need for a new external Go package:

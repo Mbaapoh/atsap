@@ -1,0 +1,8 @@
+; CEL to the `asterisk` database, deployed stacks (prod-readiness D3).
+[global]
+hostname = postgres
+port = 5432
+dbname = asterisk
+user = ${POSTGRES_USER}
+password = ${POSTGRES_PASSWORD}
+table = cel

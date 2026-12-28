@@ -1,0 +1,43 @@
+; PJSIP global settings and transports, deployed stacks (prod-readiness
+; design D2, D3). Endpoints, auths and AORs come only from the realtime
+; projection (sorcery.conf, D-47): no static endpoint here, so no
+; development credential.
+;
+; The SIP port is the one host.env publishes (${SIP_PORT}: 5060 for
+; production, an offset for staging on the shared host), bound inside the
+; container on the same number so Via and Contact need no port rewrite.
+; transport-tls arrives with task 3.2 (certificate from design D4).
+
+[global]
+type = global
+; Username before ip: see core/conf/pjsip.conf (pbx-inbound-and-emergency D5).
+endpoint_identifier_order = username,ip,anonymous
+; No version in User-Agent or Server headers (HLD-05 §4.1).
+user_agent = AtsaPBX
+
+[transport-udp]
+type = transport
+protocol = udp
+bind = 0.0.0.0:${SIP_PORT}
+external_signaling_address = ${PUBLIC_IP}
+external_media_address = ${PUBLIC_IP}
+local_net = 172.16.0.0/12
+local_net = 10.0.0.0/8
+local_net = 192.168.0.0/16
+
+[transport-tcp]
+type = transport
+protocol = tcp
+bind = 0.0.0.0:${SIP_PORT}
+external_signaling_address = ${PUBLIC_IP}
+external_media_address = ${PUBLIC_IP}
+local_net = 172.16.0.0/12
+local_net = 10.0.0.0/8
+local_net = 192.168.0.0/16
+
+; Browser SIP: the shared Traefik terminates TLS and forwards WSS to this
+; plain WS transport on the HTTP server (design D2).
+[transport-ws]
+type = transport
+protocol = ws
+bind = 0.0.0.0:8088

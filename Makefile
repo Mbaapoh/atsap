@@ -202,12 +202,23 @@ console-audit: ## Audit the console's production dependencies (high and above)
 
 ##@ Gates and docs
 
-.PHONY: docs diagrams ci check-collab install-hooks
+.PHONY: docs diagrams ci check-collab install-hooks ops-check
 docs: ## Doc wiring checks (HLD markers, decision refs, internal links)
 	./scripts/check-docs.sh
 
 check-collab: ## Multi-agent branch, WORKBOARD.md claim and task-lock checks (COLLABORATION.md)
 	./scripts/check-collab.sh
+
+ops-check: ## K tier for the server stack: shellcheck, compose per env, render and .env fixtures, DB role stage (+ engine load if CORE_IMAGE is set)
+	@if command -v shellcheck >/dev/null; then shellcheck -x scripts/server/*.sh scripts/server/test/*.sh; \
+	else docker run --rm -v "$(CURDIR):/mnt" -w /mnt koalaman/shellcheck:stable -x scripts/server/*.sh scripts/server/test/*.sh; fi
+	bash scripts/server/test/compose_test.sh
+	bash scripts/server/test/render_test.sh
+	bash scripts/server/test/app_env_test.sh
+	@if docker info >/dev/null 2>&1; then bash scripts/server/test/db_roles_test.sh; \
+	else echo "db_roles_test skipped: Docker is not available"; fi
+	@if [ -n "$${CORE_IMAGE:-}" ]; then bash scripts/server/test/engine_load_test.sh; \
+	else echo "engine_load_test skipped: set CORE_IMAGE (e.g. atsap-core:dev or atsap-core:local)"; fi
 
 install-hooks: ## Install local pre-commit and pre-push hooks enforcing COLLABORATION.md
 	./scripts/install-hooks.sh

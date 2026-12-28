@@ -104,6 +104,22 @@ jobs:
         if: github.event_name != 'pull_request'
         run: ./scripts/check-collab.sh
 
+  ops-check:
+    name: Server stack K checks (shellcheck, compose per env, render)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # shellcheck, jq and docker compose come with the runner image; the
+      # engine load test needs an atsap-core image and runs locally
+      # (CORE_IMAGE=... make ops-check). The DB role stage test pulls
+      # postgres:16-alpine and uses throwaway containers.
+      - name: make ops-check
+        run: make ops-check
+
   go-quality:
     name: Go lint, vuln, unit & coverage floors
     runs-on: ubuntu-latest

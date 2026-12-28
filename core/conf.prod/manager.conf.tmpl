@@ -1,0 +1,17 @@
+; Asterisk Manager Interface, deployed stacks (prod-readiness design D3).
+; The port is never published. It listens on every container address, but
+; the account accepts logins only from the stack's internal network
+; (${VOIP_SUBNET}, from host.env; the compose file pins that subnet): a
+; container on any other Docker network is refused even with the password.
+[general]
+enabled = yes
+port = 5038
+bindaddr = 0.0.0.0
+displayconnects = no
+
+[voipapp]
+secret = ${AMI_PASSWORD}
+deny = 0.0.0.0/0.0.0.0
+permit = ${VOIP_SUBNET}
+read = system,call,log,verbose,command,agent,user,dialplan
+write = system,call,log,verbose,command,agent,user,dialplan

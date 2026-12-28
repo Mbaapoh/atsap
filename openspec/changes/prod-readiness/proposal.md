@@ -51,8 +51,8 @@ delivers the subset a single-host production needs, on top of the
 staging pipeline, with staging mirroring production's security. On 2026-12-28 the owner added
 secrets management: secrets held in files on the host and in GitHub
 have no audit trail, no automatic rotation, and D-106's platform key
-would sit in the app's environment; OpenBao fixes all three on both
-hosts (BR-15).
+would sit in the app's environment; OpenBao fixes all three in both
+environments (BR-15).
 
 ## What Changes
 
@@ -98,13 +98,13 @@ hosts (BR-15).
   Via and Contact carry addresses. Phones need no client certificate
   (D-107: factory certificates are a provisioning concern, LLD-12, not
   built here).
-- **TURN with time-limited credentials.** coturn runs on both hosts with
+- **TURN with time-limited credentials.** coturn runs in both stacks with
   the TURN REST shared-secret scheme; the registrar returns a credential
   valid for 12 hours with its expiry, the browser phone refreshes it
   before a call when it is near expiry, and coturn refuses relays to
   private and loopback ranges.
 - **Edge security, identical on staging and production.** One bootstrap
-  for both hosts: ufw plus the DOCKER-USER chain, SSH keys only, a
+  for both environments on the shared host: ufw plus the DOCKER-USER chain, SSH keys only, a
   restricted deploy user, unattended security upgrades (no automatic
   reboot), per-source SIP rate limits, and CrowdSec with the `linux`,
   `sshd`, `traefik`, `http-cve` and `asterisk` collections plus an
@@ -117,7 +117,7 @@ hosts (BR-15).
   probes with SIPp) runs weekly, after every staging deploy and before a
   production promotion; anything not in the documented ingress list, a
   TLS below 1.2, a weak cipher or an answered anonymous INVITE fails it.
-  A host audit script checks the hardening checklist on both hosts.
+  A host audit script checks the hardening checklist for both environments.
 - **Licensing.** The vendor's real Ed25519 public key replaces the
   placeholder; the release pipeline refuses to publish an image whose
   production key is the placeholder or that trusts a development key.
@@ -126,11 +126,12 @@ hosts (BR-15).
   staging runs what the owner chooses (OQ-8).
 - **Backups.** A nightly encrypted dump of the application and CDR
   databases plus an OpenBao Raft snapshot (never an unseal share) and
-  `host.env`, copied off-host with
+  `host.env`, into an encrypted restic repository on the host outside
+  the stack's directories (OQ-4: off-host is one setting away), with
   7 daily + 4 weekly retention (LLD-12 OD-7), a backup before every
   production deploy, an automatic weekly restore into a scratch database,
   and the recording store's volume once voicemail ships. A full restore
-  drill on a fresh host (OpenBao restored and unsealed first) is a gate
+  drill on a fresh throwaway host (OpenBao restored and unsealed first) is a gate
   before production takes data.
 - **Monitoring and alerting.** The app exposes `/metrics` on the
   internal network only (HLD-07 §2 subset, `client_golang`, already in
@@ -141,7 +142,10 @@ hosts (BR-15).
   backup age and restore-verify failure, ban and failed-sign-in spikes,
   voice quality, and deploy failure; an external probe from GitHub
   Actions catches a host that is down entirely.
-- **Production host and promotion.** A separate production host. gitflow
+- **Production stack and promotion.** A second, separate stack on the
+  same shared host as staging (OQ-1, D-109): its own compose project,
+  volumes, directory, secrets, OpenBao and hostname, behind the host's
+  Traefik, on its own published ports. gitflow
   `release/<version>` deploys to staging; merging it into `main` and
   tagging `vX.Y.Z` promotes **the images staging tested** (no rebuild) to
   production after the owner approves in the GitHub `production`
@@ -190,25 +194,26 @@ hosts (BR-15).
 
 ## Decisions needed from the owner
 
-Each has a recommended option. Until answered, the tasks it names are
-blocked; everything else proceeds. Answers are recorded in D-109.
+Each had a recommended option. **All were answered by the owner on
+2026-12-28** (OQ-1 and OQ-4 changed from the recommendation); the
+answers are recorded in D-109.
 (OQ-11 was answered on 2026-12-28; see "Dependencies approved by the
 owner".)
 
 | # | Question | Recommended | Reason | Blocks |
 |---|---|---|---|---|
-| OQ-1 | **Hosting and cost:** the production host | Hetzner Cloud CAX21 (arm64, 4 vCPU, 8 GB, ~€7/month) in its own Hetzner project, with a Primary IP | Same architecture as the staging images; meets HLD-06 §3.1's minimum; the IP survives a rebuild, which phones and NAT config depend on | 9.3 |
-| OQ-2 | Production hostname | `atsap.mbaapoh.com` (SIP, WSS and console on one name) | Mirrors `atsap.uat.mbaapoh.com`; one certificate covers 443, 5061 and 5349 | 9.3 |
-| OQ-3 | **Legal / D-01:** what production serves and who operates it | A pilot, partner-style installation operated by the owner's company; no customer data until this change is accepted and a privacy notice and data-processing terms exist | D-01 says we are a vendor, not an operator; a vendor-run host must not silently become a SaaS | 9.7 |
-| OQ-4 | **New dependency + cost:** backup tool and off-host target | `restic` (BSD-2-Clause, Debian-packaged) to a Hetzner Storage Box BX11 (1 TB, ~€4/month) in another location | Client-side encryption, retention, `check` and incremental media copies in one tool; fallback without a new tool: `gpg --symmetric` + `rsync` over SSH with our own retention script | 7.1–7.4 |
-| OQ-5 | **New dependencies:** monitoring stack | Prometheus, Alertmanager, node_exporter and blackbox_exporter (all Apache-2.0), on each host, internal only | HLD-06 §3 and HLD-07 §5 already design for them; disk, certificate and alert routing need no code of ours; fallback: cron checks that mail directly | 8.3–8.6 |
-| OQ-6 | **Cost / provider:** SMTP relay for production mail and alerts | The owner's existing mail provider for `mbaapoh.com` (SMTP submission, TLS); staging app mail stays on Mailpit, staging alerts use the relay tagged `[staging]` | Production password resets and alerts need real delivery; Mailpit is dev-only (TOOLSET §5) | 8.3, 9.3 |
-| OQ-7 | **New tools with non-permissive licences:** external scanners | `nmap` (NPSL) and `sslscan` (GPL-3.0) installed only in an ephemeral CI job, never shipped or linked; SIP probes use SIPp (already in TOOLSET) | TOOLSET's licence rule governs what ships; these never ship. No-new-tool fallback: `openssl s_client` and bash TCP probes, which miss UDP and cipher detail | 5.6 |
-| OQ-8 | **Security / commercial:** vendor key custody, and staging's licence | Owner generates the vendor key offline; the private key lives only in the owner's password manager and an offline backup, never on a server or in GitHub. Staging runs a **vendor-issued, instance-bound staging token** (90-day expiry, small capacity), renewed by the owner | One verification path everywhere (D-54); staging tests the exact production artefact; a dev-key staging build would break "same images" | 6.2–6.4 |
-| OQ-9 | **Security trade-off:** SIP exposure in production | 5061/TLS open to the internet (CrowdSec, digest auth, anonymous refusal, rate limits); 5060 UDP/TCP only from the carrier and site allow-list; RTP range open (strict RTP). Staging mirrors this | Desk phones register from many sites and roam; per-site allow-lists for TLS do not scale; plaintext stays closed to the internet | 3.2, 5.1 |
-| OQ-10 | **Service-level trade-off:** deploys end live calls until FL-04/canary exists | Production deploys only in a weekly window (default Sunday 03:00–05:00, owner's time zone); a drain gate waits up to 15 min for zero calls, then aborts; a hotfix may force with the owner's approval | LLD-01 §22: an app or engine restart ends calls; HLD-06 §2's canary needs `lifecycle-upgrade-rollback` and a second instance (D-73) | 9.1, 9.6 |
-| OQ-12 | **Security / availability trade-off:** how OpenBao unseals after a restart (both hosts) | **DECIDED by the owner 2026-12-28: Shamir, 3 shares, threshold 2, held by the owner** in separate places (password manager, offline copy, a third custodian or safe); never on a server, in a backup or in GitHub | A single Hetzner host has no KMS: cloud-KMS auto-unseal adds a provider and puts its credential on the host (a host compromise unseals anyway); Transit auto-unseal needs a second always-on server elsewhere; a static key file sits next to the data. **Trade-off:** after an unplanned reboot the stack stays down until the owner unseals (paged by OpenBaoSealed and the external probe); Transit auto-unseal from a second server stays the upgrade path (design D14.2) | 2.2, 2.9, 9.3 |
-| OQ-12b | OpenBao unsealing **on staging (UAT)** | **DECIDED by the owner 2026-12-28: automatic, no owner step.** Initialised with one unseal key (1 share, threshold 1) kept on the staging host in a root-only file (0600, outside the repo and backups); an `openbao-unsealer` sidecar unseals on every start | Staging exists to test continuously, so it must come back after reboots and deploys unattended. Accepted weaker posture on staging only: a host compromise exposes staging secrets (test data, staging licence) but never production's, which keeps Shamir (OQ-12). The unseal *drill* in the slice-2 gate runs on production's procedure |
+| OQ-1 | **Hosting and cost:** the production host | **DECIDED 2026-12-28 (changed): no new server.** Production runs on the same shared Hetzner host as staging (65.21.108.94) as a separate stack (own compose project, volumes, host directory, secrets, OpenBao, deploy user, hostname) behind the host's Traefik; staging stays as is. Recommended was a CAX21 in its own project | Owner: "do all only on this Hetzner server". **Trade-off:** shared fate with staging and the host's other services (CPU, memory and disk contention; one outage or compromise hits both); a memory limit on every container, a resource check before and after (9.0); revisit with a dedicated host before real customers (D-109) | 9.0, 9.3 |
+| OQ-2 | Production hostname | **DECIDED 2026-12-28: `atsap.mbaapoh.com`** (SIP, WSS and console on one name), as recommended | Mirrors `atsap.uat.mbaapoh.com`; one certificate covers 443, 5061 and 5349 | 9.3 |
+| OQ-3 | **Legal / D-01:** what production serves and who operates it | **DECIDED 2026-12-28, as recommended:** a pilot, partner-style installation operated by the owner's company; no customer data until this change is accepted and a privacy notice and data-processing terms exist | D-01 says we are a vendor, not an operator; a vendor-run host must not silently become a SaaS | 9.7 |
+| OQ-4 | **New dependency + cost:** backup tool and off-host target | **DECIDED 2026-12-28 (changed): `restic` approved, repository on this host**, one per environment under `/var/backups/atsapbx/` (root-only, encrypted by restic); no Storage Box. Recommended was a Hetzner Storage Box BX11 | **Risk, accepted:** same-host backups do not survive host, disk or account loss; they protect against data mistakes and bad deploys. An off-host target is one repository setting away and is recommended before customer data (D-109) | 7.1–7.4 |
+| OQ-5 | **New dependencies:** monitoring stack | **DECIDED 2026-12-28, approved:** Prometheus, Alertmanager, node_exporter and blackbox_exporter (all Apache-2.0), per stack on the shared host, internal only, each with a memory limit | HLD-06 §3 and HLD-07 §5 already design for them; disk, certificate and alert routing need no code of ours | 8.3–8.6 |
+| OQ-6 | **Cost / provider:** SMTP relay for production mail and alerts | **DECIDED 2026-12-28, as recommended:** the owner's existing mail provider for `mbaapoh.com` (SMTP submission, TLS); staging app mail stays on Mailpit, staging alerts use the relay tagged `[staging]` | Production password resets and alerts need real delivery; Mailpit is dev-only (TOOLSET §5) | 8.3, 9.3 |
+| OQ-7 | **New tools with non-permissive licences:** external scanners | **DECIDED 2026-12-28, approved:** `nmap` (NPSL) and `sslscan` (GPL-3.0) installed only in an ephemeral CI job, never shipped or linked; SIP probes use SIPp (already in TOOLSET) | TOOLSET's licence rule governs what ships; these never ship | 5.6 |
+| OQ-8 | **Security / commercial:** vendor key custody, and staging's licence | **DECIDED 2026-12-28, as recommended:** the owner generates the vendor key offline; the private key lives only in the owner's password manager and an offline backup, never on a server or in GitHub. Staging keeps its own staging key and token (already in place, a D-108 follow-up) | One verification path everywhere (D-54); staging tests the exact production artefact | 6.2–6.4 |
+| OQ-9 | **Security trade-off:** SIP exposure in production | **DECIDED 2026-12-28, as recommended:** 5061/TLS open to the internet (CrowdSec, digest auth, anonymous refusal, rate limits); 5060 UDP/TCP only from the carrier and site allow-list; RTP range open (strict RTP). Staging mirrors this on its own ports (design D2) | Desk phones register from many sites and roam; per-site allow-lists for TLS do not scale; plaintext stays closed to the internet | 3.2, 5.1 |
+| OQ-10 | **Service-level trade-off:** deploys end live calls until FL-04/canary exists | **DECIDED 2026-12-28, as recommended:** production deploys only in a weekly window (default Sunday 03:00–05:00, owner's time zone); a drain gate waits up to 15 min for zero calls, then aborts; a hotfix may force with the owner's approval | LLD-01 §22: an app or engine restart ends calls; HLD-06 §2's canary needs `lifecycle-upgrade-rollback` and a second instance (D-73) | 9.1, 9.6 |
+| OQ-12 | **Security / availability trade-off:** how OpenBao unseals after a restart (production) | **DECIDED by the owner 2026-12-28: Shamir, 3 shares, threshold 2, held by the owner** in separate places (password manager, offline copy, a third custodian or safe); never on a server, in a backup or in GitHub | A single Hetzner host has no KMS: cloud-KMS auto-unseal adds a provider and puts its credential on the host (a host compromise unseals anyway); Transit auto-unseal needs a second always-on server elsewhere; a static key file sits next to the data. **Trade-off:** after an unplanned reboot the stack stays down until the owner unseals (paged by OpenBaoSealed and the external probe); Transit auto-unseal from a second server stays the upgrade path (design D14.2) | 2.2, 2.9, 9.3 |
+| OQ-12b | OpenBao unsealing **on staging (UAT)** | **DECIDED by the owner 2026-12-28: automatic, no owner step.** Initialised with one unseal key (1 share, threshold 1) kept on the staging host in a root-only file (0600, outside the repo and backups); an `openbao-unsealer` sidecar unseals on every start | Staging exists to test continuously, so it must come back after reboots and deploys unattended. Accepted weaker posture on staging only: production keeps Shamir (OQ-12). Since OQ-1 puts both stacks on one host, a host compromise exposes a running production OpenBao too; the staging key file never unseals production's (D-109). The unseal *drill* in the slice-2 gate runs on production's procedure |
 
 ## Dependencies approved by the owner (2026-12-28)
 
@@ -228,10 +233,11 @@ D-106 is reserved by `pbx-voicemail`, D-107 is on `develop`, D-108 is on
 `fix/staging-deploy`). Detail and alternatives in `design.md`.
 
 - **DT-1** One server compose file, one bootstrap and one deploy script
-  for both hosts; per-host values in a non-secret env file. Staging
+  for both environments; per-environment values in a non-secret env file. Staging
   mimics production (design D1).
-- **DT-2** Traefik is the reverse proxy on production too, configured as
-  on staging; the web image only serves the console's files (D2).
+- **DT-2** Traefik is the reverse proxy on production too: the host's
+  own Traefik, shared with staging (OQ-1); the web image only serves the
+  console's files (D2).
 - **DT-3** SIP and RTP straight from Asterisk; HTTPS and WSS through
   Traefik; TURN straight from coturn (D2).
 - **DT-4** Engine secrets generated on the host at first deploy, `0600`,
@@ -267,8 +273,8 @@ D-106 is reserved by `pbx-voicemail`, D-107 is on `develop`, D-108 is on
   reboots happen in the window (D7).
 - **DT-14** One OpenBao server per environment, single node, Raft on a
   dedicated volume, TLS from an internal CA, internal network only, file
-  plus stdout audit devices; the source of truth for every secret on
-  both hosts (D14.1).
+  plus stdout audit devices; the source of truth for every secret in
+  both environments (D14.1).
 - **DT-15** AppRole per consumer with response-wrapped, CIDR-bound
   `secret_id`s minted by a host issuer token; no OpenBao credential in
   GitHub; root token revoked after init, regenerated only by ceremony

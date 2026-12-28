@@ -102,7 +102,8 @@ against a dev-mode OpenBao container in CI (K); the S checks are
 | | S | deposit while sealed, unseal, the message lists and plays | 2.8 |
 | The application does not start without its secrets | K | `docker compose config` : app `depends_on` the Agent `service_healthy`; Agent healthcheck requires every file | 2.4 |
 | | S | app restart while sealed stays not-ready | 2.8 |
-| Unseal needs the threshold of shares | A | owner enters 1 share (still sealed), then 2 (unsealed); app ready without redeploy, timed (owner step: the shares are the owner's) | 2.9, 9.7 |
+| Unsealing needs the threshold of shares | A | **production only** (adjusted, OQ-12b: staging auto-unseals with 1 share, threshold 1): owner enters 1 share (still sealed), then 2 (unsealed); app ready without redeploy, timed (owner step: the shares are the owner's) | 9.7 |
+| | S | staging (adjusted): restart of OpenBao and the unsealer sidecar unseals it unattended and the app becomes ready without a redeploy; `bao_policy_test.sh` : a dev container initialised 3/2 stays sealed after 1 share | 2.2, 2.9 |
 
 ### Requirement: Every access to a secret is audited
 
@@ -117,7 +118,7 @@ against a dev-mode OpenBao container in CI (K); the S checks are
 | Scenario | Tier | Test / check | Task |
 |---|---|---|---|
 | Every backup carries the secrets manager's snapshot | K | `backup_test.sh` : plan includes `raft snapshot save`; no file matching the share format in the set | 7.1 |
-| | S | `checks/backup.sh --openbao`: latest snapshot listed off-host | 7.1 |
+| | S | `checks/backup.sh --openbao`: latest snapshot listed in the restic repository (**adjusted:** repository on the same host, outside the Docker volumes and the stack directories) | 7.1 |
 | The restore drill recovers secrets and recordings | S + A | 2.9 snapshot restore into a throwaway container (S); 7.4 full drill on a fresh host with the owner's shares (owner step) | 2.9, 7.4 |
 
 ## operations/engine-configuration
@@ -128,7 +129,7 @@ against a dev-mode OpenBao container in CI (K); the S checks are
 |---|---|---|---|
 | A first deployment generates its own credentials | K | `scripts/server/test/render_test.sh` : `first_run_generates_secrets_0600` | 1.2 |
 | | S | `checks/engine-secrets.sh` : files `0600`, owned root/deploy, non-empty, 32+ bytes | 1.7 |
-| Two deployments never share a credential | S + P | `checks/engine-secrets.sh --fingerprint` on each host; 9.7 compares the SHA-256 fingerprints (never the values) | 9.7 |
+| Two deployments never share a credential | S + P | **adjusted (two stacks on one host):** `checks/engine-secrets.sh --fingerprint` run for the staging and the production stack; 9.7 compares the SHA-256 fingerprints (never the values); distinct compose project, secret directory and OpenBao instance per stack | 9.7 |
 | A development default is refused | K | `render_test.sh` : `refuses_devpassword`, `refuses_unrendered_placeholder` | 1.2 |
 | | S | `audit.sh` : `no_dev_password` | 1.7 |
 | Rotation replaces every engine credential | S | `checks/rotate.sh` : old ARI/AMI/engine-role passwords refused, `/readyz` ready | 1.6 |
@@ -164,7 +165,7 @@ against a dev-mode OpenBao container in CI (K); the S checks are
 
 | Scenario | Tier | Test / check | Task |
 |---|---|---|---|
-| An external scan finds only documented ports | X | `security-scan.yml` : nmap result equals `deploy/expected-ports.<env>.txt` | 5.6 |
+| An external scan finds only documented ports | X | `security-scan.yml` : nmap result equals `deploy/expected-ports.<env>.txt` (**adjusted:** one host, two stacks: the scan runs against each hostname and the union equals the host's list) | 5.6 |
 | A container port outside the list is not reachable | K | `scripts/server/test/firewall_test.sh` : generated DOCKER-USER rules drop by default | 5.1 |
 | | X | 5.6's red test: a test container publishes 9999, scan fails, port removed | 5.6 |
 | Plain SIP is refused from an address not on the allow-list | X | `security-scan.yml` : SIPp OPTIONS to 5060 from the runner gets no response | 3.6, 5.6 |
@@ -209,17 +210,19 @@ against a dev-mode OpenBao container in CI (K); the S checks are
 |---|---|---|---|
 | The scan gates promotion | K | `production-deploy.yml` lint: `deploy` job `needs: security-scan` | 9.2 |
 | | X | 9.2 dry run with a failing scan stops before approval | 9.2 |
-| Both hosts pass the same audit | S + P | `audit.sh` run on both, same check list printed | 9.7 |
+| Both hosts pass the same audit | S + P | **adjusted:** `audit.sh --env staging` and `--env production` on the one host; host-wide checks (SSH, firewall, kernel) shared, per-stack checks (secrets, ports, OpenBao) per stack; same check list printed | 9.7 |
 
 ## operations/backup-restore
 
 ### Requirement: Backups are automatic, encrypted and kept off the host
 
+**Adjusted (owner decision 2026-12-28):** the restic repository stays on the shared host, so "off-host" is proved as "outside the stack's volumes and directories, encrypted with a key held only by the owner". Protection against loss of the host itself is **not** claimed (see Gaps); the scenarios are kept and their evidence reworded.
+
 | Scenario | Tier | Test / check | Task |
 |---|---|---|---|
-| A nightly backup reaches the off-host store | S | `checks/backup.sh`: timer active; a run creates a snapshot listed off-host; metric updated | 7.1 |
+| A nightly backup reaches the off-host store | S | **adjusted:** `checks/backup.sh`: timer active; a run creates a snapshot listed in the host-local restic repository (separate path and filesystem permissions from the stack); metric updated | 7.1 |
 | A deploy is preceded by a backup | K | `scripts/server/test/deploy_test.sh` : dry-run plan shows backup before pull; a failing backup stub aborts | 9.1 |
-| The storage provider cannot read a backup | S | `checks/backup.sh --opaque`: raw repository files contain no `CREATE TABLE`, no secret fingerprint | 7.1 |
+| The storage provider cannot read a backup | S | **adjusted:** `checks/backup.sh --opaque`: raw repository files on the host contain no `CREATE TABLE`, no secret fingerprint (what a stolen disk image or a copied repository would reveal); the repository password is absent from the host | 7.1 |
 | Recordings are included once a recording store exists | S | `checks/backup.sh --media` (only when `pbx-voicemail` has merged; else follow-up row in that change, task 7.3) | 7.3 |
 
 ### Requirement: Backup retention is bounded
@@ -235,7 +238,7 @@ against a dev-mode OpenBao container in CI (K); the S checks are
 | The weekly restore check passes | S | `checks/restore-verify.sh` | 7.2 |
 | A failed restore check alerts | K | `promtool test rules` : RestoreVerifyFailed | 8.4 |
 | | S | corrupted snapshot → verify fails → mail | 7.2, 8.6 |
-| The restore drill rebuilds the installation | A | 7.4 drill (owner step: needs the owner's offline secrets and a throwaway host) | 7.4 |
+| The restore drill rebuilds the installation | A | 7.4 drill (owner step: needs the owner's offline secrets and a throwaway host; **adjusted:** the repository is copied from the shared host to the throwaway host for the drill, since the live copy is host-local) | 7.4 |
 | A stale drill blocks a release | K | `scripts/release-checklist.sh` *(new)* fails when the runbook's drill date is > 90 days old | 9.6 |
 
 ## operations/monitoring
@@ -264,7 +267,7 @@ against a dev-mode OpenBao container in CI (K); the S checks are
 
 | Scenario | Tier | Test / check | Task |
 |---|---|---|---|
-| The host is unreachable | X | `prod-probe.yml` red and an `ops-alert` issue when staging's app is stopped | 8.5 |
+| The host is unreachable | X | `prod-probe.yml` red and an `ops-alert` issue when staging's app is stopped (**adjusted:** a whole-host outage takes both stacks down; the probe checks each hostname and the issue names the stack; the full-host case is by reasoning, not injected) | 8.5 |
 | Alerting itself is down | X | `prod-probe.yml` red when staging's Alertmanager is stopped | 8.5 |
 
 ### Requirement: A failed deploy is recorded and notified
@@ -280,7 +283,7 @@ against a dev-mode OpenBao container in CI (K); the S checks are
 | Scenario | Tier | Test / check | Task |
 |---|---|---|---|
 | A tagged release promotes the staging images | K | `scripts/server/test/tree_match_test.sh` : fixture repo, merge commit tag matches release head | 9.2 |
-| | P | 9.7: production image digests equal staging's for the release | 9.7 |
+| | P | 9.7: production stack's image digests equal staging's for the release (**adjusted:** same host, so the image store is shared; the check compares the compose-resolved digests) | 9.7 |
 | A release with no staging images is refused | K | `tree_match_test.sh` : no match → exit 1 with message | 9.2 |
 
 ### Requirement: A production deploy needs the owner's approval
@@ -388,5 +391,6 @@ against a dev-mode OpenBao container in CI (K); the S checks are
   owner's shares by design (OQ-12); the snapshot restore into a
   throwaway container (S) is the automated half, unsealed by the owner
   in the same session.
+- **Shared host (owner decision 2026-12-28)**: production is a second stack on staging's Hetzner host and the restic repository stays on it. Adjusted rows are marked **adjusted** above. Real gaps: (a) no scenario proves survival of a lost host, since the live backup and the live stack share it (the drill restores from a copy the owner takes off the host; an off-host copy is a recommended follow-up); (b) a whole-host outage cannot be injected without taking production down, and staging and production fail together; (c) staging is no longer an independent rehearsal of host-level changes (firewall, kernel, reboot), so those run in the window with the owner's approval; (d) the staging stack's auto-unseal (OQ-12b) means the threshold-of-shares scenario is proved on production only.
 - **Production rows (P)**: run once, after the owner's approval, before
   any data (OQ-3).

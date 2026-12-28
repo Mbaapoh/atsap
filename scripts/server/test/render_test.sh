@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# Templates and expected output hold literal ${...} on purpose.
+# shellcheck disable=SC2016
+# K tier (prod-readiness task 1.2, design D3): render-engine-conf.sh on
+# fixtures. Hermetic: needs bash, awk, openssl and coreutils only.
+#   scripts/server/test/render_test.sh
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/../../.." && pwd)"
+RENDER="$ROOT/scripts/server/render-engine-conf.sh"
+TEMPLATES="$ROOT/core/conf.prod"
+FIX="$HERE/fixtures"
+# shellcheck source=scripts/server/test/lib.sh
+. "$HERE/lib.sh"
+
+SECRET_FILES=(ari_password ami_password engine_db_password postgres_password app_db_password worker_db_password)
+RENDERED=(ari manager http pjsip rtp logger res_pgsql cdr_pgsql cel_pgsql)
+
+# render: renders the real templates with the fixtures
+# into $T/out, secrets in $T/secrets.
+render() {
+  bash "$RENDER" --templates "${TPL:-$TEMPLATES}" --secrets "$T/secrets" --out "$T/out" \
+    --env-file "$FIX/app.env" --env-file "${HOSTENV:-$FIX/host.env}"
+}
+
+first_run_generates_secrets_0600() {
+  render >/dev/null
+  assert_eq "$(mode_of "$T/secrets")" 700 "secrets dir mode"
+  local f values=()
+  for f in "${SECRET_FILES[@]}"; do
+    [ -s "$T/secrets/$f" ] || fail "missing secret $f"
+    assert_eq "$(mode_of "$T/secrets/$f")" 600 "$f mode"
+    local v; v="$(cat "$T/secrets/$f")"
+    [ "${#v}" -ge 32 ] || fail "$f shorter than 32 characters"
+    [[ "$v" =~ ^[A-Za-z0-9_-]+$ ]] || fail "$f is not URL-safe"
+    values+=("$v")
+  done
+  assert_eq "$(printf '%s\n' "${values[@]}" | sort -u | wc -l)" "${#SECRET_FILES[@]}" "distinct secrets"
+}
+
+second_run_keeps_secrets() {
+  render >/dev/null
+  local before; before="$(cat "$T"/secrets/*)"
+  render >/dev/null
+  assert_eq "$(cat "$T"/secrets/*)" "$before" "secrets after a second run"
+}
+
+renders_real_templates() {
+  render >/dev/null
+  local n
+  for n in "${RENDERED[@]}"; do
+    [ -f "$T/out/$n.conf" ] || fail "missing $n.conf"
+    assert_eq "$(mode_of "$T/out/$n.conf")" 640 "$n.conf mode"
+    assert_not_contains "$T/out/$n.conf" 'devpassword'
+    assert_not_contains "$T/out/$n.conf" '${'
+  done
+  assert_eq "$(mode_of "$T/out")" 750 "out dir mode"
+  assert_contains "$T/out/ari.conf" "password = $(cat "$T/secrets/ari_password")"
+  assert_contains "$T/out/manager.conf" "secret = $(cat "$T/secrets/ami_password")"
+  assert_contains "$T/out/res_pgsql.conf" "dbpass = $(cat "$T/secrets/engine_db_password")"
+  assert_contains "$T/out/cdr_pgsql.conf" "password = $(cat "$T/secrets/postgres_password")"
+  assert_contains "$T/out/cel_pgsql.conf" "user = asterisk"
+}
+
+ami_permits_only_internal_network() {
+  render >/dev/null
+  assert_contains "$T/out/manager.conf" 'deny = 0.0.0.0/0.0.0.0'
+  assert_eq "$(grep -c '^permit' "$T/out/manager.conf")" 1 "one permit line"
+  assert_contains "$T/out/manager.conf" 'permit = 10.250.1.0/24'
+}
+
+no_version_in_headers() {
+  render >/dev/null
+  assert_contains "$T/out/pjsip.conf" 'user_agent = AtsaPBX'
+  assert_contains "$T/out/http.conf" 'servername = AtsaPBX'
+  ! grep -Eiq '(user_agent|servername) *=.*[0-9]' "$T/out/pjsip.conf" "$T/out/http.conf" \
+    || fail "a version number in user_agent or servername"
+}
+
+ports_and_addresses_from_host_env() {
+  render >/dev/null
+  assert_eq "$(grep -c '^bind = 0.0.0.0:5160$' "$T/out/pjsip.conf")" 2 "udp and tcp bind on SIP_PORT"
+  assert_contains "$T/out/pjsip.conf" 'external_signaling_address = 203.0.113.10'
+  assert_contains "$T/out/rtp.conf" 'rtpstart = 20000'
+  assert_contains "$T/out/rtp.conf" 'rtpend = 20199'
+  assert_contains "$T/out/logger.conf" 'security => security'
+}
+
+env_file_passwords_never_rendered() {
+  # app.env carries POSTGRES_PASSWORD/ARI_PASSWORD=devpassword123; only
+  # the secrets directory may supply secrets, so the render succeeds.
+  render >/dev/null
+  assert_not_contains "$T/out/cdr_pgsql.conf" 'devpassword'
+  assert_not_contains "$T/out/ari.conf" 'devpassword'
+}
+
+only_named_variables_substituted() {
+  mkdir -p "$T/tpl"
+  printf '%s\n' 'exten => _X.,1,Set(A=$[1+1]) $HOME $EXTEN ${PUBLIC_IP}' > "$T/tpl/x.conf.tmpl"
+  TPL="$T/tpl" render >/dev/null
+  assert_eq "$(cat "$T/out/x.conf")" 'exten => _X.,1,Set(A=$[1+1]) $HOME $EXTEN 203.0.113.10'
+}
+
+refuses_unrendered_placeholder() {
+  mkdir -p "$T/tpl"
+  printf '%s\n' 'a = ${PUBLIC_IP}' > "$T/tpl/ok.conf.tmpl"
+  printf '%s\n' 'x = ${NOT_A_NAMED_VAR}' > "$T/tpl/bad.conf.tmpl"
+  mkdir -p "$T/out"; echo previous > "$T/out/ok.conf"
+  if TPL="$T/tpl" render 2>"$T/err"; then fail "render succeeded"; fi
+  assert_contains "$T/err" 'bad.conf'
+  assert_contains "$T/err" 'unrendered'
+  assert_eq "$(cat "$T/out/ok.conf")" previous "out dir untouched on refusal"
+  [ ! -e "$T/out/bad.conf" ] || fail "refused file installed"
+}
+
+refuses_devpassword() {
+  mkdir -p "$T/tpl"
+  printf '%s\n' 'secret = devpassword123' > "$T/tpl/legacy.conf.tmpl"
+  if TPL="$T/tpl" render 2>"$T/err"; then fail "render succeeded"; fi
+  assert_contains "$T/err" 'legacy.conf'
+  assert_contains "$T/err" 'devpassword'
+  [ ! -e "$T/out/legacy.conf" ] || fail "refused file installed"
+}
+
+refuses_missing_variable() {
+  grep -v '^PUBLIC_IP=' "$FIX/host.env" > "$T/host.env"
+  if HOSTENV="$T/host.env" render 2>"$T/err"; then fail "render succeeded"; fi
+  assert_contains "$T/err" 'PUBLIC_IP'
+}
+
+refuses_malformed_value() {
+  sed 's/^SIP_PORT=.*/SIP_PORT=5160;x/' "$FIX/host.env" > "$T/host.env"
+  if HOSTENV="$T/host.env" render 2>"$T/err"; then fail "render succeeded"; fi
+  assert_contains "$T/err" 'SIP_PORT'
+}
+
+refuses_weak_secret() {
+  install -d -m 0700 "$T/secrets"
+  (umask 077; echo short > "$T/secrets/ami_password")
+  if render 2>"$T/err"; then fail "render succeeded"; fi
+  assert_contains "$T/err" 'ami_password'
+}
+
+rerender_keeps_inode() {
+  # The compose file bind-mounts single files; a re-render (rotation)
+  # must write in place or the container keeps the old inode.
+  render >/dev/null
+  local before; before="$(stat -c %i "$T/out/ari.conf")"
+  rm "$T/secrets/ari_password"
+  render >/dev/null
+  assert_eq "$(stat -c %i "$T/out/ari.conf")" "$before" "inode after re-render"
+  assert_contains "$T/out/ari.conf" "password = $(cat "$T/secrets/ari_password")"
+}
+
+for t in first_run_generates_secrets_0600 second_run_keeps_secrets renders_real_templates \
+  ami_permits_only_internal_network no_version_in_headers ports_and_addresses_from_host_env \
+  env_file_passwords_never_rendered only_named_variables_substituted \
+  refuses_unrendered_placeholder refuses_devpassword refuses_missing_variable \
+  refuses_malformed_value refuses_weak_secret rerender_keeps_inode; do
+  run_test "$t"
+done
+finish

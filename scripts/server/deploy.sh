@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Deploys one AtsaPBX stack on the shared host (D-108, D-109; prod-readiness
+# design D1, D3). Runs as the stack's deploy user from its stack directory
+# (/opt/atsapbx for staging, /opt/atsapbx-prod for production), through the
+# forced command bootstrap.sh installs, after the workflow has unpacked the
+# bundle there (compose file, this script, render-engine-conf.sh,
+# render-app-env.sh, set-db-roles.sh, conf.prod/, postgres/init,
+# env.example) and logged Docker in to GHCR.
+#
+#   deploy.sh [--env staging|production] <40-hex image tag>
+#
+# The environment comes from --env (the current gate passes it) or, for the
+# D-108 gate that passes only the tag, from host.env; both must agree.
+set -euo pipefail
+STACK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$STACK_DIR"
+
+ENV_ARG=""
+if [ "${1:-}" = "--env" ]; then ENV_ARG="${2:?usage: deploy.sh [--env staging|production] <image-tag>}"; shift 2; fi
+TAG="${1:?usage: deploy.sh [--env staging|production] <image-tag>}"
+[[ "$TAG" =~ ^[0-9a-f]{40}$ ]] || { echo "image tag must be a 40-hex commit" >&2; exit 2; }
+
+[ -f host.env ] || {
+  echo "host.env missing in ${STACK_DIR}: run scripts/server/bootstrap.sh --env <env> on the host first" >&2
+  exit 1
+}
+hostenv() { awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' host.env; }
+ENV_NAME="$(hostenv ATSAPBX_ENV)"
+case "$ENV_NAME" in staging | production) ;; *) echo "host.env: ATSAPBX_ENV must be staging or production" >&2; exit 1 ;; esac
+[ -z "$ENV_ARG" ] || [ "$ENV_ARG" = "$ENV_NAME" ] || {
+  echo "refused: --env ${ENV_ARG} but ${STACK_DIR} is ${ENV_NAME}" >&2; exit 1
+}
+[ "$(hostenv STACK_DIR)" = "$STACK_DIR" ] || { echo "host.env STACK_DIR is not ${STACK_DIR}" >&2; exit 1; }
+SITE="$(hostenv SITE_ADDRESS)"
+PROJECT="$(hostenv COMPOSE_PROJECT_NAME)"
+COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.server.yml --env-file .env --env-file host.env)
+echo "== ${ENV_NAME}: ${PROJECT} at ${SITE}, image ${TAG}"
+
+# First deploy only: an .env from the example, with a random JWT signing
+# key. Its development credentials are replaced below (render-app-env.sh).
+if [ ! -f .env ]; then
+  umask 077
+  cp env.example .env
+  sed -i "s/^ATSAPBX_JWT_KEY=.*/ATSAPBX_JWT_KEY=$(openssl rand -hex 32)/" .env
+  sed -i '/^NATS_URL=/d;/^ARI_URL=/d;/^AMI_ADDR=/d' .env
+  echo "first deploy: created .env"
+  umask 022
+fi
+
+echo "== engine configuration"
+# Generates missing secrets (0600) and renders conf.prod; refuses, before
+# anything restarts, on a development default or an unrendered variable.
+bash ./render-engine-conf.sh --templates ./conf.prod --secrets ./secrets --out ./engine-conf \
+  --env-file .env --env-file host.env
+
+echo "== app credentials"
+# .env's ARI/AMI credentials and database passwords from the same secrets
+# (task 1.3). On a stack deployed before 1.3 this replaces its development
+# values in place; every other line of .env is kept.
+bash ./render-app-env.sh --secrets ./secrets --env-file .env
+
+# No development password stays on the host: the example has served its
+# purpose, and a first start of Postgres creates the roles with no password
+# (the privileged stage below sets them) instead of the bundled dev one.
+rm -f env.example
+sed -i "s/ PASSWORD 'devpassword123'/ PASSWORD NULL/" postgres/init/*.sql
+leftover="$(grep -rlI --exclude='*.sh' devpassword . 2>/dev/null || true)"
+if [ -n "$leftover" ]; then
+  echo "refused: a development password remains in: $(echo "$leftover" | tr '\n' ' ')" >&2
+  exit 1
+fi
+PGUSER_NAME="$(grep ^POSTGRES_USER= .env | cut -d= -f2)"
+
+export IMAGE_TAG="$TAG"
+"${COMPOSE[@]}" pull --quiet
+
+# The internal network is pinned (manager.conf permits exactly it). A
+# network created before that (D-108) has another subnet: recreate the
+# stack's containers and network, keeping its volumes.
+NET="${PROJECT}_voip"
+WANT_SUBNET="$(hostenv VOIP_SUBNET)"
+if HAVE="$(docker network inspect "$NET" --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null)" \
+  && [ "${HAVE% }" != "$WANT_SUBNET" ]; then
+  echo "== ${NET} is ${HAVE% }, want ${WANT_SUBNET}: recreating (volumes kept)"
+  "${COMPOSE[@]}" down --remove-orphans
+fi
+
+echo "== database roles (privileged stage)"
+# Postgres first, alone; then the role passwords from secrets/, as the
+# superuser inside its container (D-101, design D3), before the app and
+# Asterisk (re)start with the new credentials. Idempotent.
+"${COMPOSE[@]}" up -d --wait --wait-timeout 300 postgres
+PG_CID="$("${COMPOSE[@]}" ps -q postgres)"
+[ -n "$PG_CID" ] || { echo "postgres container not found" >&2; exit 1; }
+bash ./set-db-roles.sh --container "$PG_CID" --secrets ./secrets --superuser "$PGUSER_NAME"
+
+"${COMPOSE[@]}" up -d --remove-orphans --wait --wait-timeout 300
+
+echo "== smoke"
+for _ in $(seq 1 30); do
+  if curl -fsS -o /dev/null "https://${SITE}/readyz"; then break; fi
+  sleep 5
+done
+curl -fsS "https://${SITE}/readyz" >/dev/null
+curl -fsS -o /dev/null "https://${SITE}/"
+"${COMPOSE[@]}" exec -T postgres psql -U "$PGUSER_NAME" \
+  -d atsapbx -tAc "select 'schema '||version||case when dirty then ' DIRTY' else '' end from schema_migrations"
+"${COMPOSE[@]}" ps --format '{{.Service}} {{.Status}}'
+
+# Remove only older AtsaPBX images no container uses (the host is shared,
+# and the other stack may run another tag: docker refuses to remove an
+# image a container uses).
+docker images --format '{{.Repository}}:{{.Tag}}' 'ghcr.io/mbaapoh/atsap-*' \
+  | grep -v -e ":${TAG}$" -e ':staging$' -e ':buildcache$' | xargs -r docker rmi >/dev/null 2>&1 || true
+echo "deployed ${TAG} to ${ENV_NAME}"
