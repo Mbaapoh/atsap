@@ -394,3 +394,35 @@ against a dev-mode OpenBao container in CI (K); the S checks are
 - **Shared host (owner decision 2026-12-28)**: production is a second stack on staging's Hetzner host and the restic repository stays on it. Adjusted rows are marked **adjusted** above. Real gaps: (a) no scenario proves survival of a lost host, since the live backup and the live stack share it (the drill restores from a copy the owner takes off the host; an off-host copy is a recommended follow-up); (b) a whole-host outage cannot be injected without taking production down, and staging and production fail together; (c) staging is no longer an independent rehearsal of host-level changes (firewall, kernel, reboot), so those run in the window with the owner's approval; (d) the staging stack's auto-unseal (OQ-12b) means the threshold-of-shares scenario is proved on production only.
 - **Production rows (P)**: run once, after the owner's approval, before
   any data (OQ-3).
+
+## Slice-1 gate (1.7) — results
+
+Repository tiers (2026-12-28, branch `change/prod-readiness`):
+
+| Command | Result |
+|---|---|
+| `CORE_IMAGE=atsap-core:local make ops-check` | rc=0; suites 15, 16, 10, 8, 9, 7, 8, 9, 12 passed, 0 failed (incl. `deploy_test`, `audit_test`, engine load 12) |
+| `make lint` | 0 issues |
+| `go test -count=1 ./...` | 38 packages ok |
+| Go integration, `-tags integration -p 1` on `atsapbx_test_claude` | rc=0, 48 packages ok |
+| `make quality` | rc=0 (Go unit 86.0% ≥ 85.5%; console coverage pass; govulncheck: 0 affecting our code; gitleaks: no leaks; npm audit: 0) |
+| `./scripts/check-docs.sh` | docs checks passed |
+
+Two earlier `make quality` runs failed and were not counted: a one-off
+`signal: illegal instruction` in `identity/acl/oidc` (unchanged package; 3×
+green alone, green in the next full run) and `queues.test.tsx > sends every
+setting group as edited` timing out at 20 s under coverage; the test's
+userEvent now runs with `delay: null` (2.8 s, was ~20 s).
+
+Staging (S/X), after deploying `2ad4017`, run by Claude Code:
+
+| Check | Result |
+|---|---|
+| `rotate-engine-secrets.sh --env staging` | rotated 5 secrets (ARI, AMI, engine, app, worker); app ready |
+| ARI with the old password / the new one | `HTTP/1.1 401 Unauthorized` / `HTTP/1.1 200 OK` |
+| `/readyz` after rotation | ready |
+| res_pgsql after rotation | `Connected to atsapbx@postgres, port 5432 with username asterisk_engine`; a realtime query runs |
+| `devpassword` in deployed files (excl. scripts, init SQL) | 0 |
+| External TCP scan of 65.21.108.94 | 5038, 8088, 5432, 4222, 8222 closed; 5160 open only to the allow-listed IP; 8080 open is the host's Keycloak, not AtsaPBX |
+| `audit.sh` / `checks/engine-secrets.sh` on staging | run after this branch deploys (below) |
+| S: a call with two-way audio via 5160 from the owner's IP | **PENDING THE OWNER** |

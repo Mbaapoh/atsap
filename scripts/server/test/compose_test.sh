@@ -21,7 +21,10 @@ stack() {
   mkdir -p "$d"
   cp "$COMPOSE_FILE" "$d/docker-compose.server.yml"
   ENGINE_CONF_GID=1001 bash "$BOOTSTRAP" --env "$1" --print-host-env > "$d/host.env"
-  printf '%s\n' POSTGRES_DB=asterisk POSTGRES_USER=asterisk POSTGRES_PASSWORD=x > "$d/.env"
+  printf '%s\n' POSTGRES_DB=asterisk POSTGRES_USER=asterisk POSTGRES_PASSWORD=superuser-k-tier \
+    DATABASE_URL=postgres://atsapbx_app:x@postgres:5432/atsapbx > "$d/.env"
+  # render-app-env.sh's app.env: .env without its POSTGRES_ lines.
+  grep -v '^POSTGRES_' "$d/.env" > "$d/app.env"
   echo "$d"
 }
 
@@ -186,11 +189,25 @@ asterisk_logs_on_host_path() {
   [ "$(hostenv staging ASTERISK_LOG_DIR)" != "$(hostenv production ASTERISK_LOG_DIR)" ] || fail "both stacks log to one directory"
 }
 
+# Task 1.7 (review of #21): the superuser password reaches the postgres
+# service only, never the app container.
+app_never_receives_superuser_password() {
+  local e
+  for e in staging production; do
+    assert_eq "$(json "$e" | jq -r '.services.app.environment.POSTGRES_PASSWORD // "absent"')" absent "$e app env"
+    assert_eq "$(json "$e" | jq -r '.services.app.environment.DATABASE_URL // "absent"')" \
+      postgres://atsapbx_app:x@postgres:5432/atsapbx "$e app gets its own settings"
+    assert_eq "$(json "$e" | jq -r '.services.postgres.environment.POSTGRES_PASSWORD')" superuser-k-tier "$e postgres env"
+    assert_eq "$(json "$e" | jq -r '[.services[] | select(.environment.POSTGRES_PASSWORD != null)] | length')" 1 \
+      "$e: one service has the superuser password"
+  done
+}
+
 for t in config_valid_per_env host_env_matches_d2_port_plan project_names_and_volumes \
   every_service_has_mem_limit mailpit_only_on_staging published_ports_within_d2_list \
   no_port_shared_between_envs internal_ports_never_published engine_conf_mounted_per_template \
   asterisk_reads_engine_conf_group voip_subnets_pinned_and_distinct traefik_routers_distinct \
-  rtp_and_sip_consistent_with_firewall asterisk_logs_on_host_path; do
+  rtp_and_sip_consistent_with_firewall asterisk_logs_on_host_path app_never_receives_superuser_password; do
   run_test "$t"
 done
 finish

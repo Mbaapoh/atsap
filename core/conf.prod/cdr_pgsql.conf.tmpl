@@ -5,4 +5,6 @@ port = 5432
 dbname = asterisk
 user = ${POSTGRES_USER}
 password = ${POSTGRES_PASSWORD}
+; Without it Asterisk warns and assumes LATIN9.
+encoding = UTF8
 table = cdr

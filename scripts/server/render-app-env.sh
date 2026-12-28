@@ -13,9 +13,13 @@
 #   DATABASE_WORKER_URL               atsap_outbox_worker, worker_db_password
 #   POSTGRES_PASSWORD                 the superuser, postgres_password
 # The hosts and database match docker-compose.server.yml's services.
+#
+# Then writes app.env next to it: .env without its POSTGRES_ lines, the app
+# container's only env file (task 1.7). The superuser's password stays in
+# .env, which compose reads to interpolate the postgres service alone.
 # Refuses, leaving .env untouched, if the result still contains
 # `devpassword`. The file is replaced atomically, mode 0600. Idempotent: a
-# re-run with the same secrets leaves the file byte-identical.
+# re-run with the same secrets leaves both files byte-identical.
 set -euo pipefail
 
 die() { echo "render-app-env: $*" >&2; exit 1; }
@@ -60,8 +64,10 @@ declare -A VAL=(
 umask 077
 DIR="$(dirname "$ENV_FILE")"
 NEW="$(mktemp "$DIR/.env.XXXXXX")"
+APP_ENV="$DIR/app.env"
+APP_NEW="$(mktemp "$DIR/.app.env.XXXXXX")"
 VARS="$(mktemp)"
-trap 'rm -f "$NEW" "$VARS"' EXIT
+trap 'rm -f "$NEW" "$APP_NEW" "$VARS"' EXIT
 # The values go to awk through a 0600 file, never on a command line.
 for k in "${KEYS[@]}"; do printf '%s=%s\n' "$k" "${VAL[$k]}" >> "$VARS"; done
 awk -v varsfile="$VARS" '
@@ -86,11 +92,18 @@ awk -v varsfile="$VARS" '
 if grep -q devpassword "$NEW"; then
   die "refused: $(basename "$ENV_FILE") would still contain devpassword (keys: $(grep devpassword "$NEW" | cut -d= -f1 | sort -u | tr '\n' ' ')); left unchanged"
 fi
-chmod 0600 "$NEW"
-if cmp -s "$NEW" "$ENV_FILE"; then
-  chmod 0600 "$ENV_FILE"
-  echo "$(basename "$ENV_FILE"): credentials unchanged"
-else
-  mv "$NEW" "$ENV_FILE"
-  echo "$(basename "$ENV_FILE"): credentials written from secrets"
-fi
+{ grep -v '^POSTGRES_' "$NEW" || true; } > "$APP_NEW"
+
+# install_file <new> <dest>: replaces <dest> atomically (0600) unless equal.
+install_file() {
+  chmod 0600 "$1"
+  if cmp -s "$1" "$2"; then
+    chmod 0600 "$2"
+    echo "$(basename "$2"): credentials unchanged"
+  else
+    mv "$1" "$2"
+    echo "$(basename "$2"): credentials written from secrets"
+  fi
+}
+install_file "$NEW" "$ENV_FILE"
+install_file "$APP_NEW" "$APP_ENV"

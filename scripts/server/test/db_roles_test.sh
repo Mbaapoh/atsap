@@ -49,7 +49,7 @@ start_pg() { # name init-dir-or-empty
   local mount=()
   [ -z "$2" ] || mount=(-v "$2:/docker-entrypoint-initdb.d:ro")
   docker run -d --name "$1" --network "$ID-net" -e POSTGRES_DB=asterisk -e POSTGRES_USER=asterisk \
-    -e POSTGRES_PASSWORD=devpassword123 "${mount[@]}" "$IMAGE" >/dev/null
+    -e POSTGRES_PASSWORD=devpassword123 "${mount[@]}" "$IMAGE" postgres -c log_statement=all >/dev/null
 }
 docker run -d --name "$ID-client" --network "$ID-net" --entrypoint sleep "$IMAGE" infinity >/dev/null
 
@@ -112,6 +112,8 @@ rotated_secret_takes_over() {
   ! login "$ID-legacy" asterisk_engine "$old" || fail "old secret still accepted"
 }
 
+# The server logs every statement here (log_statement=all), so this also
+# proves the stage turns statement logging off for its session (task 1.7).
 no_secret_in_server_log() {
   docker logs "$ID-legacy" > "$T/log" 2>&1
   local r

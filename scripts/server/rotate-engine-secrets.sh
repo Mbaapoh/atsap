@@ -54,11 +54,19 @@ case "$ENV_ARG" in staging | production) ;; *) die "$USAGE" ;; esac
 # --- Preconditions (dry run included) -----------------------------------
 
 [ "$(id -u)" -ne 0 ] || die "run as the stack's deploy user, not root (sudo -u <deploy user> bash $0 ...)"
-[ -f host.env ] || die "host.env missing in ${STACK_DIR}: not a bootstrapped stack directory"
-hostenv() { awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' host.env; }
+# host.env is root's, outside the stack directory (bootstrap.sh, task 1.7);
+# a stack bootstrapped before that still has it here. ATSAPBX_ETC_DIR is
+# for the K tests.
+HOST_ENV="${ATSAPBX_ETC_DIR:-/etc/atsapbx}/${ENV_ARG}/host.env"
+if [ ! -f "$HOST_ENV" ] && [ -f host.env ]; then
+  HOST_ENV="$STACK_DIR/host.env"
+  echo "WARNING: host.env is still in the stack directory: re-run scripts/server/bootstrap.sh --env ${ENV_ARG} as root"
+fi
+[ -f "$HOST_ENV" ] || die "host.env missing (${HOST_ENV}): not a bootstrapped stack"
+hostenv() { awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "$HOST_ENV"; }
 ENV_NAME="$(hostenv ATSAPBX_ENV)"
 [ "$ENV_NAME" = "$ENV_ARG" ] || die "refused: --env ${ENV_ARG} but ${STACK_DIR} is ${ENV_NAME:-unset}"
-[ "$(hostenv STACK_DIR)" = "$STACK_DIR" ] || die "host.env STACK_DIR is not ${STACK_DIR}"
+[ "$(hostenv STACK_DIR)" = "$STACK_DIR" ] || die "refused: --env ${ENV_ARG} but ${HOST_ENV} STACK_DIR is not ${STACK_DIR}"
 PROJECT="$(hostenv COMPOSE_PROJECT_NAME)"
 SITE="$(hostenv SITE_ADDRESS)"
 [ -n "$PROJECT" ] && [ -n "$SITE" ] || die "host.env lacks COMPOSE_PROJECT_NAME or SITE_ADDRESS"
@@ -111,7 +119,7 @@ IMAGE_TAG="${IMAGE_TAG##*:}"
 export IMAGE_TAG
 PGUSER_NAME="$(awk 'index($0, "POSTGRES_USER=") == 1 { v = substr($0, 15) } END { print v }' .env)"
 [ -n "$PGUSER_NAME" ] || die "POSTGRES_USER is not set in .env"
-COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.server.yml --env-file .env --env-file host.env)
+COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.server.yml --env-file .env --env-file "$HOST_ENV")
 
 echo "== ${ENV_NAME}: rotating engine secrets of ${PROJECT} (image ${IMAGE_TAG})"
 if [ -d "$PENDING" ]; then
@@ -174,7 +182,7 @@ echo "secret files replaced"
 # 4. Engine configuration (in place: single-file bind mounts) and the app's .env.
 echo "== engine configuration and app credentials"
 bash ./render-engine-conf.sh --templates ./conf.prod --secrets ./secrets --out ./engine-conf \
-  --env-file .env --env-file host.env
+  --env-file .env --env-file "$HOST_ENV"
 bash ./render-app-env.sh --secrets ./secrets --env-file .env
 
 # 5. Asterisk picks the new values up.

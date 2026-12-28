@@ -80,7 +80,7 @@ sudo -u deploy bash /opt/atsapbx/rotate-engine-secrets.sh --env staging
 
 For production, use `sudo -u deploy-prod bash
 /opt/atsapbx-prod/rotate-engine-secrets.sh --env production`. The script
-refuses if `--env` does not match the stack's `host.env`.
+refuses if `--env` does not match the stack's `host.env` (`/etc/atsapbx/<env>/host.env`, root's).
 
 A good run ends with:
 
@@ -110,7 +110,7 @@ pending ("reuse the pending values").
 | `ALTER ROLE ... failed` or `role ... does not authenticate` (from `set-db-roles.sh`) | The database did not take the new values. Nothing has been swapped yet, unless this is a resumed run. Re-run. |
 | `ARI or AMI refuses the new value after an engine restart` | Check `docker logs --tail 50 <asterisk container>`. The rendered files can be compared by name only (`ls -l /opt/atsapbx/engine-conf`). Re-run after fixing. |
 | `... still accepts the old value` | A reload did not take, or something else holds the old value. Re-run. If it persists, restart the stack with a deploy and re-run. |
-| `readyz is not ready after the restart` | The secrets are already rotated. Look at `docker compose -p atsapbx -f docker-compose.server.yml --env-file .env --env-file host.env logs --tail 100 app` (run from the stack directory as the deploy user). Then re-run, which repeats the restart and the checks. |
+| `readyz is not ready after the restart` | The secrets are already rotated. Look at `docker compose -p atsapbx -f docker-compose.server.yml --env-file .env --env-file /etc/atsapbx/staging/host.env logs --tail 100 app` (run from the stack directory as the deploy user). Then re-run, which repeats the restart and the checks. |
 
 A deploy that runs while a rotation is pending prints a warning. It deploys
 on the current secret files, which stay consistent. Re-run the rotation
@@ -166,3 +166,11 @@ script's own checks cover AMI and the three roles.
   re-render in place, then `manager reload` and `module reload res_ari.so`,
   makes ARI and AMI accept the new values and refuse the old ones, through
   the same `nc` login the script makes.
+
+## Rolling back to a deploy from before the host.env move
+
+Since prod-readiness 1.7, `host.env` lives in `/etc/atsapbx/<env>/` and
+bootstrap removes the copy in the stack directory. A `deploy.sh` from an
+older SHA still reads the stack-directory copy, so before redeploying an
+older SHA, as root: `install -m 0644 /etc/atsapbx/<env>/host.env
+/opt/atsapbx/` (staging). Remove it again after rolling forward.

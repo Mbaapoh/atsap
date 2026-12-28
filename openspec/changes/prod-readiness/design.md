@@ -491,6 +491,44 @@ in `pjsip.conf` `[global]`; `servername` in `http.conf` with no version.
 - *Not done here.* There is no production workflow yet, so production gets
   the script with its first bundle (D10).
 
+**As built (1.7, review follow-ups), 2026-12-28.** Departures and details:
+
+- *host.env moved* to `/etc/atsapbx/<env>/host.env` (root:root `0644`,
+  directories root `0755`). Before, it was root-owned but sat in the
+  deploy-owned stack directory, so the deploy user could replace it.
+  `bootstrap.sh` writes it there and removes the old copy in the stack
+  directory. `bootstrap.sh --print-host-env-path` prints the path.
+  `deploy.sh` reads `/etc/atsapbx/<--env>/host.env`, or, without `--env`,
+  the file whose `STACK_DIR` is its own directory. `rotate-engine-secrets.sh`
+  reads `/etc/atsapbx/<--env>/host.env`. Until the bootstrap is re-run, both
+  fall back to the stack directory's copy with a WARNING, so CI deploys keep
+  working. `ATSAPBX_ETC_DIR` overrides `/etc/atsapbx` for the K tests.
+  *Host step:* re-run `bootstrap.sh --env staging` as root **only after
+  the first deploy carrying this layout** (it deletes the stack directory's
+  copy, which the previously deployed `deploy.sh` and
+  `rotate-engine-secrets.sh` still read). After that, rolling back by
+  redeploying an older SHA needs `host.env` back in the stack directory
+  first: `install -m 0644 /etc/atsapbx/<env>/host.env <stack dir>/`
+  (as root); the runbook says so.
+- *app.env.* `render-app-env.sh` also writes `app.env` (0600, atomic,
+  idempotent): `.env` without its `POSTGRES_` lines. It is the app
+  service's only `env_file`. So the superuser password reaches the postgres
+  service only, through compose's interpolation from `.env`. This corrects
+  1.3's note that the app still receives it.
+- *Step order K test.* `scripts/server/test/deploy_test.sh` (in `make
+  ops-check`) stubs `docker` and `curl`. It runs the real render scripts
+  and a stand-in `set-db-roles.sh`, and asserts this order: render
+  (secrets, engine conf, `.env`/`app.env`), pull, postgres alone,
+  `set-db-roles`, full `up`, reconcile, smoke. Nothing but postgres starts
+  before the role stage. Rendering comes first because the stage needs the
+  secrets the render creates.
+- *CDR/CEL* templates set `encoding = UTF8`. Without it Asterisk warned
+  "Encoding not specified. Assuming LATIN9" (`engine_load_test`:
+  `pgsql_encoding_specified`).
+- *set-db-roles.sh* also sets `log_statement = 'none'` for its session.
+  The K tests' Postgres now runs with `log_statement=all`, which leaked
+  the secret before this fix.
+
 ## D4. The TLS certificate for SIP and TURN
 
 Traefik obtains the Let's Encrypt certificate for `SITE_ADDRESS` (it
@@ -1198,3 +1236,16 @@ no automatic rotation, KEK on the host).
 
 Rollback of this change itself: `staging-deploy.yml` can still deploy a
 previous `develop` SHA; the compose rename is reversible.
+
+**As built (1.7, gate scripts), 2026-12-28.** `scripts/server/audit.sh --env
+<e>` (root, on the host) fails, naming the path or container and never a
+value, on `devpassword` in `engine-conf/*`, `.env`, `app.env` or a running
+container's `Config.Env`; on a `secrets/` file not `0600`/deploy-owned (or
+the directory not `0700`); on a non-root `host.env`; on AMI 5038, 8088,
+5432, 4222 or 8222 published on a non-loopback address. Known exception:
+the Docker image store is not scanned (the `atsap-core` image still bakes
+`core/conf`); follow-up: stop baking it, then scan it. `checks/
+engine-secrets.sh --env <e>` (deploy user or root) checks ARI 200/401, AMI
+login and the three roles with the secret and with the dev value, from the
+postgres container, secrets on stdin only. K test: `test/audit_test.sh`
+(stubbed `docker`), in `make ops-check`; `checks/` is shellchecked.

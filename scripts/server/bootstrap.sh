@@ -16,6 +16,7 @@
 # rules, its logrotate snippet, its CrowdSec acquisition file:
 #
 #   bash scripts/server/bootstrap.sh --env staging --print-host-env
+#   bash scripts/server/bootstrap.sh --env staging --print-host-env-path
 #   bash scripts/server/bootstrap.sh --env staging --print-firewall
 #   bash scripts/server/bootstrap.sh --env staging --print-logrotate
 #   bash scripts/server/bootstrap.sh --env staging --print-acquis
@@ -25,9 +26,13 @@
 #   production /opt/atsapbx-prod  user deploy-prod  compose project atsapbx-prod
 #
 # Adds:
-#   - <stack dir>/host.env: the stack's non-secret settings (design D1),
+#   - /etc/atsapbx/<env>/host.env (root:root 0644, in a root-owned 0755
+#     directory, task 1.7): the stack's non-secret settings (design D1),
 #     including its published ports (design D2 port plan: production on
-#     the standard ports, staging on an offset set);
+#     the standard ports, staging on an offset set). Outside the
+#     deploy-owned stack directory, so the deploy user cannot replace it;
+#     deploy.sh and rotate-engine-secrets.sh read it there. A host.env left
+#     in the stack directory by an earlier bootstrap is removed;
 #   - the deploy user (docker group) for GitHub Actions, whose key is locked
 #     to a forced command (the stack's deploy gate): unpack the stack in its
 #     directory (never host.env, secrets/ or engine-conf/), log in to GHCR,
@@ -50,12 +55,12 @@
 #   - unattended security upgrades (host-wide).
 set -euo pipefail
 
-USAGE="usage: bootstrap.sh --env staging|production [--print-host-env|--print-firewall|--print-logrotate|--print-acquis]"
+USAGE="usage: bootstrap.sh --env staging|production [--print-host-env|--print-host-env-path|--print-firewall|--print-logrotate|--print-acquis]"
 ENV_NAME="" PRINT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --env) ENV_NAME="${2:-}"; shift 2 ;;
-    --print-host-env | --print-firewall | --print-logrotate | --print-acquis) PRINT="${1#--print-}"; shift ;;
+    --print-host-env | --print-host-env-path | --print-firewall | --print-logrotate | --print-acquis) PRINT="${1#--print-}"; shift ;;
     *) echo "$USAGE" >&2; exit 2 ;;
   esac
 done
@@ -96,14 +101,21 @@ case "$ENV_NAME" in
   *)
     echo "$USAGE" >&2; exit 2 ;;
 esac
+# The stack's host.env, root's, outside its stack directory (task 1.7).
+HOST_ENV_DIR="/etc/atsapbx/${ENV_NAME}"
+HOST_ENV_FILE="${HOST_ENV_DIR}/host.env"
+# Where an earlier bootstrap wrote it (read once more, then removed).
+LEGACY_HOST_ENV="${APP_DIR}/host.env"
+PREV_HOST_ENV="$HOST_ENV_FILE"
+[ -f "$PREV_HOST_ENV" ] || PREV_HOST_ENV="$LEGACY_HOST_ENV"
 # Asterisk's logs, on the host (design D3 "Security log", task 1.5).
 ASTERISK_LOG_DIR="/var/log/atsapbx/${ENV_NAME}/asterisk"
 LOGROTATE_FILE="/etc/logrotate.d/atsapbx-${ENV_NAME}-asterisk"
 ACQUIS_FILE="/etc/crowdsec/acquis.d/atsapbx-${ENV_NAME}-asterisk.yaml"
 
 # The allow-list: SIP_ALLOW from the caller, else the one already recorded.
-if [ -z "${SIP_ALLOW:-}" ] && [ -f "$APP_DIR/host.env" ]; then
-  SIP_ALLOW="$(sed -n 's/^SIP_ALLOW=//p' "$APP_DIR/host.env")"
+if [ -z "${SIP_ALLOW:-}" ] && [ -f "$PREV_HOST_ENV" ]; then
+  SIP_ALLOW="$(sed -n 's/^SIP_ALLOW=//p' "$PREV_HOST_ENV")"
 fi
 SIP_ALLOW="${SIP_ALLOW:-}"
 
@@ -188,6 +200,7 @@ EOF
 
 case "$PRINT" in
   host-env) ENGINE_CONF_GID="${ENGINE_CONF_GID:-1000}"; host_env; exit 0 ;;
+  host-env-path) echo "$HOST_ENV_FILE"; exit 0 ;;
   firewall) IFACE="<iface>" KEEP_OLD=0; fw_rules; exit 0 ;;
   logrotate) logrotate_conf; exit 0 ;;
   acquis) acquis_conf; exit 0 ;;
@@ -202,9 +215,9 @@ export DEBIAN_FRONTEND=noninteractive
 
 # The stack's previously opened ports (from its host.env, else D-108's).
 OLD_SIP_PORT="$LEGACY_SIP_PORT" OLD_RTP="$LEGACY_RTP"
-if [ -f "$APP_DIR/host.env" ]; then
-  OLD_SIP_PORT="$(sed -n 's/^SIP_PORT=//p' "$APP_DIR/host.env")"
-  OLD_RTP="$(sed -n 's/^RTP_START=//p' "$APP_DIR/host.env"):$(sed -n 's/^RTP_END=//p' "$APP_DIR/host.env")"
+if [ -f "$PREV_HOST_ENV" ]; then
+  OLD_SIP_PORT="$(sed -n 's/^SIP_PORT=//p' "$PREV_HOST_ENV")"
+  OLD_RTP="$(sed -n 's/^RTP_START=//p' "$PREV_HOST_ENV"):$(sed -n 's/^RTP_END=//p' "$PREV_HOST_ENV")"
 fi
 
 echo "== packages"
@@ -289,12 +302,17 @@ done
 echo "$RULES" | iptables-restore --noflush
 ufw reload >/dev/null
 
-echo "== ${APP_DIR}/host.env"
+echo "== ${HOST_ENV_FILE}"
 ENGINE_CONF_GID="$(id -g "$DEPLOY_USER")"
-host_env > "$APP_DIR/host.env.new"
-chown root:"$DEPLOY_USER" "$APP_DIR/host.env.new"
-chmod 0644 "$APP_DIR/host.env.new"
-mv "$APP_DIR/host.env.new" "$APP_DIR/host.env"
+install -d -m 0755 -o root -g root /etc/atsapbx "$HOST_ENV_DIR"
+chown root:root /etc/atsapbx "$HOST_ENV_DIR"
+chmod 0755 /etc/atsapbx "$HOST_ENV_DIR"
+host_env > "${HOST_ENV_FILE}.new"
+chown root:root "${HOST_ENV_FILE}.new"
+chmod 0644 "${HOST_ENV_FILE}.new"
+mv "${HOST_ENV_FILE}.new" "$HOST_ENV_FILE"
+# The copy an earlier bootstrap left in the deploy-owned stack directory.
+rm -f "$LEGACY_HOST_ENV" "${LEGACY_HOST_ENV}.new"
 
 echo "== ${ASTERISK_LOG_DIR} (Asterisk logs), ${LOGROTATE_FILE}"
 # The container (uid asterisk) writes through group_add ENGINE_CONF_GID;

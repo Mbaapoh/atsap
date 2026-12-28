@@ -96,6 +96,14 @@ security_log_module_required_and_running() {
   assert_contains "$T/mod" 'Running'
 }
 
+# Task 1.7: CDR and CEL name their client encoding (Asterisk otherwise
+# warns at load and assumes LATIN9).
+pgsql_encoding_specified() {
+  { docker logs "$ID-ast" 2>&1; cat "$W"/logs/messages* 2>/dev/null || true; } > "$T/boot"
+  [ -s "$T/boot" ] || fail "no boot log to inspect"
+  assert_not_contains "$T/boot" 'Encoding not specified'
+}
+
 # sip_request <network> <method> <user>: one UDP SIP request to the engine
 # from a throwaway container on <network>; prints the reply.
 sip_request() {
@@ -201,7 +209,7 @@ reload_takes_rotated_ari_ami() {
 }
 
 for t in engine_starts_on_rendered_set transports_bind_published_port rtp_logger_and_http_loaded \
-  nat_and_ice_settings_loaded security_log_module_required_and_running \
+  nat_and_ice_settings_loaded security_log_module_required_and_running pgsql_encoding_specified \
   failed_register_written_to_host_security_log no_development_endpoint ami_login_from_internal_network_accepted ami_wrong_secret_refused \
   ami_login_from_second_network_refused reload_takes_rotated_ari_ami; do
   run_test "$t"

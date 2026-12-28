@@ -209,12 +209,14 @@ docs: ## Doc wiring checks (HLD markers, decision refs, internal links)
 check-collab: ## Multi-agent branch, WORKBOARD.md claim and task-lock checks (COLLABORATION.md)
 	./scripts/check-collab.sh
 
-ops-check: ## K tier for the server stack: shellcheck, compose per env, render and .env fixtures, security log to CrowdSec, DB role stage, secret rotation (+ engine load if CORE_IMAGE is set)
-	@if command -v shellcheck >/dev/null; then shellcheck -x scripts/server/*.sh scripts/server/test/*.sh; \
-	else docker run --rm -v "$(CURDIR):/mnt" -w /mnt koalaman/shellcheck:stable -x scripts/server/*.sh scripts/server/test/*.sh; fi
+ops-check: ## K tier for the server stack: shellcheck, compose per env, render and .env fixtures, deploy step order and host.env, security log to CrowdSec, audit.sh decisions, DB role stage, secret rotation (+ engine load if CORE_IMAGE is set)
+	@if command -v shellcheck >/dev/null; then shellcheck -x scripts/server/*.sh scripts/server/checks/*.sh scripts/server/test/*.sh; \
+	else docker run --rm -v "$(CURDIR):/mnt" -w /mnt koalaman/shellcheck:stable -x scripts/server/*.sh scripts/server/checks/*.sh scripts/server/test/*.sh; fi
 	bash scripts/server/test/compose_test.sh
 	bash scripts/server/test/render_test.sh
 	bash scripts/server/test/app_env_test.sh
+	bash scripts/server/test/deploy_test.sh
+	bash scripts/server/test/audit_test.sh
 	bash scripts/server/test/security_log_test.sh
 	@if docker info >/dev/null 2>&1; then bash scripts/server/test/db_roles_test.sh && bash scripts/server/test/rotate_test.sh; \
 	else echo "db_roles_test and rotate_test skipped: Docker is not available"; fi
