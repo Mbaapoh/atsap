@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"atsap-api/internal/pbx/domain"
 )
@@ -64,13 +65,14 @@ type scheduleDoc struct {
 }
 
 type menuDoc struct {
-	Prompt         string            `json:"prompt"`
-	TimeoutSeconds int               `json:"timeout_s"`
-	Retries        int               `json:"retries"`
-	Options        map[string]string `json:"options,omitempty"`
-	DirectDial     bool              `json:"direct_dial"`
-	NoInput        string            `json:"no_input,omitempty"`
-	Invalid        string            `json:"invalid,omitempty"`
+	Prompt          string            `json:"prompt"`
+	TimeoutSeconds  int               `json:"timeout_s"`
+	Retries         int               `json:"retries"`
+	Options         map[string]string `json:"options,omitempty"`
+	DirectDial      bool              `json:"direct_dial"`
+	DirectDialAllow []string          `json:"direct_dial_allow,omitempty"`
+	NoInput         string            `json:"no_input,omitempty"`
+	Invalid         string            `json:"invalid,omitempty"`
 }
 
 type playDoc struct {
@@ -104,7 +106,7 @@ func Encode(g domain.FlowGraph) ([]byte, error) {
 		}
 		if m := n.Menu; m != nil {
 			md := &menuDoc{Prompt: m.Prompt, TimeoutSeconds: m.TimeoutSeconds, Retries: m.Retries, DirectDial: m.DirectDial,
-				NoInput: string(m.NoInput), Invalid: string(m.Invalid)}
+				DirectDialAllow: slices.Clone(m.DirectDialAllow), NoInput: string(m.NoInput), Invalid: string(m.Invalid)}
 			if len(m.Options) > 0 {
 				md.Options = make(map[string]string, len(m.Options))
 				for key, to := range m.Options {
@@ -158,7 +160,7 @@ func Decode(raw []byte) (domain.FlowGraph, error) {
 		case nd.Menu != nil:
 			m := nd.Menu
 			mn := &domain.MenuNode{Prompt: m.Prompt, TimeoutSeconds: m.TimeoutSeconds, Retries: m.Retries,
-				DirectDial: m.DirectDial, NoInput: domain.NodeID(m.NoInput), Invalid: domain.NodeID(m.Invalid)}
+				DirectDial: m.DirectDial, DirectDialAllow: slices.Clone(m.DirectDialAllow), NoInput: domain.NodeID(m.NoInput), Invalid: domain.NodeID(m.Invalid)}
 			if len(m.Options) > 0 {
 				mn.Options = make(map[string]domain.NodeID, len(m.Options))
 				for key, to := range m.Options {

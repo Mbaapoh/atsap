@@ -27,15 +27,17 @@ func (c *fakeCalendar) Evaluate(scheduleID string, now time.Time) domain.Schedul
 
 // A fakeCalendar knows no extension numbers (task 4.2: Step's lookups are
 // the calendar and the tenant's directory).
-func (c *fakeCalendar) MaxExtensionLength() int        { return 0 }
-func (c *fakeCalendar) HasExtensionPrefix(string) bool { return false }
+func (c *fakeCalendar) MaxExtensionLength() int                   { return 0 }
+func (c *fakeCalendar) HasExtensionPrefix(string) bool            { return false }
+func (c *fakeCalendar) Filter(func(string) bool) domain.Directory { return c }
 
 // noNumbers lends any calendar an empty directory, for tests that pass a
 // calendar on its own.
 type noNumbers struct{ domain.Calendar }
 
-func (noNumbers) MaxExtensionLength() int        { return 0 }
-func (noNumbers) HasExtensionPrefix(string) bool { return false }
+func (noNumbers) MaxExtensionLength() int                   { return 0 }
+func (noNumbers) HasExtensionPrefix(string) bool            { return false }
+func (noNumbers) Filter(func(string) bool) domain.Directory { return noNumbers{} }
 
 var stepNow = time.Date(2026, 12, 25, 9, 30, 0, 0, time.UTC)
 

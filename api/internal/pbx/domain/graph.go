@@ -45,13 +45,14 @@ type ScheduleNode struct {
 // MenuNode plays a prompt and branches on a key. NoInput and Invalid are
 // optional: without them the call ends with a stated reason.
 type MenuNode struct {
-	Prompt         string
-	TimeoutSeconds int
-	Retries        int
-	Options        map[string]NodeID
-	DirectDial     bool
-	NoInput        NodeID
-	Invalid        NodeID
+	Prompt          string
+	TimeoutSeconds  int
+	Retries         int
+	Options         map[string]NodeID
+	DirectDial      bool
+	DirectDialAllow []string
+	NoInput         NodeID
+	Invalid         NodeID
 }
 
 // PlayNode plays a prompt then moves on.
@@ -368,6 +369,9 @@ func (g FlowGraph) ValidateMenuLimits() error {
 		}
 		if m.Retries < 0 || m.Retries > MaxMenuRetries {
 			return refuse(id, ErrGraphMenuRetries)
+		}
+		if err := ValidateDirectDialAllow(m.DirectDialAllow); err != nil {
+			return refuse(id, err)
 		}
 	}
 	return nil

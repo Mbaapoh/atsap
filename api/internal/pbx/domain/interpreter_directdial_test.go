@@ -67,6 +67,17 @@ func (l *fakeLookups) HasExtensionPrefix(digits string) bool {
 	return false
 }
 
+func (l *fakeLookups) Filter(allow func(string) bool) domain.Directory {
+	l.asked++
+	var out domain.ExtensionNumbers
+	for _, n := range l.numbers {
+		if allow(n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 var _ domain.Lookups = (*fakeLookups)(nil)
 
 func tenantNumbers(n ...string) *fakeLookups { return &fakeLookups{numbers: n} }
