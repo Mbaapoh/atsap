@@ -4,8 +4,8 @@
 # (/opt/atsapbx for staging, /opt/atsapbx-prod for production), through the
 # forced command bootstrap.sh installs, after the workflow has unpacked the
 # bundle there (compose file, this script, render-engine-conf.sh,
-# render-app-env.sh, set-db-roles.sh, conf.prod/, postgres/init,
-# env.example) and logged Docker in to GHCR.
+# render-app-env.sh, set-db-roles.sh, rotate-engine-secrets.sh, conf.prod/,
+# postgres/init, env.example) and logged Docker in to GHCR.
 #
 #   deploy.sh [--env staging|production] <40-hex image tag>
 #
@@ -35,6 +35,16 @@ SITE="$(hostenv SITE_ADDRESS)"
 PROJECT="$(hostenv COMPOSE_PROJECT_NAME)"
 COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.server.yml --env-file .env --env-file host.env)
 echo "== ${ENV_NAME}: ${PROJECT} at ${SITE}, image ${TAG}"
+
+# One deploy or secret rotation at a time (rotate-engine-secrets.sh takes
+# the same lock): a deploy between a rotation's ALTER ROLE and its re-render
+# would undo half of it. Wait for a rotation in the window to end.
+exec 9> .stack.lock
+flock -w 900 9 || { echo "refused: ${STACK_DIR}/.stack.lock still held after 15 minutes (a secret rotation?)" >&2; exit 1; }
+if [ -d secrets/.rotation ]; then
+  echo "WARNING: an interrupted secret rotation is pending; this deploy runs on the current secrets." \
+    "Finish it with rotate-engine-secrets.sh --env ${ENV_NAME} (docs/runbooks/rotate-secrets.md)."
+fi
 
 # Asterisk's log directory is a host path the bootstrap creates (task 1.5):
 # without it Docker would create it root-owned and the engine could not

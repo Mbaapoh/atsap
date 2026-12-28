@@ -161,10 +161,49 @@ ami_login_from_second_network_refused() {
   assert_not_contains "$T/ami" 'Authentication accepted'
 }
 
+# nc_probe ari|ami <value>: the login rotate-engine-secrets.sh makes, the
+# same way (busybox nc from a postgres:16-alpine container on the stack
+# network, the credential on stdin); prints the engine's reply.
+nc_probe() {
+  local input
+  if [ "$1" = ari ]; then input="$(printf 'voipapp:%s' "$2" | base64 | tr -d '\n')"; else input="$2"; fi
+  printf '%s\n' "$input" | docker run --rm -i --network "$ID-voip" -e HOST="$ID-ast" -e KIND="$1" \
+    --entrypoint sh "${POSTGRES_IMAGE:-postgres:16-alpine}" -c '
+    IFS= read -r cred
+    if [ "$KIND" = ari ]; then
+      printf "GET /ari/asterisk/info HTTP/1.0\r\nHost: asterisk\r\nAuthorization: Basic %s\r\n\r\n" "$cred" \
+        | nc -w 5 "$HOST" 8088 | head -n 1
+    else
+      printf "Action: Login\r\nUsername: voipapp\r\nSecret: %s\r\nEvents: off\r\n\r\nAction: Logoff\r\n\r\n" "$cred" \
+        | nc -w 5 "$HOST" 5038
+    fi' 2>&1
+}
+
+# Task 1.6: a re-render in place (the single-file bind mounts) followed by
+# `manager reload` and `module reload res_ari.so` makes the engine take new
+# ARI and AMI values and refuse the old ones, without a restart. Runs last:
+# it rotates the two secrets.
+reload_takes_rotated_ari_ami() {
+  local old_ari old_ami new_ari new_ami
+  old_ari="$(cat "$W/secrets/ari_password")" old_ami="$(cat "$W/secrets/ami_password")"
+  nc_probe ari "$old_ari" > "$T/r"; grep -q '^HTTP/1.1 200' "$T/r" || fail "ARI refuses its value before: $(cat "$T/r")"
+  rm "$W/secrets/ari_password" "$W/secrets/ami_password"
+  bash "$ROOT/scripts/server/render-engine-conf.sh" --templates "$ROOT/core/conf.prod" \
+    --secrets "$W/secrets" --out "$W/out" --env-file "$HERE/fixtures/app.env" --env-file "$W/host.env" >/dev/null
+  new_ari="$(cat "$W/secrets/ari_password")" new_ami="$(cat "$W/secrets/ami_password")"
+  cli 'manager reload' >/dev/null
+  cli 'module reload res_ari.so' >/dev/null
+  nc_probe ari "$new_ari" > "$T/r"; grep -q '^HTTP/1.1 200' "$T/r" || fail "ARI refuses the new value: $(cat "$T/r")"
+  nc_probe ari "$old_ari" > "$T/r"; grep -q '^HTTP/1.1 401' "$T/r" || fail "ARI still accepts the old value: $(cat "$T/r")"
+  nc_probe ami "$new_ami" > "$T/r"; assert_contains "$T/r" 'Authentication accepted'
+  nc_probe ami "$old_ami" > "$T/r"; assert_not_contains "$T/r" 'Authentication accepted'
+  assert_contains "$T/r" 'Asterisk Call Manager'
+}
+
 for t in engine_starts_on_rendered_set transports_bind_published_port rtp_logger_and_http_loaded \
   nat_and_ice_settings_loaded security_log_module_required_and_running \
   failed_register_written_to_host_security_log no_development_endpoint ami_login_from_internal_network_accepted ami_wrong_secret_refused \
-  ami_login_from_second_network_refused; do
+  ami_login_from_second_network_refused reload_takes_rotated_ari_ami; do
   run_test "$t"
 done
 finish
