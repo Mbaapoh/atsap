@@ -78,7 +78,12 @@ if [ ! -d "$SECRETS" ]; then
   die "${SECRETS} missing and the stack was never migrated"
 fi
 
-env_value() { awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { printf "%s", v }' "$ENV_FILE"; }
+# env_value <key>: the value compose would read: the last line wins, and one
+# pair of surrounding quotes is dropped (render-app-env.sh writes none).
+env_value() {
+  awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) }
+    END { if (v ~ /^".*"$/ || v ~ /^\x27.*\x27$/) v = substr(v, 2, length(v) - 2); printf "%s", v }' "$ENV_FILE"
+}
 file_value() {
   local f="$SECRETS/$1" v
   [ -s "$f" ] || die "secret $1 missing in ${SECRETS}"
@@ -128,8 +133,12 @@ root_from_key() {
   att="$(docker exec "$CTR" bao write -format=json -f sys/generate-root/attempt 2>/dev/null)" \
     || die "a root generation is already in progress: cancel it (bao operator generate-root -cancel)"
   otp="$(jq -r .data.otp <<<"$att")" nonce="$(jq -r .data.nonce <<<"$att")"
-  enc="$(tr -d '\n' < "$1" | docker exec -i "$CTR" bao write -format=json sys/generate-root/update \
-    nonce="$nonce" key=- | jq -r .data.encoded_token)"
+  if ! enc="$(tr -d '\n' < "$1" | docker exec -i "$CTR" bao write -format=json sys/generate-root/update \
+    nonce="$nonce" key=- | jq -er .data.encoded_token)"; then
+    # Leave no attempt open, or every later run stops at "in progress".
+    docker exec "$CTR" bao operator generate-root -cancel >/dev/null 2>&1 || true
+    die "root token generation with the unseal key failed (attempt cancelled)"
+  fi
   b64="$enc"
   while [ $(( ${#b64} % 4 )) -ne 0 ]; do b64+="="; done
   enc="$(printf '%s' "$b64" | base64 -d | od -An -v -tx1 | tr -d ' \n')"
@@ -154,6 +163,7 @@ export BAO_TOKEN
 self="$(bao token lookup -format=json 2>/dev/null)" || die "the token is not valid"
 jq -e '.data.policies | index("root")' <<<"$self" >/dev/null || die "the token is not a root token"
 revoke() {
+  rm -f "${ERR_FILE:-}"
   if [ "$KEEP_ROOT" -eq 0 ] && [ -n "${BAO_TOKEN:-}" ]; then
     bao token revoke -self >/dev/null 2>&1 || echo "WARNING: could not revoke the root token" >&2
   fi
@@ -189,18 +199,23 @@ want_json() { # <field=VAR>...: the entry's data as compact, key-sorted JSON
 echo "== KV atsapbx/ (values unchanged; nothing printed)"
 # Pass 1: compare every entry, so a conflict refuses before any write.
 declare -A WANT ACTION
+ERR_FILE="$(mktemp)"
 for e in "${ENTRIES[@]}"; do
   read -r path pairs <<<"$e"
   # shellcheck disable=SC2086 # pairs is a list of words
   WANT[$path]="$(want_json $pairs)"
-  if have="$(bao kv get -format=json -mount=atsapbx "$path" 2>/dev/null)"; then
-    if [ "$(jq -cS '.data.data' <<<"$have")" = "${WANT[$path]}" ]; then
-      ACTION[$path]="equal"
-    else
-      die "atsapbx/${path} already holds other values: OpenBao is the source of truth once migrated (not overwritten; nothing written)"
-    fi
-  else
+  rc=0
+  have="$(bao kv get -format=json -mount=atsapbx "$path" 2>"$ERR_FILE")" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    # Exit 2 is both "no value" and "permission denied": only the first
+    # means absent. Anything else stops here, before any write.
+    grep -q '^No value found at ' "$ERR_FILE" \
+      || die "atsapbx/${path}: read failed (exit ${rc}): $(head -n 3 "$ERR_FILE" | tr '\n' ' ')- nothing written"
     ACTION[$path]="write"
+  elif [ "$(jq -cS '.data.data' <<<"$have")" = "${WANT[$path]}" ]; then
+    ACTION[$path]="equal"
+  else
+    die "atsapbx/${path} already holds other values: OpenBao is the source of truth once migrated (not overwritten; nothing written)"
   fi
 done
 for e in "${ENTRIES[@]}"; do

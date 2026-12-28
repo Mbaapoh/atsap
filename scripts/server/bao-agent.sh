@@ -138,7 +138,8 @@ if [ "$CMD" = app-secret-id ]; then
   [ -n "$sid" ] && [ -n "$acc" ] || die "unexpected unwrap answer"
   old=""
   [ ! -s "$DIR/accessor" ] || old="$(cat "$DIR/accessor")"
-  role_id app | install_secret "$DIR" role_id 0640
+  rid="$(role_id app)" && [ -n "$rid" ] || die "reading the app role_id failed (the files in ${DIR} are unchanged)"
+  printf '%s' "$rid" | install_secret "$DIR" role_id 0640
   printf '%s' "$sid" | install_secret "$DIR" secret_id 0640
   sid=""
   printf '%s\n' "$acc" | install_secret "$DIR" accessor 0640
@@ -203,7 +204,8 @@ EXPECT=(ari_password ami_password engine_db_password postgres_password app_db_pa
 shred_dir "$OUT"
 shred_dir "$RUN/deploy/auth"
 install -d -m 0700 "$RUN/deploy" "$RUN/deploy/auth" "$OUT"
-role_id deploy | install_secret "$RUN/deploy/auth" role_id 0600
+rid="$(role_id deploy)" && [ -n "$rid" ] || die "reading the deploy role_id failed"
+printf '%s' "$rid" | install_secret "$RUN/deploy/auth" role_id 0600
 wrapped_secret_id deploy | install_secret "$RUN/deploy/auth" secret_id 0600
 
 log="$(mktemp)"

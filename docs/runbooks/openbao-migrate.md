@@ -90,3 +90,13 @@ secret_id timer refills `app-agent/` 3 minutes after boot, and the app's
 Agent then logs in again. Asterisk does not start until a deploy renders
 `engine-conf/` again. Redeploy the running tag from the Actions tab ("Re-run
 jobs"). On production, unseal with the shares first.
+
+## Restoring postgres onto an empty volume
+
+After the switch no compose file passes `POSTGRES_PASSWORD`, so a postgres
+container started on an **empty** data volume stops at initdb. Before such
+a restore, render the deploy values (`bash bao-agent.sh render-deploy --env
+<env>` as the deploy user prints the directory) and start postgres once
+with `POSTGRES_PASSWORD="$(cat <dir>/postgres_password)"` in the
+environment; shred the directory afterwards (`bash bao-agent.sh
+shred-deploy`). A volume that already holds a cluster needs nothing.

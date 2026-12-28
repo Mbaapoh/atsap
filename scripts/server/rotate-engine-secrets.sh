@@ -202,6 +202,12 @@ if [ "$OPENBAO" -eq 1 ]; then
   # 1b. OpenBao first: from here a deploy (which sets every role from KV)
   #     converges on the new values even if this run stops.
   echo "== OpenBao"
+  # The app's Agent re-reads KV on its own every few minutes, so take the
+  # .ready marker (KV versions only) now, before the put: step 6b waits for
+  # it to differ from this, whenever the Agent picks the new versions up.
+  AGENT_CID="$(container_of openbao-agent)"
+  ready_marker() { [ -n "$AGENT_CID" ] || return 0; docker cp "$AGENT_CID:/run/atsapbx/secrets/.ready" - 2>/dev/null | tar -xO 2>/dev/null || true; }
+  ready_before="$(ready_marker)"
   bash ./bao-agent.sh rotate-put --env "$ENV_NAME" --from "$PENDING/new"
   # The merged set the later steps read: current values, new ones over them.
   wipe "$PENDING/merged"
@@ -322,15 +328,12 @@ if [ "$OPENBAO" -eq 1 ]; then
   # 6b. The app's Agent renders the new ARI/AMI values: restart it and wait
   #     for its .ready marker (KV versions only) to change.
   echo "== the app's Agent"
-  AGENT_CID="$(container_of openbao-agent)"
   [ -n "$AGENT_CID" ] || die "the app's Agent is not running (OpenBao values are written; a deploy finishes this)"
-  ready_marker() { docker cp "$AGENT_CID:/run/atsapbx/secrets/.ready" - 2>/dev/null | tar -xO 2>/dev/null || true; }
-  before="$(ready_marker)"
   docker restart "$AGENT_CID" >/dev/null
   rendered=0
   for _ in $(seq 1 60); do
     now="$(ready_marker)"
-    if [ -n "$now" ] && [ "$now" != "$before" ]; then rendered=1; break; fi
+    if [ -n "$now" ] && [ "$now" != "$ready_before" ]; then rendered=1; break; fi
     sleep 2
   done
   [ "$rendered" -eq 1 ] || die "the app's Agent did not render the new values within 2 minutes (OpenBao holds them; re-run or deploy)"
