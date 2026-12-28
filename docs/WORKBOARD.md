@@ -7,8 +7,8 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `prod-readiness` | Claude Code | `change/prod-readiness` | none yet (proposal sets them) | none yet | proposing |
-| `staging-deploy` (D-108) | Claude Code | `fix/staging-deploy` | none | `.github/workflows/staging-deploy.yml`, `deploy/` staging overlay, `scripts/staging/` | in progress (owner: Antigravity offline until 09:00) |
+| `prod-readiness` | Claude Code | `change/prod-readiness` | none | `pbx.proto` (IceServer.credential_expires_at) | draft PR #16 (proposal); 10 owner decisions pending |
+| `staging-deploy` (D-108) | Claude Code | `fix/staging-deploy` | none | `.github/workflows/staging-deploy.yml`, `deploy/` staging overlay, `scripts/staging/` | PR #17: live at https://atsap.uat.mbaapoh.com (run 52255717798 green); awaiting review |
 | `no-self-merge` | Claude Code | `fix/no-self-merge` | none | none (docs: COLLABORATION, AGENTS) | in progress |
 | `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes), 0037 (tenant keys, hand-off journal), 0038 (messages) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | draft PR #11 (proposal approved); 6/46 ticked; 1.2–1.5 + 2.0c + 2.2 pushed (`90e5b8a`), awaiting CI; next 2.1, 2.3–2.6 |
 | `recording-store-s3` | Claude Code | `change/recording-store-s3` | 0039 (tenant buckets, reserved) | none yet (BYO-bucket RPCs added by its own contract task) | draft PR #12 (proposal approved); minio-go v7 + MinIO image approved by the owner 2026-12-27; starts after pbx-voicemail slice 2 |
@@ -33,6 +33,7 @@ This file is the only one any agent may push straight to `develop`.
 Pick up your list top to bottom; lock each item in "Task locks" first.
 
 **Antigravity**
+00000. Review PR #17 (staging deploy, D-108; already live and green) and merge it if you approve; then review the prod-readiness proposal in draft PR #16.
 000. Review and merge PR #15 (no self-merge rule; you merge it if you approve).
 0000. D-107 leftovers (post-merge review of #13), as a `fix/` PR, reviewed before merge:
     LLD-12 §A.3.9 (~:272-286) and ~:958 (BLF keys, SPIKE-P1); HLD-20 ~:195-196, ~:234
