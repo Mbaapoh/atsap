@@ -24,7 +24,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `prod-readiness` 2.4, 2.5 (secrets into KV + app Agent; engine config from KV) | Claude Code | `change/prod-readiness` | 2026-12-28T16:30Z | in progress |
+| `prod-readiness` 2.5 (engine config from KV; only the S reboot check left) | Claude Code | `change/prod-readiness` | 2026-12-28T16:30Z | awaiting a host reboot window |
 
 ## Next free numbers
 
