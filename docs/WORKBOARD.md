@@ -7,6 +7,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
+| `staging-deploy` (D-108) | Claude Code | `fix/staging-deploy` | none | `.github/workflows/staging-deploy.yml`, `deploy/` staging overlay, `scripts/staging/` | in progress (owner: Antigravity offline until 09:00) |
 | `no-self-merge` | Claude Code | `fix/no-self-merge` | none | none (docs: COLLABORATION, AGENTS) | in progress |
 | `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes), 0037 (tenant keys, hand-off journal), 0038 (messages) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | draft PR #11 (proposal approved); 6/46 ticked; 1.2–1.5 + 2.0c + 2.2 pushed (`90e5b8a`), awaiting CI; next 2.1, 2.3–2.6 |
 | `recording-store-s3` | Claude Code | `change/recording-store-s3` | 0039 (tenant buckets, reserved) | none yet (BYO-bucket RPCs added by its own contract task) | draft PR #12 (proposal approved); minio-go v7 + MinIO image approved by the owner 2026-12-27; starts after pbx-voicemail slice 2 |
@@ -31,28 +32,6 @@ This file is the only one any agent may push straight to `develop`.
 Pick up your list top to bottom; lock each item in "Task locks" first.
 
 **Antigravity**
-00000. **New change `staging-deploy`** (owner request 2026-12-28; claim it here, propose with
-    `/opsx:propose`, Ownership section, contract-first where it applies, PRs reviewed by
-    Claude Code before merge). Owner decisions, to record as D-108:
-    - Server: Hetzner Cloud CAX21 `mbaapoh-cloud-node01`, **ARM64 (Ampere)**, 4 vCPU / 8 GB /
-      40 GB, IPv4 65.21.108.94, IPv6 2a01:4f9:c010:e506::/64. Hostname
-      **`atsap.uat.mbaapoh.com`** (DNS already resolves to 65.21.108.94).
-    - TLS: Let's Encrypt via the reverse proxy (Caddy or the stack's existing one).
-    - Trigger: **deploy on every merge to `develop`** (GitHub Actions, D-105), then a smoke
-      test (health endpoint, schema version, licence state); a failed smoke test is red.
-    - SIP/RTP: open **only to an allow-list of known IPs** (owner supplies the list);
-      SSH only for the deploy key (+ owner IPs); HTTPS 443/80 open. Use a Hetzner Cloud
-      firewall (and host firewall); fail2ban; unattended security upgrades.
-    - Images: multi-arch (`linux/amd64` + `linux/arm64`) via buildx for the API and the
-      Asterisk image (the pjproject/jansson cache from #14 must work on arm64), pushed to
-      GHCR (private), pinned by digest in the deploy.
-    - Staging is NOT production: its own `.env`, a development licence, test data only,
-      never customer data; secrets only in GitHub encrypted secrets and on the server,
-      never in the repo or in chat. Migrations run as a step before the app restarts.
-    - Owner-only steps to list in the proposal (agents never handle the private key in
-      chat): create the deploy SSH key pair and put the private half in a GitHub secret;
-      create a `deploy` user with the public key; give the SIP allow-list IPs; (optionally)
-      an hcloud API token secret if the firewall is managed from CI.
 000. Review and merge PR #15 (no self-merge rule; you merge it if you approve).
 0000. D-107 leftovers (post-merge review of #13), as a `fix/` PR, reviewed before merge:
     LLD-12 §A.3.9 (~:272-286) and ~:958 (BLF keys, SPIKE-P1); HLD-20 ~:195-196, ~:234
