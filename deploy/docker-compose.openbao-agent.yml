@@ -1,0 +1,74 @@
+# Overlay on docker-compose.server.yml for a stack whose secrets live in
+# OpenBao (prod-readiness task 2.4, design D14.5). deploy.sh adds it once
+# bao-migrate-secrets.sh has run (/etc/atsapbx/<env>/openbao-migrated):
+#
+#   docker compose -f docker-compose.server.yml -f docker-compose.openbao-agent.yml ...
+#
+# The app's OpenBao Agent renders one file per value onto the app-secrets
+# tmpfs volume (deploy/openbao/agent/app.hcl, contract deploy/openbao/
+# layout.md "Files the app's Agent renders"); the app reads them through
+# <NAME>_FILE and starts only once the Agent is healthy (every file
+# written). app.env then carries no secret (render-app-env.sh --openbao).
+
+services:
+  openbao-agent:
+    image: ghcr.io/mbaapoh/atsap-openbao:2.7.4
+    restart: unless-stopped
+    mem_limit: 64m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["agent", "-config=/openbao/agent/app.hcl"]
+    # The secret_id and role id files (bao-agent.sh app-secret-id) are the
+    # deploy user's, 0640: the container gets that group.
+    group_add:
+      - "${ENGINE_CONF_GID:?}"
+    environment:
+      BAO_ADDR: https://openbao.internal:8200
+      BAO_CACERT: /openbao/tls/ca.crt
+    volumes:
+      - ./openbao/agent/app.hcl:/openbao/agent/app.hcl:ro
+      - ${OPENBAO_TLS_DIR:?set in host.env}/ca.crt:/openbao/tls/ca.crt:ro
+      - ${OPENBAO_RUN_DIR:?set by deploy.sh}/app-agent:/run/atsapbx/agent-auth:ro
+      - app-secrets:/run/atsapbx/secrets
+    # Healthy once `.ready` exists: it is rendered last and only after every
+    # other file (app.hcl). The image has no shell; `bao policy fmt` fails
+    # on a missing file and leaves the comment-only marker as it is.
+    healthcheck:
+      test: ["CMD", "/usr/bin/bao", "policy", "fmt", "/run/atsapbx/secrets/.ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+    depends_on:
+      openbao:
+        condition: service_healthy
+    networks: [secrets]
+
+  app:
+    environment:
+      ATSAPBX_JWT_KEY_FILE: /run/atsapbx/secrets/jwt_key
+      ATSAPBX_JWT_PREVIOUS_KEYS_FILE: /run/atsapbx/secrets/jwt_previous_keys
+      ATSAPBX_SMTP_USER_FILE: /run/atsapbx/secrets/smtp_user
+      ATSAPBX_SMTP_PASSWORD_FILE: /run/atsapbx/secrets/smtp_password
+      GOOGLE_OIDC_CLIENT_SECRET_FILE: /run/atsapbx/secrets/google_oidc_client_secret
+      ATSAPBX_LICENSE_TOKEN_FILE: /run/atsapbx/secrets/licence_token
+      ARI_PASSWORD_FILE: /run/atsapbx/secrets/ari_password
+      AMI_PASSWORD_FILE: /run/atsapbx/secrets/ami_password
+      DATABASE_PASSWORD_FILE: /run/atsapbx/secrets/database_password
+      DATABASE_WORKER_PASSWORD_FILE: /run/atsapbx/secrets/database_worker_password
+    volumes:
+      - app-secrets:/run/atsapbx/secrets:ro
+    depends_on:
+      openbao-agent:
+        condition: service_healthy
+
+volumes:
+  # tmpfs: the rendered values never reach a disk. Owned by the images'
+  # shared nonroot user (65532), which both the Agent and the app run as.
+  app-secrets:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "uid=65532,gid=65532,mode=0700,size=1m"

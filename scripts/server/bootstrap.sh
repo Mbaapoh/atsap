@@ -508,8 +508,49 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 EOF
+# The stack's tmpfs run directory (task 2.4/2.5): the app Agent's secret_id,
+# the deploy's one-shot Agent output and the rendered engine configuration.
+# Recreated empty at every boot (tmpfiles.d), so nothing in it reaches a
+# disk; after a reboot the next deploy, or the timer below, refills it.
+RUN_DIR="/run/atsapbx/${ENV_NAME}"
+printf '%s\n' "# Written by scripts/server/bootstrap.sh --env ${ENV_NAME} (prod-readiness 2.4)." \
+  "d /run/atsapbx 0755 root root -" \
+  "d ${RUN_DIR} 0750 ${DEPLOY_USER} ${DEPLOY_USER} -" \
+  "d ${RUN_DIR}/engine-conf 0750 ${DEPLOY_USER} ${DEPLOY_USER} -" \
+  "d ${RUN_DIR}/app-agent 0750 ${DEPLOY_USER} ${DEPLOY_USER} -" \
+  > "/etc/tmpfiles.d/atsapbx-${ENV_NAME}.conf"
+systemd-tmpfiles --create "/etc/tmpfiles.d/atsapbx-${ENV_NAME}.conf"
+# The app Agent's secret_id lives 7 days: a fresh one every day and after
+# each boot, as the deploy user, from the stack's own bao-agent.sh (bundle).
+# Nothing to do before the stack is migrated (no marker) or deployed.
+cat > "/etc/systemd/system/atsapbx-${ENV_NAME}-bao-app-secret-id.service" <<EOF
+[Unit]
+Description=Renew the AtsaPBX ${ENV_NAME} app Agent's OpenBao secret_id
+After=docker.service
+ConditionPathExists=/etc/atsapbx/${ENV_NAME}/openbao-migrated
+ConditionPathExists=${APP_DIR}/bao-agent.sh
+
+[Service]
+Type=oneshot
+User=${DEPLOY_USER}
+WorkingDirectory=${APP_DIR}
+ExecStart=/usr/bin/bash ${APP_DIR}/bao-agent.sh app-secret-id --env ${ENV_NAME}
+EOF
+cat > "/etc/systemd/system/atsapbx-${ENV_NAME}-bao-app-secret-id.timer" <<EOF
+[Unit]
+Description=Renew the AtsaPBX ${ENV_NAME} app Agent's OpenBao secret_id daily and after boot
+
+[Timer]
+OnBootSec=3min
+OnCalendar=*-*-* 04:41:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
 systemctl daemon-reload
 systemctl enable --now "atsapbx-${ENV_NAME}-bao-issuer-renew.timer"
+systemctl enable --now "atsapbx-${ENV_NAME}-bao-app-secret-id.timer"
 
 echo "== CrowdSec"
 if ! command -v cscli >/dev/null; then

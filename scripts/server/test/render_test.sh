@@ -192,12 +192,35 @@ rerender_keeps_inode() {
   assert_contains "$T/out/ari.conf" "password = $(cat "$T/secrets/ari_password")"
 }
 
+# Task 2.5: on a stack running from OpenBao the secrets directory is the
+# deploy's Agent output; a missing value is refused, never generated, and
+# nothing is installed.
+no_generate_refuses_missing_and_installs_nothing() {
+  render >/dev/null
+  cp -R "$T/out" "$T/out.before"
+  rm "$T/secrets/ami_password"
+  if bash "$RENDER" --templates "$TEMPLATES" --secrets "$T/secrets" --out "$T/out" --no-generate \
+    --env-file "$FIX/app.env" --env-file "$FIX/host.env" 2>"$T/err"; then fail "rendered with a missing secret"; fi
+  assert_contains "$T/err" "ami_password missing"
+  [ ! -e "$T/secrets/ami_password" ] || fail "a secret was generated under --no-generate"
+  diff -r "$T/out.before" "$T/out" >/dev/null || fail "--out changed on refusal"
+}
+
+no_generate_renders_existing() {
+  render >/dev/null
+  bash "$RENDER" --templates "$TEMPLATES" --secrets "$T/secrets" --out "$T/out2" --no-generate \
+    --env-file "$FIX/app.env" --env-file "$FIX/host.env" > "$T/log"
+  assert_not_contains "$T/log" "generated secret"
+  diff -r "$T/out" "$T/out2" >/dev/null || fail "--no-generate rendered something else"
+}
+
 for t in first_run_generates_secrets_0600 second_run_keeps_secrets renders_real_templates \
   ami_permits_only_internal_network no_version_in_headers ports_and_addresses_from_host_env \
   nat_and_rtp_per_env security_log_required \
   env_file_passwords_never_rendered only_named_variables_substituted \
   refuses_unrendered_placeholder refuses_devpassword refuses_missing_variable \
-  refuses_malformed_value refuses_weak_secret rerender_keeps_inode; do
+  refuses_malformed_value refuses_weak_secret rerender_keeps_inode \
+  no_generate_refuses_missing_and_installs_nothing no_generate_renders_existing; do
   run_test "$t"
 done
 finish

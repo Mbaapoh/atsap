@@ -287,13 +287,57 @@ openbao_server_config_rules() {
   assert_eq "$(grep -c '^listener ' "$c")" 1 "one listener"
 }
 
+# Task 2.4: the OpenBao Agent overlay (a migrated stack). ojson <env>: the
+# server file plus docker-compose.openbao-agent.yml, as deploy.sh runs it.
+ojson() {
+  local d; d="$(stack "$1")"
+  cp "$ROOT/deploy/docker-compose.openbao-agent.yml" "$d/"
+  OPENBAO_RUN_DIR="/run/atsapbx/$1" ENGINE_CONF_DIR="/run/atsapbx/$1/engine-conf" \
+    compose "$d" -f "$d/docker-compose.openbao-agent.yml" config --format json
+}
+
+openbao_agent_overlay() {
+  local e j
+  for e in staging production; do
+    j="$(ojson "$e")"
+    # The Agent: on the secrets network only, hardened, no port, the
+    # deploy user's group for the secret_id files, healthy on .ready.
+    assert_eq "$(jq -r '.services["openbao-agent"].networks | keys | join(",")' <<<"$j")" secrets "$e agent networks"
+    assert_eq "$(jq -r '.services["openbao-agent"].ports // [] | length' <<<"$j")" 0 "$e agent ports"
+    assert_eq "$(jq -r '.services["openbao-agent"].read_only' <<<"$j")" true "$e agent read-only"
+    assert_eq "$(jq -r '.services["openbao-agent"].cap_drop | join(",")' <<<"$j")" ALL "$e agent cap_drop"
+    assert_eq "$(jq -r '.services["openbao-agent"].group_add | join(",")' <<<"$j")" 1001 "$e agent group"
+    assert_eq "$(jq -r '.services["openbao-agent"].image' <<<"$j")" "$(jq -r '.services.openbao.image' <<<"$j")" "$e agent image = server image"
+    assert_eq "$(jq -r '.services["openbao-agent"].volumes[] | select(.target == "/run/atsapbx/agent-auth") | "\(.source) \(.read_only)"' <<<"$j")" \
+      "/run/atsapbx/$e/app-agent true" "$e secret_id mount"
+    assert_eq "$(jq -r '.services["openbao-agent"].healthcheck.test | join(" ")' <<<"$j")" \
+      "CMD /usr/bin/bao policy fmt /run/atsapbx/secrets/.ready" "$e agent healthcheck"
+    # The app: never on the secrets network, waits for the Agent, reads the
+    # tmpfs volume read-only, and every *_FILE points into it.
+    assert_eq "$(jq -r '.services.app.networks | keys | join(",")' <<<"$j")" voip "$e app networks"
+    assert_eq "$(jq -r '.services.app.depends_on["openbao-agent"].condition' <<<"$j")" service_healthy "$e app waits for the Agent"
+    assert_eq "$(jq -r '.services.app.volumes[] | select(.target == "/run/atsapbx/secrets") | "\(.source) \(.read_only)"' <<<"$j")" \
+      "app-secrets true" "$e app secrets mount"
+    assert_eq "$(jq -r '[.services.app.environment | to_entries[] | select(.key | endswith("_FILE")) | .value | startswith("/run/atsapbx/secrets/")] | all' <<<"$j")" \
+      true "$e *_FILE paths"
+    assert_eq "$(jq -r '[.services.app.environment | keys[] | select(endswith("_FILE"))] | length' <<<"$j")" 10 "$e *_FILE count"
+    assert_eq "$(jq -r '.volumes["app-secrets"].driver_opts.type' <<<"$j")" tmpfs "$e app-secrets is tmpfs"
+    # The engine configuration from the run directory (tmpfs), never
+    # created by Docker when missing.
+    assert_eq "$(jq -r '[.services.asterisk.volumes[] | select(.target | startswith("/etc/asterisk/")) | .source | startswith("/run/atsapbx/'"$e"'/engine-conf/")] | all' <<<"$j")" \
+      true "$e engine-conf on the run directory"
+    assert_eq "$(jq -r '[.services.asterisk.volumes[] | select(.target | startswith("/etc/asterisk/")) | .bind.create_host_path] | unique | join(",")' <<<"$j")" \
+      false "$e create_host_path"
+  done
+}
+
 for t in config_valid_per_env host_env_matches_d2_port_plan project_names_and_volumes \
   every_service_has_mem_limit mailpit_only_on_staging published_ports_within_d2_list \
   no_port_shared_between_envs internal_ports_never_published engine_conf_mounted_per_template \
   asterisk_reads_engine_conf_group voip_subnets_pinned_and_distinct traefik_routers_distinct \
   rtp_and_sip_consistent_with_firewall asterisk_logs_on_host_path app_never_receives_superuser_password \
   openbao_on_internal_secrets_network_only openbao_storage_tls_audit_mounts openbao_unsealer_staging_only \
-  openbao_image_pinned openbao_server_config_rules; do
+  openbao_image_pinned openbao_server_config_rules openbao_agent_overlay; do
   run_test "$t"
 done
 finish

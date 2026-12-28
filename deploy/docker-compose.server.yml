@@ -32,7 +32,9 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      # Read by the image only when it initialises an empty data directory;
+      # a stack on OpenBao has no such line in .env any more (D14.5 step 4).
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
@@ -73,17 +75,62 @@ services:
       - ${ASTERISK_LOG_DIR:?set in host.env}:/var/log/asterisk
       # Rendered by render-engine-conf.sh from core/conf.prod (design D3),
       # each over its namesake; the image's other files (sorcery,
-      # extconfig, extensions, cel, samples) stay as baked.
-      - ./engine-conf/ari.conf:/etc/asterisk/ari.conf:ro
-      - ./engine-conf/cdr_pgsql.conf:/etc/asterisk/cdr_pgsql.conf:ro
-      - ./engine-conf/cel_pgsql.conf:/etc/asterisk/cel_pgsql.conf:ro
-      - ./engine-conf/http.conf:/etc/asterisk/http.conf:ro
-      - ./engine-conf/logger.conf:/etc/asterisk/logger.conf:ro
-      - ./engine-conf/manager.conf:/etc/asterisk/manager.conf:ro
-      - ./engine-conf/modules.conf:/etc/asterisk/modules.conf:ro
-      - ./engine-conf/pjsip.conf:/etc/asterisk/pjsip.conf:ro
-      - ./engine-conf/res_pgsql.conf:/etc/asterisk/res_pgsql.conf:ro
-      - ./engine-conf/rtp.conf:/etc/asterisk/rtp.conf:ro
+      # extconfig, extensions, cel, samples) stay as baked. The directory is
+      # ./engine-conf, or on a stack running from OpenBao the tmpfs
+      # <run>/engine-conf (task 2.5: no rendered engine file survives a
+      # reboot). create_host_path is off so a missing file fails the
+      # container instead of Docker creating a root-owned directory in its
+      # place; the next deploy renders the files and starts it.
+      - type: bind
+        source: ${ENGINE_CONF_DIR:-./engine-conf}/ari.conf
+        target: /etc/asterisk/ari.conf
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${ENGINE_CONF_DIR:-./engine-conf}/cdr_pgsql.conf
+        target: /etc/asterisk/cdr_pgsql.conf
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${ENGINE_CONF_DIR:-./engine-conf}/cel_pgsql.conf
+        target: /etc/asterisk/cel_pgsql.conf
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${ENGINE_CONF_DIR:-./engine-conf}/http.conf
+        target: /etc/asterisk/http.conf
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${ENGINE_CONF_DIR:-./engine-conf}/logger.conf
+        target: /etc/asterisk/logger.conf
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${ENGINE_CONF_DIR:-./engine-conf}/manager.conf
+        target: /etc/asterisk/manager.conf
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${ENGINE_CONF_DIR:-./engine-conf}/modules.conf
+        target: /etc/asterisk/modules.conf
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${ENGINE_CONF_DIR:-./engine-conf}/pjsip.conf
+        target: /etc/asterisk/pjsip.conf
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${ENGINE_CONF_DIR:-./engine-conf}/res_pgsql.conf
+        target: /etc/asterisk/res_pgsql.conf
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${ENGINE_CONF_DIR:-./engine-conf}/rtp.conf
+        target: /etc/asterisk/rtp.conf
+        read_only: true
+        bind: {create_host_path: false}
     healthcheck:
       test: ["CMD-SHELL", "asterisk -rx 'core show version' > /dev/null || exit 1"]
       interval: 10s

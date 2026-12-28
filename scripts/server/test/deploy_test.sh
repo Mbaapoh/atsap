@@ -34,8 +34,11 @@ stack() {
   cat > "$s/set-db-roles.sh" <<'EOF'
 #!/usr/bin/env bash
 echo set-db-roles >> "$DEPLOY_LOG"
+dir=secrets
+while [ $# -gt 0 ]; do case "$1" in --secrets) dir="$2"; shift 2 ;; *) shift ;; esac; done
+echo "set-db-roles-from $dir" >> "$DEPLOY_LOG"
 for f in postgres_password engine_db_password app_db_password worker_db_password; do
-  [ -s secrets/$f ] || { echo "set-db-roles: secret $f missing" >&2; exit 1; }
+  [ -s "$dir/$f" ] || { echo "set-db-roles: secret $f missing" >&2; exit 1; }
 done
 EOF
   cat > "$T/bin/docker" <<'EOF'
@@ -46,12 +49,15 @@ case "$*" in
   *" ps -q postgres") echo pgcid ;;
   *" exec -T app "*) echo "Checked 3 extensions"; echo "Repaired 0" ;;
   *" exec -T postgres psql "*) echo "schema 40" ;;
+  *" exec -T openbao bao status "*) echo '{"sealed":false}' ;;
 esac
 exit 0
 EOF
   # shellcheck disable=SC2016 # expands in the stub
-  printf '#!/usr/bin/env bash\necho "curl $*" >> "$DEPLOY_LOG"\n' > "$T/bin/curl"
-  chmod +x "$T/bin/docker" "$T/bin/curl"
+  printf '#!/usr/bin/env bash\necho "curl $*" >> "$DEPLOY_LOG"\n[ -z "${CURL_FAIL:-}" ] || exit 22\n' > "$T/bin/curl"
+  # The deploy's waits (smoke, unseal) need no real time here.
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$T/bin/sleep"
+  chmod +x "$T/bin/docker" "$T/bin/curl" "$T/bin/sleep"
   bash "$BOOTSTRAP" --env "$env" --print-host-env \
     | sed -e "s|^STACK_DIR=.*|STACK_DIR=$s|" -e "s|^ASTERISK_LOG_DIR=.*|ASTERISK_LOG_DIR=$T/log/$env|" \
       -e "s|^OPENBAO_TLS_DIR=.*|OPENBAO_TLS_DIR=$T/etc/$env/openbao/tls|" \
@@ -71,6 +77,8 @@ steps() {
     /^render-engine-conf$/ { print "render-engine-conf"; next }
     /^render-app-env$/ { print "render-app-env"; next }
     /^set-db-roles$/ { print "set-db-roles"; next }
+    /^bao-agent / { print $1 "-" $2; next }
+    /^docker compose .* up .* openbao$/ { print "up-openbao"; next }
     /^docker compose .* pull/ { print "pull"; next }
     /^docker compose .* up .* postgres$/ { print "up-postgres"; next }
     /^docker compose .* up / { print "up-all"; next }
@@ -162,10 +170,96 @@ refuses_without_openbao_host_side() {
   assert_eq "$(cat "$T/log.txt" 2>/dev/null | grep -c '^docker compose' || true)" 0 "compose ran"
 }
 
+# Task 2.4/2.5: a stack migrated to OpenBao. migrated <env>: a stack that
+# had one slice-1 deploy, then bao-migrate-secrets.sh (the marker); the
+# bundle's OpenBao files; bao-agent.sh as a stand-in that records its turn
+# and renders the KV values (here: the slice-1 files) into the run dir.
+migrated() {
+  local env="$1" s
+  s="$(stack "$env")"
+  deploy "$s" --env "$env" "$TAG" >/dev/null 2>&1 || fail "the slice-1 deploy failed"
+  : > "$T/log.txt"
+  cp -R "$s/secrets" "$T/kv"
+  echo "migrated 2026-12-28T00:00:00Z" > "$T/etc/$env/openbao-migrated"
+  mkdir -p "$T/run/$env" "$s/openbao/agent"
+  cp "$ROOT/deploy/docker-compose.openbao-agent.yml" "$s/"
+  cp "$ROOT"/deploy/openbao/agent/*.hcl "$s/openbao/agent/"
+  cat > "$s/bao-agent.sh" <<STUB
+#!/usr/bin/env bash
+echo "bao-agent \$1" >> "\$DEPLOY_LOG"
+run="\$ATSAPBX_RUN_DIR"
+case "\$1" in
+  render-deploy) mkdir -p "\$run/deploy/secrets"; cp "$T"/kv/* "\$run/deploy/secrets/"; echo "\$run/deploy/secrets" ;;
+  app-secret-id) mkdir -p "\$run/app-agent"; echo sid > "\$run/app-agent/secret_id" ;;
+  shred-deploy) rm -rf "\$run/deploy" ;;
+esac
+STUB
+  echo "$s"
+}
+odeploy() { # <stack dir> <args...>
+  local s="$1"; shift
+  DEPLOY_LOG="$T/log.txt" ATSAPBX_ETC_DIR="$T/etc" ATSAPBX_RUN_DIR="$T/run/staging" PATH="$T/bin:$PATH" bash "$s/deploy.sh" "$@"
+}
+
+openbao_order_and_shred_after_ready() {
+  local s; s="$(migrated staging)"
+  odeploy "$s" --env staging "$TAG" > "$T/out" 2>&1 || { cat "$T/out" >&2; fail "deploy failed"; }
+  assert_eq "$(steps | tr '\n' ' ')" \
+    "up-openbao bao-agent-render-deploy render-engine-conf bao-agent-app-secret-id render-app-env pull up-postgres set-db-roles up-all reconcile smoke render-app-env bao-agent-shred-deploy " "step order"
+  assert_contains "$T/out" "secrets from OpenBao"
+  assert_contains "$T/log.txt" "set-db-roles-from $T/run/staging/deploy/secrets"
+  # Every compose call carries the Agent overlay.
+  assert_eq "$(grep '^docker compose' "$T/log.txt" | grep -vc -- '-f docker-compose.openbao-agent.yml' || true)" 0 "overlay on every call"
+  # Engine configuration on the run directory (tmpfs), from the Agent's values.
+  assert_contains "$T/run/staging/engine-conf/ari.conf" "password = $(cat "$T/kv/ari_password")"
+  # Ready: the plain copies are gone.
+  [ ! -e "$s/secrets" ] || fail "secrets/ not shredded"
+  [ ! -e "$s/engine-conf" ] || fail "engine-conf/ not shredded"
+  local k f
+  for k in ARI_PASSWORD AMI_PASSWORD POSTGRES_PASSWORD ATSAPBX_JWT_KEY; do
+    ! grep -q "^$k=" "$s/.env" || fail ".env still has $k"
+    ! grep -q "^$k=" "$s/app.env" || fail "app.env still has $k"
+  done
+  for f in "$T"/kv/*; do
+    assert_not_contains "$s/.env" "$(cat "$f")"
+    assert_not_contains "$s/app.env" "$(cat "$f")"
+  done
+  [ ! -e "$T/run/staging/deploy" ] || fail "the deploy's rendered values were left on the run directory"
+}
+
+openbao_keeps_plain_files_when_not_ready() {
+  local s; s="$(migrated staging)"
+  if CURL_FAIL=1 odeploy "$s" --env staging "$TAG" > "$T/out" 2>&1; then fail "deployed while /readyz failed"; fi
+  [ -d "$s/secrets" ] || fail "secrets/ shredded although the app never became ready"
+  assert_contains "$s/.env" "ARI_PASSWORD=$(cat "$T/kv/ari_password")"
+  assert_contains "$T/log.txt" "bao-agent shred-deploy"
+  [ ! -e "$T/run/staging/deploy" ] || fail "the deploy's rendered values were left on the run directory"
+}
+
+openbao_second_deploy_needs_no_plain_file() {
+  local s; s="$(migrated staging)"
+  odeploy "$s" --env staging "$TAG" >/dev/null 2>&1 || fail "first OpenBao deploy"
+  : > "$T/log.txt"
+  odeploy "$s" --env staging "$TAG" > "$T/out" 2>&1 || { cat "$T/out" >&2; fail "second OpenBao deploy"; }
+  [ ! -e "$s/secrets" ] || fail "secrets/ came back"
+  assert_not_contains "$T/out" "generated secret"
+}
+
+refuses_shredded_stack_without_marker() {
+  local s; s="$(migrated staging)"
+  odeploy "$s" --env staging "$TAG" >/dev/null 2>&1 || fail "OpenBao deploy"
+  rm "$T/etc/staging/openbao-migrated"
+  : > "$T/log.txt"
+  if odeploy "$s" --env staging "$TAG" > "$T/out" 2>&1; then fail "deployed a shredded stack in file mode"; fi
+  assert_contains "$T/out" "openbao-migrated is missing"
+  [ ! -e "$s/secrets" ] || fail "new secrets were generated"
+}
+
 for t in order_is_render_postgres_roles_up_reconcile_smoke reads_root_host_env_not_stack_copy \
   finds_host_env_without_env_flag legacy_host_env_warns refuses_without_host_env refuses_env_mismatch \
   app_gets_app_env_without_superuser_password bootstrap_host_env_outside_stack_dir \
-  refuses_without_openbao_host_side; do
+  refuses_without_openbao_host_side openbao_order_and_shred_after_ready openbao_keeps_plain_files_when_not_ready \
+  openbao_second_deploy_needs_no_plain_file refuses_shredded_stack_without_marker; do
   run_test "$t"
 done
 finish
