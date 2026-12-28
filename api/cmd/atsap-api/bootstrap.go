@@ -43,7 +43,7 @@ func runBootstrap(cfg config.Config) int {
 
 	ctx := context.Background()
 
-	pool, err := corepostgres.Open(ctx, cfg.DatabaseURL)
+	pool, err := corepostgres.Open(ctx, cfg.DatabaseURL, corepostgres.WithPasswordFile(cfg.DatabasePasswordFile))
 	if err != nil {
 		logger.Error("failed to open app database", "error", err)
 		return 1

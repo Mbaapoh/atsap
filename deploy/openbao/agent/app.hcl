@@ -113,23 +113,33 @@ template {
   contents             = "{{ with secret \"atsapbx/data/engine/ami\" }}{{ .Data.data.password }}{{ end }}"
 }
 
-# Transitional (layout.md): app/database until task 2.6 switches both files
-# to database/static-creds/{app,worker}.
+# The two app roles' passwords (task 2.6, design D14.4). Until
+# bao-db-static.sh switches a stack, app/database holds them; afterwards it
+# holds only source=static and OpenBao's static roles own the passwords.
+# The branch not taken is never read, so a stack without static roles
+# renders from KV. The Agent re-reads a static credential when its ttl says
+# a rotation happened; the app's pool re-reads the file per new connection.
 template {
   destination          = "/run/atsapbx/secrets/database_password"
   perms                = "0400"
   error_on_missing_key = true
-  contents             = "{{ with secret \"atsapbx/data/app/database\" }}{{ .Data.data.app_password }}{{ end }}"
+  contents             = <<-EOT
+  {{- with secret "atsapbx/data/app/database" }}{{ if eq (index .Data.data "source") "static" }}{{ with secret "database/static-creds/app" }}{{ .Data.password }}{{ end }}{{ else }}{{ .Data.data.app_password }}{{ end }}{{ end -}}
+  EOT
 }
 
 template {
   destination          = "/run/atsapbx/secrets/database_worker_password"
   perms                = "0400"
   error_on_missing_key = true
-  contents             = "{{ with secret \"atsapbx/data/app/database\" }}{{ .Data.data.worker_password }}{{ end }}"
+  contents             = <<-EOT
+  {{- with secret "atsapbx/data/app/database" }}{{ if eq (index .Data.data "source") "static" }}{{ with secret "database/static-creds/worker" }}{{ .Data.password }}{{ end }}{{ else }}{{ .Data.data.worker_password }}{{ end }}{{ end -}}
+  EOT
 }
 
-# Last: the readiness marker (KV versions only, as HCL comments).
+# Last: the readiness marker, as HCL comments: KV versions and, once the
+# static roles own the database passwords, each one's last rotation time
+# (bao-db-static.sh --rotate-now waits for those). No value.
 template {
   destination          = "/run/atsapbx/secrets/.ready"
   perms                = "0600"
@@ -142,6 +152,8 @@ template {
   {{ with secret "atsapbx/data/app/licence" }}# app/licence {{ .Data.metadata.version }}{{ end }}
   {{ with secret "atsapbx/data/engine/ari" }}# engine/ari {{ .Data.metadata.version }}{{ end }}
   {{ with secret "atsapbx/data/engine/ami" }}# engine/ami {{ .Data.metadata.version }}{{ end }}
-  {{ with secret "atsapbx/data/app/database" }}# app/database {{ .Data.metadata.version }}{{ end }}
+  {{ with secret "atsapbx/data/app/database" }}# app/database {{ .Data.metadata.version }}{{ if eq (index .Data.data "source") "static" }}
+  {{ with secret "database/static-creds/app" }}# database/app {{ .Data.last_vault_rotation }}{{ end }}
+  {{ with secret "database/static-creds/worker" }}# database/worker {{ .Data.last_vault_rotation }}{{ end }}{{ end }}{{ end }}
   EOT
 }

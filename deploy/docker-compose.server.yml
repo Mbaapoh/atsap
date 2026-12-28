@@ -43,7 +43,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-    networks: [voip]
+    # secrets (task 2.6, design D14.1): OpenBao's database engine logs in as
+    # atsap_bao_rotator to rotate the app roles' passwords. Postgres joins
+    # OpenBao's network, not the reverse, so 8200 stays on secrets only.
+    networks: [voip, secrets]
 
   nats:
     image: nats:2.10-alpine

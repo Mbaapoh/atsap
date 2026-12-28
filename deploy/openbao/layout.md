@@ -39,14 +39,14 @@ enters once.
 | `app/google_oidc` | `client_secret` | `GOOGLE_OIDC_CLIENT_SECRET` | app | owner |
 | `app/licence` | `token` | `ATSAPBX_LICENSE_TOKEN` | app | owner |
 | `app/media_signing` | `key` | reserved: no consumer yet (D14.4); the field is defined when one lands | app | migration |
-| `app/database` | `app_password`, `worker_password` | `secrets/app_db_password`, `secrets/worker_db_password` | app, deploy | migration (2.4); **transitional**: destroyed by 2.6 once `database/static-creds/*` serve the same roles |
+| `app/database` | `app_password`, `worker_password`; after the switch only `source` = `static` | `secrets/app_db_password`, `secrets/worker_db_password` | app, deploy | migration (2.4); `bao-db-static.sh --enable` (2.6) replaces the passwords with `source=static`, which points both Agents at `database/static-creds/*` |
 | `engine/ari` | `password` | `secrets/ari_password` (`ARI_PASSWORD`) | app, deploy | rotate |
 | `engine/ami` | `password` | `secrets/ami_password` (`AMI_PASSWORD`) | app, deploy | rotate |
 | `engine/asterisk_engine` | `password` | `secrets/engine_db_password` | deploy | rotate |
 | `coturn/turn` | `static_auth_secret` | `TURN_SHARED_SECRET` (slice 4) | app, deploy, coturn | owner / rotate later |
 | `alerting/smtp` | `user`, `password` | Alertmanager's send-only credential (2.8) | deploy, alerting | owner |
 | `backup/repository` | `password` | backup repository password (D8; also kept offline) | backup | owner |
-| `deploy/postgres` | `password` | `secrets/postgres_password` (`POSTGRES_PASSWORD`) | deploy | migration |
+| `deploy/postgres` | `password`; `bao_rotator_password` only between `bao-db-static.sh --prepare` and `--enable` | `secrets/postgres_password` (`POSTGRES_PASSWORD`) | deploy | migration; 2.6 (the rotator's first password, removed once `rotate-root` replaced it) |
 
 ARI, AMI and the TURN secret have **one** entry each, read by both sides
 (engine and app; coturn and app), rather than a copy under `app/`: a
@@ -90,8 +90,8 @@ it naming the variable and path). Directory in the app container:
 | `ARI_PASSWORD_FILE` | `ari_password` | `engine/ari` |
 | `AMI_PASSWORD_FILE` | `ami_password` | `engine/ami` |
 | `TURN_SHARED_SECRET_FILE` | `turn_shared_secret` | `coturn/turn` (slice 4) |
-| `DATABASE_PASSWORD_FILE` | `database_password` | `app/database` `app_password`, then `database/static-creds/app` (2.6) |
-| `DATABASE_WORKER_PASSWORD_FILE` | `database_worker_password` | `app/database` `worker_password`, then `database/static-creds/worker` (2.6) |
+| `DATABASE_PASSWORD_FILE` | `database_password` | `app/database` `app_password`, or `database/static-creds/app` once `app/database` says `source=static` (2.6) |
+| `DATABASE_WORKER_PASSWORD_FILE` | `database_worker_password` | `app/database` `worker_password`, or `database/static-creds/worker` once `source=static` (2.6) |
 
 With `DATABASE_PASSWORD_FILE` set, `DATABASE_URL` names the user but no
 password (`postgres://atsapbx_app@postgres:5432/atsapbx?sslmode=disable`);

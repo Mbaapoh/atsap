@@ -30,7 +30,8 @@ W="$(mktemp -d)" # survives the tests
 CTR="$ID" NET="$ID-net"
 
 cleanup() {
-  docker rm -f "$CTR" "$ID-agent" >/dev/null 2>&1 || true
+  docker rm -f "$CTR" "$ID-agent" "$ID-pg" >/dev/null 2>&1 || true
+  docker volume rm "$ID-secrets" >/dev/null 2>&1 || true
   docker network rm "$NET" >/dev/null 2>&1 || true
   docker volume rm "$ID-data" "$ID-audit" >/dev/null 2>&1 || true
   [ -n "${OPENBAO_SERVER_IMAGE:-}" ] || docker rmi "$IMAGE" >/dev/null 2>&1 || true
@@ -253,6 +254,119 @@ test_render_deploy_fails_on_a_missing_field_and_leaves_nothing() {
   SAVED="$saved" jq -cn '{password: env.SAVED}' | rootbao kv put -mount=atsapbx engine/asterisk_engine - >/dev/null
 }
 
+# Task 2.6 end to end: Postgres from the bundle's init scripts, the app's
+# real Agent, the deploy's one-shot Agent and privileged stage, and the
+# three steps of bao-db-static.sh.
+test_db_static_end_to_end() {
+  local pgsuper; pgsuper="$(s postgres_password)"
+  docker run -d --name "$ID-pg" --network "$NET" --network-alias postgres -e POSTGRES_DB=asterisk \
+    -e POSTGRES_USER=asterisk -e POSTGRES_PASSWORD="$pgsuper" \
+    -v "$ROOT/deploy/postgres/init:/docker-entrypoint-initdb.d:ro" postgres:16-alpine >/dev/null
+  local i
+  for i in $(seq 1 60); do
+    docker exec "$ID-pg" psql -U asterisk -d atsapbx -qAtc 'select 1' >/dev/null 2>&1 && break
+    sleep 1
+  done
+  stage() { # <secrets dir> [--static-roles]
+    local d="$1"; shift
+    bash scripts/server/set-db-roles.sh --container "$ID-pg" --secrets "$d" --superuser asterisk "$@"
+  }
+  # The privileged stage as on a migrated stack: from the deploy's Agent.
+  local out; out="$(agent render-deploy --env staging 2>/dev/null | tail -n 1)"
+  assert_eq "$(cat "$out/db_source")" kv "db_source before the switch"
+  assert_eq "$(cat "$out/bao_rotator_password")" "" "no rotator password yet"
+  stage "$out" > "$T/stage0" 2>&1 || { cat "$T/stage0" >&2; fail "stage before prepare"; }
+  agent shred-deploy --env staging
+
+  # The app's Agent, as in the stack.
+  docker volume rm "$ID-secrets" >/dev/null 2>&1 || true
+  docker volume create --driver local --opt type=tmpfs --opt device=tmpfs \
+    --opt o=uid=65532,gid=65532,mode=0700,size=1m "$ID-secrets" >/dev/null
+  agent app-secret-id --env staging >/dev/null
+  docker run -d --name "$ID-agent" --network "$NET" --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+    --group-add "$(id -g)" -e BAO_ADDR=https://openbao.internal:8200 -e BAO_CACERT=/openbao/tls/ca.crt \
+    -v "$ROOT/deploy/openbao/agent/app.hcl:/openbao/agent/app.hcl:ro" -v "$W/tls/ca.crt:/openbao/tls/ca.crt:ro" \
+    -v "$RUN/app-agent:/run/atsapbx/agent-auth:ro" -v "$ID-secrets:/run/atsapbx/secrets" \
+    "$IMAGE" agent -config=/openbao/agent/app.hcl >/dev/null
+  rd() { docker cp "$ID-agent:/run/atsapbx/secrets/$1" - 2>/dev/null | tar -xO 2>/dev/null; }
+  for i in $(seq 1 30); do [ -n "$(rd .ready)" ] && break; sleep 1; done
+  assert_eq "$(rd database_password)" "$(s app_db_password)" "database_password from KV before the switch"
+
+  dbstatic() { # <step>
+    BAO_TOKEN="$ROOT_TOKEN" BAO_CONTAINER="$CTR" BAO_PG_CONTAINER="$ID-pg" BAO_AGENT_CONTAINER="$ID-agent" \
+      BAO_NETWORK="$NET" BAO_STACK_DIR="$STACK" BAO_SITE="" ATSAPBX_ETC_DIR="$ETC" \
+      bash scripts/server/bao-db-static.sh --env staging "$1" --keep-root-token
+  }
+  dbstatic --prepare > "$T/prep" 2>&1 || { cat "$T/prep" >&2; fail "--prepare"; }
+  assert_contains "$T/prep" "bao_rotator_password written"
+  if dbstatic --enable > "$T/early" 2>&1; then fail "--enable ran before the deploy created the rotator"; fi
+  assert_contains "$T/early" "role atsap_bao_rotator missing"
+
+  out="$(agent render-deploy --env staging 2>/dev/null | tail -n 1)"
+  local rotator_first; rotator_first="$(cat "$out/bao_rotator_password")"
+  [ "${#rotator_first}" -ge 32 ] || fail "the deploy's Agent rendered no rotator password"
+  stage "$out" > "$T/stage1" 2>&1 || { cat "$T/stage1" >&2; fail "stage after prepare"; }
+  assert_contains "$T/stage1" "role atsap_bao_rotator: created"
+  agent shred-deploy --env staging
+
+  dbstatic --enable > "$T/enable" 2>&1 || { cat "$T/enable" >&2; fail "--enable"; }
+  assert_contains "$T/enable" "rotate-root"
+  assert_contains "$T/enable" "source=static"
+  assert_contains "$T/enable" "static roles in charge"
+  local app_pw; app_pw="$(rootbao read -field=password database/static-creds/app)"
+  assert_eq "$(rd database_password)" "$app_pw" "database_password from the static role"
+  assert_eq "$(rd database_worker_password)" "$(rootbao read -field=password database/static-creds/worker)" "worker from the static role"
+  [ "$app_pw" != "$(s app_db_password)" ] || fail "the static role did not rotate atsapbx_app"
+  assert_contains <(rd .ready) "# database/app "
+  assert_eq "$(rootbao read -format=json database/static-roles/app | jq -r .data.rotation_period)" 86400 "staging rotates daily"
+  assert_eq "$(rootbao kv get -format=json -mount=atsapbx deploy/postgres | jq -r '.data.data.bao_rotator_password // "gone"')" gone \
+    "the first rotator password removed from KV"
+
+  # The next deploy: db_source=static, the app role files empty, the stage
+  # leaves both roles to OpenBao.
+  out="$(agent render-deploy --env staging 2>/dev/null | tail -n 1)" || fail "render-deploy after the switch"
+  assert_eq "$(cat "$out/db_source")" static "db_source after the switch"
+  assert_eq "$(cat "$out/app_db_password")" "" "app_db_password empty after the switch"
+  stage "$out" --static-roles > "$T/stage2" 2>&1 || { cat "$T/stage2" >&2; fail "stage after the switch"; }
+  assert_contains "$T/stage2" "passwords owned by OpenBao"
+  assert_contains "$T/stage2" "role atsap_bao_rotator: exists, password left to OpenBao"
+  agent shred-deploy --env staging
+
+  dbstatic --rotate-now > "$T/rotate" 2>&1 || { cat "$T/rotate" >&2; fail "--rotate-now"; }
+  assert_contains "$T/rotate" "previous passwords refused"
+  [ "$(rd database_password)" != "$app_pw" ] || fail "the Agent kept the previous password after --rotate-now"
+  assert_eq "$(rd database_password)" "$(rootbao read -field=password database/static-creds/app)" "rendered the rotated password"
+
+  dbstatic --enable > "$T/again" 2>&1 || { cat "$T/again" >&2; fail "--enable again"; }
+  assert_contains "$T/again" "exists (unchanged)"
+  assert_contains "$T/again" "already source=static"
+
+  # A run that stopped between the config and rotate-root: the rotator's
+  # password is still the first one, in KV. A re-run must rotate it before
+  # removing it from KV.
+  local known; known="$(gen)"
+  printf "ALTER ROLE atsap_bao_rotator PASSWORD '%s';\n" "$known" | docker exec -i "$ID-pg" psql -X -q -U asterisk -d postgres
+  printf '%s' "$known" | rootbao write database/config/atsapbx password=- >/dev/null
+  rootbao kv get -format=json -mount=atsapbx deploy/postgres | jq -c --arg p "$known" '.data.data + {bao_rotator_password: $p}' \
+    | rootbao kv put -mount=atsapbx deploy/postgres - >/dev/null
+  dbstatic --enable > "$T/rerun" 2>&1 || { cat "$T/rerun" >&2; fail "--enable after a stopped rotate-root"; }
+  assert_contains "$T/rerun" "password rotated by OpenBao (rotate-root)"
+  assert_contains "$T/rerun" "first rotator password removed"
+  if printf '%s\n' "$known" | docker run --rm -i --network "$NET" --entrypoint sh postgres:16-alpine -c \
+    'IFS= read -r PGPASSWORD; export PGPASSWORD; psql -X -w -h postgres -U atsap_bao_rotator -d atsapbx -c "select 1"' >/dev/null 2>&1; then
+    fail "the rotator still accepts the password that sat in KV"
+  fi
+  assert_not_contains "$T/rerun" "$known"
+
+  local f v
+  for f in "$T"/prep "$T"/enable "$T"/rotate "$T"/again "$T"/stage1 "$T"/stage2; do
+    assert_no_secret_in "$f"
+    for v in "$rotator_first" "$app_pw"; do assert_not_contains "$f" "$v"; done
+  done
+  docker rm -f "$ID-agent" "$ID-pg" >/dev/null
+  docker volume rm "$ID-secrets" >/dev/null 2>&1 || true
+}
+
 # On the host the TLS directory is root:65532 0750: the deploy user cannot
 # even stat ca.crt. The Docker daemon mounts it all the same.
 test_render_deploy_with_an_unreadable_tls_dir() {
@@ -289,4 +403,5 @@ run_test test_render_deploy_one_shot
 run_test test_render_deploy_fails_on_a_missing_field_and_leaves_nothing
 run_test test_render_deploy_with_an_unreadable_tls_dir
 run_test test_rotate_put_writes_new_engine_values
+run_test test_db_static_end_to_end
 finish

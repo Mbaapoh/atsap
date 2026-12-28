@@ -54,7 +54,7 @@ func runPbx(cfg config.Config) int {
 	logger := logging.New(cfg.LogLevel)
 	ctx := context.Background()
 
-	pool, err := corepostgres.Open(ctx, cfg.DatabaseURL)
+	pool, err := corepostgres.Open(ctx, cfg.DatabaseURL, corepostgres.WithPasswordFile(cfg.DatabasePasswordFile))
 	if err != nil {
 		logger.Error("failed to open database pool", "error", err)
 		return exitFailed

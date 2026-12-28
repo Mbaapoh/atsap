@@ -1470,6 +1470,47 @@ Runbook: `docs/runbooks/openbao-migrate.md`; rotation in
 - **Not yet**: the issuer token stays a file in the stack directory
   (D14.3 accepts it); the alerting credential is 2.8; coturn is slice 4.
 
+### As built (2.6), 2026-12-28
+
+- **App (`internal/postgres`)**: `Open`, `NewPool` (the worker pool moved
+  to it from `pgxpool.New`) and `MigrateUp` take `WithPasswordFile`. Each
+  new connection's `BeforeConnect` reads the file (one trailing newline
+  dropped); a `ConnectTracer` wrapping any configured tracer marks the
+  password stale on 28P01, and the next `BeforeConnect` waits up to 60 s
+  (or the context) for the file to differ, logging the wait, never the
+  value. `Open`'s ping and `WithTenant`'s `Begin` retry once on 28P01;
+  `MigrateUp` builds its URL from the file when it runs and retries once
+  after a change. `MaxConnLifetime` unchanged.
+- **The switch is driven by KV, not by a deploy-time flag.** Both Agents'
+  templates branch on `atsapbx/app/database` `source`: absent, they render
+  `app_password`/`worker_password`; `static`, they read
+  `database/static-creds/{app,worker}` (an untaken branch is never read, so
+  a stack without static roles needs no such role). The deploy's Agent
+  also renders `db_source` (`kv`/`static`); with `static` the app role
+  files are empty and `deploy.sh`/`rotate-engine-secrets.sh` pass
+  `set-db-roles.sh --static-roles`. The app's `.ready` adds each static
+  role's `last_vault_rotation` once switched, so a restarted Agent's
+  re-render is observable.
+- **`atsap_bao_rotator`** is created by the privileged stage (D-101) from
+  `bao_rotator_password`, a field the owner step puts in
+  `atsapbx/deploy/postgres` and removes after `rotate-root`; an existing
+  rotator's password is never touched, its memberships must be exactly
+  ADMIN on the two app roles and its attributes exactly LOGIN CREATEROLE.
+  PostgreSQL 16 lets such a role `ALTER ROLE ... PASSWORD` only on roles it
+  holds ADMIN OPTION on (checked: not `asterisk_engine`, not the
+  superuser).
+- **Network**: Postgres joins `secrets` (OpenBao's database engine
+  connects to `postgres:5432`); OpenBao stays off `voip`, so 8200 is still
+  reachable from `secrets` only.
+- **Owner step** `scripts/server/bao-db-static.sh`: `--prepare` (first
+  rotator password), deploy, `--enable` (connection, `rotate-root`, static
+  roles, `source=static`, Agent restart, checks), `--rotate-now` (forced
+  rotation plus Agent restart, the SPIKE-PR4 correction). Root-token code
+  shared with the migration in `scripts/server/bao-root.sh`. Runbook
+  `docs/runbooks/openbao-db-static.md`.
+- `render-engine-conf.sh --no-generate` no longer reads the app role
+  files: no engine template uses them.
+
 ### SPIKE-PR4 result (2.1, database static role; 2026-12-28)
 
 Throwaway run: OpenBao 2.7.4 (the TOOLSET index digest) in dev mode, its

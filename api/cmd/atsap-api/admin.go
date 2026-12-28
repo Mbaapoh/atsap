@@ -28,7 +28,7 @@ func runAdmin(cfg config.Config) int {
 		return 2
 	}
 	ctx := context.Background()
-	pool, err := corepostgres.Open(ctx, cfg.DatabaseURL)
+	pool, err := corepostgres.Open(ctx, cfg.DatabaseURL, corepostgres.WithPasswordFile(cfg.DatabasePasswordFile))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cannot open the database:", err)
 		return 1

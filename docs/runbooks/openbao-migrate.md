@@ -40,7 +40,7 @@ From your checkout, as root on the host (the same `tar | ssh` line as
 `bao-configure.sh`):
 
 ```bash
-tar -czf - scripts/server/bao-migrate-secrets.sh \
+tar -czf - scripts/server/bao-migrate-secrets.sh scripts/server/bao-root.sh \
   | ssh root@<host> 'rm -rf /root/atsapbx-bao && mkdir -m 0700 /root/atsapbx-bao &&
       tar -C /root/atsapbx-bao -xzf - && bash /root/atsapbx-bao/scripts/server/bao-migrate-secrets.sh --env staging'
 ```

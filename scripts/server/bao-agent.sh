@@ -227,7 +227,14 @@ if ! docker run --rm --name "${PROJECT}-deploy-agent-$$" --network "$NETWORK" \
   die "the deploy's Agent failed to render the engine values (missing KV entry? sealed?)"
 fi
 shred_dir "$RUN/deploy/auth"
+DB_SOURCE="$(cat "$OUT/db_source" 2>/dev/null || true)"
+case "$DB_SOURCE" in
+  kv) ;;
+  static) EXPECT=("${EXPECT[@]/app_db_password/}"); EXPECT=("${EXPECT[@]/worker_db_password/}") ;;
+  *) shred_dir "$OUT"; die "the deploy's Agent rendered no valid db_source" ;;
+esac
 for f in "${EXPECT[@]}"; do
+  [ -n "$f" ] || continue
   [ -s "$OUT/$f" ] || { shred_dir "$OUT"; die "the deploy's Agent rendered no ${f}"; }
 done
 echo "$OUT"

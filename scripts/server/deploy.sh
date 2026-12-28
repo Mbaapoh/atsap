@@ -209,7 +209,11 @@ echo "== database roles (privileged stage)"
 "${COMPOSE[@]}" up -d --wait --wait-timeout 300 postgres
 PG_CID="$("${COMPOSE[@]}" ps -q postgres)"
 [ -n "$PG_CID" ] || { echo "postgres container not found" >&2; exit 1; }
-bash ./set-db-roles.sh --container "$PG_CID" --secrets "$SECRETS_DIR" --superuser "$PGUSER_NAME"
+DB_ROLE_ARGS=()
+# Task 2.6: once OpenBao's static roles own the app roles' passwords, the
+# deploy's Agent says so (db_source=static) and the stage leaves them alone.
+if [ "$OPENBAO" -eq 1 ] && [ "$(cat "$SECRETS_DIR/db_source")" = static ]; then DB_ROLE_ARGS+=(--static-roles); fi
+bash ./set-db-roles.sh --container "$PG_CID" --secrets "$SECRETS_DIR" --superuser "$PGUSER_NAME" "${DB_ROLE_ARGS[@]}"
 
 "${COMPOSE[@]}" up -d --remove-orphans --wait --wait-timeout 300
 
