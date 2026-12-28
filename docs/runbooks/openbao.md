@@ -1,0 +1,138 @@
+# Runbook: OpenBao (operations)
+
+Prod-readiness task 2.8 (design D14, failure modes D14.8). One OpenBao
+server per environment, in the server compose, on the internal `secrets`
+network only. Related runbooks:
+
+- [openbao-migrate.md](openbao-migrate.md): moving a stack's files into OpenBao (once);
+- [openbao-db-static.md](openbao-db-static.md): the app's database passwords, static roles, "rotate now";
+- [rotate-secrets.md](rotate-secrets.md): ARI, AMI and `asterisk_engine` in the window.
+
+Containers are `<project>-openbao-1`, `<project>-openbao-agent-1` (the
+app's Agent) and, on staging only, `<project>-openbao-unsealer-1`.
+`<project>` is `atsapbx` (staging) or `atsapbx-prod`. Run `bao` inside the
+server container:
+
+```bash
+ssh root@<host>
+docker exec atsapbx-openbao-1 bao status        # Sealed, Initialized, Version
+```
+
+## What keeps working while OpenBao is sealed or down
+
+| Situation | Calls | Console / app | Engine |
+|---|---|---|---|
+| Sealed or down while the stack runs | continue | keeps serving with the secrets and database connections it holds; `/readyz` stays **ready** and shows `"openbao":"degraded"` | unaffected |
+| The app or its Agent recreated while sealed (a deploy) | ended by the restart | does **not** start: the Agent cannot log in, renders no file, stays unhealthy, and compose does not start the app | unaffected |
+| Host reboot | ended | production: blocked until you unseal **and** redeploy. Staging: unseals itself, the app comes back by itself, Asterisk waits for a redeploy | blocked until a deploy re-renders its config |
+| A scheduled database rotation while sealed | continue | the password does not change while sealed, so new connections still work | unaffected |
+
+The Agent's token lasts at most 24 h. If OpenBao stays sealed longer, the
+files keep their last values, and the Agent logs in again once unsealed.
+
+## Unseal
+
+**Staging** unseals itself: `openbao-unsealer` reads the one key share on
+the host (root-only) every 10 s and unseals whenever it finds the server
+sealed. To keep staging sealed on purpose (a drill), stop it first:
+`docker stop atsapbx-openbao-unsealer-1`; `docker start` it to unseal.
+
+**Production** has 3 Shamir shares, threshold 2, held by you (never on a
+server, in a backup or in GitHub). After any restart of the server
+(reboot, OOM, image change) it stays sealed until you enter 2 shares:
+
+```bash
+ssh root@<host>
+docker exec -it atsapbx-prod-openbao-1 bao operator unseal   # share 1 (input hidden)
+docker exec -it atsapbx-prod-openbao-1 bao operator unseal   # share 2
+docker exec atsapbx-prod-openbao-1 bao status | grep Sealed  # false
+```
+
+Then:
+
+- if the stack was running when it sealed: nothing else. The app's Agent
+  logs in again by itself, and `/readyz` shows `"openbao":"ok"` within a
+  minute;
+- after a **reboot**, or if a deploy ran while sealed: redeploy the running
+  tag (production-deploy workflow, same tag; staging: "Re-run jobs" on the
+  last staging deploy). The deploy re-renders the engine configuration and
+  starts the app.
+
+## Reissue `secret_id`s
+
+The app's Agent logs in with an AppRole `secret_id` that the host timer
+`atsapbx-<env>-bao-app-secret-id.timer` renews daily (04:41) and 3 minutes
+after boot. Each deploy mints one-use `secret_id`s for itself. Both use the
+**issuer token** in `<stack>/openbao/issuer.token`, renewed every 12 h by
+`atsapbx-<env>-bao-issuer-renew.timer` (72 h period).
+
+| Symptom | Fix |
+|---|---|
+| Agent log `no known role ID` or `invalid secret id` | `sudo -u deploy bash /opt/atsapbx/bao-agent.sh app-secret-id --env staging`, then `docker restart atsapbx-openbao-agent-1` |
+| `bao-agent: ... issuer token` errors, or the timers fail | The issuer token expired (OpenBao sealed for more than 72 h). Re-run `bao-configure.sh --env <env>` with a root token (ceremony below): it writes a new issuer token. Then run the line above. |
+| `systemctl list-timers \| grep atsapbx` lacks a timer | Re-run `bootstrap.sh --env <env>` as root. |
+
+## Root token ceremony
+
+No root token exists between operations: every script that needs one
+revokes it at the end. To get one (a configuration change, a policy
+update, a recovery):
+
+```bash
+docker exec -it atsapbx-prod-openbao-1 bao operator generate-root -init      # prints a nonce and an OTP
+docker exec -it atsapbx-prod-openbao-1 bao operator generate-root -nonce=<nonce>     # share 1
+docker exec -it atsapbx-prod-openbao-1 bao operator generate-root -nonce=<nonce>     # share 2: prints an encoded token
+docker exec -it atsapbx-prod-openbao-1 bao operator generate-root -decode=<encoded> -otp=<otp>
+```
+
+Use the token for the task (paste it at the script's hidden prompt), then
+make sure it is gone: the owner scripts revoke it; otherwise
+`BAO_TOKEN=<token> bao token revoke -self`. Cancel a started attempt with
+`bao operator generate-root -cancel`. On staging the owner scripts
+generate their own root token with the on-host share.
+
+## Transit key rotation and rewrap
+
+The recording store's key-encryption key is `transit/keys/atsapbx-storage-kek`
+(`aes256-gcm96`, not exportable, not deletable). Rotating it adds a new
+version; old wrapped keys still decrypt.
+
+```bash
+BAO_TOKEN=<root> docker exec -e BAO_TOKEN atsapbx-prod-openbao-1 bao write -f transit/keys/atsapbx-storage-kek/rotate
+```
+
+Rewrapping the stored tenant keys onto the newest version, and raising
+`min_decryption_version` afterwards, are app operations (task 2.7); until
+they ship, rotate only on a suspected compromise and do not raise
+`min_decryption_version`.
+
+## Static database roles
+
+Scheduled rotation is automatic (24 h staging, 168 h production). For a
+forced rotation, the first switch, and failures, see
+[openbao-db-static.md](openbao-db-static.md).
+
+## Share custody and replacement (production)
+
+The three shares live apart: your password manager, an offline copy
+(paper or encrypted USB) in another place, and a third custodian or safe.
+If one is lost or may be exposed, **rekey** with 2 of the current shares.
+This issues 3 new shares and voids every old one:
+
+```bash
+docker exec -it atsapbx-prod-openbao-1 bao operator rekey -init -key-shares=3 -key-threshold=2
+docker exec -it atsapbx-prod-openbao-1 bao operator rekey -nonce=<nonce>   # current share 1
+docker exec -it atsapbx-prod-openbao-1 bao operator rekey -nonce=<nonce>   # current share 2: prints 3 new shares
+```
+
+Store the new shares as above at once and destroy the old ones. Do a
+seal-and-unseal with two new shares in the window to prove them. Staging
+has one share on the host by design (OQ-12b) and needs no custody.
+
+## Checks
+
+```bash
+docker exec atsapbx-openbao-1 bao status | grep -E 'Sealed|Initialized'
+curl -fsS https://atsap.uat.mbaapoh.com/readyz    # "openbao":"ok" when healthy, "degraded" when sealed
+docker ps --format '{{.Names}} {{.Status}}' | grep openbao
+```

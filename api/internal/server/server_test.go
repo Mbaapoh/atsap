@@ -86,6 +86,39 @@ func TestReadyz_OneFailingIs503AndNamesIt(t *testing.T) {
 	}
 }
 
+// A dependency the app can serve without (OpenBao, D14.8) shows as
+// degraded and keeps /readyz green; a required one still turns it red.
+func TestReadyz_DegradingCheckerStays200(t *testing.T) {
+	srv := NewWithChecks(":0", []Checker{
+		{Name: "postgres", Check: func(_ context.Context) error { return nil }},
+		{Name: "openbao", Check: func(_ context.Context) error { return errProbeDown }, Degrades: true},
+	})
+	req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
+	w := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
+	}
+	for _, want := range []string{`"openbao":"degraded"`, `"postgres":"ok"`, `"status":"ok"`} {
+		if got := w.Body.String(); !contains(got, want) {
+			t.Errorf("body = %q, want it to contain %q", got, want)
+		}
+	}
+	if contains(w.Body.String(), "probe is down") {
+		t.Errorf("body leaks the checker error (D-39)")
+	}
+
+	srv = NewWithChecks(":0", []Checker{
+		{Name: "postgres", Check: func(_ context.Context) error { return errProbeDown }},
+		{Name: "openbao", Check: func(_ context.Context) error { return nil }, Degrades: true},
+	})
+	w = httptest.NewRecorder()
+	srv.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if w.Code != http.StatusServiceUnavailable || !contains(w.Body.String(), `"openbao":"ok"`) {
+		t.Errorf("status = %d body = %q, want 503 with openbao ok", w.Code, w.Body.String())
+	}
+}
+
 func TestNew_ServerSettings(t *testing.T) {
 	srv := New(":9999")
 

@@ -50,6 +50,10 @@ type Config struct {
 	DatabaseWorkerPasswordFile string
 	// NATSURL is the JetStream connection string.
 	NATSURL string
+	// OpenBaoAgentSocket is OPENBAO_AGENT_SOCKET: the app's OpenBao Agent
+	// API proxy (a Unix socket in the secrets volume). When set, /readyz
+	// reports OpenBao's state as a degrading check (prod-readiness D14.8).
+	OpenBaoAgentSocket string
 	// JWTPrivateKeyHex is the hex-encoded 32-byte Ed25519 seed the token
 	// issuer signs with (identity context). Required whenever the process
 	// serves IdentityService or bootstraps. Never logged, never echoed.
@@ -180,19 +184,20 @@ type Config struct {
 func Load() (Config, error) {
 	env := &envReader{}
 	cfg := Config{
-		HTTPAddr:          env.get("HTTP_ADDR", ":8080"),
-		LogLevel:          env.get("LOG_LEVEL", "info"),
-		ARIURL:            env.get("ARI_URL", "http://asterisk:8088/ari"),
-		ARIUsername:       env.get("ARI_USERNAME", "voipapp"),
-		ARIPassword:       env.get("ARI_PASSWORD", ""),
-		ARIAppName:        env.get("ARI_APP_NAME", "voip-app"),
-		AMIAddr:           env.get("AMI_ADDR", "asterisk:5038"),
-		AMIUsername:       env.get("AMI_USERNAME", "voipapp"),
-		AMIPassword:       env.get("AMI_PASSWORD", ""),
-		DatabaseURL:       env.get("DATABASE_URL", ""),
-		DatabaseWorkerURL: env.get("DATABASE_WORKER_URL", ""),
-		NATSURL:           env.get("NATS_URL", ""),
-		JWTPrivateKeyHex:  env.get("ATSAPBX_JWT_KEY", ""),
+		HTTPAddr:           env.get("HTTP_ADDR", ":8080"),
+		LogLevel:           env.get("LOG_LEVEL", "info"),
+		ARIURL:             env.get("ARI_URL", "http://asterisk:8088/ari"),
+		ARIUsername:        env.get("ARI_USERNAME", "voipapp"),
+		ARIPassword:        env.get("ARI_PASSWORD", ""),
+		ARIAppName:         env.get("ARI_APP_NAME", "voip-app"),
+		AMIAddr:            env.get("AMI_ADDR", "asterisk:5038"),
+		AMIUsername:        env.get("AMI_USERNAME", "voipapp"),
+		AMIPassword:        env.get("AMI_PASSWORD", ""),
+		DatabaseURL:        env.get("DATABASE_URL", ""),
+		DatabaseWorkerURL:  env.get("DATABASE_WORKER_URL", ""),
+		NATSURL:            env.get("NATS_URL", ""),
+		OpenBaoAgentSocket: env.get("OPENBAO_AGENT_SOCKET", ""),
+		JWTPrivateKeyHex:   env.get("ATSAPBX_JWT_KEY", ""),
 		// "asterisk" is PJSIP's own default realm, so the default here
 		// matches an unconfigured engine rather than silently disagreeing
 		// with one.

@@ -25,6 +25,11 @@ import (
 type Checker struct {
 	Name  string
 	Check func(ctx context.Context) error
+	// Degrades marks a dependency the process can serve without for a
+	// while: its failure shows as "degraded" in the report and never turns
+	// /readyz red. OpenBao is one (prod-readiness D14.8): the app keeps the
+	// secrets and connections it holds while OpenBao is sealed or down.
+	Degrades bool
 }
 
 // New builds the HTTP server with liveness only. Prefer NewWithChecks:
@@ -84,6 +89,10 @@ func writeReadiness(w http.ResponseWriter, r *http.Request, checkers []Checker) 
 	defer cancel()
 	for _, c := range checkers {
 		if err := c.Check(ctx); err != nil {
+			if c.Degrades {
+				report.Checks[c.Name] = "degraded"
+				continue
+			}
 			report.Status = "not-ready"
 			report.Checks[c.Name] = "error"
 			continue

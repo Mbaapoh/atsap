@@ -47,6 +47,7 @@ services:
 
   app:
     environment:
+      OPENBAO_AGENT_SOCKET: /run/atsapbx/secrets/agent.sock
       ATSAPBX_JWT_KEY_FILE: /run/atsapbx/secrets/jwt_key
       ATSAPBX_JWT_PREVIOUS_KEYS_FILE: /run/atsapbx/secrets/jwt_previous_keys
       ATSAPBX_SMTP_USER_FILE: /run/atsapbx/secrets/smtp_user
