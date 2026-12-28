@@ -7,7 +7,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `prod-readiness` | Claude Code (proposal) / **Antigravity (slice 2)** | `change/prod-readiness` | none | `pbx.proto` (IceServer.credential_expires_at) | proposal merged (#16, #18, #19); slice 2 assigned to Antigravity 2026-12-28 |
+| `prod-readiness` | **Claude Code** (all slices while Antigravity is away until 2027-01-04) | `change/prod-readiness` | none | `pbx.proto` (IceServer.credential_expires_at) | proposal merged (#16, #18, #19); implementing: 0.x and slice 1 |
 | `staging-deploy` (D-108) | Claude Code | `fix/staging-deploy` | none | `.github/workflows/staging-deploy.yml`, `deploy/` staging overlay, `scripts/staging/` | PR #17: live at https://atsap.uat.mbaapoh.com (run 52255717798 green); awaiting review |
 | `no-self-merge` | Claude Code | `fix/no-self-merge` | none | none (docs: COLLABORATION, AGENTS) | in progress |
 | `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes), 0037 (tenant keys, hand-off journal), 0038 (messages) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | draft PR #11 (proposal approved); 6/46 ticked; 1.2–1.5 + 2.0c + 2.2 pushed (`90e5b8a`), awaiting CI; next 2.1, 2.3–2.6 |
@@ -22,6 +22,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
+| `prod-readiness` 0.1, 0.5 (test plan review, D-109) | Claude Code | `change/prod-readiness` | 2026-12-28T10:00Z | in progress |
 
 ## Next free numbers
 
@@ -33,16 +34,6 @@ This file is the only one any agent may push straight to `develop`.
 Pick up your list top to bottom; lock each item in "Task locks" first.
 
 **Antigravity**
-000000. **`prod-readiness` slice 2, "Secrets in OpenBao"** (owner assignment 2026-12-28). Read
-    openspec/changes/prod-readiness/ (proposal incl. OQ-11 approved image, OQ-12 Shamir for
-    production, **OQ-12b auto-unseal on staging**; design D14; spec operations/secrets-management;
-    tasks 2.0c-2.9). Lock each task here first; contract first (2.0c: secret paths, policies,
-    `<NAME>_FILE` config, the KeyWrapper shape agreed with pbx-voicemail); one commit per task on
-    `change/prod-readiness`; PRs into develop reviewed by Claude Code, merged by the reviewer or the
-    owner (no self-merge). Staging deploys from develop automatically (D-108): roll OpenBao onto
-    UAT with zero downtime (task 2.4) and the auto-unsealer (OQ-12b). Never put an unseal key or
-    root token in git, CI logs (public repo) or chat.
-00000. Review PR #17 (staging deploy, D-108; already live and green) and merge it if you approve; then review the prod-readiness proposal in draft PR #16.
 000. Review and merge PR #15 (no self-merge rule; you merge it if you approve).
 0000. D-107 leftovers (post-merge review of #13), as a `fix/` PR, reviewed before merge:
     LLD-12 §A.3.9 (~:272-286) and ~:958 (BLF keys, SPIKE-P1); HLD-20 ~:195-196, ~:234
