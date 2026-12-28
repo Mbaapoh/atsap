@@ -1042,3 +1042,48 @@ restarted once (09:14), because the spike started a second
 process ran for about 2 minutes with no calls in progress. After the
 restart there is one process, `/readyz` ok, licence `Valid`, ARI app
 `voip-app` registered.
+
+## Corrected during review (task 2.2)
+
+Review of `90e5b8a` on PR #11 (CHANGES REQUIRED) found the following;
+each is fixed test-first in `api/internal/recordingstore/**`:
+
+- **Confinement is by the OS, not by text.** The `local` adapter checked
+  the key path only as text, so a symlink inside the root (`root/t1 ->
+  /outside`) let `Put` write outside it. Every filesystem operation now
+  goes through an `os.Root` opened on `ATSAPBX_RECORDING_LOCAL_DIR`
+  (open, create, mkdir, rename, remove, stat, the directory fsync and
+  `List`'s walk through `Root.FS()`), so a symlink that leaves the root
+  is refused with `ErrRefused` and nothing is read, written or removed
+  outside it. The textual check stays as an early refusal. `Backend`
+  gains `Close()` (the root handle), which `cmd/` calls at shutdown when
+  2.3 wires it. A regression test covers `Put`, `Get`, `Stat`, `Delete`
+  and `List` through a directory symlink and a leaf symlink.
+- **Errors are classified with their cause kept.** Filesystem errors map
+  to the port's errors with `%w` on both the class and the cause:
+  missing → `ErrNotFound` on reads (`ErrUnavailable` on writes);
+  `EACCES`, `EPERM`, `EROFS`, `ENOTDIR`, `EISDIR`, `ELOOP`,
+  `ENAMETOOLONG`, `EINVAL` and `os.Root`'s own escape refusal →
+  `ErrRefused`; any other errno (no space, I/O, quota) →
+  `ErrUnavailable`. A failure to read the caller's reader is returned
+  with its cause and no storage class: it is the caller's failure, not
+  the backend's. Context errors pass through.
+- **`Put` honours `size`.** A non-negative `size` that does not match the
+  bytes read stores nothing and returns `ErrRefused`; a negative `size`
+  means unknown. A non-regular file (a directory) is not an object
+  (`ErrNotFound`).
+- **`List` walks only the prefix's directory**, skips anything that is
+  not a regular file and refuses a prefix that is absolute or contains
+  `..`.
+- **The contract suite is shown to fail on a stub.** The stub test
+  re-executes the test binary to run `RunBackendContract` on a backend
+  that fails every call, and requires all four contract cases to fail.
+- **2.2's deployment half.** `ATSAPBX_RECORDING_LOCAL_DIR` (default
+  `/var/lib/atsapbx/recordings`) is in `config.Config` and
+  `.env.example`; the dev compose stack mounts the new
+  `atsapbx-recordings` volume on the `app` service only. The API image
+  creates the mount point owned by `nonroot` with `0700`, because a new
+  named volume copies that ownership and the distroless runtime cannot
+  `chown`. Constructing the backend from the setting is task 2.3's
+  (`ATSAPBX_RECORDING_STORE`, the start-up probe); the production
+  overlay gains the volume with that wiring.
