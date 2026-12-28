@@ -115,7 +115,8 @@ jobs:
 
       # shellcheck, jq and docker compose come with the runner image; the
       # engine load test needs an atsap-core image and runs locally
-      # (CORE_IMAGE=... make ops-check).
+      # (CORE_IMAGE=... make ops-check). The DB role stage test pulls
+      # postgres:16-alpine and uses throwaway containers.
       - name: make ops-check
         run: make ops-check
 

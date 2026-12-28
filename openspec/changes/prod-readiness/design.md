@@ -238,6 +238,63 @@ in `pjsip.conf` `[global]`; `servername` in `http.conf` with no version.
   `SIP_WEBRTC_TRANSPORT` default (`transport-wss`) names no transport on
   staging (the WS transport is `transport-ws`).
 
+**As built (1.3), 2026-12-28.** Departures and details:
+
+- *Two more secrets.* `render-engine-conf.sh` also generates
+  `app_db_password` (`atsapbx_app`) and `worker_db_password`
+  (`atsap_outbox_worker`, the other role 02-atsapbx.sql creates with the
+  development password). No template uses them.
+- *The privileged stage* is `scripts/server/set-db-roles.sh`. `deploy.sh`
+  starts Postgres alone (`up -d --wait postgres`), runs the stage, then
+  starts the rest. It covers four roles: `asterisk_engine`, `atsapbx_app`,
+  `atsap_outbox_worker` and the superuser (`POSTGRES_USER`, which CDR/CEL
+  use). `ALTER ROLE` goes in over the container's local socket, which the
+  image trusts, so changing the superuser's password cannot lock the stage
+  out. A role is changed only if its secret does not already log in over
+  the container's own network address (pg_hba's scram line; loopback is
+  trusted, so a login there proves nothing). Re-runs therefore leave the
+  hashes alone. Afterwards each role must accept its secret and refuse
+  `devpassword123`; if not, the deploy stops before the app restarts. The
+  stage waits for Postgres to accept TCP, because the image's init
+  scripts run on a temporary socket-only server that passes `pg_isready`
+  before the roles exist. Passwords go in on stdin, and the session sets
+  `log_min_error_statement = panic`, so they never appear on a command
+  line or in the server log.
+- *`.env`* is rewritten by `scripts/server/render-app-env.sh`, which
+  replaces only `ARI_USERNAME`/`ARI_PASSWORD`, `AMI_USERNAME`/`AMI_PASSWORD`,
+  `DATABASE_URL`, `DATABASE_WORKER_URL` and `POSTGRES_PASSWORD`; every
+  other line, the JWT key and the licence token included, stays as it is.
+  The file is replaced atomically with mode `0600`, and a re-run leaves it
+  byte-identical. It refuses, leaving `.env` untouched, if `devpassword`
+  would remain. `POSTGRES_PASSWORD` stays in `.env` because compose
+  interpolates it for the postgres service, so the app container still
+  receives it through `env_file`, as before 1.3.
+- *No dev password on the host.* After the `.env` is written, `deploy.sh`
+  deletes the bundled `env.example`. It also rewrites the bundled
+  `postgres/init` to `PASSWORD NULL`, so a first start never has a
+  dev-password window, and the dev compose's copy in git is unchanged.
+  Then it refuses to continue if `devpassword` is in any non-`*.sh` file
+  in the stack directory. The scripts themselves name the string, because
+  they refuse it. The `atsap-core` image still bakes `core/conf/` (with dev
+  values) under the bind mounts, so 1.7's `audit.sh` must scope "on the
+  host" to files outside Docker's image store, or 1.7 must stop baking
+  those files.
+- *Existing staging host (first deploy after 1.3):* `render-engine-conf.sh`
+  generates the six secrets. `.env`'s dev credentials are replaced in
+  place. Postgres is recreated because its environment changed; the volume
+  and its data are kept. The stage then `ALTER`s all four roles, and the
+  app and Asterisk are recreated with the new credentials, so new
+  connections fail for a few seconds in between. No host step is needed
+  beyond 1.1's (`bootstrap.sh --env staging`, for `host.env`). The CI
+  bundle adds the two scripts; the gate's command strings are unchanged.
+- *Tests.* `scripts/server/test/app_env_test.sh` (hermetic) and
+  `db_roles_test.sh` (throwaway `postgres:16-alpine` containers from the
+  real init scripts, no published port) cover: a legacy volume migrated
+  in place with data kept; a re-run leaving the hashes untouched; rotation;
+  a first start racing init; missing roles; a malformed secret; no secret
+  in the server log. Both run in `make ops-check`; the Docker one is
+  skipped when there is no Docker.
+
 ## D4. The TLS certificate for SIP and TURN
 
 Traefik obtains the Let's Encrypt certificate for `SITE_ADDRESS` (it

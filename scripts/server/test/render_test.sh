@@ -13,7 +13,7 @@ FIX="$HERE/fixtures"
 # shellcheck source=scripts/server/test/lib.sh
 . "$HERE/lib.sh"
 
-SECRET_FILES=(ari_password ami_password engine_db_password postgres_password)
+SECRET_FILES=(ari_password ami_password engine_db_password postgres_password app_db_password worker_db_password)
 RENDERED=(ari manager http pjsip rtp logger res_pgsql cdr_pgsql cel_pgsql)
 
 # render: renders the real templates with the fixtures

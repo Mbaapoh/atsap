@@ -4,7 +4,8 @@
 # (/opt/atsapbx for staging, /opt/atsapbx-prod for production), through the
 # forced command bootstrap.sh installs, after the workflow has unpacked the
 # bundle there (compose file, this script, render-engine-conf.sh,
-# conf.prod/, postgres/init, env.example) and logged Docker in to GHCR.
+# render-app-env.sh, set-db-roles.sh, conf.prod/, postgres/init,
+# env.example) and logged Docker in to GHCR.
 #
 #   deploy.sh [--env staging|production] <40-hex image tag>
 #
@@ -36,7 +37,7 @@ COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.server.yml --env-file .e
 echo "== ${ENV_NAME}: ${PROJECT} at ${SITE}, image ${TAG}"
 
 # First deploy only: an .env from the example, with a random JWT signing
-# key. Task 1.3 moves the remaining internal passwords to secrets/.
+# key. Its development credentials are replaced below (render-app-env.sh).
 if [ ! -f .env ]; then
   umask 077
   cp env.example .env
@@ -52,6 +53,24 @@ echo "== engine configuration"
 bash ./render-engine-conf.sh --templates ./conf.prod --secrets ./secrets --out ./engine-conf \
   --env-file .env --env-file host.env
 
+echo "== app credentials"
+# .env's ARI/AMI credentials and database passwords from the same secrets
+# (task 1.3). On a stack deployed before 1.3 this replaces its development
+# values in place; every other line of .env is kept.
+bash ./render-app-env.sh --secrets ./secrets --env-file .env
+
+# No development password stays on the host: the example has served its
+# purpose, and a first start of Postgres creates the roles with no password
+# (the privileged stage below sets them) instead of the bundled dev one.
+rm -f env.example
+sed -i "s/ PASSWORD 'devpassword123'/ PASSWORD NULL/" postgres/init/*.sql
+leftover="$(grep -rlI --exclude='*.sh' devpassword . 2>/dev/null || true)"
+if [ -n "$leftover" ]; then
+  echo "refused: a development password remains in: $(echo "$leftover" | tr '\n' ' ')" >&2
+  exit 1
+fi
+PGUSER_NAME="$(grep ^POSTGRES_USER= .env | cut -d= -f2)"
+
 export IMAGE_TAG="$TAG"
 "${COMPOSE[@]}" pull --quiet
 
@@ -66,6 +85,15 @@ if HAVE="$(docker network inspect "$NET" --format '{{range .IPAM.Config}}{{.Subn
   "${COMPOSE[@]}" down --remove-orphans
 fi
 
+echo "== database roles (privileged stage)"
+# Postgres first, alone; then the role passwords from secrets/, as the
+# superuser inside its container (D-101, design D3), before the app and
+# Asterisk (re)start with the new credentials. Idempotent.
+"${COMPOSE[@]}" up -d --wait --wait-timeout 300 postgres
+PG_CID="$("${COMPOSE[@]}" ps -q postgres)"
+[ -n "$PG_CID" ] || { echo "postgres container not found" >&2; exit 1; }
+bash ./set-db-roles.sh --container "$PG_CID" --secrets ./secrets --superuser "$PGUSER_NAME"
+
 "${COMPOSE[@]}" up -d --remove-orphans --wait --wait-timeout 300
 
 echo "== smoke"
@@ -75,7 +103,7 @@ for _ in $(seq 1 30); do
 done
 curl -fsS "https://${SITE}/readyz" >/dev/null
 curl -fsS -o /dev/null "https://${SITE}/"
-"${COMPOSE[@]}" exec -T postgres psql -U "$(grep ^POSTGRES_USER= .env | cut -d= -f2)" \
+"${COMPOSE[@]}" exec -T postgres psql -U "$PGUSER_NAME" \
   -d atsapbx -tAc "select 'schema '||version||case when dirty then ' DIRTY' else '' end from schema_migrations"
 "${COMPOSE[@]}" ps --format '{{.Service}} {{.Status}}'
 

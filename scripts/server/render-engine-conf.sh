@@ -18,9 +18,11 @@
 set -euo pipefail
 
 # Named variables: non-secret (from env files, validated) and secret (from
-# files in the secrets directory, lower-case names).
+# files in the secrets directory, lower-case names). APP_DB_PASSWORD and
+# WORKER_DB_PASSWORD appear in no template: they are generated here with
+# the rest, for set-db-roles.sh and render-app-env.sh (task 1.3).
 NONSECRET_VARS=(PUBLIC_IP SIP_PORT RTP_START RTP_END VOIP_SUBNET POSTGRES_USER)
-SECRET_VARS=(ARI_PASSWORD AMI_PASSWORD ENGINE_DB_PASSWORD POSTGRES_PASSWORD)
+SECRET_VARS=(ARI_PASSWORD AMI_PASSWORD ENGINE_DB_PASSWORD POSTGRES_PASSWORD APP_DB_PASSWORD WORKER_DB_PASSWORD)
 
 die() { echo "render-engine-conf: $*" >&2; exit 1; }
 
