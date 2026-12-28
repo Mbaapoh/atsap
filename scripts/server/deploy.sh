@@ -36,6 +36,16 @@ PROJECT="$(hostenv COMPOSE_PROJECT_NAME)"
 COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.server.yml --env-file .env --env-file host.env)
 echo "== ${ENV_NAME}: ${PROJECT} at ${SITE}, image ${TAG}"
 
+# Asterisk's log directory is a host path the bootstrap creates (task 1.5):
+# without it Docker would create it root-owned and the engine could not
+# write its security log. Refuse before anything restarts.
+LOG_DIR="$(hostenv ASTERISK_LOG_DIR)"
+if [ -z "$LOG_DIR" ] || [ ! -d "$LOG_DIR" ] || [ ! -w "$LOG_DIR" ]; then
+  echo "refused: ASTERISK_LOG_DIR (${LOG_DIR:-unset in host.env}) is not a directory this user can write:" \
+    "re-run scripts/server/bootstrap.sh --env ${ENV_NAME} on the host" >&2
+  exit 1
+fi
+
 # First deploy only: an .env from the example, with a random JWT signing
 # key. Its development credentials are replaced below (render-app-env.sh).
 if [ ! -f .env ]; then

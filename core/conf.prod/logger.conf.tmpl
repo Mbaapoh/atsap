@@ -1,6 +1,11 @@
-; Logging, deployed stacks (prod-readiness design D3). The security channel
-; writes /var/log/asterisk/security, which the host's CrowdSec reads
-; (crowdsecurity/asterisk, task 1.5).
+; Logging, deployed stacks (prod-readiness design D3, task 1.5). The
+; security channel (res_security_log, required in modules.conf) writes
+; /var/log/asterisk/security. The compose file binds /var/log/asterisk to
+; the host's ASTERISK_LOG_DIR (/var/log/atsapbx/<env>/asterisk), where the
+; host's CrowdSec acquires it as type `asterisk` (crowdsecurity/asterisk)
+; and logrotate keeps 14 days (both installed by bootstrap.sh).
+; The date format is the one the hub parser's timestamp field and
+; CrowdSec's date parser both read (2006-01-02 15:04:05, container UTC).
 [general]
 dateformat = %F %T
 

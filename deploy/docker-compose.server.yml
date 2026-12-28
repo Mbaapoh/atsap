@@ -61,12 +61,16 @@ services:
       - "${SIP_PORT:?}:${SIP_PORT:?}/udp"
       - "${SIP_PORT:?}:${SIP_PORT:?}/tcp"
       - "${RTP_START:?}-${RTP_END:?}:${RTP_START:?}-${RTP_END:?}/udp"
-    # The rendered files are 0640, group = the deploy user's group.
+    # The rendered files are 0640, group = the deploy user's group; the
+    # log directory is that group's too (2770).
     group_add:
       - "${ENGINE_CONF_GID:?}"
     volumes:
       - asterisk-data:/var/lib/asterisk
-      - asterisk-logs:/var/log/asterisk
+      # A host directory (host.env ASTERISK_LOG_DIR, created by bootstrap.sh
+      # with the deploy user's group, which the container gets above), so
+      # the host's CrowdSec reads the security log and logrotate rotates it.
+      - ${ASTERISK_LOG_DIR:?set in host.env}:/var/log/asterisk
       # Rendered by render-engine-conf.sh from core/conf.prod (design D3),
       # each over its namesake; the image's other files (sorcery,
       # extconfig, extensions, cel, samples) stay as baked.
@@ -76,6 +80,7 @@ services:
       - ./engine-conf/http.conf:/etc/asterisk/http.conf:ro
       - ./engine-conf/logger.conf:/etc/asterisk/logger.conf:ro
       - ./engine-conf/manager.conf:/etc/asterisk/manager.conf:ro
+      - ./engine-conf/modules.conf:/etc/asterisk/modules.conf:ro
       - ./engine-conf/pjsip.conf:/etc/asterisk/pjsip.conf:ro
       - ./engine-conf/res_pgsql.conf:/etc/asterisk/res_pgsql.conf:ro
       - ./engine-conf/rtp.conf:/etc/asterisk/rtp.conf:ro
@@ -152,4 +157,3 @@ networks:
 volumes:
   postgres-data:
   asterisk-data:
-  asterisk-logs:

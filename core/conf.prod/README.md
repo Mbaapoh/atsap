@@ -14,7 +14,9 @@ to finish when a rendered file still holds `devpassword` or an unrendered
 `${`. `deploy/docker-compose.server.yml` bind-mounts each rendered file
 read-only over its namesake in `/etc/asterisk`; every other file stays as
 baked into the image from `core/conf/` (sorcery, extconfig, extensions,
-cel and the Asterisk samples).
+cel and the Asterisk samples). `modules.conf` is the image's sample load
+list plus `require = res_security_log.so` (task 1.5). `/var/log/asterisk`
+is the host directory `ASTERISK_LOG_DIR` (host.env), which CrowdSec reads.
 
 Adding a template means adding its bind mount to the server compose file;
 `scripts/server/test/compose_test.sh` fails until both match. The dev rig

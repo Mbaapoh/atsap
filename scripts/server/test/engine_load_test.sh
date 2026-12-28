@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# K tier (prod-readiness task 1.2, design D3, D13): Asterisk loads the
-# rendered engine configuration in a throwaway container, and AMI accepts
-# a login from the stack's internal network only.
+# K tier (prod-readiness tasks 1.2, 1.4, 1.5; design D3, D13): Asterisk
+# loads the rendered engine configuration in a throwaway container, AMI
+# accepts a login from the stack's internal network only, and a failed
+# REGISTER lands in the security log on a host directory laid out as the
+# bootstrap lays out ASTERISK_LOG_DIR (2770, the container writing through
+# its supplementary group).
 #
 #   CORE_IMAGE=atsap-core:dev scripts/server/test/engine_load_test.sh
 #
@@ -34,6 +37,7 @@ sed "s|^VOIP_SUBNET=.*|VOIP_SUBNET=${VOIP_NET}|" "$HERE/fixtures/host.env" > "$W
 bash "$ROOT/scripts/server/render-engine-conf.sh" --templates "$ROOT/core/conf.prod" \
   --secrets "$W/secrets" --out "$W/out" --env-file "$HERE/fixtures/app.env" --env-file "$W/host.env" >/dev/null
 AMI_SECRET="$(cat "$W/secrets/ami_password")"
+mkdir -m 2770 "$W/logs"
 
 docker network create --subnet "$VOIP_NET" "$ID-voip" >/dev/null
 docker network create --subnet "$OTHER_NET" "$ID-other" >/dev/null
@@ -41,7 +45,8 @@ mounts=()
 for f in "$W"/out/*.conf; do mounts+=(-v "$f:/etc/asterisk/$(basename "$f"):ro"); done
 # As in the server compose: files 0640, the container gets their group.
 # No database here: "postgres" resolves to loopback so its drivers fail fast.
-docker run -d --name "$ID-ast" --network "$ID-voip" --add-host postgres:127.0.0.1 --group-add "$(id -g)" "${mounts[@]}" "$IMAGE" >/dev/null
+docker run -d --name "$ID-ast" --network "$ID-voip" --add-host postgres:127.0.0.1 --group-add "$(id -g)" \
+  -v "$W/logs:/var/log/asterisk" "${mounts[@]}" "$IMAGE" >/dev/null
 docker network connect "$ID-other" "$ID-ast"
 
 cli() { docker exec "$ID-ast" asterisk -rx "$1"; }
@@ -76,6 +81,57 @@ rtp_logger_and_http_loaded() {
   assert_contains "$T/http" 'AtsaPBX'
 }
 
+nat_and_ice_settings_loaded() {
+  cli 'pjsip show transport transport-udp' > "$T/tr"
+  grep -Eq '^ *external_signaling_address +: 203\.0\.113\.10$' "$T/tr" || fail "external_signaling_address not applied"
+  grep -Eq '^ *external_media_address +: 203\.0\.113\.10$' "$T/tr" || fail "external_media_address not applied"
+  assert_eq "$(grep -cE '^ *local_net +: (172\.16\.0\.0/255\.240\.0\.0|10\.0\.0\.0/255\.0\.0\.0|192\.168\.0\.0/255\.255\.0\.0)$' "$T/tr")" 3 "local_net entries"
+  cli 'rtp show settings' > "$T/rtp"
+  grep -Eiq 'Strict RTP: +(Yes|Seqno)' "$T/rtp" || fail "strictrtp not on: $(grep -i strict "$T/rtp")"
+  grep -Eiq 'ICE support: +Yes' "$T/rtp" || fail "icesupport not on: $(grep -i ice "$T/rtp")"
+}
+
+security_log_module_required_and_running() {
+  cli 'module show like res_security_log.so' > "$T/mod"
+  assert_contains "$T/mod" 'Running'
+}
+
+# sip_request <network> <method> <user>: one UDP SIP request to the engine
+# from a throwaway container on <network>; prints the reply.
+sip_request() {
+  docker run --rm --network "$1" -e HOST="$ID-ast" -e METHOD="$2" -e SIPUSER="$3" --entrypoint bash "$IMAGE" -c '
+    exec 3<>"/dev/udp/$HOST/5160"
+    printf -v msg "%s sip:%s:5160 SIP/2.0\r\nVia: SIP/2.0/UDP 192.0.2.1:5060;branch=z9hG4bKk%s;rport\r\nMax-Forwards: 70\r\nFrom: <sip:%s@%s>;tag=k%s\r\nTo: <sip:%s@%s>\r\nCall-ID: k-tier-%s\r\nCSeq: 1 %s\r\nContact: <sip:%s@192.0.2.1:5060>\r\nExpires: 60\r\nContent-Length: 0\r\n\r\n" \
+      "$METHOD" "$HOST" "$RANDOM" "$SIPUSER" "$HOST" "$RANDOM" "$SIPUSER" "$HOST" "$RANDOM" "$METHOD" "$SIPUSER"
+    printf "%s" "$msg" | cat >&3   # one write, one datagram
+    timeout 3 dd bs=4000 count=1 <&3 2>/dev/null' 2>&1
+}
+
+# register_unknown_user: an unauthenticated REGISTER for a user no
+# endpoint has, from a second container on the stack network.
+register_unknown_user() { sip_request "$ID-voip" REGISTER 9999 | head -1; }
+
+failed_register_written_to_host_security_log() {
+  local reply=""
+  for _ in 1 2 3; do
+    reply="$(register_unknown_user)"
+    grep -q '^SIP/2.0 401' <<<"$reply" && break
+    sleep 1
+  done
+  grep -q '^SIP/2.0 401' <<<"$reply" || fail "no 401 for the REGISTER: ${reply}"
+  for _ in $(seq 1 10); do
+    grep -q 'SecurityEvent="InvalidAccountID"' "$W/logs/security" 2>/dev/null && break
+    sleep 1
+  done
+  [ -f "$W/logs/security" ] || fail "no security log on the host directory"
+  grep 'SecurityEvent="InvalidAccountID"' "$W/logs/security" | tail -1 > "$T/line"
+  # The prefix and fields the crowdsecurity/asterisk parser reads.
+  grep -Eq '^\[[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8}\] SECURITY\[[0-9]+\] res_security_log\.c: SecurityEvent="InvalidAccountID",EventTV="[^"]+",Severity="Error",Service="PJSIP",EventVersion="1",AccountID="9999",SessionID="[^"]+",LocalAddress="IPV4/UDP/[0-9.]+/5160",RemoteAddress="IPV4/UDP/[0-9.]+/[0-9]+"' "$T/line" \
+    || fail "unexpected security line: $(cat "$T/line")"
+  # Readable on the host (CrowdSec, logrotate), and in the directory's group.
+  assert_eq "$(stat -c '%a %g' "$W/logs/security")" "644 $(id -g)" "security log mode and group"
+}
+
 no_development_endpoint() {
   cli 'pjsip show endpoints' > "$T/ep"
   ! grep -Eq '^ *Endpoint: *100[01]\b' "$T/ep" || fail "a static development endpoint is loaded"
@@ -106,7 +162,8 @@ ami_login_from_second_network_refused() {
 }
 
 for t in engine_starts_on_rendered_set transports_bind_published_port rtp_logger_and_http_loaded \
-  no_development_endpoint ami_login_from_internal_network_accepted ami_wrong_secret_refused \
+  nat_and_ice_settings_loaded security_log_module_required_and_running \
+  failed_register_written_to_host_security_log no_development_endpoint ami_login_from_internal_network_accepted ami_wrong_secret_refused \
   ami_login_from_second_network_refused; do
   run_test "$t"
 done

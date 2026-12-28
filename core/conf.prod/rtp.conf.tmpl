@@ -1,5 +1,12 @@
-; RTP, deployed stacks (prod-readiness design D3). The range equals the
-; one the compose file publishes and the host firewall opens (host.env).
+; RTP, deployed stacks (prod-readiness design D2, D3, task 1.4). The range
+; equals the one the compose file publishes and the host firewall opens
+; (host.env: production 10000-10999, staging 20000-20199, design D2).
+; strictrtp locks each stream to the address it learns first. icesupport
+; serves the browser phone (webrtc endpoints ask for ICE): Asterisk's host
+; candidate is the container address, and browsers connect through
+; peer-reflexive candidates learnt from Asterisk's own checks, which leave
+; through the one-to-one published range; a public candidate (stunaddr or
+; TURN) arrives with the stack's coturn (slice 4).
 [general]
 rtpstart = ${RTP_START}
 rtpend = ${RTP_END}

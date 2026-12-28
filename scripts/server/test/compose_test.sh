@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# K tier (prod-readiness task 1.1, design D1, D2): the server compose file
+# K tier (prod-readiness tasks 1.1, 1.4, 1.5; design D1, D2): the server compose file
 # rendered for each environment with the host.env bootstrap writes.
 # Needs docker compose (v2.17+, no daemon access) and jq.
 #   scripts/server/test/compose_test.sh
@@ -155,10 +155,42 @@ traefik_routers_distinct() {
   assert_eq "$p" traefik.http.routers.atsapbx-prod.rule "production router"
 }
 
+# Task 1.4: the RTP range and SIP port are one set of numbers in compose,
+# the firewall (bootstrap's DOCKER-USER rules) and host.env (rtp.conf).
+rtp_and_sip_consistent_with_firewall() {
+  local e sip start end
+  for e in staging production; do
+    stack "$e" >/dev/null
+    sip="$(hostenv "$e" SIP_PORT)"; start="$(hostenv "$e" RTP_START)"; end="$(hostenv "$e" RTP_END)"
+    # Compose expands the range: every UDP port but SIP's, one to one.
+    json "$e" | jq -r --arg sip "$sip" '.services.asterisk.ports[]
+      | select(.protocol == "udp" and .published != $sip) | "\(.published) \(.target)"' > "$T/rtp-$e"
+    assert_eq "$(awk '$1 != $2' "$T/rtp-$e")" "" "$e RTP published one to one"
+    assert_eq "$(cut -d' ' -f1 "$T/rtp-$e" | sort -n | tr '\n' ' ')" "$(seq "$start" "$end" | tr '\n' ' ')" "$e RTP range"
+    bash "$BOOTSTRAP" --env "$e" --print-firewall > "$T/fw-$e"
+    assert_eq "$(grep -c -- '-I DOCKER-USER' "$T/fw-$e")" 3 "$e jumps"
+    assert_contains "$T/fw-$e" "-p udp --dport ${sip} "
+    assert_contains "$T/fw-$e" "-p tcp --dport ${sip} "
+    assert_contains "$T/fw-$e" "-p udp --dport ${start}:${end} "
+  done
+}
+
+# Task 1.5: /var/log/asterisk is the host directory CrowdSec acquires.
+asterisk_logs_on_host_path() {
+  local e src
+  for e in staging production; do
+    stack "$e" >/dev/null
+    src="$(json "$e" | jq -r '.services.asterisk.volumes[] | select(.target == "/var/log/asterisk") | "\(.type) \(.source)"')"
+    assert_eq "$src" "bind $(hostenv "$e" ASTERISK_LOG_DIR)" "$e log volume"
+  done
+  [ "$(hostenv staging ASTERISK_LOG_DIR)" != "$(hostenv production ASTERISK_LOG_DIR)" ] || fail "both stacks log to one directory"
+}
+
 for t in config_valid_per_env host_env_matches_d2_port_plan project_names_and_volumes \
   every_service_has_mem_limit mailpit_only_on_staging published_ports_within_d2_list \
   no_port_shared_between_envs internal_ports_never_published engine_conf_mounted_per_template \
-  asterisk_reads_engine_conf_group voip_subnets_pinned_and_distinct traefik_routers_distinct; do
+  asterisk_reads_engine_conf_group voip_subnets_pinned_and_distinct traefik_routers_distinct \
+  rtp_and_sip_consistent_with_firewall asterisk_logs_on_host_path; do
   run_test "$t"
 done
 finish

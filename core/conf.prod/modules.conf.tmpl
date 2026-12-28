@@ -1,0 +1,13 @@
+; Module loading, deployed stacks (prod-readiness design D3, task 1.5).
+; As the image's sample (autoload, the same noload lines), plus one
+; requirement: res_security_log writes the `security` channel that the
+; host's CrowdSec reads (logger.conf), so the engine refuses to start
+; without it rather than run with brute-force detection silently off.
+[modules]
+autoload = yes
+noload = res_hep.so
+noload = res_hep_pjsip.so
+noload = res_hep_rtcp.so
+noload = app_voicemail_imap.so
+noload = app_voicemail_odbc.so
+require = res_security_log.so
