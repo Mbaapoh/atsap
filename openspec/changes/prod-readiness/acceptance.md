@@ -10,12 +10,14 @@ Written at propose time for the product owner (D-94, `docs/TESTING.md`
   calling), PRD §11 availability (D-07: 99.95 %);
 - HLD-05 §4–§5, HLD-06 §1–§2, HLD-07 §1–§2 and §5;
 - `docs/DECISIONS.md`: D-01, D-54, D-69, D-84, D-101, D-105, D-107,
-  D-108 and D-109 (this change).
+  D-108 and D-109 (this change), and the owner's OpenBao decision of
+2026-12-28 (secrets management on both hosts).
 
 The procedures are `docs/runbooks/*.md` (written in this change). The
 product owner walks them on staging and, for the P rows, on production
 before any data. **Every step that needs the owner's network, phones,
-inbox, offline secrets or GitHub approval is an OWNER STEP.**
+inbox, offline secrets, unseal shares or GitHub approval is an OWNER
+STEP.**
 
 Every Verdict starts as `pending`. At task 9.2 the values are `accepted`,
 `rejected (reason)` or `blocked (OWNER STEP)`.
@@ -60,13 +62,20 @@ Every Verdict starts as `pending`. At task 9.2 the values are `accepted`,
 | S24 | A workflow that dumps its environment is rejected; A fork's pull request gets no secret | BR-15 (public repository) | D-105; D-108 | Release steward | Hygiene check red on a seeded violation; environments list shows secrets only under `staging`/`production` | pending |
 | S25 | A placeholder key blocks the release; A development key blocks the release; A vendor-signed token activates a release; The vendor tool works offline | D-12, D-52 (licence) | **D-54**; OQ-8 | Operator | OWNER STEP: the owner generates the key offline, issues staging's and production's tokens; both report Licensed; a dev token is refused on staging | pending |
 | S26 | Failed login names the client address; An untrusted forwarding header is ignored; (unchanged) logged without the credential | AC-08.4 spirit | D-64 | Operator | A failed sign-in on staging logs the owner's address, not Traefik's | pending |
+| S27 | No secret in the repository, images or logs; No plain secret on the host's disk; The secrets manager is not reachable from outside; A host reboot leaves no rendered secret on disk | **AC-08.4**; **BR-15**; AC-08.5 | D-108; D-109 DT-14, DT-17, DT-20; owner decision 2026-12-28 (OpenBao) | Operator, Attacker | `openbao.md` and `security-checklist.md` on both hosts: `audit.sh` green, scan shows 8200 closed, gitleaks/Trivy reports clean; after a staging reboot nothing is rendered until unseal | pending |
+| S28 | A consumer cannot read another's secrets; A login credential used from elsewhere is refused; A wrapped login credential works once; No root token after configuration | BR-15 (least privilege) | D-109 DT-15 | Operator, Attacker | Policy harness report read with the layout; the init root token is invalid on both hosts | pending |
+| S29 | The application host holds no platform key; A tenant data key is wrapped through the secrets manager; Platform key rotation re-wraps…; Migration from a locally held platform key | AC-03.20 (voicemail stays playable); AC-07.3; BR-04 | **D-106** (VQ-11, VQ-14) extended; D-109 DT-18 | Operator | On staging: migrate to Transit, rotate the key, `rewrap`, raise the minimum version; a voicemail stored before all three still plays; no KEK on the host | pending |
+| S30 | A scheduled rotation is invisible to users; The old database password stops working | BR-15; PRD §11 availability | D-101; D-109 DT-16 | Operator, Caller | Forced rotation on staging during a call and console use: nothing fails; the old password is refused | pending |
+| S31 | Sealed while calls are up; A voicemail left while sealed is kept; The application does not start without its secrets; Unsealing needs the threshold of shares | PRD §11 (D-07); INV-03 spirit (no lost data) | **OQ-12**; D-109 DT-19 | Operator, Caller | OWNER STEP: seal staging's OpenBao during a call (call continues, OpenBaoSealed mail arrives), leave a voicemail, unseal with 2 shares (1 is not enough), the message plays; unseal time recorded | pending |
+| S32 | A read is audited without its value; Audit failure alerts | BR-15; AC-08.4 spirit | D-109 DT-14 | Operator | An audit log excerpt shows role and path with hashed values; the audit-failure fault injection mails | pending |
+| S33 | Every backup carries the secrets manager's snapshot; The restore drill recovers secrets and recordings | AC-09.4; AC-07.3 | OQ-4, OQ-12; D-109 DT-9 | Operator | OWNER STEP: within the S15 drill, OpenBao restored and unsealed first, then a pre-backup voicemail plays | pending |
 
 ## 2. PRD criteria in scope without their own scenario (judged at 9.2)
 
 | AC / rule | Persona | How it is accepted | Verdict |
 |---|---|---|---|
-| **AC-08.4** no default credentials anywhere in a shipped deployment | Operator | S1, S2, S25 together: engine, database roles, JWT, TURN and licence all per deployment; the dev licence key absent from release images | pending |
-| **AC-08.5** an external scan shows only documented ingress | Attacker | S3, S6, S10: the scan workflow on both hosts, against the ingress list in HLD-06 as updated in 9.3 | pending |
+| **AC-08.4** no default credentials anywhere in a shipped deployment | Operator | S1, S2, S25, S27, S28 together: engine, database roles, JWT, TURN and licence all per deployment and held in OpenBao; no root token in use; the dev licence key absent from release images | pending |
+| **AC-08.5** an external scan shows only documented ingress | Attacker | S3, S6, S10, S27 (8200 closed): the scan workflow on both hosts, against the ingress list in HLD-06 as updated in 10.3 | pending |
 | **AC-09.4** rollback within 30 minutes with its data | Operator | S23 timed drills | pending |
 | **AC-09.6** tested upgrade notes and a rollback path per release | Release steward | S23 and `release.md`; the first release's notes | pending |
 | AC-09.1, AC-09.2, AC-09.5 (installer, multi-node, diagnostic bundle) | — | Out of scope (`lifecycle-*` changes); recorded, not judged | n/a |

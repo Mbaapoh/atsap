@@ -11,7 +11,8 @@ security log the intrusion-prevention layer reads.
 
 A deployed installation SHALL use, for the engine's REST interface, its
 manager interface and its database role, credentials generated on the
-host for that deployment. No such credential SHALL be stored in the
+host for that deployment and held in the environment's secrets
+manager. No such credential SHALL be stored in the
 repository, in an image, in CI configuration or in a CI log. A
 deployment SHALL refuse to start the engine with any credential that
 equals a development default. Credentials SHALL be rotatable by one
@@ -19,7 +20,7 @@ operator command.
 
 #### Scenario: A first deployment generates its own credentials
 - **WHEN** an installation is deployed to a host for the first time
-- **THEN** the engine's REST, manager and database credentials are random values created on that host, readable only by the operator account and the services that use them
+- **THEN** the engine's REST, manager and database credentials are random values created for that deployment, held in the environment's secrets manager, and rendered only for the services that use them
 
 #### Scenario: Two deployments never share a credential
 - **WHEN** staging and production are each deployed

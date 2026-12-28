@@ -1,4 +1,4 @@
-# Production readiness: real engine secrets, SIP over TLS, TURN, edge security, backups, monitoring and a production promotion path
+# Production readiness: real engine secrets, OpenBao secrets management, SIP over TLS, TURN, edge security, backups, monitoring and a production promotion path
 
 ## Ownership
 
@@ -15,6 +15,20 @@
   files other changes touch: `.github/workflows/staging-deploy.yml`,
   `deploy/docker-compose.staging.yml` (renamed, see design D1),
   `scripts/staging/` (moved to `scripts/server/`), `core/conf.prod/`.
+- Internal contracts (slice 2, task 2.0c): the OpenBao path layout and
+  policies (`deploy/openbao/`), the `<NAME>_FILE` configuration
+  convention and `DATABASE_PASSWORD_FILE`/`DATABASE_WORKER_PASSWORD_FILE`
+  in `api/internal/config`.
+- **Coordination with `pbx-voicemail` (Transit KEK).** `pbx-voicemail`
+  implements the recording store's `KeyWrapper` port, its local keyring
+  (`ATSAPBX_STORAGE_KEK`) and `storage rewrap` (its tasks 2.1 and 2.6);
+  it is asked to make the port network-capable (context and error on
+  every call, opaque `kek_id`, an optional `Rewrapper`) before its 2.1
+  lands. **This change implements the OpenBao Transit adapter, the
+  local-to-Transit migration and the Transit rotation runbook (task
+  2.7), after `pbx-voicemail` merges into `develop`**; the rest of
+  slice 2 does not wait. `recording-store-s3` reuses the adapter for the
+  bucket secrets it wraps.
 
 ## Why
 
@@ -34,7 +48,11 @@ The licence key a release trusts is still the all-zero placeholder in
 `licensing/domain/token.go`, so no real token can activate a release
 build. HLD-05 §4, HLD-06 §1–2 and HLD-07 describe the target; this change
 delivers the subset a single-host production needs, on top of the
-staging pipeline, with staging mirroring production's security.
+staging pipeline, with staging mirroring production's security. On 2026-12-28 the owner added
+secrets management: secrets held in files on the host and in GitHub
+have no audit trail, no automatic rotation, and D-106's platform key
+would sit in the app's environment; OpenBao fixes all three on both
+hosts (BR-15).
 
 ## What Changes
 
@@ -48,6 +66,26 @@ staging pipeline, with staging mirroring production's security.
   container and private ranges, and the RTP range matches the published
   one. `logger.conf` gains a `security` channel to a file CrowdSec reads.
   Topology hiding (HLD-05 §4.1): no version in `User-Agent`/`Server`.
+- **Secrets management with OpenBao (owner decision 2026-12-28), on
+  staging and production.** One OpenBao server per environment, a
+  container on an internal network only (never published), integrated
+  Raft storage on its own volume, TLS on its listener, a file audit
+  device (plus stdout), and Raft snapshots in the nightly backup and the
+  restore drill. Unsealed by the owner's Shamir shares (OQ-12). Machine
+  consumers authenticate with AppRole (response-wrapped, CIDR-bound
+  `secret_id`s minted on the host; no root token after init; one
+  least-privilege policy each). KV v2 holds static values (ARI/AMI,
+  SMTP, Google OIDC client secret, licence token, TURN shared secret,
+  JWT and media signing keys); the database secrets engine rotates the
+  app's two Postgres roles as static roles; **Transit holds the
+  recording store's platform key-encryption key**, so the KEK never
+  sits on the app host, and `rewrap` uses Transit rotation. The app
+  reads Agent-rendered files (an OpenBao Agent sidecar) and calls
+  Transit through the Agent's proxy, with no new Go module; Asterisk
+  and coturn configuration is rendered from KV at deploy. A sealed or
+  unreachable OpenBao never cuts a running call: a running app
+  continues degraded, a starting app waits, and the owner is paged.
+  Staging migrates from its files and D-108's `.env` without downtime.
 - **SIP over TLS and SRTP.** A `transport-tls` on 5061 with a public-CA
   certificate (Let's Encrypt, obtained by the reverse proxy and handed to
   Asterisk); desk-phone endpoints are projected on the TLS transport with
@@ -87,16 +125,19 @@ staging pipeline, with staging mirroring production's security.
   owner keeps off every server. Production runs a vendor-issued token;
   staging runs what the owner chooses (OQ-8).
 - **Backups.** A nightly encrypted dump of the application and CDR
-  databases plus the host's secrets and `.env`, copied off-host with
+  databases plus an OpenBao Raft snapshot (never an unseal share) and
+  `host.env`, copied off-host with
   7 daily + 4 weekly retention (LLD-12 OD-7), a backup before every
   production deploy, an automatic weekly restore into a scratch database,
   and the recording store's volume once voicemail ships. A full restore
-  drill on a fresh host is a gate before production takes data.
+  drill on a fresh host (OpenBao restored and unsealed first) is a gate
+  before production takes data.
 - **Monitoring and alerting.** The app exposes `/metrics` on the
   internal network only (HLD-07 §2 subset, `client_golang`, already in
   TOOLSET); call-quality telemetry aggregates RTCP reports into loss,
   jitter and MOS histograms (HLD-07 §1, aggregate only). Alerts for
-  readiness, engine down, disk, certificate expiry (443, 5061, 5349),
+  readiness, engine down, OpenBao sealed, down or failing to audit or
+  rotate, disk, certificate expiry (443, 5061, 5349, OpenBao's 8200),
   backup age and restore-verify failure, ban and failed-sign-in spikes,
   voice quality, and deploy failure; an external probe from GitHub
   Actions catches a host that is down entirely.
@@ -107,14 +148,18 @@ staging pipeline, with staging mirroring production's security.
   environment. Every production deploy runs in a maintenance window
   behind a drain gate (an app or engine restart ends live calls today,
   LLD-01 §22), takes a backup first, smoke-tests from outside, and keeps
-  the previous tag for a one-command rollback. Secrets live in GitHub
-  encrypted secrets (deploy access only) and on the host; workflow logs
-  of this public repository never print one.
+  the previous tag for a one-command rollback. GitHub encrypted secrets
+  hold only the SSH deploy credentials; every other secret lives in the
+  host's OpenBao; workflow logs of this public repository never print
+  one.
 
 ## Capabilities
 
 ### New Capabilities
 
+- `operations/secrets-management`: where secrets live (OpenBao), who
+  may read which, rotation, audit, the platform KEK in Transit, and
+  behaviour when OpenBao is sealed or down.
 - `operations/engine-configuration`: production engine configuration:
   per-deployment secrets, internal-only management interfaces, NAT and
   the security log.
@@ -147,19 +192,33 @@ staging pipeline, with staging mirroring production's security.
 
 Each has a recommended option. Until answered, the tasks it names are
 blocked; everything else proceeds. Answers are recorded in D-109.
+(OQ-11 was answered on 2026-12-28; see "Dependencies approved by the
+owner".)
 
 | # | Question | Recommended | Reason | Blocks |
 |---|---|---|---|---|
-| OQ-1 | **Hosting and cost:** the production host | Hetzner Cloud CAX21 (arm64, 4 vCPU, 8 GB, ~€7/month) in its own Hetzner project, with a Primary IP | Same architecture as the staging images; meets HLD-06 §3.1's minimum; the IP survives a rebuild, which phones and NAT config depend on | 8.3 |
-| OQ-2 | Production hostname | `atsap.mbaapoh.com` (SIP, WSS and console on one name) | Mirrors `atsap.uat.mbaapoh.com`; one certificate covers 443, 5061 and 5349 | 8.3 |
-| OQ-3 | **Legal / D-01:** what production serves and who operates it | A pilot, partner-style installation operated by the owner's company; no customer data until this change is accepted and a privacy notice and data-processing terms exist | D-01 says we are a vendor, not an operator; a vendor-run host must not silently become a SaaS | 8.7 |
-| OQ-4 | **New dependency + cost:** backup tool and off-host target | `restic` (BSD-2-Clause, Debian-packaged) to a Hetzner Storage Box BX11 (1 TB, ~€4/month) in another location | Client-side encryption, retention, `check` and incremental media copies in one tool; fallback without a new tool: `gpg --symmetric` + `rsync` over SSH with our own retention script | 6.1–6.4 |
-| OQ-5 | **New dependencies:** monitoring stack | Prometheus, Alertmanager, node_exporter and blackbox_exporter (all Apache-2.0), on each host, internal only | HLD-06 §3 and HLD-07 §5 already design for them; disk, certificate and alert routing need no code of ours; fallback: cron checks that mail directly | 7.3–7.6 |
-| OQ-6 | **Cost / provider:** SMTP relay for production mail and alerts | The owner's existing mail provider for `mbaapoh.com` (SMTP submission, TLS); staging app mail stays on Mailpit, staging alerts use the relay tagged `[staging]` | Production password resets and alerts need real delivery; Mailpit is dev-only (TOOLSET §5) | 7.3, 8.3 |
-| OQ-7 | **New tools with non-permissive licences:** external scanners | `nmap` (NPSL) and `sslscan` (GPL-3.0) installed only in an ephemeral CI job, never shipped or linked; SIP probes use SIPp (already in TOOLSET) | TOOLSET's licence rule governs what ships; these never ship. No-new-tool fallback: `openssl s_client` and bash TCP probes, which miss UDP and cipher detail | 4.6 |
-| OQ-8 | **Security / commercial:** vendor key custody, and staging's licence | Owner generates the vendor key offline; the private key lives only in the owner's password manager and an offline backup, never on a server or in GitHub. Staging runs a **vendor-issued, instance-bound staging token** (90-day expiry, small capacity), renewed by the owner | One verification path everywhere (D-54); staging tests the exact production artefact; a dev-key staging build would break "same images" | 5.2–5.4 |
-| OQ-9 | **Security trade-off:** SIP exposure in production | 5061/TLS open to the internet (CrowdSec, digest auth, anonymous refusal, rate limits); 5060 UDP/TCP only from the carrier and site allow-list; RTP range open (strict RTP). Staging mirrors this | Desk phones register from many sites and roam; per-site allow-lists for TLS do not scale; plaintext stays closed to the internet | 2.2, 4.1 |
-| OQ-10 | **Service-level trade-off:** deploys end live calls until FL-04/canary exists | Production deploys only in a weekly window (default Sunday 03:00–05:00, owner's time zone); a drain gate waits up to 15 min for zero calls, then aborts; a hotfix may force with the owner's approval | LLD-01 §22: an app or engine restart ends calls; HLD-06 §2's canary needs `lifecycle-upgrade-rollback` and a second instance (D-73) | 8.1, 8.6 |
+| OQ-1 | **Hosting and cost:** the production host | Hetzner Cloud CAX21 (arm64, 4 vCPU, 8 GB, ~€7/month) in its own Hetzner project, with a Primary IP | Same architecture as the staging images; meets HLD-06 §3.1's minimum; the IP survives a rebuild, which phones and NAT config depend on | 9.3 |
+| OQ-2 | Production hostname | `atsap.mbaapoh.com` (SIP, WSS and console on one name) | Mirrors `atsap.uat.mbaapoh.com`; one certificate covers 443, 5061 and 5349 | 9.3 |
+| OQ-3 | **Legal / D-01:** what production serves and who operates it | A pilot, partner-style installation operated by the owner's company; no customer data until this change is accepted and a privacy notice and data-processing terms exist | D-01 says we are a vendor, not an operator; a vendor-run host must not silently become a SaaS | 9.7 |
+| OQ-4 | **New dependency + cost:** backup tool and off-host target | `restic` (BSD-2-Clause, Debian-packaged) to a Hetzner Storage Box BX11 (1 TB, ~€4/month) in another location | Client-side encryption, retention, `check` and incremental media copies in one tool; fallback without a new tool: `gpg --symmetric` + `rsync` over SSH with our own retention script | 7.1–7.4 |
+| OQ-5 | **New dependencies:** monitoring stack | Prometheus, Alertmanager, node_exporter and blackbox_exporter (all Apache-2.0), on each host, internal only | HLD-06 §3 and HLD-07 §5 already design for them; disk, certificate and alert routing need no code of ours; fallback: cron checks that mail directly | 8.3–8.6 |
+| OQ-6 | **Cost / provider:** SMTP relay for production mail and alerts | The owner's existing mail provider for `mbaapoh.com` (SMTP submission, TLS); staging app mail stays on Mailpit, staging alerts use the relay tagged `[staging]` | Production password resets and alerts need real delivery; Mailpit is dev-only (TOOLSET §5) | 8.3, 9.3 |
+| OQ-7 | **New tools with non-permissive licences:** external scanners | `nmap` (NPSL) and `sslscan` (GPL-3.0) installed only in an ephemeral CI job, never shipped or linked; SIP probes use SIPp (already in TOOLSET) | TOOLSET's licence rule governs what ships; these never ship. No-new-tool fallback: `openssl s_client` and bash TCP probes, which miss UDP and cipher detail | 5.6 |
+| OQ-8 | **Security / commercial:** vendor key custody, and staging's licence | Owner generates the vendor key offline; the private key lives only in the owner's password manager and an offline backup, never on a server or in GitHub. Staging runs a **vendor-issued, instance-bound staging token** (90-day expiry, small capacity), renewed by the owner | One verification path everywhere (D-54); staging tests the exact production artefact; a dev-key staging build would break "same images" | 6.2–6.4 |
+| OQ-9 | **Security trade-off:** SIP exposure in production | 5061/TLS open to the internet (CrowdSec, digest auth, anonymous refusal, rate limits); 5060 UDP/TCP only from the carrier and site allow-list; RTP range open (strict RTP). Staging mirrors this | Desk phones register from many sites and roam; per-site allow-lists for TLS do not scale; plaintext stays closed to the internet | 3.2, 5.1 |
+| OQ-10 | **Service-level trade-off:** deploys end live calls until FL-04/canary exists | Production deploys only in a weekly window (default Sunday 03:00–05:00, owner's time zone); a drain gate waits up to 15 min for zero calls, then aborts; a hotfix may force with the owner's approval | LLD-01 §22: an app or engine restart ends calls; HLD-06 §2's canary needs `lifecycle-upgrade-rollback` and a second instance (D-73) | 9.1, 9.6 |
+| OQ-12 | **Security / availability trade-off:** how OpenBao unseals after a restart (both hosts) | **Shamir: 3 shares, threshold 2, held by the owner** in separate places (password manager, offline copy, a third custodian or safe); never on a server, in a backup or in GitHub | A single Hetzner host has no KMS: cloud-KMS auto-unseal adds a provider and puts its credential on the host (a host compromise unseals anyway); Transit auto-unseal needs a second always-on server elsewhere; a static key file sits next to the data. **Trade-off:** after an unplanned reboot the stack stays down until the owner unseals (paged by OpenBaoSealed and the external probe); Transit auto-unseal from a second server stays the upgrade path (design D14.2) | 2.2, 2.9, 9.3 |
+
+## Dependencies approved by the owner (2026-12-28)
+
+- **OQ-11, answered: approved.** The **OpenBao server image**
+  (MPL-2.0, `quay.io/openbao/openbao`, pinned by digest; also used for
+  the Agent and the CI dev-mode test container) and, if a task needs it,
+  the **official Go client `github.com/openbao/openbao/api`** (MPL-2.0).
+  The design needs no Go client (D14.5: `net/http` to the Agent's
+  proxy); if a task later imports it, it uses the approval. Task 0.5
+  still vets each in `docs/TOOLSET.md` (exact version and digest,
+  licence, Trivy/`govulncheck`/OSV clean). Recorded in D-109.
 
 ## Decisions taken (recommended, D-104)
 
@@ -175,7 +234,8 @@ D-106 is reserved by `pbx-voicemail`, D-107 is on `develop`, D-108 is on
 - **DT-3** SIP and RTP straight from Asterisk; HTTPS and WSS through
   Traefik; TURN straight from coturn (D2).
 - **DT-4** Engine secrets generated on the host at first deploy, `0600`,
-  rotated quarterly and on suspicion in the maintenance window (D3).
+  rotated quarterly and on suspicion in the maintenance window (D3);
+  from slice 2 they live in OpenBao KV (DT-14).
 - **DT-5** Asterisk's TLS certificate is the reverse proxy's Let's
   Encrypt certificate for the same name, extracted with `jq` (Debian
   package; no new library) and reloaded on renewal (D4, spike 0.2).
@@ -204,11 +264,40 @@ D-106 is reserved by `pbx-voicemail`, D-107 is on `develop`, D-108 is on
   restores the pre-deploy backup (spike 0.3) (D11).
 - **DT-13** Unattended security upgrades on, automatic reboot off;
   reboots happen in the window (D7).
+- **DT-14** One OpenBao server per environment, single node, Raft on a
+  dedicated volume, TLS from an internal CA, internal network only, file
+  plus stdout audit devices; the source of truth for every secret on
+  both hosts (D14.1).
+- **DT-15** AppRole per consumer with response-wrapped, CIDR-bound
+  `secret_id`s minted by a host issuer token; no OpenBao credential in
+  GitHub; root token revoked after init, regenerated only by ceremony
+  (D14.2–D14.3).
+- **DT-16** Database credentials: **static roles** rotating the
+  existing `atsapbx_app` and `atsap_outbox_worker` passwords (7 days
+  production, 24 h staging), not dynamic roles, because migrations run
+  as and objects are owned by `atsapbx_app`, the worker needs BYPASSRLS,
+  D-101 keeps roles in the installer, and open `pgxpool` connections
+  survive a password change; the pool reads the password file per new
+  connection and retries once on 28P01. `asterisk_engine` stays in KV,
+  rotated in the window (D14.4).
+- **DT-17** An OpenBao Agent sidecar renders files on tmpfs read through
+  a `<NAME>_FILE` convention, and proxies Transit calls; the app gets no
+  OpenBao library (D14.5).
+- **DT-18** The recording store's platform KEK is the non-exportable
+  Transit key `atsapbx-storage-kek`; rotation is Transit rotation plus
+  `rewrap` through `transit/rewrap`; versions trimmed only after 35
+  days (D14.6).
+- **DT-19** Sealed or down: running calls and a running app continue
+  (degraded, paged); an app start waits; Alertmanager's send-only SMTP
+  credential is the one secret kept on disk so the alert can leave a
+  sealed host (D14.8).
+- **DT-20** Staging migrates without downtime: copy values unchanged,
+  switch readers, shred files, then rotate (D14.5).
 
 ## Impact
 
-- **Specs:** six new capabilities (five under a new `operations` domain,
-  one in `telephony-core`) and four modified ones, listed above.
+- **Specs:** seven new capabilities (six under a new `operations`
+  domain, one in `telephony-core`) and four modified ones, listed above.
 - **Database:** no migration. The `asterisk_engine` role's password is
   set by the deploy's privileged stage (D-101: roles and their
   credentials come from the installer/upgrade step, not migrations).
@@ -220,19 +309,29 @@ D-106 is reserved by `pbx-voicemail`, D-107 is on `develop`, D-108 is on
   - Console browser phone: refresh near expiry.
   - `identity`: client address on failed sign-in entries.
   - `licensing/domain`: the real vendor key; `cmd/licence-issue`.
+  - `config`: the `<NAME>_FILE` convention; `internal/postgres`: the
+    password file in `BeforeConnect` and migrate, one retry on 28P01;
+    `internal/secrets/openbao` (Transit client over the Agent socket,
+    `net/http`); `recordingstore/keys` Transit `KeyWrapper` (after
+    `pbx-voicemail`); readiness reports OpenBao.
   - A `/metrics` handler on the internal listener; `telephony` RTCP
     aggregation from AMI.
 - **Engine and deploy:** `core/conf.prod/*.tmpl`, `deploy/` server
-  compose with coturn, monitoring and Traefik config, `deploy/crowdsec/`,
-  `scripts/server/` (bootstrap, deploy, render, rotate, backup, restore,
+  compose with OpenBao, its Agent, coturn, monitoring and Traefik
+  config, `deploy/openbao/` (config, policies, Agent templates), `deploy/crowdsec/`,
+  `scripts/server/` (bootstrap, bao-init, bao-configure,
+  bao-migrate-secrets, deploy, render, rotate, backup, restore,
   rollback, audit), three workflows (`production-deploy`,
   `security-scan`, `prod-probe`) and the staging workflow extended to
   `release/*`.
 - **Docs:** HLD-05 §4, HLD-06 §1–2 and "Browser transport", HLD-07 §5 as
   built; TOOLSET (new tools once approved); runbooks for deploy,
-  rollback, restore, rotation and the security checklist; D-109.
+  rollback, restore, rotation, OpenBao (unseal, root ceremony, KEK
+  rotation) and the security checklist; D-109.
 - **Decisions:** implements D-54, D-69, D-84 (its deferred alternative),
-  D-101, D-105, D-107 and D-108's production follow-ups; re-decides
+  D-101, D-105, D-107 and D-108's production follow-ups; extends D-106's
+  `KeyWrapper` with a Transit backend (the local keyring stays for the
+  dev rig and partner installations without OpenBao); re-decides
   nothing.
 
 ## Out of scope (deferred, with where it goes)
