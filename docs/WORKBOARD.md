@@ -24,6 +24,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
+| `prod-readiness` 2.6 (database credentials: static roles, BeforeConnect) | Claude Code | `change/prod-readiness` | 2026-12-28T20:30Z | in progress |
 
 ## Next free numbers
 
