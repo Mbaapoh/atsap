@@ -12,9 +12,7 @@ name: staging-deploy
 
 on:
   push:
-    # TEMPORARY: fix/staging-deploy is listed only to test this pipeline
-    # end to end before merge; remove it in the last commit of the PR.
-    branches: [develop, fix/staging-deploy]
+    branches: [develop]
   workflow_dispatch:
 
 concurrency:
