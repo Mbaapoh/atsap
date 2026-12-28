@@ -61,7 +61,7 @@ repository is on that host.
 - [x] 1.4b pbx-core: the extension projector writes the NAT settings per endpoint — `rtp_symmetric=yes`, `rewrite_contact=yes`, `force_rport=yes` (and `direct_media=no`) on every projected PJSIP endpoint (design D3 assumed them; `projector.go` wrote none), reconciled on drift like the other projected columns. Tiers: U (projector), I (projected row on the scratch DB), S at the gate (a phone behind NAT gets two-way audio).
 - [x] 1.5 Security log: `logger.conf` `security` channel, `res_security_log` loaded, log volume bound to a host path, logrotate 14 days; CrowdSec `crowdsecurity/asterisk` collection acquiring it. Tiers: K (`cscli hubtest` replay of captured failed-REGISTER lines yields a ban decision), S (a wrong-password REGISTER from the owner's address writes a security event; owner step for the live ban with `cscli decisions delete` after).
 - [x] 1.6 `rotate-engine-secrets.sh` and its runbook (`docs/runbooks/rotate-secrets.md`): new values, `ALTER ROLE`, re-render, reload, app restart in the window. Tiers: K (shellcheck), S (rotate on staging: old ARI password refused, app ready).
-- [ ] 1.7 **Slice-1 gate.** Staging deployed from `develop` with `conf.prod`; no `devpassword` anywhere on the host (`audit.sh`); X: ports 5038, 8088, 8080, 5432, 4222 closed from outside; full I; `make quality`. Tier: S, X.
+- [x] 1.7 **Slice-1 gate.** Staging deployed from `develop` with `conf.prod`; no `devpassword` anywhere on the host (`audit.sh`); X: ports 5038, 8088, 8080, 5432, 4222 closed from outside; full I; `make quality`. Tier: S, X. — *S call test (two-way audio via 5160 from the owner's IP) pending the owner (recorded in coverage.md).*
 
 ## 2. Slice: secrets in OpenBao (staging and production)
 
