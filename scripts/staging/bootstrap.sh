@@ -8,7 +8,10 @@
 #
 # What it does:
 #   - installs Docker Engine + compose plugin (Docker's apt repository),
-#     ufw, fail2ban and unattended-upgrades;
+#     ufw, unattended-upgrades and CrowdSec (security engine plus the
+#     iptables firewall bouncer, on INPUT and DOCKER-USER; sshd and Caddy
+#     logs parsed; attacking IPs shared with and the community blocklist
+#     received from CrowdSec's central API; no console enrolment);
 #   - creates the `deploy` user (docker group) that GitHub Actions logs in
 #     as, with only the CI deploy key, restricted (no pty, no forwarding);
 #   - SSH: keys only (password login off; root keeps its existing key);
@@ -28,7 +31,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 echo "== packages"
 apt-get update -q
-apt-get install -yq ca-certificates curl gnupg ufw fail2ban unattended-upgrades
+apt-get install -yq ca-certificates curl gnupg ufw unattended-upgrades
 if ! command -v docker >/dev/null; then
   install -m 0755 -d /etc/apt/keyrings
   curl -fsSL "https://download.docker.com/linux/${ID}/gpg" -o /etc/apt/keyrings/docker.asc
@@ -59,13 +62,29 @@ EOF
 sshd -t
 systemctl reload ssh 2>/dev/null || systemctl reload sshd
 
-echo "== fail2ban"
-cat > /etc/fail2ban/jail.d/atsapbx.local <<'EOF'
-[sshd]
-enabled = true
-EOF
-systemctl enable --now fail2ban
-systemctl restart fail2ban
+echo "== CrowdSec (replaces fail2ban)"
+if dpkg -s fail2ban >/dev/null 2>&1; then
+  systemctl disable --now fail2ban || true
+  apt-get purge -yq fail2ban
+fi
+if ! command -v cscli >/dev/null; then
+  # CrowdSec's official apt repository (packagecloud), signed.
+  curl -fsSL https://packagecloud.io/crowdsec/crowdsec/gpgkey | gpg --dearmor --yes -o /etc/apt/keyrings/crowdsec.gpg
+  echo "deb [signed-by=/etc/apt/keyrings/crowdsec.gpg] https://packagecloud.io/crowdsec/crowdsec/any any main" \
+    > /etc/apt/sources.list.d/crowdsec.list
+  apt-get update -q
+  apt-get install -yq crowdsec crowdsec-firewall-bouncer-iptables
+fi
+cscli collections install crowdsecurity/linux crowdsecurity/sshd crowdsecurity/caddy crowdsecurity/http-cve
+# Caddy writes a JSON access log to stdout; CrowdSec reads the container.
+printf '%s\n' 'source: docker' 'container_name:' '  - atsapbx-web-1' 'labels:' '  type: caddy' \
+  > /etc/crowdsec/acquis.d/atsapbx-caddy.yaml
+# The bouncer guards the host and the published container ports.
+BOUNCER=/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
+sed -i '/^iptables_chains:/,/^[^ -]/{/^iptables_chains:/d;/^ *- /d}' "$BOUNCER"
+printf '%s\n' 'iptables_chains:' '  - INPUT' '  - DOCKER-USER' >> "$BOUNCER"
+systemctl enable --now crowdsec crowdsec-firewall-bouncer
+systemctl restart crowdsec crowdsec-firewall-bouncer
 
 echo "== firewall (host)"
 ufw --force reset >/dev/null
@@ -109,3 +128,5 @@ echo "== done"
 echo "deploy user: $(id deploy)"
 echo "SIP/RTP allowed from: ${SIP_ALLOW:-<none: closed>}"
 ufw status | head -20
+cscli collections list
+cscli bouncers list

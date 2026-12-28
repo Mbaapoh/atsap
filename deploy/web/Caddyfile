@@ -1,6 +1,12 @@
 # SITE_ADDRESS is the public hostname (staging: atsap.uat.mbaapoh.com);
 # Caddy obtains and renews its Let's Encrypt certificate automatically.
 {$SITE_ADDRESS} {
+	# JSON access log on stdout; CrowdSec reads it (crowdsecurity/caddy).
+	log {
+		output stdout
+		format json
+	}
+
 	encode zstd gzip
 
 	header {

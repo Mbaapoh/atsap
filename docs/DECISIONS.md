@@ -4058,8 +4058,20 @@ the console and the schema version. Caddy serves the console and
 terminates TLS (Let's Encrypt), proxying the API and the browser phone's
 `/ws`; only 80/443 and SIP/RTP are published, and SIP/RTP only to the
 owner's allow-list (ufw plus the DOCKER-USER chain, since Docker bypasses
-ufw). SSH is key-only, with fail2ban and unattended upgrades
-(`scripts/staging/bootstrap.sh`, run once by the owner).
+ufw). SSH is key-only, with unattended upgrades and CrowdSec (security
+engine plus the iptables firewall bouncer on INPUT and DOCKER-USER;
+sshd and Caddy's JSON access log parsed, with the http-cve scenarios;
+attacking IPs shared with, and the community blocklist received from,
+CrowdSec's central API; no console enrolment), replacing fail2ban
+(`scripts/staging/bootstrap.sh`, run once by the owner). Staging's
+security is meant to mimic production's, so security issues surface
+there first.
+
+**Follow-ups before production (owner, 2026-12-28):** CrowdSec's Asterisk
+collection needs Asterisk's security log (no `logger.conf` security
+channel in the image yet); and `core/conf.prod` with per-deployment
+random ARI/AMI/Postgres secrets, so staging stops running the dev
+passwords.
 
 **Staging is not production:** its own `.env` (random JWT key), test data
 only, never customer data. Its Asterisk runs the dev configuration baked
