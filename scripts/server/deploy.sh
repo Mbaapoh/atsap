@@ -106,6 +106,13 @@ bash ./set-db-roles.sh --container "$PG_CID" --secrets ./secrets --superuser "$P
 
 "${COMPOSE[@]}" up -d --remove-orphans --wait --wait-timeout 300
 
+# Make the engine's projected rows match the platform after every deploy,
+# so a new projected column (e.g. 0040's endpoint NAT settings) reaches
+# extensions that were projected before it. Idempotent; it only repairs
+# divergence and prints a summary, never a secret.
+echo "== reconcile"
+"${COMPOSE[@]}" exec -T app /usr/local/bin/atsap-api pbx reconcile --fix
+
 echo "== smoke"
 for _ in $(seq 1 30); do
   if curl -fsS -o /dev/null "https://${SITE}/readyz"; then break; fi

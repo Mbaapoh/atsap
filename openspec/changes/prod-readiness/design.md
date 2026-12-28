@@ -395,6 +395,35 @@ in `pjsip.conf` `[global]`; `servername` in `http.conf` with no version.
   the shared host's other services feel, so it needs the owner. LLD-01 has
   no NAT notes (D3 is the reference).
 
+**As built (1.4b), 2026-12-28.** Departures and details:
+
+- *Projected.* `pbx/acl/asterisk/projector.go` writes `rtp_symmetric =
+  yes`, `rewrite_contact = yes`, `force_rport = yes` and `direct_media =
+  no` on every extension endpoint, desk phone and WebRTC alike
+  (`natSettings()`). `webrtc = yes` implies none of the first three, so
+  the browser needs them as well. `direct_media = no` was already written
+  as a literal; it is now drift-checked too. `endpointDrift` reports all
+  four by name. Trunks and `carrier-ingress` are unchanged; they keep
+  Asterisk's defaults.
+- *Migration 0040 (`0040_endpoint_nat`).* `ps_endpoints` had no
+  `rtp_symmetric`, `rewrite_contact` or `force_rport` column (0004 created
+  the subset then written). 0040 adds them as nullable `VARCHAR(5)`. It
+  needs no grant change, because `asterisk_engine`'s table-wide SELECT
+  (0004) covers the new columns. It does not backfill: NULL means the engine
+  defaults.
+- *Existing extensions.* After the deploy that carries 0040, rows that
+  were projected earlier show drift on these columns. As with the media
+  timeout and DTMF changes, `atsap-api pbx reconcile --fix` re-projects
+  them. Until it runs, those phones keep the old behaviour. An extension
+  saved in the console is re-projected at once. *Found, not fixed
+  here:* `cmd/atsap-api/pbx.go` builds the reconcile command's projector
+  without `Domain` (the server uses `SIP_PUBLIC_HOST`, or `localhost`). So
+  `pbx reconcile` reports `from_domain` drift on every extension, and
+  `--fix` clears `from_domain`. Fix that before running `--fix` on UAT.
+- *Dev rig.* `core/conf/pjsip.conf` has static dev endpoints 1000/1001 with
+  `direct_media = no` and no NAT options. That does not contradict this:
+  they are file endpoints on the dev rig's own network, not projected rows.
+
 ## D4. The TLS certificate for SIP and TURN
 
 Traefik obtains the Let's Encrypt certificate for `SITE_ADDRESS` (it
