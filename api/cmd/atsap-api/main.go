@@ -39,6 +39,7 @@ import (
 	reportingapp "atsap-api/internal/reporting/application"
 	reportingpostgres "atsap-api/internal/reporting/postgres"
 	reportingrpc "atsap-api/internal/reporting/rpc"
+	"atsap-api/internal/secrets/openbao"
 	"atsap-api/internal/server"
 	shareddomain "atsap-api/internal/shared/domain"
 	"atsap-api/internal/telephony/acl"
@@ -464,6 +465,12 @@ func run() int {
 			return nil
 		}},
 		wiring.CallEventsChecker(ariClient),
+	}
+	if cfg.OpenBaoAgentSocket != "" {
+		// Degrading, never red (D14.8): with OpenBao sealed or down the app
+		// keeps serving with the secrets and connections it holds.
+		bao := openbao.NewHealth(cfg.OpenBaoAgentSocket)
+		checkers = append(checkers, server.Checker{Name: "openbao", Check: bao.Check, Degrades: true})
 	}
 
 	httpSrv := server.NewWithHandlers(cfg.HTTPAddr, checkers, handlers)

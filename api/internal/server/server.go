@@ -25,6 +25,11 @@ import (
 type Checker struct {
 	Name  string
 	Check func(ctx context.Context) error
+	// Degrades marks a dependency the process can serve without for a
+	// while: its failure shows as "degraded" in the report and never turns
+	// /readyz red. OpenBao is one (prod-readiness D14.8): the app keeps the
+	// secrets and connections it holds while OpenBao is sealed or down.
+	Degrades bool
 }
 
 // New builds the HTTP server with liveness only. Prefer NewWithChecks:
@@ -66,6 +71,9 @@ func NewWithHandlers(addr string, checkers []Checker, handlers map[string]http.H
 	}
 }
 
+// degradingCheckTimeout bounds each degrading check (Checker.Degrades).
+const degradingCheckTimeout = 2 * time.Second
+
 // readyReport is the /readyz response body.
 type readyReport struct {
 	Status string            `json:"status"`
@@ -80,12 +88,31 @@ func writeReadiness(w http.ResponseWriter, r *http.Request, checkers []Checker) 
 		return
 	}
 
+	// Required checks share one budget; each degrading check runs after
+	// them with its own short one, so a wedged optional dependency can
+	// neither eat a required check's time nor slow /readyz much.
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	for _, c := range checkers {
+		if c.Degrades {
+			continue
+		}
 		if err := c.Check(ctx); err != nil {
 			report.Status = "not-ready"
 			report.Checks[c.Name] = "error"
+			continue
+		}
+		report.Checks[c.Name] = "ok"
+	}
+	for _, c := range checkers {
+		if !c.Degrades {
+			continue
+		}
+		dctx, dcancel := context.WithTimeout(r.Context(), degradingCheckTimeout)
+		err := c.Check(dctx)
+		dcancel()
+		if err != nil {
+			report.Checks[c.Name] = "degraded"
 			continue
 		}
 		report.Checks[c.Name] = "ok"
