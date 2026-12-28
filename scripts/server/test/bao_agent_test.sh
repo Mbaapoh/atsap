@@ -253,6 +253,18 @@ test_render_deploy_fails_on_a_missing_field_and_leaves_nothing() {
   SAVED="$saved" jq -cn '{password: env.SAVED}' | rootbao kv put -mount=atsapbx engine/asterisk_engine - >/dev/null
 }
 
+# On the host the TLS directory is root:65532 0750: the deploy user cannot
+# even stat ca.crt. The Docker daemon mounts it all the same.
+test_render_deploy_with_an_unreadable_tls_dir() {
+  local me rc=0
+  me="$(id -u):$(id -g)"
+  docker run --rm -v "$W:/w" alpine:latest sh -c 'chown 0:65532 /w/tls && chmod 0750 /w/tls' >/dev/null
+  agent render-deploy --env staging > "$T/out" 2>&1 || rc=$?
+  docker run --rm -v "$W:/w" alpine:latest sh -c "chown $me /w/tls && chmod 0755 /w/tls" >/dev/null
+  [ "$rc" -eq 0 ] || { cat "$T/out" >&2; fail "render-deploy with an unreadable TLS directory"; }
+  agent shred-deploy --env staging
+}
+
 test_rotate_put_writes_new_engine_values() {
   mkdir -m 0700 "$T/new"
   for f in ari_password ami_password engine_db_password; do gen > "$T/new/$f"; done
@@ -275,5 +287,6 @@ run_test test_app_secret_id_and_previous_destroyed
 run_test test_app_agent_renders_every_file
 run_test test_render_deploy_one_shot
 run_test test_render_deploy_fails_on_a_missing_field_and_leaves_nothing
+run_test test_render_deploy_with_an_unreadable_tls_dir
 run_test test_rotate_put_writes_new_engine_values
 finish

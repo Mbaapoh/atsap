@@ -154,7 +154,11 @@ fi
 NETWORK="${BAO_NETWORK:-${PROJECT}_secrets}"
 IMAGE="$(docker inspect --format '{{.Config.Image}}' "$CTR")"
 TLS_DIR="$(hostenv OPENBAO_TLS_DIR)"
-[ -f "$TLS_DIR/ca.crt" ] || die "${TLS_DIR}/ca.crt missing: re-run bootstrap.sh --env ${ENV_NAME}"
+# TLS_DIR is root:65532 0750, so the deploy user cannot stat ca.crt; the
+# Docker daemon mounts it. --mount (not -v) refuses a missing source instead
+# of creating a directory in its place.
+[ -n "$TLS_DIR" ] || die "OPENBAO_TLS_DIR missing in host.env: re-run bootstrap.sh --env ${ENV_NAME}"
+CA_MOUNT="type=bind,source=${TLS_DIR}/ca.crt,target=/openbao/tls/ca.crt,readonly"
 
 if [ "$CMD" = rotate-put ]; then
   # client <bao args>: the bao CLI on the secrets network, as the server's
@@ -162,7 +166,7 @@ if [ "$CMD" = rotate-put ]; then
   client() {
     docker run --rm -i --network "$NETWORK" --read-only --cap-drop ALL --security-opt no-new-privileges:true \
       -e BAO_ADDR=https://openbao.internal:8200 -e BAO_CACERT=/openbao/tls/ca.crt -e BAO_TOKEN \
-      -v "$TLS_DIR/ca.crt:/openbao/tls/ca.crt:ro" "$IMAGE" "$@"
+      --mount "$CA_MOUNT" "$IMAGE" "$@"
   }
   declare -A ENTRY=([ari_password]=engine/ari [ami_password]=engine/ami [engine_db_password]=engine/asterisk_engine)
   for f in "${!ENTRY[@]}"; do
@@ -213,7 +217,7 @@ trap 'rm -f "$log"' EXIT
 if ! docker run --rm --name "${PROJECT}-deploy-agent-$$" --network "$NETWORK" \
   --user "$(id -u):$(id -g)" --read-only --cap-drop ALL --security-opt no-new-privileges:true \
   -e BAO_ADDR=https://openbao.internal:8200 -e BAO_CACERT=/openbao/tls/ca.crt \
-  -v "$TLS_DIR/ca.crt:/openbao/tls/ca.crt:ro" -v "$CONF_DIR/deploy.hcl:/openbao/agent/deploy.hcl:ro" \
+  --mount "$CA_MOUNT" -v "$CONF_DIR/deploy.hcl:/openbao/agent/deploy.hcl:ro" \
   -v "$RUN/deploy:/run/atsapbx/deploy" \
   "$IMAGE" agent -config=/openbao/agent/deploy.hcl > "$log" 2>&1; then
   shred_dir "$OUT"
