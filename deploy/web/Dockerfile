@@ -3,6 +3,7 @@
 # (D-108). Build context: the repository root.
 FROM node:24-bookworm-slim AS build
 WORKDIR /src/console
+COPY quality/coverage-floors.json /src/quality/coverage-floors.json
 COPY console/package.json console/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY console/ ./
