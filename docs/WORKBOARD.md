@@ -30,6 +30,14 @@ This file is the only one any agent may push straight to `develop`.
 - Next free migration number: **0040** (0036-0038 `pbx-voicemail`, 0039 `recording-store-s3`) (after the reservations above).
 - Highest migration on `develop`: see `ls api/migrations | tail -1`.
 
+## Temporary merge exception (owner, 2026-12-28 until 2027-01-04)
+
+While Antigravity is away, Claude Code may merge its own PRs **only** after
+(1) an independent code-reviewer agent review is posted on the PR with
+APPROVE, and (2) every CI job is green. This overrides COLLABORATION.md §1's
+no-self-merge rule for that window only; it ends when Antigravity returns,
+and Antigravity then post-reviews what merged.
+
 ## Assigned next (owner, 2026-12-27)
 
 Pick up your list top to bottom; lock each item in "Task locks" first.
