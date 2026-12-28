@@ -24,7 +24,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `prod-readiness` 0.5 (OpenBao image vetting), 2.0c (slice-2 contract) | Claude Code | `change/prod-readiness` | 2026-12-28T14:30Z | in progress |
+| `prod-readiness` 2.1, 2.2, 2.3 (rotation spike; OpenBao server + unsealer; bao-configure) | Claude Code | `change/prod-readiness` | 2026-12-28T15:30Z | in progress |
 
 ## Next free numbers
 
