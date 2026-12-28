@@ -118,6 +118,23 @@ linters:
             - pkg: atsap-api/internal/pbx/acl/asterisk
               desc: "The Asterisk projection stays behind ports.EndpointProjector (D-41, D-47, LLD-03 §2)"
 
+        # Shared infrastructure boundary (pbx-voicemail design D11, task 2.0c):
+        # internal/recordingstore belongs to no bounded context and imports none.
+        recordingstore-isolation:
+          files:
+            - "**/internal/recordingstore/**"
+          deny:
+            - pkg: atsap-api/internal/pbx
+              desc: "internal/recordingstore must not import bounded context pbx (design D11)"
+            - pkg: atsap-api/internal/telephony
+              desc: "internal/recordingstore must not import bounded context telephony (design D11)"
+            - pkg: atsap-api/internal/identity
+              desc: "internal/recordingstore must not import bounded context identity (design D11)"
+            - pkg: atsap-api/internal/reporting
+              desc: "internal/recordingstore must not import bounded context reporting (design D11)"
+            - pkg: atsap-api/internal/licensing
+              desc: "internal/recordingstore must not import bounded context licensing (design D11)"
+
         # Bounded-context separation (HLD 04 §10.1): telephony-core must
         # not depend on pbx-core in either direction of import. pbx-core
         # may depend on telephony-core — it is Tier 1 and telephony-core is

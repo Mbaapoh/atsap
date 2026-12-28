@@ -18,6 +18,7 @@ import { FlowsPage } from "../features/flows/FlowsPage";
 import { QueuesPage } from "../features/queues/QueuesPage";
 import { SchedulesPage } from "../features/schedules/SchedulesPage";
 import { UsersPage } from "../features/users/UsersPage";
+import { VoicemailPage } from "../features/voicemail/VoicemailPage";
 import { ExtensionsPage } from "../features/extensions/ExtensionsPage";
 import { CallsPage } from "../features/calls/CallsPage";
 import { CallSessionBar } from "../features/calls/CallSessionBar";
@@ -105,6 +106,14 @@ const appRoutes: RouteObject[] = [
         element: (
           <RequireLicence area="Schedules">
             <SchedulesPage />
+          </RequireLicence>
+        ),
+      },
+      {
+        path: "voicemail",
+        element: (
+          <RequireLicence area="Voicemail">
+            <VoicemailPage />
           </RequireLicence>
         ),
       },

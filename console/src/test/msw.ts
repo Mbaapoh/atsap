@@ -2,6 +2,7 @@ import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { agentHandlers } from "../api/mocks/agent";
 import { queueHandlers } from "../api/mocks/queue";
+import { voicemailHandlers } from "../api/mocks/voicemail";
 
 // LICENCE_STATUS_URL is the call the shell makes on every page (the
 // top-bar licence pill).
@@ -75,4 +76,6 @@ export const server = setupServer(
   ...agentHandlers,
   // The queue and member contract (pbx-queues 2.0c), typed the same way.
   ...queueHandlers,
+  // The mailbox, PIN and settings contract (pbx-voicemail 1.0c).
+  ...voicemailHandlers,
 );

@@ -157,6 +157,13 @@ type Config struct {
 	// (licensing-daily-confirmation D3). Any other value fails Load, so a
 	// typo never silently runs without confirmation.
 	LicensingConfirmer string
+
+	// RecordingLocalDir is the directory the local recording store
+	// writes encrypted recordings under: ATSAPBX_RECORDING_LOCAL_DIR,
+	// default /var/lib/atsapbx/recordings, the mount point of the
+	// API-only atsapbx-recordings compose volume (pbx-voicemail design
+	// D11). The engine never mounts it.
+	RecordingLocalDir string
 }
 
 // Load reads configuration from environment variables, applying sane
@@ -203,6 +210,7 @@ func Load() (Config, error) {
 		SMTPInsecure:           getEnv("ATSAPBX_SMTP_INSECURE", "") == "true",
 		CookieInsecure:         getEnv("ATSAPBX_COOKIE_INSECURE", "") == "true",
 		TrustedProxies:         getEnv("ATSAPBX_TRUSTED_PROXIES", ""),
+		RecordingLocalDir:      getEnv("ATSAPBX_RECORDING_LOCAL_DIR", "/var/lib/atsapbx/recordings"),
 	}
 
 	if cfg.ARIPassword == "" {

@@ -145,6 +145,12 @@ services:
       SIP_PUBLIC_HOST: localhost
     ports:
       - "8080:8080"
+    # Encrypted recordings (pbx-voicemail design D11): mounted in the API
+    # only. The engine never sees the store; it shares only the spool and
+    # the playback tmpfs with the API. The image creates the mount point
+    # owned by nonroot with 0700, so the new volume starts writable.
+    volumes:
+      - atsapbx-recordings:/var/lib/atsapbx/recordings
     # No healthcheck stanza yet: the image is distroless (no shell/curl),
     # so the probe must be a binary flag (e.g. atsap-api -check-ready
     # hitting /readyz). That flag lands with the main.go wiring in change
@@ -192,3 +198,4 @@ volumes:
   asterisk-data:
   asterisk-logs:
   postgres-data:
+  atsapbx-recordings:

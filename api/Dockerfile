@@ -24,6 +24,12 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     -ldflags="-s -w -X atsap-api/internal/licensing/domain.developmentPublicKeyHex=${DEV_LICENCE_PUBKEY}" \
     -o /out/atsap-api ./cmd/atsap-api
 
+# The local recording store's mount point (pbx-voicemail design D11). A
+# named volume copies the image's ownership and mode when it is first
+# created, so this makes atsapbx-recordings nonroot-owned and 0700; the
+# distroless runtime has no shell to mkdir or chown with.
+RUN mkdir -p /out/recordings && chmod 0700 /out/recordings
+
 FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=build /out/atsap-api /usr/local/bin/atsap-api
@@ -31,6 +37,7 @@ COPY --from=build /out/atsap-api /usr/local/bin/atsap-api
 # WORKDIR here must match api/'s own layout (mise run run's cwd) so the
 # same relative path resolves in both contexts with no code branching.
 COPY migrations ./migrations
+COPY --from=build --chown=nonroot:nonroot /out/recordings /var/lib/atsapbx/recordings
 
 USER nonroot:nonroot
 EXPOSE 8080

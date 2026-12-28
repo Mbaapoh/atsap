@@ -64,6 +64,20 @@ describe("permissionsFor", () => {
     expect(permissionsFor(roles).readsTelephonyConfig).toBe(config);
   });
 
+  // pbx.self.voicemail: agents and supervisors (and the administrator's
+  // wildcard); pbx.voicemail.read_any and write: administrators only
+  // (pbx-voicemail design D9).
+  it.each([
+    [["AGENT"], true, false],
+    [[], false, false],
+    [["SUPERVISOR"], true, false],
+    [["TENANT_ADMIN"], true, true],
+    [["PLATFORM_ADMIN"], true, true],
+  ])("%j: own voicemail %s, administers voicemail %s", (roles, self, any) => {
+    expect(permissionsFor(roles).selfVoicemail).toBe(self);
+    expect(permissionsFor(roles).administersVoicemail).toBe(any);
+  });
+
   it("offers the platform-administrator role only to a platform administrator", () => {
     expect(permissionsFor(["TENANT_ADMIN"]).grantableRoles.some((r) => r.scope === "system")).toBe(false);
     expect(permissionsFor(["PLATFORM_ADMIN"]).grantableRoles.find((r) => r.role === "PLATFORM_ADMIN")?.scope).toBe("system");

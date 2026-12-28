@@ -128,7 +128,10 @@ func newHarness(t *testing.T) *harness {
 	extCap := &atomic.Int64{}
 	capSource := ports.ExtensionCapFunc(func(context.Context) (int, error) { return int(extCap.Load()), nil })
 	svc := application.NewService(pool, pbxpg.NewStore(), pbxpg.NewTrunkStore(), pbxpg.NewRouteStore(), capSource, projector, authz, identityStore, testRealm).
-		WithAssignments(pbxpg.NewAssignmentStore(), identityStore)
+		WithAssignments(pbxpg.NewAssignmentStore(), identityStore).
+		// Every extension has a mailbox, created and renamed with it
+		// (pbx-voicemail design D2), as in production.
+		WithMailboxes(pbxpg.NewMailboxStore())
 
 	ctx := identityapp.WithTenantContext(context.Background(), &identityports.TenantContext{
 		TenantID:    tenant.ID,

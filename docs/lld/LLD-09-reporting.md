@@ -37,7 +37,7 @@ recordings (R2 option, §7.10).
 | Announcement, `bridges/{id}/record`, mute/unmute, upload | `telephony-core` ACL | The only code that touches ARI |
 | `StartCallRecording` / `StopCallRecording` / `PauseCallRecording` / `ResumeCallRecording` RPCs | `telephony-core` `TelephonyService` (LLD-01, `telephony.proto`) | They act on a live call |
 | Recording metadata, access, retention, holds, CDR ledger, quality, exports | `reporting` | Fed by events only (D-92) |
-| Object store adapter | shared infrastructure `internal/objectstore` (like `internal/postgres`) | Used by telephony (put) and reporting (get, delete) through their own ports |
+| Object store adapter | shared infrastructure **`internal/recordingstore`** (D-106; was `internal/objectstore`), see HLD 04 §10 "Shared infrastructure modules" | Used by telephony (put) and reporting (get, delete) through their own ports; it encrypts inside the store and imports no context |
 
 **Required HLD 04 §10.1 change:** `reporting` may subscribe to the
 published events of `telephony-core`, `pbx-core` **and `ai-pipeline`**
@@ -621,7 +621,18 @@ ringback); then step 5. Internal calls follow the policy with
 | Publish | outbox `recording.stored{recording_id, call_id, segment_no, policy_id, consent, consent_at?, started_at, ended_at, duration_seconds, size_bytes, sha256, object_key, retention_until, paused_intervals[]}` |
 | Clean | `DELETE /recordings/stored/rec-<id>` only after the outbox commit |
 
-**OWNER DECISION — object store and key ownership.** *Recommended:*
+**Settled by D-106 (2026-12-27):** the store is
+`internal/recordingstore.RecordingStore` (HLD 04 §10 "Shared
+infrastructure modules"), built by OpenSpec `pbx-voicemail`. It replaces
+the `ObjectStore.Put(... PutOptions{SSE: true})` call above: envelope
+encryption on every backend under a per-tenant data key wrapped by the
+platform key (VQ-11), with `local` and any S3-compatible backend (VQ-2;
+`s3` and bring your own bucket in `recording-store-s3`, VQ-12), and
+platform key rotation by `rewrap` (VQ-14). The `minio-go` dependency is
+still pending the owner's approval (VQ-13). The original recommendation
+is kept below for the record.
+
+**OWNER DECISION (superseded by D-106) — object store and key ownership.** *Recommended:*
 S3-compatible store (MinIO in the reference deployment) with server-side
 encryption under a **platform-managed per-deployment key** in R1.0; the
 bucket has versioning **off** (or a 1-day non-current expiry) so deletion

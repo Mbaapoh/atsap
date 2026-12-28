@@ -313,6 +313,9 @@ func run() int {
 	// Where devices register: the installation's public face, which only
 	// the installer knows (pbx-sip-registrar-settings).
 	pbxSvc = pbxSvc.WithAssignments(pbxpostgres.NewAssignmentStore(), identityStore)
+	// Every extension has a mailbox, created and renamed with it
+	// (pbx-voicemail design D2).
+	pbxSvc = pbxSvc.WithMailboxes(pbxpostgres.NewMailboxStore())
 	pbxSvc = pbxSvc.WithFlows(pbxpostgres.NewFlowStore())
 	// Queues and their members (pbx-queues design D3); this also enables
 	// the `queue` flow destination kind.
@@ -437,7 +440,16 @@ func run() int {
 	})
 	logger.Info("agent sweeper started", "interval", agentSweepInterval.String())
 	go pbxapp.NewAgentSweeper(agentSvc, pbxpostgres.NewAgentSweepStore(appPool), logger).WithQueueOutcomes(queueOutcomes).Run(ctx, agentSweepInterval)
-	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc).WithQueues(pbxSvc),
+	mailboxSvc := pbxapp.NewMailboxService(appPool, pbxapp.MailboxDeps{
+		Mailboxes:  pbxpostgres.NewMailboxStore(),
+		Settings:   pbxpostgres.NewVoicemailSettingsStore(),
+		Pins:       pbxpostgres.NewPhonePinStore(),
+		Extensions: pbxpostgres.NewStore(),
+		Principals: identityStore,
+		Authz:      identitySvc,
+		Audit:      identityStore,
+	})
+	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc).WithQueues(pbxSvc).WithMailboxes(mailboxSvc),
 		connectrpc.WithInterceptors(authInterceptor))
 	handlers[pbxPath] = pbxRPC
 

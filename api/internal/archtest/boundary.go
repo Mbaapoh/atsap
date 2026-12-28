@@ -63,6 +63,13 @@ var isolatedContexts = map[string][]string{
 		"atsap-api/internal/pbx",
 		"atsap-api/internal/identity",
 	},
+	"atsap-api/internal/recordingstore": {
+		"atsap-api/internal/pbx",
+		"atsap-api/internal/telephony",
+		"atsap-api/internal/identity",
+		"atsap-api/internal/reporting",
+		"atsap-api/internal/licensing",
+	},
 }
 
 // checkIsolation reports whether pkgPath importing importPath breaks an

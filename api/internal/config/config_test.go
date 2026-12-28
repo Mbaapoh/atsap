@@ -71,6 +71,9 @@ func TestLoad_Defaults(t *testing.T) {
 		// licence locally unless another confirmer is named
 		// (licensing-daily-confirmation D3).
 		LicensingConfirmer: "local",
+		// Encrypted recordings live on the API-only atsapbx-recordings
+		// volume (pbx-voicemail design D11).
+		RecordingLocalDir: "/var/lib/atsapbx/recordings",
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("Load() = %+v, want %+v", cfg, want)
@@ -377,5 +380,27 @@ func TestLoad_UnknownLicensingConfirmerFails(t *testing.T) {
 			requireErrorContains(t, err, "LICENSING_CONFIRMER")
 			requireErrorContains(t, err, "local")
 		})
+	}
+}
+
+// The local recording store's directory (pbx-voicemail task 2.2, design
+// D11): the default is the compose volume's mount point.
+func TestLoad_RecordingLocalDir(t *testing.T) {
+	setRequired(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() returned error: %v", err)
+	}
+	if cfg.RecordingLocalDir != "/var/lib/atsapbx/recordings" {
+		t.Errorf("RecordingLocalDir = %q, want the default", cfg.RecordingLocalDir)
+	}
+
+	t.Setenv("ATSAPBX_RECORDING_LOCAL_DIR", "/srv/recordings")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load() returned error: %v", err)
+	}
+	if cfg.RecordingLocalDir != "/srv/recordings" {
+		t.Errorf("RecordingLocalDir = %q, want %q", cfg.RecordingLocalDir, "/srv/recordings")
 	}
 }
