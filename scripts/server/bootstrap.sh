@@ -249,7 +249,10 @@ ${OPENBAO_AUDIT_DIR}/audit.log {
     compress
     delaycompress
     dateext
-    create 0600 ${OPENBAO_UID} ${OPENBAO_UID}
+    # logrotate needs a user NAME for create; OpenBao runs as the numeric
+    # distroless user 65532, which has none on the host. nocreate: the HUP
+    # below makes OpenBao reopen its audit file, creating it as itself.
+    nocreate
     sharedscripts
     postrotate
         docker ps -q --filter label=com.docker.compose.project=${PROJECT} --filter label=com.docker.compose.service=openbao | xargs -r docker kill --signal=HUP >/dev/null 2>&1 || true
