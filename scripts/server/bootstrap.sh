@@ -11,10 +11,14 @@
 #
 #   (production also needs DEPLOY_PUBKEY="ssh-ed25519 ... deploy-prod")
 #
-# Print the host.env an environment gets, without root and without
-# touching anything (the K-tier compose test uses this):
+# Print what an environment gets, without root and without touching
+# anything (the K-tier tests use these): its host.env, its DOCKER-USER
+# rules, its logrotate snippet, its CrowdSec acquisition file:
 #
 #   bash scripts/server/bootstrap.sh --env staging --print-host-env
+#   bash scripts/server/bootstrap.sh --env staging --print-firewall
+#   bash scripts/server/bootstrap.sh --env staging --print-logrotate
+#   bash scripts/server/bootstrap.sh --env staging --print-acquis
 #
 # Per environment:
 #   staging    /opt/atsapbx       user deploy       compose project atsapbx
@@ -32,20 +36,27 @@
 #     RTP range accepted from SIP_ALLOW and dropped from anyone else, in ufw
 #     and in a per-stack chain jumped to from DOCKER-USER (Docker-published
 #     ports bypass ufw); a re-run removes the stack's previous port rules;
+#   - the stack's Asterisk log directory on the host (ASTERISK_LOG_DIR,
+#     /var/log/atsapbx/<env>/asterisk, 2770 root:<deploy group>), bound
+#     over /var/log/asterisk by the compose file, and a logrotate snippet
+#     keeping 14 days of it (task 1.5);
 #   - CrowdSec (security engine + iptables firewall bouncer on INPUT and
-#     DOCKER-USER) reading sshd and Traefik's access log, so every site
+#     DOCKER-USER) reading sshd, Traefik's access log and each stack's
+#     Asterisk security log (crowdsecurity/asterisk: failed SIP
+#     authentication and user enumeration), so every site
 #     behind Traefik is covered; attacking IPs are shared with, and the
 #     community blocklist received from, CrowdSec's central API; no
 #     console enrolment (host-wide, shared by both stacks);
 #   - unattended security upgrades (host-wide).
 set -euo pipefail
 
-ENV_NAME="" PRINT=0
+USAGE="usage: bootstrap.sh --env staging|production [--print-host-env|--print-firewall|--print-logrotate|--print-acquis]"
+ENV_NAME="" PRINT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --env) ENV_NAME="${2:-}"; shift 2 ;;
-    --print-host-env) PRINT=1; shift ;;
-    *) echo "usage: bootstrap.sh --env staging|production [--print-host-env]" >&2; exit 2 ;;
+    --print-host-env | --print-firewall | --print-logrotate | --print-acquis) PRINT="${1#--print-}"; shift ;;
+    *) echo "$USAGE" >&2; exit 2 ;;
   esac
 done
 
@@ -83,8 +94,12 @@ case "$ENV_NAME" in
     LEGACY_SIP_PORT="" LEGACY_RTP=""
     ;;
   *)
-    echo "usage: bootstrap.sh --env staging|production [--print-host-env]" >&2; exit 2 ;;
+    echo "$USAGE" >&2; exit 2 ;;
 esac
+# Asterisk's logs, on the host (design D3 "Security log", task 1.5).
+ASTERISK_LOG_DIR="/var/log/atsapbx/${ENV_NAME}/asterisk"
+LOGROTATE_FILE="/etc/logrotate.d/atsapbx-${ENV_NAME}-asterisk"
+ACQUIS_FILE="/etc/crowdsec/acquis.d/atsapbx-${ENV_NAME}-asterisk.yaml"
 
 # The allow-list: SIP_ALLOW from the caller, else the one already recorded.
 if [ -z "${SIP_ALLOW:-}" ] && [ -f "$APP_DIR/host.env" ]; then
@@ -116,14 +131,67 @@ TURN_RELAY_END=${TURN_RELAY_END}
 SIP_ALLOW=${SIP_ALLOW}
 SMTP_ADDR=${SMTP_ADDR}
 SMTP_INSECURE=${SMTP_INSECURE}
+ASTERISK_LOG_DIR=${ASTERISK_LOG_DIR}
 EOF
 }
 
-if [ "$PRINT" -eq 1 ]; then
-  ENGINE_CONF_GID="${ENGINE_CONF_GID:-1000}"
-  host_env
-  exit 0
-fi
+# The firewall rules for this stack's ports (SIP udp/tcp and the RTP range:
+# the host.env values the compose file publishes and rtp.conf uses), as
+# iptables-restore input. Reads IFACE and KEEP_OLD (set below).
+jumps() {
+  echo "-I DOCKER-USER -i ${IFACE} -p udp --dport $1 -m conntrack --ctstate NEW -j ${CHAIN}"
+  echo "-I DOCKER-USER -i ${IFACE} -p tcp --dport $1 -m conntrack --ctstate NEW -j ${CHAIN}"
+  echo "-I DOCKER-USER -i ${IFACE} -p udp --dport $2 -m conntrack --ctstate NEW -j ${CHAIN}"
+}
+fw_rules() {
+  echo "*filter"
+  echo ":${CHAIN} - [0:0]"
+  for ip in ${SIP_ALLOW//,/ }; do echo "-A ${CHAIN} -s ${ip} -j RETURN"; done
+  echo "-A ${CHAIN} -j DROP"
+  jumps "$SIP_PORT" "${RTP_START}:${RTP_END}"
+  [ "$KEEP_OLD" -eq 0 ] || jumps "$OLD_SIP_PORT" "$OLD_RTP"
+  echo "COMMIT"
+}
+
+# 14 days of the stack's Asterisk logs. copytruncate: Asterisk keeps its
+# files open in append mode, and CrowdSec follows a truncated file. The
+# directory is group-writable (the container writes through the deploy
+# user's group), so logrotate needs `su`; it still runs as root.
+logrotate_conf() {
+  cat <<EOF
+# Written by scripts/server/bootstrap.sh --env ${ENV_NAME} (prod-readiness 1.5).
+${ASTERISK_LOG_DIR}/messages ${ASTERISK_LOG_DIR}/security {
+    su root ${DEPLOY_USER}
+    daily
+    rotate 14
+    maxage 14
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+}
+EOF
+}
+
+# CrowdSec reads the stack's security log as type asterisk (the
+# crowdsecurity/asterisk collection's parser and scenarios).
+acquis_conf() {
+  cat <<EOF
+# Written by scripts/server/bootstrap.sh --env ${ENV_NAME} (prod-readiness 1.5).
+filenames:
+  - ${ASTERISK_LOG_DIR}/security
+labels:
+  type: asterisk
+EOF
+}
+
+case "$PRINT" in
+  host-env) ENGINE_CONF_GID="${ENGINE_CONF_GID:-1000}"; host_env; exit 0 ;;
+  firewall) IFACE="<iface>" KEEP_OLD=0; fw_rules; exit 0 ;;
+  logrotate) logrotate_conf; exit 0 ;;
+  acquis) acquis_conf; exit 0 ;;
+esac
 
 DEPLOY_PUBKEY="${DEPLOY_PUBKEY:-$DEFAULT_PUBKEY}"
 [ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
@@ -141,7 +209,7 @@ fi
 
 echo "== packages"
 apt-get update -q
-apt-get install -yq ca-certificates curl gnupg openssl unattended-upgrades
+apt-get install -yq ca-certificates curl gnupg logrotate openssl unattended-upgrades
 dpkg-reconfigure -f noninteractive unattended-upgrades
 
 echo "== ${DEPLOY_USER} user (forced command ${GATE})"
@@ -205,22 +273,9 @@ if grep -Eq -- "--dport (${SIP_PORT}|${NEW_RTP})( |\$)" <<<"$OTHER_JUMPS"; then
   echo "another AtsaPBX chain still filters ${SIP_PORT} or ${NEW_RTP}: deploy that stack and re-run its bootstrap first" >&2
   exit 1
 fi
-jumps() {
-  echo "-I DOCKER-USER -i ${IFACE} -p udp --dport $1 -m conntrack --ctstate NEW -j ${CHAIN}"
-  echo "-I DOCKER-USER -i ${IFACE} -p tcp --dport $1 -m conntrack --ctstate NEW -j ${CHAIN}"
-  echo "-I DOCKER-USER -i ${IFACE} -p udp --dport $2 -m conntrack --ctstate NEW -j ${CHAIN}"
-}
 # A dedicated chain per stack jumped to from DOCKER-USER, so other services'
 # (and the other stack's) traffic is untouched.
-RULES=$(
-  echo "*filter"
-  echo ":${CHAIN} - [0:0]"
-  for ip in ${SIP_ALLOW//,/ }; do echo "-A ${CHAIN} -s ${ip} -j RETURN"; done
-  echo "-A ${CHAIN} -j DROP"
-  jumps "$SIP_PORT" "$NEW_RTP"
-  [ "$KEEP_OLD" -eq 0 ] || jumps "$OLD_SIP_PORT" "$OLD_RTP"
-  echo "COMMIT"
-)
+RULES="$(fw_rules)"
 AFTER=/etc/ufw/after.rules
 MARK="atsapbx"; [ "$ENV_NAME" = production ] && MARK="atsapbx-prod"
 sed -i "/# BEGIN ${MARK}\$/,/# END ${MARK}\$/d" "$AFTER"
@@ -241,6 +296,17 @@ chown root:"$DEPLOY_USER" "$APP_DIR/host.env.new"
 chmod 0644 "$APP_DIR/host.env.new"
 mv "$APP_DIR/host.env.new" "$APP_DIR/host.env"
 
+echo "== ${ASTERISK_LOG_DIR} (Asterisk logs), ${LOGROTATE_FILE}"
+# The container (uid asterisk) writes through group_add ENGINE_CONF_GID;
+# setgid keeps new files in that group. Root (CrowdSec, logrotate) reads.
+install -d -m 0755 "$(dirname "$(dirname "$ASTERISK_LOG_DIR")")" "$(dirname "$ASTERISK_LOG_DIR")"
+install -d -m 2770 -o root -g "$DEPLOY_USER" "$ASTERISK_LOG_DIR"
+chown root:"$DEPLOY_USER" "$ASTERISK_LOG_DIR"
+chmod 2770 "$ASTERISK_LOG_DIR"
+logrotate_conf > "$LOGROTATE_FILE"
+chmod 0644 "$LOGROTATE_FILE"
+logrotate --debug "$LOGROTATE_FILE" >/dev/null 2>&1 || { echo "logrotate rejects ${LOGROTATE_FILE}" >&2; exit 1; }
+
 echo "== CrowdSec"
 if ! command -v cscli >/dev/null; then
   install -m 0755 -d /etc/apt/keyrings
@@ -250,10 +316,12 @@ if ! command -v cscli >/dev/null; then
   apt-get update -q
   apt-get install -yq crowdsec crowdsec-firewall-bouncer-iptables
 fi
-cscli collections install crowdsecurity/linux crowdsecurity/sshd crowdsecurity/traefik crowdsecurity/http-cve
+cscli collections install crowdsecurity/linux crowdsecurity/sshd crowdsecurity/traefik crowdsecurity/http-cve \
+  crowdsecurity/asterisk
 # Traefik logs access to stdout (--accesslog=true); read that container.
 printf '%s\n' 'source: docker' 'container_name:' '  - traefik' 'labels:' '  type: traefik' \
   > /etc/crowdsec/acquis.d/atsapbx-traefik.yaml
+acquis_conf > "$ACQUIS_FILE"
 BOUNCER=/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
 # CrowdSec's local API defaults to 127.0.0.1:8080, which Keycloak already
 # holds on this host; move it to 8095 (engine, its client and the bouncer).

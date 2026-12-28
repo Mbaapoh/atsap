@@ -37,6 +37,18 @@ func TestMediaFor(t *testing.T) {
 	assert.Nil(t, phone.dtmfMode, "a SIP endpoint keeps the engine default DTMF mode")
 }
 
+// prod-readiness 1.4b: a device behind its own NAT gets two-way audio
+// only when the engine answers to the packet's source rather than the
+// private Contact/SDP address. The same for desk phones and browsers:
+// webrtc=yes implies none of these.
+func TestNATFor(t *testing.T) {
+	n := natSettings()
+	assert.Equal(t, "yes", n.rtpSymmetric)
+	assert.Equal(t, "yes", n.rewriteContact)
+	assert.Equal(t, "yes", n.forceRport)
+	assert.Equal(t, "no", n.directMedia)
+}
+
 func TestTransportFor(t *testing.T) {
 	p := &Projector{cfg: Config{SIPTransport: "transport-udp", WebRTCTransport: "transport-ws"}}
 	assert.Equal(t, "transport-ws", p.transportFor(domain.DeviceWebRTC))
@@ -98,7 +110,8 @@ func TestEndpointDrift(t *testing.T) {
 			dialplanContext: stasisContext, allow: m.allow,
 			authType: "md5", username: id, digest: "digest", realm: "atsa",
 			setVar: s(setVarFor(tenant)), maxContacts: maxContacts,
-			fromDomain: s("pbx.test"),
+			fromDomain:   s("pbx.test"),
+			rtpSymmetric: s("yes"), rewriteContact: s("yes"), forceRport: s("yes"), directMedia: s("no"),
 		}
 		str := func(v any) *string {
 			if x, ok := v.(string); ok {
@@ -140,6 +153,14 @@ func TestEndpointDrift(t *testing.T) {
 		{"max_contacts", web, func(r *projectedRow) { r.maxContacts = 5 }, []string{"max_contacts"}},
 		{"md5_cred", web, func(r *projectedRow) { r.digest = "other" }, []string{"md5_cred"}},
 		{"web null timeouts", web, func(r *projectedRow) { r.rtpTimeout, r.rtpTimeoutHold = nil, nil }, []string{"rtp_timeout", "rtp_timeout_hold"}},
+		// prod-readiness 1.4b: NAT traversal on every endpoint, both types.
+		{"sip rtp_symmetric NULL", sip, func(r *projectedRow) { r.rtpSymmetric = nil }, []string{"rtp_symmetric"}},
+		{"web rewrite_contact no", web, func(r *projectedRow) { r.rewriteContact = s("no") }, []string{"rewrite_contact"}},
+		{"sip force_rport NULL", sip, func(r *projectedRow) { r.forceRport = nil }, []string{"force_rport"}},
+		{"web direct_media yes", web, func(r *projectedRow) { r.directMedia = s("yes") }, []string{"direct_media"}},
+		{"sip NAT all NULL", sip, func(r *projectedRow) {
+			r.rtpSymmetric, r.rewriteContact, r.forceRport, r.directMedia = nil, nil, nil, nil
+		}, []string{"direct_media", "rtp_symmetric", "rewrite_contact", "force_rport"}},
 		{"sip with timeouts", sip, func(r *projectedRow) { r.rtpTimeout, r.rtpTimeoutHold = n(30), n(300) }, []string{"rtp_timeout", "rtp_timeout_hold"}},
 	}
 	for _, c := range cases {

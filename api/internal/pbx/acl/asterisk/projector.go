@@ -148,6 +148,25 @@ func mediaFor(d domain.DeviceType) projectedMedia {
 	return projectedMedia{allow: allowedCodecs}
 }
 
+// natConfig is the endpoint-side NAT traversal every projected endpoint
+// carries, desk phone and browser alike (prod-readiness 1.4b, design D3).
+// The engine sits behind a NAT of its own (a Docker bridge behind the
+// host's published ports) and devices often sit behind theirs, so the
+// engine must answer to where a packet came from, not to the private
+// address a device writes into its Contact or SDP: rtp_symmetric sends
+// media back to the RTP source, rewrite_contact and force_rport send
+// signalling back to the request's source address and port. webrtc=yes
+// implies none of these, so a browser endpoint needs them too.
+// direct_media=no keeps the media through the engine, which recording,
+// the Stasis bridge and the NAT settings above all rely on.
+type natConfig struct {
+	rtpSymmetric, rewriteContact, forceRport, directMedia string
+}
+
+func natSettings() natConfig {
+	return natConfig{rtpSymmetric: "yes", rewriteContact: "yes", forceRport: "yes", directMedia: "no"}
+}
+
 // transportFor maps a domain device type onto an engine transport name.
 func (p *Projector) transportFor(d domain.DeviceType) string {
 	if d == domain.DeviceWebRTC {
@@ -203,6 +222,7 @@ func (p *Projector) ProjectExtension(ctx context.Context, tx pgx.Tx, ext domain.
 	}
 
 	media := mediaFor(ext.DeviceType)
+	nat := natSettings()
 	var fromDomain any
 	if p.cfg.Domain != "" {
 		fromDomain = p.cfg.Domain
@@ -211,8 +231,9 @@ func (p *Projector) ProjectExtension(ctx context.Context, tx pgx.Tx, ext domain.
 		INSERT INTO ps_endpoints
 			(id, transport, aors, auth, context, disallow, allow, direct_media, set_var, from_domain,
 			 webrtc, media_encryption, dtls_auto_generate_cert, ice_support, use_avpf, rtcp_mux,
-			 rtp_timeout, rtp_timeout_hold, dtmf_mode)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, 'no', $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+			 rtp_timeout, rtp_timeout_hold, dtmf_mode, rtp_symmetric, rewrite_contact, force_rport)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
+			$20, $21, $22)
 		ON CONFLICT (id) DO UPDATE SET
 			transport    = EXCLUDED.transport,
 			aors         = EXCLUDED.aors,
@@ -231,11 +252,15 @@ func (p *Projector) ProjectExtension(ctx context.Context, tx pgx.Tx, ext domain.
 			rtcp_mux     = EXCLUDED.rtcp_mux,
 			rtp_timeout  = EXCLUDED.rtp_timeout,
 			rtp_timeout_hold = EXCLUDED.rtp_timeout_hold,
-			dtmf_mode    = EXCLUDED.dtmf_mode
+			dtmf_mode    = EXCLUDED.dtmf_mode,
+			rtp_symmetric   = EXCLUDED.rtp_symmetric,
+			rewrite_contact = EXCLUDED.rewrite_contact,
+			force_rport     = EXCLUDED.force_rport
 	`, id, p.transportFor(ext.DeviceType), id, id, stasisContext,
-		disallowedCodecs, media.allow, setVarFor(ext.TenantID), fromDomain,
+		disallowedCodecs, media.allow, nat.directMedia, setVarFor(ext.TenantID), fromDomain,
 		media.webrtc, media.mediaEncryption, media.dtlsAutoGenerate, media.ice, media.avpf, media.rtcpMux,
-		media.rtpTimeout, media.rtpTimeoutHold, media.dtmfMode); err != nil {
+		media.rtpTimeout, media.rtpTimeoutHold, media.dtmfMode,
+		nat.rtpSymmetric, nat.rewriteContact, nat.forceRport); err != nil {
 		return fmt.Errorf("project endpoint: %w", err)
 	}
 
@@ -380,7 +405,8 @@ func (p *Projector) DiffExtension(ctx context.Context, ext domain.Extension) ([]
 		       r.max_contacts,
 		       e.webrtc, e.media_encryption, e.dtls_auto_generate_cert,
 		       e.ice_support, e.use_avpf, e.rtcp_mux, e.from_domain,
-		       e.rtp_timeout, e.rtp_timeout_hold, e.dtmf_mode
+		       e.rtp_timeout, e.rtp_timeout_hold, e.dtmf_mode,
+		       e.direct_media, e.rtp_symmetric, e.rewrite_contact, e.force_rport
 		FROM ps_endpoints e
 		JOIN ps_auths a ON a.id = e.id
 		JOIN ps_aors  r ON r.id = e.id
@@ -388,7 +414,8 @@ func (p *Projector) DiffExtension(ctx context.Context, ext domain.Extension) ([]
 	`, id).Scan(&row.transport, &row.aors, &row.auth, &row.dialplanContext, &row.allow, &row.setVar,
 		&row.authType, &row.username, &row.digest, &row.realm, &row.maxContacts,
 		&row.webrtc, &row.mediaEncryption, &row.dtlsAuto, &row.ice, &row.avpf, &row.rtcpMux, &row.fromDomain,
-		&row.rtpTimeout, &row.rtpTimeoutHold, &row.dtmfMode)
+		&row.rtpTimeout, &row.rtpTimeoutHold, &row.dtmfMode,
+		&row.directMedia, &row.rtpSymmetric, &row.rewriteContact, &row.forceRport)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return []string{"missing"}, nil
 	}
@@ -410,6 +437,8 @@ type projectedRow struct {
 	fromDomain                                    *string
 	rtpTimeout, rtpTimeoutHold                    *int
 	dtmfMode                                      *string
+	directMedia, rtpSymmetric                     *string
+	rewriteContact, forceRport                    *string
 }
 
 // endpointDrift names every field of row that disagrees with what ext and
@@ -456,6 +485,11 @@ func (p *Projector) endpointDrift(ext domain.Extension, row projectedRow) []stri
 	expectInt("rtp_timeout", media.rtpTimeout, row.rtpTimeout)
 	expectInt("rtp_timeout_hold", media.rtpTimeoutHold, row.rtpTimeoutHold)
 	expect("dtmf_mode", anyString(media.dtmfMode), strOrEmpty(row.dtmfMode))
+	nat := natSettings()
+	expect("direct_media", nat.directMedia, strOrEmpty(row.directMedia))
+	expect("rtp_symmetric", nat.rtpSymmetric, strOrEmpty(row.rtpSymmetric))
+	expect("rewrite_contact", nat.rewriteContact, strOrEmpty(row.rewriteContact))
+	expect("force_rport", nat.forceRport, strOrEmpty(row.forceRport))
 	expect("from_domain", p.cfg.Domain, strOrEmpty(row.fromDomain))
 	expect("auth_type", "md5", row.authType)
 	expect("username", id, row.username)

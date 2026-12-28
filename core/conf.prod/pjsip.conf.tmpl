@@ -7,6 +7,15 @@
 ; production, an offset for staging on the shared host), bound inside the
 ; container on the same number so Via and Contact need no port rewrite.
 ; transport-tls arrives with task 3.2 (certificate from design D4).
+;
+; NAT (task 1.4): Asterisk sits on a Docker bridge network and sees only
+; private addresses, while the host's public IPv4 (${PUBLIC_IP}, host.env)
+; is on the host's interface and publishes SIP and RTP one to one. So the
+; Contact, Via and SDP addresses Asterisk sends to anyone outside local_net
+; carry the public address. local_net is RFC 1918: it covers the stack's
+; own network (VOIP_SUBNET, 10.201.x.0/24) and Docker's 172.16/12 pools.
+; The endpoint-side NAT options (rtp_symmetric, force_rport,
+; rewrite_contact) belong to each projected endpoint, not to this file.
 
 [global]
 type = global
@@ -41,3 +50,10 @@ local_net = 192.168.0.0/16
 type = transport
 protocol = ws
 bind = 0.0.0.0:8088
+; The browser phone's SDP and ICE host candidate must carry the public
+; address, not the container's, or browser audio depends on the browser's
+; own STUN until TURN (slice 4). Signalling arrives through the proxy.
+external_media_address = ${PUBLIC_IP}
+local_net = 172.16.0.0/12
+local_net = 10.0.0.0/8
+local_net = 192.168.0.0/16

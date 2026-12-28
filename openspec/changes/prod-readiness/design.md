@@ -295,6 +295,135 @@ in `pjsip.conf` `[global]`; `servername` in `http.conf` with no version.
   in the server log. Both run in `make ops-check`; the Docker one is
   skipped when there is no Docker.
 
+**As built (1.4, 1.5), 2026-12-28.** Departures and details:
+
+- *RTP ranges per environment.* Task 1.4's line names 10000–10999. That
+  is production's range; staging keeps D2's 20000–20199 (moved in 1.1).
+  Both come from `host.env`. The compose file publishes the range one to
+  one, `rtp.conf` uses it, and the bootstrap's DOCKER-USER rules filter
+  it. One set of numbers, checked per environment by `compose_test.sh`
+  (`--print-firewall` prints the rules without root).
+- *NAT.* The host's public IPv4 is on its own interface, and Asterisk is
+  on a Docker bridge network behind the one-to-one published ports.
+  `transport-udp` and `transport-tcp` carry `external_signaling_address`
+  and `external_media_address` = `PUBLIC_IP` (host.env, already there
+  since 1.1). They also carry `local_net` for the three RFC 1918 ranges.
+  These cover the stack network (`VOIP_SUBNET`, inside 10/8) and Docker's
+  172.16/12 pools, so no per-stack line is needed. `transport-ws` has no
+  NAT lines: browser signalling arrives through Traefik by hostname.
+  `rtp.conf`: `strictrtp = yes`, `icesupport = yes`.
+- *Corrected: endpoint-side NAT is not projected.* D3's "NAT" paragraph
+  says `rtp_symmetric`, `force_rport` and `rewrite_contact` "are already
+  projected per endpoint". They are not: the projector
+  (`pbx/acl/asterisk/projector.go`) writes none of them. Only
+  `force_rport` defaults to on. For a desk phone behind its own NAT,
+  Asterisk therefore sends INVITEs to the private Contact and RTP to the
+  private SDP address (one-way audio or no audio), unless the phone
+  rewrites its own addresses (STUN). This is a pbx-core projection change
+  (both device types: `rtp_symmetric = yes`, `rewrite_contact = yes`,
+  `force_rport = yes`) with its own tests. It is not in 1.4's files and
+  must land before 1.4's S check at the gate, or that check will fail
+  for a NATed client.
+- *ICE for WebRTC.* Asterisk's host candidate is the container address.
+  A browser reaches the engine through peer-reflexive candidates learnt
+  from Asterisk's own connectivity checks, which leave through the
+  one-to-one published range. A public candidate (`stunaddr`, or TURN
+  through the stack's coturn) belongs with slice 4 (4.3). This is
+  verified only at the gate.
+- *Security log.* `modules.conf` is now a template too: the image's
+  sample load list plus `require = res_security_log.so`, so the engine
+  refuses to start without the module instead of running with brute-force
+  detection silently off. `logger.conf` keeps `security => security`
+  (date format `%F %T`).
+- *Host path.* `/var/log/asterisk` is the host directory
+  `ASTERISK_LOG_DIR` = `/var/log/atsapbx/<env>/asterisk` (new in host.env;
+  D3 said `/var/lib/atsapbx/asterisk-logs`). The bootstrap creates it as
+  `2770 root:<deploy user>`. The container (uid 999) writes through its
+  `group_add` (`ENGINE_CONF_GID`), and setgid keeps files in that group
+  (`0644`). `deploy.sh` refuses, before anything restarts, when the
+  directory is missing or not writable. The named volume `asterisk-logs`
+  is gone; staging's old `atsapbx_asterisk-logs` volume is left in place.
+- *Logrotate.* The bootstrap writes `/etc/logrotate.d/atsapbx-<env>-asterisk`:
+  `messages` and `security`, daily, `rotate 14`, `maxage 14`, compressed,
+  `copytruncate` (Asterisk keeps the files open in append mode, and
+  CrowdSec follows a truncated file), and `su root <deploy user>` (the
+  directory is group-writable). It also installs `logrotate`.
+- *CrowdSec.* The bootstrap installs the `crowdsecurity/asterisk`
+  collection (parser `asterisk-logs`; scenarios `asterisk_bf`, 6 failures
+  in 10 s, and `asterisk_user_enum`, 6 distinct users) and writes
+  `/etc/crowdsec/acquis.d/atsapbx-<env>-asterisk.yaml` (that file, `type:
+  asterisk`). The parser counts `InvalidAccountID`,
+  `ChallengeResponseFailed` and `InvalidPassword`. Docker's DNAT keeps
+  the client's source address, so `RemoteAddress` is the attacker's.
+- *Tests (K).* `render_test.sh`: per-environment NAT, `local_net`, RTP
+  range, `strictrtp`, `icesupport`, and `modules.conf`.
+  `compose_test.sh`: the RTP range matches the firewall rules, and the
+  log bind mount. New `security_log_test.sh` (hermetic, in
+  `make ops-check`) covers the acquisition and logrotate files per
+  environment, the collection in the bootstrap, the templates, and
+  `fixtures/asterisk-security.txt`. That fixture holds failed-REGISTER
+  lines in the format captured from atsap-core 22.11.0 on the rendered
+  set. It is checked against the hub parser's grok, as an ERE, for the
+  source address and the per-source counts (`.23` brute force, `.77`
+  enumeration, `.50` one typo). `engine_load_test.sh` (`CORE_IMAGE`)
+  checks that the NAT values and `strictrtp`/`icesupport` are applied,
+  that `res_security_log` is running, and that an unknown-user REGISTER
+  gets a 401 and writes an `InvalidAccountID` line, in the parser's
+  format, to a `2770` host directory as `0644` in that group. A
+  `cscli hubtest` replay is not in the default tiers, because it would
+  add a CrowdSec image and a hub download to `make ops-check`.
+- *S at the gate.* 1.4: from an allow-listed address (`SIP_ALLOW`; RTP
+  is filtered to it too), baresip registers and calls; `sngrep -d any
+  port <SIP_PORT>` on the host shows `PUBLIC_IP` in Contact and in the SDP
+  `c=` line, and audio flows both ways (needs the endpoint NAT fix
+  above). 1.5: run `cscli simulation enable crowdsecurity/asterisk_bf`
+  first. The bouncer bans on INPUT too, so a live ban of the owner's
+  address also cuts their SSH. Then send 6+ wrong-password REGISTERs
+  within 10 s. `tail` of `ASTERISK_LOG_DIR/security` shows
+  `ChallengeResponseFailed` with the owner's public address, and `cscli
+  alerts list` shows the (simulated) `asterisk_bf` alert. Finally run
+  `cscli simulation disable crowdsecurity/asterisk_bf`. For a live ban,
+  run it from the Hetzner console and follow with `cscli decisions delete
+  --ip <addr>`.
+- *Host step (once per environment, before the first deploy that
+  carries 1.5).* Re-run `bootstrap.sh --env <env>` (log directory,
+  `ASTERISK_LOG_DIR` in host.env, logrotate, the collection and
+  acquisition, a CrowdSec restart). Without it, `deploy.sh` refuses.
+- *Not done here.* Production publishes 1000 UDP ports. With Docker's
+  userland proxy on, that is 1000 `docker-proxy` processes. Check this at
+  production's bootstrap: turning the proxy off restarts Docker, which
+  the shared host's other services feel, so it needs the owner. LLD-01 has
+  no NAT notes (D3 is the reference).
+
+**As built (1.4b), 2026-12-28.** Departures and details:
+
+- *Projected.* `pbx/acl/asterisk/projector.go` writes `rtp_symmetric =
+  yes`, `rewrite_contact = yes`, `force_rport = yes` and `direct_media =
+  no` on every extension endpoint, desk phone and WebRTC alike
+  (`natSettings()`). `webrtc = yes` implies none of the first three, so
+  the browser needs them as well. `direct_media = no` was already written
+  as a literal; it is now drift-checked too. `endpointDrift` reports all
+  four by name. Trunks and `carrier-ingress` are unchanged; they keep
+  Asterisk's defaults.
+- *Migration 0040 (`0040_endpoint_nat`).* `ps_endpoints` had no
+  `rtp_symmetric`, `rewrite_contact` or `force_rport` column (0004 created
+  the subset then written). 0040 adds them as nullable `VARCHAR(5)`. It
+  needs no grant change, because `asterisk_engine`'s table-wide SELECT
+  (0004) covers the new columns. It does not backfill: NULL means the engine
+  defaults.
+- *Existing extensions.* After the deploy that carries 0040, rows that
+  were projected earlier show drift on these columns. As with the media
+  timeout and DTMF changes, `atsap-api pbx reconcile --fix` re-projects
+  them. Until it runs, those phones keep the old behaviour. An extension
+  saved in the console is re-projected at once. *Found, not fixed
+  here:* `cmd/atsap-api/pbx.go` builds the reconcile command's projector
+  without `Domain` (the server uses `SIP_PUBLIC_HOST`, or `localhost`). So
+  `pbx reconcile` reports `from_domain` drift on every extension, and
+  `--fix` clears `from_domain`. Fix that before running `--fix` on UAT.
+- *Dev rig.* `core/conf/pjsip.conf` has static dev endpoints 1000/1001 with
+  `direct_media = no` and no NAT options. That does not contradict this:
+  they are file endpoints on the dev rig's own network, not projected rows.
+
 ## D4. The TLS certificate for SIP and TURN
 
 Traefik obtains the Let's Encrypt certificate for `SITE_ADDRESS` (it

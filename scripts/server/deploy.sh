@@ -36,6 +36,16 @@ PROJECT="$(hostenv COMPOSE_PROJECT_NAME)"
 COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.server.yml --env-file .env --env-file host.env)
 echo "== ${ENV_NAME}: ${PROJECT} at ${SITE}, image ${TAG}"
 
+# Asterisk's log directory is a host path the bootstrap creates (task 1.5):
+# without it Docker would create it root-owned and the engine could not
+# write its security log. Refuse before anything restarts.
+LOG_DIR="$(hostenv ASTERISK_LOG_DIR)"
+if [ -z "$LOG_DIR" ] || [ ! -d "$LOG_DIR" ] || [ ! -w "$LOG_DIR" ]; then
+  echo "refused: ASTERISK_LOG_DIR (${LOG_DIR:-unset in host.env}) is not a directory this user can write:" \
+    "re-run scripts/server/bootstrap.sh --env ${ENV_NAME} on the host" >&2
+  exit 1
+fi
+
 # First deploy only: an .env from the example, with a random JWT signing
 # key. Its development credentials are replaced below (render-app-env.sh).
 if [ ! -f .env ]; then
@@ -95,6 +105,29 @@ PG_CID="$("${COMPOSE[@]}" ps -q postgres)"
 bash ./set-db-roles.sh --container "$PG_CID" --secrets ./secrets --superuser "$PGUSER_NAME"
 
 "${COMPOSE[@]}" up -d --remove-orphans --wait --wait-timeout 300
+
+# Make the engine's projected rows match the platform after every deploy,
+# so a new projected column (e.g. 0040's endpoint NAT settings) reaches
+# extensions that were projected before it. Idempotent; it only repairs
+# divergence.
+#
+# The CI log is public (the repository is public), and the report names
+# tenants, extensions and trunks, so the full report goes to a root-only
+# file on the host and only counts are printed. Exit 1 means something
+# needs a human decision (an engine row this platform did not write, a
+# trunk that lost its secret): the deploy itself succeeded, so warn and
+# carry on to the smoke test instead of failing.
+echo "== reconcile"
+( umask 077; mkdir -p ./logs )
+RECON_LOG="./logs/reconcile-$(date -u +%Y%m%dT%H%M%SZ).log"
+rc=0
+( umask 077; "${COMPOSE[@]}" exec -T app /usr/local/bin/atsap-api pbx reconcile --fix > "$RECON_LOG" 2>&1 ) || rc=$?
+summary="$( { grep -E '^(Checked|Repaired) [0-9]+' "$RECON_LOG" || true; } | tr '\n' ' ')"
+case "$rc" in
+  0) echo "reconcile: ok. ${summary}" ;;
+  1) echo "WARNING: reconcile left items needing a human decision. ${summary}(full report on the host: /opt/atsapbx/${RECON_LOG#./})" ;;
+  *) echo "WARNING: reconcile exited ${rc}. ${summary}(full report on the host: /opt/atsapbx/${RECON_LOG#./})" ;;
+esac
 
 echo "== smoke"
 for _ in $(seq 1 30); do

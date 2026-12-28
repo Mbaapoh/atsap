@@ -14,7 +14,8 @@ FIX="$HERE/fixtures"
 . "$HERE/lib.sh"
 
 SECRET_FILES=(ari_password ami_password engine_db_password postgres_password app_db_password worker_db_password)
-RENDERED=(ari manager http pjsip rtp logger res_pgsql cdr_pgsql cel_pgsql)
+RENDERED=(ari manager http pjsip rtp logger modules res_pgsql cdr_pgsql cel_pgsql)
+BOOTSTRAP="$ROOT/scripts/server/bootstrap.sh"
 
 # render: renders the real templates with the fixtures
 # into $T/out, secrets in $T/secrets.
@@ -86,6 +87,42 @@ ports_and_addresses_from_host_env() {
   assert_contains "$T/out/logger.conf" 'security => security'
 }
 
+# nat_and_rtp_per_env: task 1.4, each environment's host.env as the
+# bootstrap writes it. Asterisk is on a Docker bridge network; the public
+# IPv4 is on the host, so everything outside RFC 1918 gets that address.
+nat_and_rtp_per_env() {
+  local e sip start end tr
+  for e in staging production; do
+    bash "$BOOTSTRAP" --env "$e" --print-host-env > "$T/host-$e.env"
+    rm -rf "$T/out"
+    HOSTENV="$T/host-$e.env" render >/dev/null
+    case "$e" in
+      staging) sip=5160 start=20000 end=20199 ;;
+      production) sip=5060 start=10000 end=10999 ;;
+    esac
+    for tr in transport-udp transport-tcp; do
+      # The transport's section, up to the next one.
+      awk -v s="[$tr]" '$0 == s { on = 1; next } /^\[/ { on = 0 } on' "$T/out/pjsip.conf" > "$T/$tr"
+      assert_contains "$T/$tr" "bind = 0.0.0.0:${sip}"
+      assert_contains "$T/$tr" 'external_signaling_address = 65.21.108.94'
+      assert_contains "$T/$tr" 'external_media_address = 65.21.108.94'
+      assert_eq "$(grep '^local_net = ' "$T/$tr" | sort | tr '\n' ' ')" \
+        'local_net = 10.0.0.0/8 local_net = 172.16.0.0/12 local_net = 192.168.0.0/16 ' "$e $tr local_net"
+    done
+    # The stack's own network (pinned per stack) is inside 10.0.0.0/8.
+    [[ "$(awk -F= '$1 == "VOIP_SUBNET" { print $2 }' "$T/host-$e.env")" == 10.* ]] \
+      || fail "$e VOIP_SUBNET outside local_net"
+    assert_eq "$(grep -cE '^(rtpstart = '"$start"'|rtpend = '"$end"'|strictrtp = yes|icesupport = yes)$' "$T/out/rtp.conf")" 4 "$e rtp.conf"
+  done
+}
+
+security_log_required() {
+  render >/dev/null
+  assert_contains "$T/out/modules.conf" 'require = res_security_log.so'
+  assert_contains "$T/out/modules.conf" 'autoload = yes'
+  assert_contains "$T/out/logger.conf" 'security => security'
+}
+
 env_file_passwords_never_rendered() {
   # app.env carries POSTGRES_PASSWORD/ARI_PASSWORD=devpassword123; only
   # the secrets directory may supply secrets, so the render succeeds.
@@ -154,6 +191,7 @@ rerender_keeps_inode() {
 
 for t in first_run_generates_secrets_0600 second_run_keeps_secrets renders_real_templates \
   ami_permits_only_internal_network no_version_in_headers ports_and_addresses_from_host_env \
+  nat_and_rtp_per_env security_log_required \
   env_file_passwords_never_rendered only_named_variables_substituted \
   refuses_unrendered_placeholder refuses_devpassword refuses_missing_variable \
   refuses_malformed_value refuses_weak_secret rerender_keeps_inode; do

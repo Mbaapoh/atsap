@@ -425,3 +425,57 @@ func TestProjectExtension_DTMFModeOnBrowserEndpointsOnly(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, drift)
 }
+
+// prod-readiness 1.4b: every projected endpoint, desk phone and browser,
+// carries the endpoint-side NAT settings, so a device behind its own NAT
+// gets two-way audio. A row missing them (projected before 1.4b, or a
+// hand edit) is drift, and re-projection repairs it.
+func TestProjectExtension_NATSettingsOnEveryEndpoint(t *testing.T) {
+	h := newHarness(t)
+	browser := newExtension("1000", domain.DeviceWebRTC)
+	phone := newExtension("1001", domain.DeviceSIP)
+	require.NoError(t, h.inTx(t, func(ctx context.Context, tx pgx.Tx) error {
+		if err := h.projector.ProjectExtension(ctx, tx, browser); err != nil {
+			return err
+		}
+		return h.projector.ProjectExtension(ctx, tx, phone)
+	}))
+
+	type nat struct{ rtpSymmetric, rewriteContact, forceRport, directMedia *string }
+	read := func(ext domain.Extension) nat {
+		var n nat
+		require.NoError(t, h.pool.Unwrap().QueryRow(context.Background(), `
+			SELECT rtp_symmetric, rewrite_contact, force_rport, direct_media
+			FROM ps_endpoints WHERE id = $1`, domain.EndpointIdentifier(ext.ID)).
+			Scan(&n.rtpSymmetric, &n.rewriteContact, &n.forceRport, &n.directMedia))
+		return n
+	}
+	for _, ext := range []domain.Extension{browser, phone} {
+		n := read(ext)
+		require.NotNil(t, n.rtpSymmetric)
+		require.NotNil(t, n.rewriteContact)
+		require.NotNil(t, n.forceRport)
+		require.NotNil(t, n.directMedia)
+		assert.Equal(t, "yes", *n.rtpSymmetric, ext.DeviceType)
+		assert.Equal(t, "yes", *n.rewriteContact, ext.DeviceType)
+		assert.Equal(t, "yes", *n.forceRport, ext.DeviceType)
+		assert.Equal(t, "no", *n.directMedia, ext.DeviceType)
+	}
+
+	_, err := h.pool.Unwrap().Exec(context.Background(), `
+		UPDATE ps_endpoints
+		SET rtp_symmetric = NULL, rewrite_contact = NULL, force_rport = NULL, direct_media = 'yes'
+		WHERE id = $1`, domain.EndpointIdentifier(phone.ID))
+	require.NoError(t, err)
+	drift, err := h.projector.DiffExtension(context.Background(), phone)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"direct_media", "rtp_symmetric", "rewrite_contact", "force_rport"}, drift)
+
+	require.NoError(t, h.inTx(t, func(ctx context.Context, tx pgx.Tx) error {
+		return h.projector.ProjectExtension(ctx, tx, phone)
+	}))
+	drift, err = h.projector.DiffExtension(context.Background(), phone)
+	require.NoError(t, err)
+	assert.Empty(t, drift)
+	assert.Equal(t, "yes", *read(phone).rtpSymmetric)
+}

@@ -61,11 +61,10 @@ func runPbx(cfg config.Config) int {
 	}
 	defer pool.Close()
 
-	projector := pbxasterisk.NewProjector(pbxasterisk.Config{
-		Realm:           cfg.SIPRealm,
-		SIPTransport:    cfg.SIPTransport,
-		WebRTCTransport: cfg.SIPWebRTCTransport,
-	}, pool)
+	// The same configuration as the server's projector: a reconcile
+	// built without the SIP domain reported from_domain drift on every
+	// extension and --fix cleared it.
+	projector := pbxasterisk.NewProjector(projectorConfig(cfg), pool)
 	reconciler := pbxapp.NewReconciler(pool, pbxpostgres.NewStore(), pbxpostgres.NewTrunkStore(), projector, projector)
 
 	report, err := reconciler.Reconcile(ctx)
