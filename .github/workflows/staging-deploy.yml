@@ -1,0 +1,105 @@
+# Deploys every merge to develop to the staging host (D-108):
+# atsap.uat.mbaapoh.com, a Hetzner CAX21 (arm64). Builds arm64 images on
+# GitHub's native arm64 runners, pushes them to GHCR (private), then logs
+# in to the host as `deploy` and runs scripts/staging/deploy.sh, which
+# pulls, restarts (the app migrates on start) and smoke-tests.
+#
+# The repository is public, so this log is public: never echo a secret.
+# Secrets: STAGING_SSH_KEY (deploy key), STAGING_HOST, STAGING_KNOWN_HOSTS
+# (the host key, pinned; from `ssh-keyscan` after bootstrap).
+name: staging-deploy
+
+on:
+  push:
+    # TEMPORARY: fix/staging-deploy is listed only to test this pipeline
+    # end to end before merge; remove it in the last commit of the PR.
+    branches: [develop, fix/staging-deploy]
+  workflow_dispatch:
+
+concurrency:
+  group: staging-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    name: Build ${{ matrix.image }} (arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - image: atsap-api
+            context: api
+            file: api/Dockerfile
+          - image: atsap-core
+            context: core
+            file: core/Dockerfile
+          - image: atsap-web
+            context: .
+            file: deploy/web/Dockerfile
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Build and push
+        run: |
+          docker buildx create --use --name atsap >/dev/null
+          docker buildx build \
+            --platform linux/arm64 \
+            --file "${{ matrix.file }}" \
+            --tag "ghcr.io/mbaapoh/${{ matrix.image }}:${{ github.sha }}" \
+            --tag "ghcr.io/mbaapoh/${{ matrix.image }}:staging" \
+            --cache-from "type=registry,ref=ghcr.io/mbaapoh/${{ matrix.image }}:buildcache" \
+            --cache-to "type=registry,ref=ghcr.io/mbaapoh/${{ matrix.image }}:buildcache,mode=max" \
+            --push \
+            "${{ matrix.context }}"
+
+  deploy:
+    name: Deploy to staging
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    environment:
+      name: staging
+      url: https://atsap.uat.mbaapoh.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: SSH setup
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "${{ secrets.STAGING_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "${{ secrets.STAGING_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host staging
+            HostName ${{ secrets.STAGING_HOST }}
+            User deploy
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+          EOF
+      - name: Copy the stack
+        run: |
+          mkdir -p bundle/postgres
+          cp deploy/docker-compose.staging.yml scripts/staging/deploy.sh bundle/
+          cp .env.example bundle/env.example
+          cp -r deploy/postgres/init bundle/postgres/
+          tar -C bundle -czf - . | ssh staging 'tar -C /opt/atsapbx -xzf -'
+      - name: Log the host in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | ssh staging 'docker login ghcr.io -u "${{ github.actor }}" --password-stdin'
+      - name: Deploy and smoke-test
+        run: ssh staging "bash /opt/atsapbx/deploy.sh ${{ github.sha }}"
+      - name: Smoke-test from outside
+        run: |
+          curl -fsS https://atsap.uat.mbaapoh.com/readyz
+          curl -fsS -o /dev/null https://atsap.uat.mbaapoh.com/

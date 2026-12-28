@@ -1,0 +1,109 @@
+# Staging stack on the Hetzner host atsap.uat.mbaapoh.com (D-108).
+# Deployed by .github/workflows/staging-deploy.yml from /opt/atsapbx:
+#   IMAGE_TAG=<sha> docker compose -f docker-compose.staging.yml up -d
+#
+# Only Caddy (80/443) and Asterisk's SIP and RTP ports are published.
+# Postgres, NATS, the app, ARI/AMI and Mailpit stay on the internal
+# network; the host firewall limits SIP/RTP to the owner's allow-list.
+# Staging is not production: test data only, a staging .env and
+# licence, never customer data.
+
+name: atsapbx
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [voip]
+
+  nats:
+    image: nats:2.10-alpine
+    restart: unless-stopped
+    command: ["-js"]
+    networks: [voip]
+
+  asterisk:
+    image: ghcr.io/mbaapoh/atsap-core:${IMAGE_TAG}
+    restart: unless-stopped
+    ports:
+      - "5060:5060/udp"
+      - "5060:5060/tcp"
+      - "10000-10200:10000-10200/udp"
+    volumes:
+      - asterisk-data:/var/lib/asterisk
+      - asterisk-logs:/var/log/asterisk
+    healthcheck:
+      test: ["CMD-SHELL", "asterisk -rx 'core show version' > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [voip]
+
+  mailpit:
+    image: axllent/mailpit:v1.21.8@sha256:81370195cd4a0eab9604d17c2617a7525b0486f9365555253b6c5376c6350f1a
+    restart: unless-stopped
+    networks: [voip]
+
+  app:
+    image: ghcr.io/mbaapoh/atsap-api:${IMAGE_TAG}
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      ARI_URL: http://asterisk:8088/ari
+      AMI_ADDR: asterisk:5038
+      NATS_URL: nats://nats:4222
+      ATSAPBX_SMTP_ADDR: mailpit:1025
+      ATSAPBX_SMTP_INSECURE: "true"
+      ATSAPBX_CONSOLE_URL: https://${SITE_ADDRESS}
+      ATSAPBX_TRUSTED_PROXIES: 172.16.0.0/12
+      SIP_PUBLIC_HOST: ${SITE_ADDRESS}
+      SIP_WEBRTC_URL: wss://${SITE_ADDRESS}/ws
+    depends_on:
+      postgres:
+        condition: service_healthy
+      asterisk:
+        condition: service_healthy
+      nats:
+        condition: service_started
+    networks: [voip]
+
+  web:
+    image: ghcr.io/mbaapoh/atsap-web:${IMAGE_TAG}
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [app]
+    networks: [voip]
+
+networks:
+  voip:
+
+volumes:
+  postgres-data:
+  asterisk-data:
+  asterisk-logs:
+  caddy-data:
+  caddy-config:
