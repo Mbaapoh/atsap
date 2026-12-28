@@ -25,6 +25,24 @@ expects a hand-filled `core/conf.prod`; it is replaced. There is no
 `logger.conf` or `rtp.conf` in `core/conf/`, no `/metrics`, and the
 licence key a release trusts is an all-zero placeholder.
 
+**One host for both environments (OQ-1, D-109).** The owner decided on
+2026-12-28 that production runs on the **same shared Hetzner host as
+staging** (65.21.108.94), as a second, separate stack; no new server.
+Wherever this design says "host" it means that machine; "both
+environments" are two stacks on it. Separate per stack: compose project
+name (`atsapbx` for staging, unchanged; `atsapbx-prod` for production),
+volumes, host directory (`/opt/atsapbx` for staging, `/opt/atsapbx-prod`
+for production, and `/var/lib/atsapbx[-prod]` for bound logs), secrets,
+OpenBao instance, deploy user and forced-command key (`deploy` and
+`deploy-prod`), hostname (`atsap.uat.mbaapoh.com`,
+`atsap.mbaapoh.com`), and published ports (D2). Shared, once per host:
+Traefik (the host's existing instance, D2), ufw and DOCKER-USER,
+CrowdSec and its bouncer, sshd, unattended upgrades, Docker itself and
+the restic repository directory (D8). Every container of both stacks
+carries a memory limit; task 9.0 checks free memory and disk before and
+after the production stack starts. Trade-off: shared fate (D-109;
+Risks below).
+
 ## Goals / Non-Goals
 
 **Goals:** the same images and compose on staging and production with
@@ -37,14 +55,15 @@ with approval and a rollback inside 30 minutes (AC-09.4, AC-09.6).
 zero-downtime upgrade: deploys happen in a window and may end calls
 (OQ-10).
 
-## D1. One server stack for both hosts
+## D1. One server stack for both environments
 
 `deploy/docker-compose.staging.yml` becomes `deploy/docker-compose.server.yml`,
-used by both hosts. What differs is data, never structure:
+used by both stacks on the shared host. What differs is data, never
+structure:
 
-| Per host (`/opt/atsapbx/host.env`, not secret, written by bootstrap) | Secret (slice 1: `/opt/atsapbx/secrets/`, `0600`; from slice 2: the environment's OpenBao, D14) |
+| Per environment (`<stack dir>/host.env`, not secret, written by bootstrap; `/opt/atsapbx` or `/opt/atsapbx-prod`) | Secret (slice 1: `/opt/atsapbx/secrets/`, `0600`; from slice 2: the environment's OpenBao, D14) |
 |---|---|
-| `ATSAPBX_ENV` (`staging`/`production`), `SITE_ADDRESS`, `PUBLIC_IP`, `SIP_ALLOW` (5060 allow-list), RTP and TURN ranges, `ALERT_EMAIL`, maintenance window | ARI, AMI, engine-role, Postgres superuser, app roles (static database roles from slice 2), JWT key, media signing key, Google OIDC client secret, TURN shared secret, storage KEK (a Transit key from slice 2, never on the host), backup repository password, SMTP credential, licence token |
+| `ATSAPBX_ENV` (`staging`/`production`), `COMPOSE_PROJECT_NAME`, `SITE_ADDRESS`, `PUBLIC_IP` (the same for both), published SIP/TLS/TURN ports, `SIP_ALLOW` (5060 allow-list), RTP and TURN ranges, `ALERT_EMAIL`, maintenance window | ARI, AMI, engine-role, Postgres superuser, app roles (static database roles from slice 2), JWT key, media signing key, Google OIDC client secret, TURN shared secret, storage KEK (a Transit key from slice 2, never on the host), backup repository password, SMTP credential, licence token |
 
 `scripts/staging/` moves to `scripts/server/` with a `--env` argument;
 the staging workflow calls the same `deploy.sh staging <sha>`. Mailpit
@@ -73,13 +92,39 @@ reason (Asterisk does not read the PROXY protocol). Traefik on production
 is configured as on staging (DT-2): the same entrypoints, TLS options
 (TLS 1.2+, `sniStrict`), middlewares (D-69 headers, a rate limit on
 `/atsapbx.v1.AuthService/`, request-size limit), JSON access log to a
-file CrowdSec reads, dashboard and API disabled. On staging Traefik is
+file CrowdSec reads, dashboard and API disabled. Traefik is
 the host's existing instance and our routers are a dynamic-config file
-it loads; on production a pinned Traefik container from the server
-compose runs with the same file. The `web` image becomes a plain file
+it loads. **Production shares that same Traefik** (OQ-1, D-109): its
+routers for `atsap.mbaapoh.com` are a second dynamic-config file
+(`atsapbx-prod.yml`), its `web`, `app` and Asterisk `/ws` reach Traefik
+over `traefik_public`, and its certificate comes from the same resolver.
+No second Traefik is started (it could not bind 80/443). A Traefik
+upgrade or misconfiguration is therefore a production event; changes to
+the host's Traefik happen in production's window. The `web` image becomes a plain file
 server (Caddy with `auto_https off`, listening on :8080, unpublished).
 The RTP range widens from 10000–10200 to 10000–10999 (500 concurrent
 calls, HLD-06 §3.1 launch capacity, at two ports each).
+
+**Port plan on one public IPv4 (OQ-1).** Both stacks publish on the
+host's single address, so their SIP, RTP and TURN ports must not
+overlap. Production takes the standard ports, because phones and
+carriers are configured once; staging, which serves only test clients,
+moves to an offset set in its `host.env` when slice 1 lands (task 1.4):
+
+| | Production | Staging |
+|---|---|---|
+| SIP UDP/TCP (allow-list) | 5060 | 5160 |
+| SIP TLS | 5061 | 5161 |
+| RTP | 10000–10999 | 20000–20199 |
+| TURN UDP/TCP, TLS | 3478, 5349 | 3479, 5350 |
+| TURN relay | 49152–49407 | 49408–49535 |
+| HTTPS, WSS | 443 via the shared Traefik, by hostname | 443 via the shared Traefik, by hostname |
+
+`deploy/expected-ports.<env>.txt` lists each set; since both share an
+address, the external scan of the host expects the union of both lists
+plus the host's own documented ports (SSH, 80 and 443). Alternative: an additional
+public IPv4 for production (standard ports for both; a cost the owner
+has not approved).
 
 ## D3. Engine secrets: generated on the host, rendered into `conf.prod`
 
@@ -140,7 +185,8 @@ in `pjsip.conf` `[global]`; `servername` in `http.conf` with no version.
 Traefik obtains the Let's Encrypt certificate for `SITE_ADDRESS` (it
 already does for HTTPS). A host systemd timer (`atsapbx-cert-sync`, every
 6 hours) extracts that name's certificate and key from Traefik's ACME
-store with `jq` into `/opt/atsapbx/tls/` (`0640`, group readable by the
+store with `jq` into the stack directory's `tls/` (`/opt/atsapbx/tls/`
+or `/opt/atsapbx-prod/tls/`, one timer per environment; `0640`, group readable by the
 Asterisk and coturn containers' users), and when the fingerprint changed
 reloads Asterisk's TLS transport and sends coturn `SIGUSR2`. How Asterisk
 22 reloads a TLS transport's certificate without dropping registered TLS
@@ -209,14 +255,20 @@ covers for any call under 11 h.
 ## D7. Host hardening and CrowdSec
 
 `scripts/server/bootstrap.sh --env staging|production` (from D-108's
-script) is idempotent and owns:
+script) is idempotent. On the shared host (OQ-1) the host-level parts
+below are installed once and left unchanged by a second run;
+`--env production` adds only production's directory, `deploy-prod` user
+and forced-command key, `host.env`, firewall rules for production's
+ports (D2 port plan), its timers and its restic repository. It owns:
 
 - packages: Docker CE, ufw, unattended-upgrades (security origin only,
   `Automatic-Reboot "false"`; `needrestart` lists pending restarts in the
   daily audit mail), CrowdSec and its iptables bouncer, `jq`,
   `restic` (OQ-4), `prometheus-node-exporter` only if OQ-5 chooses host
   packages (otherwise containers);
-- users: `deploy` (docker group, restricted key, no sudo);
+- users: `deploy` and `deploy-prod` (docker group, each with its own
+  forced-command key into its own stack directory, no sudo; the docker
+  group is root-equivalent, so the forced command is the boundary);
   `PasswordAuthentication no`, `PermitRootLogin prohibit-password`,
   `MaxAuthTries 3`;
 - firewall (ufw and DOCKER-USER, the D-108 pattern): 22, 80, 443/tcp,
@@ -250,18 +302,19 @@ devices enabled, no plain secret file on disk outside `openbao-data`
 except Alertmanager's send credential), no
 `devpassword` in the rendered engine config or `.env`, certificate valid
 for > 14 days. It runs daily (result as a metric, D9) and in every
-slice gate on both hosts.
+slice gate for both environments.
 
 **External scan** (`.github/workflows/security-scan.yml`): weekly, on
 `workflow_run` after a staging deploy, and as a required job of
-production promotion. From a GitHub runner (outside both hosts): `nmap`
+production promotion. From a GitHub runner (outside the host): `nmap`
 TCP full range and UDP for the documented ports plus the top 100 (OQ-7);
 `sslscan` on 443, 5061 and 5349 (fail on TLS < 1.2, a weak or anonymous
 cipher, or a certificate that expires within 14 days); SIPp probes
 (OPTIONS, REGISTER without credentials, INVITE to a number) on 5061 that
 must get 401/403 or no dialog, and on 5060 that must get no answer
 (filtered for a non-allow-listed source). The expected port list lives
-in `deploy/expected-ports.txt` per environment; any difference fails.
+in `deploy/expected-ports.<env>.txt` per environment (D2 port plan);
+any difference fails.
 
 ## D8. Backups
 
@@ -284,7 +337,14 @@ zone) and by the deploy script before every production deploy:
    comes back with the snapshot; for 35 days after the local-to-Transit
    migration (D14.6) the owner also keeps the retired local KEK offline
    for older snapshots.
-4. `restic backup` to the off-host repository (OQ-4), then `restic
+4. `restic backup` to the environment's repository (OQ-4, D-109):
+   `/var/backups/atsapbx/<env>` on this host, root-only (`0700`),
+   outside both stack directories and every Docker volume, encrypted by
+   restic. **Same-host risk, accepted by the owner:** it does not
+   survive the loss of the host, its disk or the Hetzner account; it
+   covers data mistakes, bad deploys and failed upgrades. An off-host
+   target is a change of `RESTIC_REPOSITORY` (e.g. an SFTP Storage
+   Box) and is recommended before customer data. Then `restic
    forget --keep-daily 7 --keep-weekly 4 --prune` (LLD-12 OD-7, ≤ 35
    days, which also bounds deleted-recording residue, AC-07.3), then
    `restic check --read-data-subset=5%` weekly.
@@ -301,7 +361,8 @@ stack, which reads its secrets from the restored OpenBao. Weekly,
 Postgres container on the host, compares table row counts with the
 dump's TOC, drops it, and writes a success timestamp metric (LLD-12 B5
 step 5, host-level). **The restore drill** (task 7.4) rebuilds a fresh
-throwaway host from the off-host backup using only the runbook, the
+throwaway host from the backup (read from this host's repository over
+SFTP with a temporary, read-only key) using only the runbook, the
 owner's offline repository password and unseal shares, and must reach a
 ready stack with matching counts and a stored voicemail that plays; its date is recorded and a release is refused when the last
 drill is older than 90 days (release checklist). This is operator
@@ -331,7 +392,9 @@ No per-participant state, no storage (DT-10).
 
 **Stack (OQ-5).** Prometheus (15 days retention, 2 GB cap), Alertmanager,
 node_exporter (with the textfile directory) and blackbox_exporter, on the
-internal network of each host. Scrapes: app, node, CrowdSec's metrics
+internal network of each stack, each container with a memory limit
+(OQ-5); node_exporter runs in each stack, so neither depends on the
+other (host metrics are the same in both). Scrapes: app, node, CrowdSec's metrics
 endpoint, Traefik's metrics, OpenBao's `/v1/sys/metrics` on its
 internal listener (D14), blackbox probes (HTTPS `/readyz`, TLS expiry
 on 443, 5061, 5349 and OpenBao's internal 8200). Alert rules (`deploy/monitoring/alerts.yml`):
@@ -359,8 +422,8 @@ Alertmanager sends mail through the SMTP relay (OQ-6) to
 `ALERT_EMAIL`, tagged with the environment; a `Watchdog` alert that
 always fires is routed to nobody and exists so the external probe can
 check Alertmanager is alive. **External probe**
-(`.github/workflows/prod-probe.yml`, every 15 min): `/readyz` on both
-hosts, the TLS expiry of 443 and 5061, and Alertmanager's Watchdog via
+(`.github/workflows/prod-probe.yml`, every 15 min): `/readyz` of both
+environments, the TLS expiry of 443 and 5061, and Alertmanager's Watchdog via
 the probe path Traefik exposes only to the probe's bearer token. A
 failure fails the workflow and opens (or comments on) a GitHub issue
 labelled `ops-alert`; so does a failed staging or production deploy
@@ -376,7 +439,7 @@ dependency for this part.
 | 3 | PR `release/<version>` → `main`, owner merges, tags `v<version>` on `main` |
 | 4 | `production-deploy.yml` on tag `v*`: finds the release-branch commit whose tree equals the tag's tree (`git rev-parse <sha>^{tree}`); fails if none or if its images are missing in GHCR. Retags those images `v<version>` with `docker buildx imagetools create` (no rebuild). Runs the security-scan job against staging |
 | 5 | The `production` GitHub environment pauses for the owner's approval (required reviewer: owner; deployment branches/tags: `v*` only) |
-| 6 | Deploy over SSH as `deploy` on the production host: drain gate, backup, pull, render, up, smoke (`/readyz`, console, schema version), from the host and from outside |
+| 6 | Deploy over SSH as `deploy-prod` into the production stack on the shared host: drain gate, backup, pull, render, up, smoke (`/readyz`, console, schema version), from the host and from outside |
 | 7 | Back-merge `main` into `develop` (COLLABORATION §1) |
 
 `hotfix/<name>` follows the same steps from `main`. **Drain gate
@@ -444,7 +507,7 @@ On top of the house tiers (U, I, W, E, C, B, R, A):
 | K | Config and script checks, hermetic, in CI: `shellcheck`; `docker compose config -q` per env; template rendering on a fixture asserting no `devpassword` and no unrendered `${`; Asterisk loading the rendered config in a throwaway container (`asterisk -cx "core show settings"` exits 0, modules loaded); `promtool check rules`; `amtool check-config`; `cscli hubtest run`; the workflow hygiene check; the OpenBao policy harness and Agent template rendering against a dev-mode OpenBao container (D14.3) |
 | S | On the staging host, deployed by the pipeline: a scripted check run over SSH (`audit.sh`, registration and call checks) |
 | X | From outside: the security-scan workflow, the external probe, a SIP client registering over TLS from the owner's network |
-| P | On the production host, after the owner's approval |
+| P | On the production stack (shared host), after the owner's approval |
 
 Rig work (E, R) needs the rig lock; staging work (S) needs a **staging
 lock** row on the workboard, because a staging check and a deploy can
@@ -453,7 +516,8 @@ collide.
 ## D14. Secrets management with OpenBao (slice 2)
 
 Owner decision 2026-12-28: OpenBao (the MPL-2.0 fork of HashiCorp
-Vault) manages secrets on **both** hosts; staging mirrors production.
+Vault) manages secrets in **both** environments, one OpenBao per stack
+on the shared host; staging mirrors production.
 The server image (and the official Go client, should a task need it)
 was approved the same day (OQ-11). It supersedes D3's "generated into
 files on the host": slice 1 still lands first, as the stepping stone,
@@ -463,7 +527,7 @@ anything.
 ### D14.1 Topology
 
 ```text
-                 ┌──────────────── one host (staging or production) ─────────────────┐
+                 ┌──────── one stack (staging or production) on the shared host ──────┐
  Owner (SSH) ──▶ │ bao-init / unseal / generate-root (owner's 2 of 3 shares)          │
                  │                                                                     │
                  │  network "secrets" (internal, not published, no egress needed)      │
@@ -770,11 +834,24 @@ no automatic rotation, KEK on the host).
   28P01 after the file changes (D14.4), measured by spike 2.1.
 - [Audit device full blocks OpenBao] → two devices, logrotate, DiskFilling
   warns first.
-- [Traefik on staging is shared with the owner's other services] → our
-  routers live in their own dynamic file; the security scan covers only
-  our ports; a staging Traefik upgrade is the owner's.
+- [Traefik is shared with the owner's other services and, since OQ-1,
+  by both environments] → our routers live in one dynamic file per
+  environment; the security scan covers only our ports; a Traefik
+  change is a production event, made in production's window.
+- [Production shares the host with staging and other services (OQ-1)]
+  → shared fate: memory, CPU or disk exhaustion by staging or another
+  service degrades production; one outage, Hetzner maintenance or host
+  compromise affects both; staging's on-host unseal key (OQ-12b) means a
+  host compromise also reaches a running production OpenBao. Mitigated
+  by a memory limit on every container, the 9.0 resource check, the
+  DiskFilling alert, separate deploy users and forced commands; accepted
+  for the pilot; **a dedicated production host before real customers**
+  (D-109).
+- [Backups on the same host (OQ-4)] → lost with the host, disk or
+  account; off-host target one setting away, recommended before
+  customer data (D-109).
 - [CrowdSec bans the owner] → owner's address in the CrowdSec allowlist
-  file on both hosts (not in the firewall), so the owner can always SSH.
+  file on the host (not in the firewall), so the owner can always SSH.
 - [5061 open to the internet attracts scanners] → TLS, digest, anonymous
   refusal, hashlimit, CrowdSec asterisk scenarios, alert on ban spikes.
 - [TURN relay abused as an open proxy] → time-limited credentials, peer
@@ -790,8 +867,9 @@ no automatic rotation, KEK on the host).
 2. Slice 2 moves staging's secrets into OpenBao without downtime
    (D14.5): copy unchanged, switch readers, shred files, then rotate.
 3. Slices 3–8 land on staging one gate at a time.
-4. Slice 9 creates the production host (OQ-1/2), runs bootstrap, then the
-   first release goes through the promotion path; OpenBao is initialised
+4. Slice 9 checks the shared host's free memory and disk (9.0), adds the
+   production stack to it with `bootstrap.sh --env production` (OQ-1/2),
+   then the first release goes through the promotion path; OpenBao is initialised
    and unsealed there by the owner (OQ-12); the restore drill and the
    security scan pass before any data is entered (OQ-3).
 

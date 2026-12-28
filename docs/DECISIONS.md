@@ -4248,6 +4248,181 @@ merge); x86 images under emulation (rejected: slow; the host is arm64).
 
 ---
 
+**D-109 · Production readiness: the owner's answers OQ-1 to OQ-12, the
+approved dependencies and the decisions taken DT-1 to DT-20 (owner's
+answers 2026-12-28, owner instruction D-104).**
+
+**Context:** `prod-readiness` (OpenSpec) turns D-108's staging stack into
+one that can serve production: real engine secrets, OpenBao, SIP over
+TLS, TURN, edge security, backups, monitoring and a promotion path. Its
+proposal left twelve owner questions, each with a recommended option,
+and twenty design decisions taken under D-104. On 2026-12-28 the owner
+answered: take the recommended options except OQ-1 and OQ-4, which
+change ("do all only on this Hetzner server").
+
+**Decision (the owner's answers):**
+- **OQ-1, changed: no new server.** Production runs on the **same
+  shared Hetzner host as staging (65.21.108.94)** as a **separate
+  stack**: its own compose project name, volumes, host directory,
+  secrets, OpenBao instance, deploy user and key, and hostname, behind
+  the host's existing Traefik; staging stays as it is. Reason: the
+  owner's choice of cost and simplicity for a pilot. **Trade-off,
+  accepted by the owner:** shared fate. Production competes with
+  staging and the host's other services for CPU, memory and disk; one
+  host outage, Hetzner maintenance or host compromise takes down or
+  exposes both environments; a mistake on the host (firewall, Docker,
+  Traefik) hits production too; staging's weaker unseal posture (OQ-12b)
+  no longer isolates production from a host compromise, because both
+  OpenBao instances run on the same machine (production's Shamir seal
+  still protects its data at rest and after a reboot). Mitigations:
+  **a memory limit on every container** of both stacks, a resource
+  check of free memory and disk before and after the production stack
+  starts (task 9.0), separate deploy users with forced commands so
+  staging's key cannot deploy production, and alerts on disk and
+  memory. **Revisit with a dedicated production host before real
+  customers** (before OQ-3's pilot takes customer data).
+- **OQ-2, accepted:** production hostname `atsap.mbaapoh.com` (console,
+  WSS and SIP on one name; its certificate from the host's Traefik).
+- **OQ-3, accepted:** production is a pilot, partner-style installation
+  operated by the owner's company (D-01: we are a vendor, not an
+  operator); no customer data until `prod-readiness` is accepted and a
+  privacy notice and data-processing terms exist.
+- **OQ-4, changed: `restic` approved, repository on this host.** A
+  restic repository per environment under `/var/backups/atsapbx/`
+  (root-only `0700`, outside `/opt` and every Docker volume, encrypted
+  by restic, its password in KV with the owner's offline copy); no
+  Storage Box. **Risk, recorded explicitly:** a same-host backup does
+  not survive the loss of the host, its disk or the Hetzner account;
+  it protects against data mistakes, bad deploys and a failed upgrade
+  only. An off-host target (a `restic` repository URL, e.g. an SFTP
+  Storage Box) is one setting away and **is recommended before customer
+  data**. The restore drill reads the repository from this host over
+  SFTP onto a throwaway host.
+- **OQ-5, accepted:** Prometheus, Alertmanager, node_exporter and
+  blackbox_exporter (Apache-2.0), internal only, per stack on the same
+  host, each with a memory limit.
+- **OQ-6, accepted:** the owner's existing mail provider for
+  `mbaapoh.com` as the SMTP relay for production mail and for alerts
+  (staging app mail stays on Mailpit; staging alerts go through the
+  relay tagged `[staging]`).
+- **OQ-7, accepted:** `nmap` (NPSL) and `sslscan` (GPL-3.0) only in an
+  ephemeral CI job, never shipped or linked; SIP probes use SIPp.
+- **OQ-8, accepted:** the owner generates the vendor Ed25519 key
+  offline; the private key lives only in the owner's password manager
+  and an offline backup. Staging keeps its own staging key and token,
+  already in place as a D-108 follow-up.
+- **OQ-9, accepted:** 5061/TLS open to the internet (CrowdSec, digest
+  auth, anonymous refusal, rate limits); 5060 UDP/TCP only from the
+  carrier and site allow-list; RTP open with strict RTP. Staging
+  mirrors it.
+- **OQ-10, accepted:** production deploys in a weekly window (default
+  Sunday 03:00–05:00, the owner's time zone) behind a drain gate that
+  waits up to 15 minutes for zero calls, then aborts; a hotfix may force
+  the window with the owner's approval.
+- **OQ-11, approved (restated):** the OpenBao server image
+  (`quay.io/openbao/openbao`, MPL-2.0, pinned by digest; also the Agent
+  and the CI dev-mode container) and, only if a task imports it, the Go
+  client `github.com/openbao/openbao/api` (MPL-2.0). MPL-2.0 is
+  file-level copyleft; the image is run, not linked, and the Go client
+  would be used unmodified, so TOOLSET's licence rule is met. The
+  §6 scan of the 2.7.4 image on 2026-12-28 was not clean (go-jose v3
+  and busybox findings, TOOLSET "Server and operations tools"), so no
+  digest is pinned yet.
+- **OQ-12 (restated):** production's OpenBao uses Shamir, 3 shares,
+  threshold 2, held by the owner apart; no share on a server, in a
+  backup or in GitHub. After an unplanned restart production stays down
+  until the owner unseals.
+- **OQ-12b (restated):** staging's OpenBao auto-unseals with one key in
+  a root-only file on the host and an `openbao-unsealer` sidecar.
+
+**Decision (taken under D-104, detail and alternatives in the change's
+`design.md`):**
+- **DT-1** One server compose file, bootstrap and deploy script for both
+  environments; per-environment values in a non-secret `host.env`. Alt:
+  a production overlay (drift by construction).
+- **DT-2** Traefik is the reverse proxy for production too; with OQ-1
+  it is the **same host Traefik**, our routers in a per-environment
+  dynamic file; the web image only serves files. Alt: Caddy publishing
+  80/443 (conflicts with the host's Traefik).
+- **DT-3** SIP and RTP straight from Asterisk, HTTPS and WSS through
+  Traefik, TURN straight from coturn. Alt: an L7 or L4 proxy for SIP
+  (rewrites addresses or hides the source; Asterisk reads no PROXY
+  protocol).
+- **DT-4** Engine secrets generated on the host, `0600`, rotated
+  quarterly and on suspicion in the window; in OpenBao KV from slice 2.
+  Alt: GitHub secrets pushed per deploy (a public repo's logs).
+- **DT-5** Asterisk's TLS certificate is Traefik's Let's Encrypt
+  certificate for the same name, extracted with `jq`. Alt: a second
+  ACME client (duplicate issuance).
+- **DT-6** Desk phones on TLS + SDES-SRTP installation-wide; trunks on
+  `SIP_TRUNK_TRANSPORT`. Alt: per-phone plaintext now (arrives with
+  `pbx-provisioning-packs`, D-107).
+- **DT-7** TURN REST shared-secret credentials, 12 h, expiry in the API;
+  coturn denies private, loopback and link-local peers (D-84's deferred
+  option). Alt: D-84's static credential (never expires).
+- **DT-8** CrowdSec `asterisk` and `traefik` collections and an AtsaPBX
+  failed-sign-in scenario; ban tests replay logs, never ban a CI runner
+  live. Alt: live ban tests (report runner addresses centrally).
+- **DT-9** Backups 02:30 daily, 7 daily + 4 weekly (LLD-12 B5); host
+  level until `lifecycle-backup-restore`.
+- **DT-10** Call-quality telemetry aggregate only; per-participant
+  state stays with T-11.
+- **DT-11** Production promotes the staging-built images whose tree
+  equals the tag's; no rebuild. Alt: rebuild on tag (untested bytes).
+- **DT-12** Rollback is the previous tag, plus the pre-deploy backup
+  across a schema change; expand/contract and a canary remove the
+  restore path later (HLD-06 §2).
+- **DT-13** Unattended security upgrades on, automatic reboot off.
+- **DT-14** One OpenBao server per environment, single node, Raft, TLS
+  from an internal CA, internal network only, file plus stdout audit.
+  Alt: Infisical, SOPS, Swarm secrets, D3's files (no audit, rotation
+  or Transit).
+- **DT-15** AppRole per consumer, response-wrapped CIDR-bound
+  `secret_id`s minted by a host issuer token; no OpenBao credential in
+  GitHub; root token revoked after init.
+- **DT-16** Static database roles rotate `atsapbx_app` and
+  `atsap_outbox_worker` (7 days production, 24 h staging); the pool
+  reads the password file per connection and retries once on 28P01.
+  Alt: dynamic roles (migrations and ownership run as `atsapbx_app`).
+- **DT-17** An OpenBao Agent sidecar renders files on tmpfs read through
+  `<NAME>_FILE` and proxies Transit; no OpenBao library in the app.
+- **DT-18** The recording store's platform KEK is the non-exportable
+  Transit key `atsapbx-storage-kek`; rotation by Transit plus `rewrap`.
+- **DT-19** Sealed or down: running calls and app continue degraded and
+  page; a start waits; Alertmanager's send-only SMTP credential is the
+  one secret kept on disk.
+- **DT-20** Staging migrates to OpenBao without downtime: copy
+  unchanged, switch readers, shred, then rotate.
+
+**Consequences of OQ-1 (one host, one public IPv4):** both stacks
+cannot publish the same SIP, RTP or TURN ports. Production takes the
+standard ports (5060 allow-listed, 5061, RTP 10000–10999, TURN 3478 and
+5349, relay 49152–49407), because phones and carriers are configured
+once; staging moves to an offset set in its `host.env` (design D2 of
+the change). Alternative: an additional public IPv4 for production
+(a cost the owner has not approved). Host-level parts (ufw and
+DOCKER-USER, CrowdSec and its bouncer, sshd, unattended upgrades) exist
+once and are shared; `bootstrap.sh --env production` adds only
+production's directory, user, firewall rules and timers.
+
+**Reason:** the owner's answers; for DT-1 to DT-20, the recommended
+industry options (D-104), with the alternatives above rejected for the
+reasons given.
+
+**Alternatives:** OQ-1's recommended separate CAX21 in its own project
+(declined by the owner for now; the upgrade path before customers);
+OQ-4's off-host Storage Box (declined for now; one setting away).
+
+**Related Decisions:** D-01, D-54, D-69, D-73, D-84, D-101, D-104,
+D-105, D-106, D-107, D-108
+**Traceability:** OpenSpec `prod-readiness` (`proposal.md` OQ table and
+DT list, `design.md`, task 0.5); docs/TOOLSET.md (OpenBao, restic,
+monitoring stack, CI scanners)
+
+
+**Ports on the one public IPv4 (owner, 2026-12-28):** production takes the standard ports (SIP 5060/5061, RTP 10000-10999, TURN 3478); staging moves to offset ports (SIP 5080/5081, RTP 11000-11999, TURN 3479) in slice 1, before production starts, so no renumbering later. UAT softphones set the custom port. A second IPv4 (about €0.60/month) was offered and declined for now.
+---
+
 ## Known and accepted limitations
 
 - A call already in progress on a failed carrier route cannot be moved. External
