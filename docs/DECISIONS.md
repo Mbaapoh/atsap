@@ -4056,11 +4056,20 @@ in as a `deploy` user with a dedicated, restricted key, the host pulls,
 restarts (the app migrates on start) and a smoke test checks `/readyz`,
 the console and the schema version. Caddy serves the console and
 terminates TLS (Let's Encrypt), proxying the API and the browser phone's
-`/ws`; only 80/443 and SIP/RTP are published, and SIP/RTP only to the
-owner's allow-list (ufw plus the DOCKER-USER chain, since Docker bypasses
-ufw). SSH is key-only, with unattended upgrades and CrowdSec (security
+`/ws`. **The host is shared** (owner decision 2026-12-28: it already
+runs Traefik and other services), so the web container sits behind the
+host's Traefik (network `traefik_public`, resolver `le`) and publishes no
+port; only Asterisk's SIP/RTP are published, limited to the owner's
+allow-list in ufw and a dedicated chain jumped to from DOCKER-USER, so
+other services' traffic is untouched. The deploy key is locked to a
+forced command (unpack the stack, log in to GHCR, run `deploy.sh <sha>`),
+because the docker group is root-equivalent on a shared host; containers
+carry memory limits and cleanup removes only this stack's images. The
+bootstrap never resets the firewall, restarts Docker or changes SSH.
+Unattended upgrades and CrowdSec (security
 engine plus the iptables firewall bouncer on INPUT and DOCKER-USER;
-sshd and Caddy's JSON access log parsed, with the http-cve scenarios;
+sshd and Traefik's access log parsed (covering every site behind it),
+with the http-cve scenarios;
 attacking IPs shared with, and the community blocklist received from,
 CrowdSec's central API; no console enrolment), replacing fail2ban
 (`scripts/staging/bootstrap.sh`, run once by the owner). Staging's

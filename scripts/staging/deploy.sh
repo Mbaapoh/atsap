@@ -37,5 +37,7 @@ curl -fsS -o /dev/null "https://${SITE}/"
   -d atsapbx -tAc "select 'schema '||version||case when dirty then ' DIRTY' else '' end from schema_migrations"
 "${COMPOSE[@]}" ps --format '{{.Service}} {{.Status}}'
 
-docker image prune -f >/dev/null
+# Remove only this stack's older images (the host is shared).
+docker images --format '{{.Repository}}:{{.Tag}}' 'ghcr.io/mbaapoh/atsap-*' \
+  | grep -v -e ":${TAG}$" -e ':staging$' -e ':buildcache$' | xargs -r docker rmi >/dev/null 2>&1 || true
 echo "deployed ${TAG}"

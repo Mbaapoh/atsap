@@ -2,9 +2,13 @@
 # Deployed by .github/workflows/staging-deploy.yml from /opt/atsapbx:
 #   IMAGE_TAG=<sha> docker compose -f docker-compose.staging.yml up -d
 #
-# Only Caddy (80/443) and Asterisk's SIP and RTP ports are published.
-# Postgres, NATS, the app, ARI/AMI and Mailpit stay on the internal
-# network; the host firewall limits SIP/RTP to the owner's allow-list.
+# The host is shared and already runs Traefik (network traefik_public,
+# entrypoint websecure, resolver le): the web container joins it with
+# labels and publishes no port; Traefik terminates TLS. Only Asterisk's
+# SIP and RTP ports are published, and the host firewall limits them to
+# the owner's allow-list. Postgres, NATS, the app, ARI/AMI and Mailpit
+# stay internal. Memory limits keep this stack from starving the host's
+# other services.
 # Staging is not production: test data only, a staging .env and
 # licence, never customer data.
 
@@ -14,6 +18,7 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    mem_limit: 512m
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
@@ -31,12 +36,14 @@ services:
   nats:
     image: nats:2.10-alpine
     restart: unless-stopped
+    mem_limit: 128m
     command: ["-js"]
     networks: [voip]
 
   asterisk:
     image: ghcr.io/mbaapoh/atsap-core:${IMAGE_TAG}
     restart: unless-stopped
+    mem_limit: 1g
     ports:
       - "5060:5060/udp"
       - "5060:5060/tcp"
@@ -58,11 +65,13 @@ services:
   mailpit:
     image: axllent/mailpit:v1.21.8@sha256:81370195cd4a0eab9604d17c2617a7525b0486f9365555253b6c5376c6350f1a
     restart: unless-stopped
+    mem_limit: 64m
     networks: [voip]
 
   app:
     image: ghcr.io/mbaapoh/atsap-api:${IMAGE_TAG}
     restart: unless-stopped
+    mem_limit: 512m
     env_file: [.env]
     environment:
       ARI_URL: http://asterisk:8088/ari
@@ -86,24 +95,23 @@ services:
   web:
     image: ghcr.io/mbaapoh/atsap-web:${IMAGE_TAG}
     restart: unless-stopped
-    environment:
-      SITE_ADDRESS: ${SITE_ADDRESS}
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    volumes:
-      - caddy-data:/data
-      - caddy-config:/config
+    mem_limit: 128m
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: traefik_public
+      traefik.http.routers.atsapbx-uat.rule: Host(`${SITE_ADDRESS}`)
+      traefik.http.routers.atsapbx-uat.entrypoints: websecure
+      traefik.http.routers.atsapbx-uat.tls.certresolver: le
+      traefik.http.services.atsapbx-uat.loadbalancer.server.port: "80"
     depends_on: [app]
-    networks: [voip]
+    networks: [voip, traefik_public]
 
 networks:
   voip:
+  traefik_public:
+    external: true
 
 volumes:
   postgres-data:
   asterisk-data:
   asterisk-logs:
-  caddy-data:
-  caddy-config:

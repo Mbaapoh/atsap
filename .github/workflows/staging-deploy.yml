@@ -1,7 +1,8 @@
 # Deploys every merge to develop to the staging host (D-108):
 # atsap.uat.mbaapoh.com, a Hetzner CAX21 (arm64). Builds arm64 images on
 # GitHub's native arm64 runners, pushes them to GHCR (private), then logs
-# in to the host as `deploy` and runs scripts/staging/deploy.sh, which
+# in to the host as `deploy` (a key locked to scripts/staging/deploy-gate.sh's
+# three commands) and runs scripts/staging/deploy.sh, which
 # pulls, restarts (the app migrates on start) and smoke-tests.
 #
 # The repository is public, so this log is public: never echo a secret.
@@ -96,7 +97,7 @@ jobs:
           cp -r deploy/postgres/init bundle/postgres/
           tar -C bundle -czf - . | ssh staging 'tar -C /opt/atsapbx -xzf -'
       - name: Log the host in to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | ssh staging 'docker login ghcr.io -u "${{ github.actor }}" --password-stdin'
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | ssh staging "docker login ghcr.io -u ${{ github.actor }} --password-stdin"
       - name: Deploy and smoke-test
         run: ssh staging "bash /opt/atsapbx/deploy.sh ${{ github.sha }}"
       - name: Smoke-test from outside
