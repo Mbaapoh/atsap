@@ -68,13 +68,23 @@ jobs:
           # (a public key, from a secret so it can rotate). Production
           # builds never pass it and trust only the vendor key (D-52).
           extra=()
+          push=(--push)
           if [ "${{ matrix.image }}" = atsap-api ]; then
             extra=(--build-arg "DEV_LICENCE_PUBKEY=${{ secrets.STAGING_DEV_LICENCE_PUBKEY }}")
           fi
           tags=(--tag "ghcr.io/mbaapoh/${{ matrix.image }}:${{ github.sha }}" --tag "ghcr.io/mbaapoh/${{ matrix.image }}:staging")
           if [ -n "${{ matrix.fixed_tag }}" ]; then
+            # A fixed tag (the OpenBao image) must never change digest once
+            # pushed: a new digest recreates the OpenBao container, which
+            # starts sealed (production would need the owner's shares).
+            # Build it once; later runs reuse it.
+            if docker buildx imagetools inspect "ghcr.io/mbaapoh/${{ matrix.image }}:${{ matrix.fixed_tag }}" >/dev/null 2>&1; then
+              echo "${{ matrix.image }}:${{ matrix.fixed_tag }} already exists; not rebuilding"
+              exit 0
+            fi
             tags=(--tag "ghcr.io/mbaapoh/${{ matrix.image }}:${{ matrix.fixed_tag }}")
             extra+=(--build-arg SOURCE_DATE_EPOCH=0 --provenance=false)
+            push=(--output "type=registry,rewrite-timestamp=true")
           fi
           docker buildx build \
             --platform linux/arm64 \
@@ -83,7 +93,7 @@ jobs:
             "${tags[@]}" \
             --cache-from "type=registry,ref=ghcr.io/mbaapoh/${{ matrix.image }}:buildcache" \
             --cache-to "type=registry,ref=ghcr.io/mbaapoh/${{ matrix.image }}:buildcache,mode=max" \
-            --push \
+            "${push[@]}" \
             "${{ matrix.context }}"
 
   deploy:

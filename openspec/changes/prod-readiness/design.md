@@ -1334,8 +1334,8 @@ the `openbao`, `openbao-unsealer` services and `secrets` network in
   Promotion (D10, slice 8) must carry this tag unchanged.
 - **No `disable_mlock`**: OpenBao 2.x has no mlock (the field is
   ignored with an "unknown field" warning), which is the state D14.1
-  asked for. `bootstrap.sh` therefore **refuses to run while swap is on**
-  rather than turning it off (a host-wide change is the owner's).
+  asked for. `bootstrap.sh` therefore **warns while swap is on**; the
+  owner keeps swap on for the shared host and accepts the risk (D-109).
 - **Audit devices are declarative** (OpenBao 2.x refuses
   `sys/audit` over the API): both devices (`file` to
   `/openbao/audit/audit.log` 0600, `stdout`) are in `openbao.hcl`; logrotate

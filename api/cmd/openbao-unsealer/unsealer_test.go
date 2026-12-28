@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const testKey = "c2VjcmV0LXVuc2VhbC1rZXktZm9yLXRlc3Rz"
+const testKey = "c2VjcmV0LXVuc2VhbC1rZXktZm9yLXRlc3Rz" // gitleaks:allow (base64 of "secret-unseal-key-for-tests")
 
 // fakeBao is a TLS OpenBao stand-in: seal-status and unseal only.
 type fakeBao struct {
