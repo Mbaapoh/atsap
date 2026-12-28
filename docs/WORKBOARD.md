@@ -23,7 +23,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `prod-readiness` 1.3 (engine and app role passwords from host secrets) | Claude Code | `change/prod-readiness` | 2026-12-28T12:00Z | in progress |
+| `prod-readiness` 1.4, 1.5 (NAT and RTP; Asterisk security log + CrowdSec) | Claude Code | `change/prod-readiness` | 2026-12-28T12:30Z | in progress |
 
 ## Next free numbers
 
