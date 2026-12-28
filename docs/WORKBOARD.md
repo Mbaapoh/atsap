@@ -24,7 +24,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `prod-readiness` 1.4, 1.4b, 1.5 (NAT and RTP; endpoint NAT columns + projector, reconcile in deploy; Asterisk security log + CrowdSec) | Claude Code | `change/prod-readiness` | 2026-12-28T12:30Z | in progress |
+| `prod-readiness` 1.6, 1.7 (secret rotation; slice-1 gate) | Claude Code | `change/prod-readiness` | 2026-12-28T13:30Z | in progress |
 
 ## Next free numbers
 
