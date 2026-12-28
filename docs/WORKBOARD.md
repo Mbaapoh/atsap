@@ -7,9 +7,9 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `self-signup-google` | Claude Code | `change/self-signup-google` | none yet (proposal sets them; next free 0040) | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposing (owner request 2026-12-28) |
+| `self-signup-google` | Claude Code | `change/self-signup-google` | 0041-0043 | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposing (owner request 2026-12-28) |
 | `signin-duplicate-roles` | Claude Code | `fix/signin-duplicate-roles` | none | none | in progress |
-| `prod-readiness` | **Claude Code** (all slices while Antigravity is away until 2027-01-04) | `change/prod-readiness` | none | `pbx.proto` (IceServer.credential_expires_at) | proposal merged (#16, #18, #19); implementing: 0.x and slice 1 |
+| `prod-readiness` | **Claude Code** (all slices while Antigravity is away until 2027-01-04) | `change/prod-readiness` | 0040 (endpoint NAT, 1.4b) | `pbx.proto` (IceServer.credential_expires_at) | proposal merged (#16, #18, #19); implementing: 0.x and slice 1 |
 | `staging-deploy` (D-108) | Claude Code | `fix/staging-deploy` | none | `.github/workflows/staging-deploy.yml`, `deploy/` staging overlay, `scripts/staging/` | PR #17: live at https://atsap.uat.mbaapoh.com (run 52255717798 green); awaiting review |
 | `no-self-merge` | Claude Code | `fix/no-self-merge` | none | none (docs: COLLABORATION, AGENTS) | in progress |
 | `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes), 0037 (tenant keys, hand-off journal), 0038 (messages) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | draft PR #11 (proposal approved); 6/46 ticked; 1.2–1.5 + 2.0c + 2.2 pushed (`90e5b8a`), awaiting CI; next 2.1, 2.3–2.6 |
@@ -28,7 +28,7 @@ This file is the only one any agent may push straight to `develop`.
 
 ## Next free numbers
 
-- Next free migration number: **0040** (0036-0038 `pbx-voicemail`, 0039 `recording-store-s3`) (after the reservations above).
+- Next free migration number: **0044** (0036-0038 `pbx-voicemail`, 0039 `recording-store-s3`, 0040 `prod-readiness`, 0041-0043 `self-signup-google`)
 - Highest migration on `develop`: see `ls api/migrations | tail -1`.
 
 ## Temporary merge exception (owner, 2026-12-28 until 2027-01-04)
