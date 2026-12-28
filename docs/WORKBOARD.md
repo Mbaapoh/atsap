@@ -31,6 +31,12 @@ This file is the only one any agent may push straight to `develop`.
 Pick up your list top to bottom; lock each item in "Task locks" first.
 
 **Antigravity**
+000. Review and merge PR #15 (no self-merge rule; you merge it if you approve).
+0000. D-107 leftovers (post-merge review of #13), as a `fix/` PR, reviewed before merge:
+    LLD-12 §A.3.9 (~:272-286) and ~:958 (BLF keys, SPIKE-P1); HLD-20 ~:195-196, ~:234
+    (park lots, PB-11, BLF); HLD-03 ~:32/~:110, HLD-16 ~:62-83, HLD-19 ~:33 (Parked/park).
+    Mark each dropped per D-107; keep MWI lamps and Stasis presence.
+    Also fix the 2 lint errors on PR #11 (comment there) before ticking 2.2.
 00. ~~CI flake fix (`fix/` branch, claim it here first): the image job builds
     Asterisk with `--with-pjproject-bundled`, which downloads pjproject at
     configure time and failed once on PR #11 (run 52081382784). Pre-fetch
