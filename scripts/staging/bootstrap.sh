@@ -109,6 +109,12 @@ cscli collections install crowdsecurity/linux crowdsecurity/sshd crowdsecurity/t
 printf '%s\n' 'source: docker' 'container_name:' '  - traefik' 'labels:' '  type: traefik' \
   > /etc/crowdsec/acquis.d/atsapbx-traefik.yaml
 BOUNCER=/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
+# CrowdSec's local API defaults to 127.0.0.1:8080, which Keycloak already
+# holds on this host; move it to 8095 (engine, its client and the bouncer).
+LAPI_PORT=8095
+sed -i "s#listen_uri: 127.0.0.1:[0-9]*#listen_uri: 127.0.0.1:${LAPI_PORT}#" /etc/crowdsec/config.yaml
+sed -i "s#^url: http://127.0.0.1:[0-9]*#url: http://127.0.0.1:${LAPI_PORT}#" /etc/crowdsec/local_api_credentials.yaml
+sed -i "s#^api_url: http://127.0.0.1:[0-9]*/#api_url: http://127.0.0.1:${LAPI_PORT}/#" "$BOUNCER"
 sed -i '/^iptables_chains:/,/^[^ -]/{/^iptables_chains:/d;/^ *- /d}' "$BOUNCER"
 printf '%s\n' 'iptables_chains:' '  - INPUT' '  - DOCKER-USER' >> "$BOUNCER"
 systemctl enable --now crowdsec crowdsec-firewall-bouncer
