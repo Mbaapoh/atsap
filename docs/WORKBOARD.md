@@ -22,6 +22,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
+| `pbx-voicemail` 2.2 review fixes (lint, os.OpenRoot confinement, error mapping) | Claude Code | `change/pbx-voicemail` | 2026-12-28T08:45Z | in progress (owner asked; Antigravity: pull before continuing) |
 
 ## Next free numbers
 
