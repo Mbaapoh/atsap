@@ -99,4 +99,4 @@ a restore, render the deploy values (`bash bao-agent.sh render-deploy --env
 <env>` as the deploy user prints the directory) and start postgres once
 with `POSTGRES_PASSWORD="$(cat <dir>/postgres_password)"` in the
 environment; shred the directory afterwards (`bash bao-agent.sh
-shred-deploy`). A volume that already holds a cluster needs nothing.
+shred-deploy --env <env>`). A volume that already holds a cluster needs nothing.
