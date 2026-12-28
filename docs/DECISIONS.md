@@ -4420,7 +4420,7 @@ DT list, `design.md`, task 0.5); docs/TOOLSET.md (OpenBao, restic,
 monitoring stack, CI scanners)
 
 
-**Ports on the one public IPv4 (owner, 2026-12-28):** production takes the standard ports (SIP 5060/5061, RTP 10000-10999, TURN 3478); staging moves to offset ports (SIP 5080/5081, RTP 11000-11999, TURN 3479) in slice 1, before production starts, so no renumbering later. UAT softphones set the custom port. A second IPv4 (about €0.60/month) was offered and declined for now.
+**Ports on the one public IPv4 (owner, 2026-12-28):** production takes the standard ports (SIP 5060/5061, RTP 10000-10999, TURN 3478); staging moves to offset ports (SIP 5160/5161, RTP 20000-20199, TURN 3479/5350 with relay 49408-49535; design D2) in slice 1, before production starts, so no renumbering later. UAT softphones set the custom port. A second IPv4 (about €0.60/month) was offered and declined for now.
 ---
 
 ## Known and accepted limitations

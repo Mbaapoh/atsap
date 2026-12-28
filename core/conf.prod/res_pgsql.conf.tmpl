@@ -1,0 +1,11 @@
+; PostgreSQL Realtime driver, deployed stacks (D-47; prod-readiness D3).
+; The engine reads the application database `atsapbx` as asterisk_engine,
+; whose password the deploy's privileged stage sets from the same secret
+; (D-101, task 1.3). See core/conf/res_pgsql.conf for the grants.
+[general]
+dbhost = postgres
+dbport = 5432
+dbname = atsapbx
+dbuser = asterisk_engine
+dbpass = ${ENGINE_DB_PASSWORD}
+requirements = warn

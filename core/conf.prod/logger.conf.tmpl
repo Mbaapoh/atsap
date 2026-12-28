@@ -1,0 +1,10 @@
+; Logging, deployed stacks (prod-readiness design D3). The security channel
+; writes /var/log/asterisk/security, which the host's CrowdSec reads
+; (crowdsecurity/asterisk, task 1.5).
+[general]
+dateformat = %F %T
+
+[logfiles]
+console => notice,warning,error,verbose
+messages => notice,warning,error
+security => security

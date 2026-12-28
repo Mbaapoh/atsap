@@ -1,21 +1,21 @@
-# Production Asterisk config overlay
+# Engine configuration for deployed stacks
 
-This directory is mounted read-only over `/etc/asterisk` in
-`docker-compose.prod.yml`, replacing the dev defaults baked into the image
-(`core/conf/`).
+Templates (`*.conf.tmpl`) for the Asterisk files that differ on a deployed
+stack (staging and production on the shared host): credentials, the AMI
+allow-list, published SIP/RTP ports, NAT addresses, the security log and
+version-free headers (`openspec/changes/prod-readiness/design.md` D2, D3).
+They contain no secret.
 
-Populate it on the deploy server (never commit real secrets) with at least:
+`scripts/server/render-engine-conf.sh` renders them on the host at every
+deploy into `<stack dir>/engine-conf/` (`0640`), substituting only a named
+list of variables: non-secret values from `host.env` and `.env`, secrets
+from `<stack dir>/secrets/` (generated on first deploy, `0600`). It refuses
+to finish when a rendered file still holds `devpassword` or an unrendered
+`${`. `deploy/docker-compose.server.yml` bind-mounts each rendered file
+read-only over its namesake in `/etc/asterisk`; every other file stays as
+baked into the image from `core/conf/` (sorcery, extconfig, extensions,
+cel and the Asterisk samples).
 
-- `ari.conf` — strong, unique ARI password
-- `manager.conf` — strong, unique AMI password, `permit`/`deny` restricted
-  to the app container's network only
-- `pjsip.conf` — your real SIP trunk/endpoint configuration
-- `extensions.conf` — your production dialplan
-- `cdr_pgsql.conf` / `cel_pgsql.conf` — point `hostname`/`user`/`password`
-  at your production Postgres instance (the dev stack's `postgres`
-  container is local-only and isn't part of `docker-compose.prod.yml`).
-  Apply `deploy/postgres/init/*.sql` against that database first.
-- `cel.conf` — only needed if you want CEL, not just CDR.
-
-Copy the files from `core/conf/` as a starting point and edit
-the credentials and routing for production.
+Adding a template means adding its bind mount to the server compose file;
+`scripts/server/test/compose_test.sh` fails until both match. The dev rig
+never uses this directory.

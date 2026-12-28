@@ -1,9 +1,12 @@
 # Deploys every merge to develop to the staging host (D-108):
 # atsap.uat.mbaapoh.com, a Hetzner CAX21 (arm64). Builds arm64 images on
 # GitHub's native arm64 runners, pushes them to GHCR (private), then logs
-# in to the host as `deploy` (a key locked to scripts/staging/deploy-gate.sh's
-# three commands) and runs scripts/staging/deploy.sh, which
-# pulls, restarts (the app migrates on start) and smoke-tests.
+# in to the host as `deploy` (a key locked to the forced command
+# scripts/server/bootstrap.sh installs: unpack, GHCR login, deploy.sh <sha>)
+# and runs scripts/server/deploy.sh in /opt/atsapbx, which renders the
+# engine configuration, pulls, restarts (the app migrates on start) and
+# smoke-tests. The stack's environment comes from its host.env (D-109).
+# The same compose file and scripts serve production (prod-readiness D1).
 #
 # The repository is public, so this log is public: never echo a secret.
 # Secrets: STAGING_SSH_KEY (deploy key), STAGING_HOST, STAGING_KNOWN_HOSTS
@@ -99,8 +102,9 @@ jobs:
           EOF
       - name: Copy the stack
         run: |
-          mkdir -p bundle/postgres
-          cp deploy/docker-compose.staging.yml scripts/staging/deploy.sh bundle/
+          mkdir -p bundle/postgres bundle/conf.prod
+          cp deploy/docker-compose.server.yml scripts/server/deploy.sh scripts/server/render-engine-conf.sh bundle/
+          cp core/conf.prod/*.conf.tmpl bundle/conf.prod/
           cp .env.example bundle/env.example
           cp -r deploy/postgres/init bundle/postgres/
           tar -C bundle -czf - . | ssh staging 'tar -C /opt/atsapbx -xzf -'

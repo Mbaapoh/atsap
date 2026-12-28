@@ -1,0 +1,155 @@
+# Server stack for staging AND production on the shared Hetzner host
+# (D-108, D-109; prod-readiness design D1, D2). One file for both: what
+# differs is data in the stack directory, never structure.
+#
+#   staging    /opt/atsapbx       project atsapbx (unchanged since D-108,
+#                                 so its atsapbx_* volumes are kept)
+#   production /opt/atsapbx-prod  project atsapbx-prod (atsapbx-prod_* volumes)
+#
+# Deployed by scripts/server/deploy.sh from the stack directory:
+#   docker compose --env-file .env --env-file host.env \
+#     -f docker-compose.server.yml up -d
+# host.env (non-secret, written by scripts/server/bootstrap.sh) names the
+# project, hostname, Traefik router, internal subnet and published ports
+# (design D2 port plan: production on the standard ports, staging on an
+# offset set, so both stacks publish side by side on one IPv4 address).
+#
+# The host already runs Traefik (network traefik_public, entrypoint
+# websecure, resolver le): the web container joins it with labels and
+# publishes no port. Only Asterisk's SIP and RTP ports are published, and
+# the host firewall limits them (bootstrap.sh). Postgres, NATS, the app,
+# ARI/AMI and Mailpit stay internal. Every service has a memory limit: the
+# host is shared by both stacks and other services.
+# Staging is not production: test data only, never customer data.
+
+name: ${COMPOSE_PROJECT_NAME:?set in host.env}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [voip]
+
+  nats:
+    image: nats:2.10-alpine
+    restart: unless-stopped
+    mem_limit: 128m
+    command: ["-js"]
+    networks: [voip]
+
+  asterisk:
+    image: ghcr.io/mbaapoh/atsap-core:${IMAGE_TAG:?}
+    restart: unless-stopped
+    mem_limit: 1g
+    # SIP is bound inside on the same number it is published on (rendered
+    # pjsip.conf), so Via and Contact need no port rewrite; the RTP range
+    # equals rtp.conf's.
+    ports:
+      - "${SIP_PORT:?}:${SIP_PORT:?}/udp"
+      - "${SIP_PORT:?}:${SIP_PORT:?}/tcp"
+      - "${RTP_START:?}-${RTP_END:?}:${RTP_START:?}-${RTP_END:?}/udp"
+    # The rendered files are 0640, group = the deploy user's group.
+    group_add:
+      - "${ENGINE_CONF_GID:?}"
+    volumes:
+      - asterisk-data:/var/lib/asterisk
+      - asterisk-logs:/var/log/asterisk
+      # Rendered by render-engine-conf.sh from core/conf.prod (design D3),
+      # each over its namesake; the image's other files (sorcery,
+      # extconfig, extensions, cel, samples) stay as baked.
+      - ./engine-conf/ari.conf:/etc/asterisk/ari.conf:ro
+      - ./engine-conf/cdr_pgsql.conf:/etc/asterisk/cdr_pgsql.conf:ro
+      - ./engine-conf/cel_pgsql.conf:/etc/asterisk/cel_pgsql.conf:ro
+      - ./engine-conf/http.conf:/etc/asterisk/http.conf:ro
+      - ./engine-conf/logger.conf:/etc/asterisk/logger.conf:ro
+      - ./engine-conf/manager.conf:/etc/asterisk/manager.conf:ro
+      - ./engine-conf/pjsip.conf:/etc/asterisk/pjsip.conf:ro
+      - ./engine-conf/res_pgsql.conf:/etc/asterisk/res_pgsql.conf:ro
+      - ./engine-conf/rtp.conf:/etc/asterisk/rtp.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "asterisk -rx 'core show version' > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [voip]
+
+  # Staging only (COMPOSE_PROFILES=staging in staging's host.env): the
+  # app's mail goes to Mailpit there. Production has no dev-only service.
+  mailpit:
+    image: axllent/mailpit:v1.21.8@sha256:81370195cd4a0eab9604d17c2617a7525b0486f9365555253b6c5376c6350f1a
+    profiles: [staging]
+    restart: unless-stopped
+    mem_limit: 64m
+    networks: [voip]
+
+  app:
+    image: ghcr.io/mbaapoh/atsap-api:${IMAGE_TAG:?}
+    restart: unless-stopped
+    mem_limit: 512m
+    env_file: [.env]
+    environment:
+      ARI_URL: http://asterisk:8088/ari
+      AMI_ADDR: asterisk:5038
+      NATS_URL: nats://nats:4222
+      ATSAPBX_SMTP_ADDR: ${SMTP_ADDR:-}
+      ATSAPBX_SMTP_INSECURE: ${SMTP_INSECURE:-false}
+      ATSAPBX_CONSOLE_URL: https://${SITE_ADDRESS:?}
+      # The web container (voip subnet) and Traefik (traefik_public, in
+      # Docker's 172.16/12 pools) are the proxies in front of the app.
+      ATSAPBX_TRUSTED_PROXIES: ${VOIP_SUBNET:?},172.16.0.0/12
+      SIP_PUBLIC_HOST: ${SITE_ADDRESS:?}
+      SIP_PUBLIC_PORT: ${SIP_PORT:?}
+      SIP_WEBRTC_URL: wss://${SITE_ADDRESS:?}/ws
+    depends_on:
+      postgres:
+        condition: service_healthy
+      asterisk:
+        condition: service_healthy
+      nats:
+        condition: service_started
+    networks: [voip]
+
+  web:
+    image: ghcr.io/mbaapoh/atsap-web:${IMAGE_TAG:?}
+    restart: unless-stopped
+    mem_limit: 128m
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik_public
+      - traefik.http.routers.${TRAEFIK_ROUTER:?}.rule=Host(`${SITE_ADDRESS:?}`)
+      - traefik.http.routers.${TRAEFIK_ROUTER:?}.entrypoints=websecure
+      - traefik.http.routers.${TRAEFIK_ROUTER:?}.tls.certresolver=le
+      - traefik.http.services.${TRAEFIK_ROUTER:?}.loadbalancer.server.port=80
+    depends_on: [app]
+    networks: [voip, traefik_public]
+
+networks:
+  # Pinned per stack (host.env) so manager.conf can permit exactly it.
+  voip:
+    ipam:
+      config:
+        - subnet: ${VOIP_SUBNET:?}
+  traefik_public:
+    external: true
+
+volumes:
+  postgres-data:
+  asterisk-data:
+  asterisk-logs:

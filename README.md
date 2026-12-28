@@ -13,7 +13,7 @@ inbound call to a Stasis application; all call logic lives in Go.
 ```
 core/                        Asterisk (built from source) + dialplan/config, image: atsap-core
   conf/                       dev config baked into the image
-  conf.prod/                  production config overlay (see its README)
+  conf.prod/                  engine config templates for deployed stacks (see its README)
 api/                          Go control-plane, image: atsap-api
   cmd/atsap-api/              entry point (composes; call logic lives in the app layers)
   cmd/ari-playground/         dev tool for poking ARI/AMI live (not shipped)
@@ -40,7 +40,9 @@ api/                          Go control-plane, image: atsap-api
 deploy/
   docker-compose.yml           local dev stack (Asterisk + Postgres + NATS + app)
   docker-compose.prod.yml      single-VPS production stack (pulls built images)
+  docker-compose.server.yml    staging and production stacks on the shared host (D-108, D-109)
   postgres/init/               CDR/CEL + atsapbx database provisioning
+scripts/server/                bootstrap, deploy and engine-config rendering for the server stacks (make ops-check)
 scripts/check-docs.sh          doc wiring checks (HLD markers, decision refs, links)
 scripts/check-diagrams.sh      renders every mermaid block in docs/ (mise run diagrams)
 Jenkinsfile                  CI: lint, test, vuln-scan, docs, build+scan+push, deploy

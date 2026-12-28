@@ -1,0 +1,14 @@
+; Asterisk REST Interface, deployed stacks (prod-readiness design D3).
+; Rendered by scripts/server/render-engine-conf.sh; the password comes
+; from the stack's secrets directory (generated on first deploy) and is the
+; value the app's ARI_PASSWORD carries. ARI is served by the HTTP server in
+; http.conf, which is not published: the reverse proxy forwards only /ws.
+[general]
+enabled = yes
+pretty = no
+
+[voipapp]
+type = user
+read_only = no
+password_format = plain
+password = ${ARI_PASSWORD}

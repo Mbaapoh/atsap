@@ -180,6 +180,64 @@ keeps 14 days.
 **Topology hiding (HLD-05 §4.1).** `user_agent = AtsaPBX` (no version)
 in `pjsip.conf` `[global]`; `servername` in `http.conf` with no version.
 
+**As built (1.1, 1.2), 2026-12-28.** Departures and details:
+
+- *Files.* `deploy/docker-compose.server.yml`; `scripts/server/`
+  `bootstrap.sh --env`, `deploy.sh [--env] <sha>`, `render-engine-conf.sh`;
+  K checks `scripts/server/test/{compose,render,engine_load}_test.sh`, run
+  by `make ops-check` and a CI job (the engine load test needs an
+  `atsap-core` image, so it runs only with `CORE_IMAGE` set).
+- *host.env* is printed by `bootstrap.sh --env <e> --print-host-env` (the
+  K test's single source): `ATSAPBX_ENV`, `COMPOSE_PROJECT_NAME`
+  (`atsapbx`, unchanged, so staging keeps its `atsapbx_*` volumes;
+  `atsapbx-prod`), `COMPOSE_PROFILES` (`staging` starts Mailpit),
+  `STACK_DIR`, `SITE_ADDRESS`, `TRAEFIK_ROUTER`, `PUBLIC_IP`,
+  `VOIP_SUBNET`, `ENGINE_CONF_GID`, the D2 port plan, `SIP_ALLOW`,
+  `SMTP_ADDR`/`SMTP_INSECURE`.
+- *Ports.* Staging moves to D2's offsets in 1.1 (not 1.4). Only SIP
+  udp/tcp and RTP are published now (5061/5161 with 3.2, TURN with 4.3).
+  Asterisk binds SIP on the published number (no port mapping); the app's
+  `SIP_PUBLIC_PORT` follows. NAT lines and `rtp.conf` (range, strictrtp,
+  icesupport) are already in the templates; 1.4 keeps its checks.
+- *Internal subnet pinned* per stack (`10.201.1.0/24`, `10.201.2.0/24`),
+  because AMI's `permit` needs a CIDR. `deploy.sh` recreates the stack once
+  (`down` without `-v`) when the D-108 network has another subnet.
+  `ATSAPBX_TRUSTED_PROXIES` = that subnet plus `172.16.0.0/12` (Traefik).
+- *How the rendered set reaches Asterisk:* nine single-file read-only bind
+  mounts over `/etc/asterisk/<name>.conf`, not a directory over
+  `/etc/asterisk`. A directory would hide `sorcery`, `extconfig`,
+  `extensions`, `cel` and the samples. A re-render writes in place (same
+  inode). Files are `0640`, owned by the deploy user; the container reads
+  them through `group_add: ENGINE_CONF_GID`.
+- *Secrets* (`ari_password`, `ami_password`, `engine_db_password`,
+  `postgres_password`; 32 random bytes, URL-safe) are created by
+  `deploy.sh`, which runs as the deploy user. So `secrets/` (`0700`) and
+  its files (`0600`) belong to that user, not root (coverage's
+  "root/deploy"). They are never read from an env file. Rendering is awk
+  over a named list, so the host needs no `envsubst`. Non-secret values are
+  format-checked.
+- *Sequencing.* Until 1.3 sets the role passwords and the app's `.env`,
+  the rendered credentials match neither Postgres nor the app, so 1.1–1.3
+  reach `develop` together. CDR/CEL still connect as the Postgres
+  superuser (`POSTGRES_USER`) with `postgres_password`, so 1.3 must also
+  `ALTER` the superuser.
+- *Gate.* CI's command strings are unchanged, and the installed D-108 gate
+  keeps working: `deploy.sh` takes the environment from `host.env` when
+  `--env` is absent. The bootstrap installs a gate per environment
+  (`atsapbx-deploy-gate`, `atsapbx-prod-deploy-gate` for `deploy-prod`,
+  whose `DEPLOY_PUBKEY` is required). It adds `--env` and keeps `host.env`,
+  `secrets/` and `engine-conf/` out of the unpacked bundle.
+- *Firewall.* One chain per stack (`ATSAPBX-SIP` kept for staging,
+  `ATSAPBX-PROD-SIP`). A re-run first drops every jump to the stack's own
+  chain. While the running stack still publishes its old ports, they stay
+  filtered until a re-run after the next deploy. The production bootstrap
+  refuses while another chain still filters its ports.
+- *Not done here:* `deploy/docker-compose.prod.yml` and `make deploy`
+  remain (D1 replaces them; no task removes them). `deploy.sh`'s image
+  cleanup does not know the other stack's rollback tag. The pre-existing
+  `SIP_WEBRTC_TRANSPORT` default (`transport-wss`) names no transport on
+  staging (the WS transport is `transport-ws`).
+
 ## D4. The TLS certificate for SIP and TURN
 
 Traefik obtains the Let's Encrypt certificate for `SITE_ADDRESS` (it
@@ -480,6 +538,18 @@ data written between deploy and rollback), then redeploy. The runbook
 gives both paths; the drill (task 9.4) times the slower one on staging
 against the 30-minute target (AC-09.4). Expand/contract and a canary
 (HLD-06 §2) are what remove the restore path later.
+
+**SPIKE-PR2 result (2026-12-28, scratch `atsapbx_test_claude`).** Current
+develop's binary migrated the database to 36. The previous develop binary
+(e769961, highest migration 35) then started against it: it opened the pool,
+ran `MigrateUp` and exited with code 1 before NATS, ARI or HTTP, logging
+`failed to run migrations: migrate up: no migration found for version 36:
+read down for version 36 .: file does not exist`. `schema_migrations` stayed
+`36|false`: it did not migrate down and left no dirty flag. The rule holds
+unchanged: a newer database makes the old image exit non-zero with that
+error, so rollback must compare versions and restore the dump. The error
+text is a golang-migrate message, not a stable contract; the script must
+decide from the version comparison, not by matching it.
 
 ## D12. Licensing
 
