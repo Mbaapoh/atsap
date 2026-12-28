@@ -29,7 +29,9 @@ Non-negotiables:
 - **Cross-agent PRs & reviews.** Agents may open PRs into `develop` (or onto
   a peer agent's `change/<name>` branch by arrangement) and review each
   other's open PRs (`gh pr list`, `gh pr diff`, `gh pr review`). Every PR
-  must be reviewed by a different agent or a person before merge.
+  must be reviewed by a different agent or a person before merge, and
+  is merged by that reviewer or the owner, never by its author (no
+  self-merge, even with green CI).
 - **Every test tier green before a task is ticked.**
 - **Go integration tests run only on a scratch database** (your own
   `atsapbx_test_<agent>`, see COLLABORATION.md §4), never the rig's live one.
