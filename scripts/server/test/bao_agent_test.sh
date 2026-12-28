@@ -341,6 +341,23 @@ test_db_static_end_to_end() {
   assert_contains "$T/again" "exists (unchanged)"
   assert_contains "$T/again" "already source=static"
 
+  # A run that stopped between the config and rotate-root: the rotator's
+  # password is still the first one, in KV. A re-run must rotate it before
+  # removing it from KV.
+  local known; known="$(gen)"
+  printf "ALTER ROLE atsap_bao_rotator PASSWORD '%s';\n" "$known" | docker exec -i "$ID-pg" psql -X -q -U asterisk -d postgres
+  printf '%s' "$known" | rootbao write database/config/atsapbx password=- >/dev/null
+  rootbao kv get -format=json -mount=atsapbx deploy/postgres | jq -c --arg p "$known" '.data.data + {bao_rotator_password: $p}' \
+    | rootbao kv put -mount=atsapbx deploy/postgres - >/dev/null
+  dbstatic --enable > "$T/rerun" 2>&1 || { cat "$T/rerun" >&2; fail "--enable after a stopped rotate-root"; }
+  assert_contains "$T/rerun" "password rotated by OpenBao (rotate-root)"
+  assert_contains "$T/rerun" "first rotator password removed"
+  if printf '%s\n' "$known" | docker run --rm -i --network "$NET" --entrypoint sh postgres:16-alpine -c \
+    'IFS= read -r PGPASSWORD; export PGPASSWORD; psql -X -w -h postgres -U atsap_bao_rotator -d atsapbx -c "select 1"' >/dev/null 2>&1; then
+    fail "the rotator still accepts the password that sat in KV"
+  fi
+  assert_not_contains "$T/rerun" "$known"
+
   local f v
   for f in "$T"/prep "$T"/enable "$T"/rotate "$T"/again "$T"/stage1 "$T"/stage2; do
     assert_no_secret_in "$f"

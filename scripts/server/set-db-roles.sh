@@ -149,11 +149,14 @@ elif role_exists "$ROTATOR"; then
   echo "role ${ROTATOR}: exists, password left to OpenBao"
 fi
 if role_exists "$ROTATOR"; then
-  printf 'GRANT %s TO %s WITH ADMIN OPTION;\n' "$(IFS=,; echo "${APP_ROLES[*]}")" "$ROTATOR" | su_sql 2>/dev/null \
+  # ADMIN only: INHERIT FALSE and SET FALSE (PostgreSQL 16), so the rotator
+  # can change the roles' passwords but never act as them (the worker
+  # bypasses RLS).
+  printf 'GRANT %s TO %s WITH ADMIN OPTION, INHERIT FALSE, SET FALSE;\n' "$(IFS=,; echo "${APP_ROLES[*]}")" "$ROTATOR" | su_sql 2>/dev/null \
     || die "GRANT to ${ROTATOR} failed"
-  # ADMIN OPTION on exactly the two app roles, and no other membership.
-  got="$(printf "select string_agg(r.rolname || ':' || m.admin_option, ',' order by r.rolname) from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles u on u.oid = m.member where u.rolname = '%s';\n" "$ROTATOR" | su_sql)"
-  [ "$got" = "atsap_outbox_worker:true,atsapbx_app:true" ] || die "role ${ROTATOR} has unexpected memberships: ${got}"
+  # Exactly those two memberships, with exactly those options.
+  got="$(printf "select string_agg(r.rolname || ':' || m.admin_option || '/' || m.inherit_option || '/' || m.set_option, ',' order by r.rolname) from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles u on u.oid = m.member where u.rolname = '%s';\n" "$ROTATOR" | su_sql)"
+  [ "$got" = "atsap_outbox_worker:true/false/false,atsapbx_app:true/false/false" ] || die "role ${ROTATOR} has unexpected memberships: ${got}"
   attrs="$(printf "select concat(rolsuper::int, rolcreaterole::int, rolcreatedb::int, rolreplication::int, rolbypassrls::int) from pg_roles where rolname = '%s';\n" "$ROTATOR" | su_sql)"
   [ "$attrs" = "01000" ] || die "role ${ROTATOR} has attributes beyond LOGIN CREATEROLE"
 fi

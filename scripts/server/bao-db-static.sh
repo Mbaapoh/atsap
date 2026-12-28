@@ -176,22 +176,28 @@ enable() {
   have="$(bao kv get -format=json -mount=atsapbx deploy/postgres)" || die "atsapbx/deploy/postgres missing"
 
   echo "== database/config/${CONN}"
+  ROTATOR_PW="$(jq -r '.data.data.bao_rotator_password // empty' <<<"$have")"
   if exists "database/config/$CONN"; then
     echo "exists (unchanged)"
   else
-    ROTATOR_PW="$(jq -r '.data.data.bao_rotator_password // empty' <<<"$have")"
     [ -n "$ROTATOR_PW" ] || die "no bao_rotator_password in atsapbx/deploy/postgres: run --prepare, then deploy"
     login "$ROTATOR" "$ROTATOR_PW" || die "${ROTATOR} refuses its first password (did the deploy run after --prepare?)"
     printf '%s' "$ROTATOR_PW" | bao write "database/config/$CONN" plugin_name=postgresql-database-plugin \
       allowed_roles=app,worker username="$ROTATOR" password=- password_authentication=scram-sha-256 \
       verify_connection=true \
       connection_url="postgresql://{{username}}:{{password}}@${DB_HOST}:5432/${DB_NAME}?sslmode=disable" >/dev/null
-    bao write -f "database/rotate-root/$CONN" >/dev/null
+    echo "configured with ${ROTATOR}'s first password"
+  fi
+  # rotate-root whenever the first password still logs in: also on a re-run
+  # after a run that stopped between the config and rotate-root. The first
+  # password leaves KV only once Postgres refuses it.
+  if [ -n "$ROTATOR_PW" ]; then
+    if login "$ROTATOR" "$ROTATOR_PW"; then
+      bao write -f "database/rotate-root/$CONN" >/dev/null
+      echo "${ROTATOR}'s password rotated by OpenBao (rotate-root)"
+    fi
     ! login "$ROTATOR" "$ROTATOR_PW" || die "${ROTATOR} still accepts its first password after rotate-root"
     ROTATOR_PW=""
-    echo "configured; ${ROTATOR}'s password rotated by OpenBao (rotate-root)"
-  fi
-  if [ -n "$(jq -r '.data.data.bao_rotator_password // empty' <<<"$have")" ]; then
     kv_put deploy/postgres "$(jq -cS '.data.data | del(.bao_rotator_password)' <<<"$have")"
     echo "atsapbx/deploy/postgres: the first rotator password removed"
   fi
@@ -255,6 +261,18 @@ rotate_now() {
   done
   echo "rotated: previous passwords refused, the app on the new ones"
 }
+
+# --enable and --rotate-now change role passwords: never while a deploy or
+# an engine rotation runs (their privileged stage could set the app roles
+# from KV right after the static roles took them over).
+if [ "$STEP" != prepare ]; then
+  # Created as the stack's owner if missing: a root-owned lock file would
+  # lock the deploy user out of its own deploys.
+  [ -e "$STACK_DIR/.stack.lock" ] || install -m 0644 -o "$(stat -c %u "$STACK_DIR")" -g "$(stat -c %g "$STACK_DIR")" \
+    /dev/null "$STACK_DIR/.stack.lock"
+  exec 9>> "$STACK_DIR/.stack.lock"
+  flock -n 9 || die "a deploy or a rotation holds ${STACK_DIR}/.stack.lock; try again when it ends"
+fi
 
 case "$STEP" in
   prepare) prepare ;;

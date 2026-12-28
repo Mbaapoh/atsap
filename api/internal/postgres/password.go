@@ -122,7 +122,9 @@ func (s *passwordSource) markStale(pw string) {
 // file still holds the password last refused, the file's once it changes
 // (waiting at most s.wait, or until ctx ends). After the wait it returns
 // the file's password anyway: the connect then fails with the server's
-// own error.
+// own error. In a pool, ctx is pgxpool's connect context, which ends when
+// the pool closes, not with the request that wanted the connection: a
+// waiting connect holds its pool slot for up to s.wait.
 func (s *passwordSource) current(ctx context.Context) (string, error) {
 	pw, err := s.read()
 	if err != nil {

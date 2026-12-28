@@ -52,7 +52,13 @@ tar -czf - scripts/server/bao-db-static.sh scripts/server/bao-root.sh \
    connection in the few seconds between the rotation and the Agent's
    restart waits for it, then succeeds.
 
-Every step is safe to run again.
+Every step is safe to run again. `--enable` and `--rotate-now` take the
+stack lock, so they never run during a deploy or an engine rotation.
+
+**If `--enable` stops after `database/static-roles/...: created`**, re-run
+it straight away: the passwords have rotated but the Agents still render
+the old ones, so the app cannot open new database connections until the
+switch completes. (Open connections keep working.)
 
 ## Check
 
@@ -74,6 +80,16 @@ checks the previous passwords are refused and the app ready. Never run
 `bao write -f database/rotate-role/...` by hand without restarting
 `<project>-openbao-agent-1` straight after.
 
+## Known limit
+
+Only the pool's own entry points (`Open`, `WithTenant`) retry a refused
+connect. A repository using the raw pool, or the `/readyz` ping, can see
+one failed connect if it opens a **new** connection in the second between
+a rotation and the Agent's re-render; the next connect waits for the new
+file. Idle pooled connections are reused first, so under normal load this
+is rare. A forced rotation widens that window to the Agent restart (a few
+seconds); run `--rotate-now` in a quiet period on production.
+
 ## When things go wrong
 
 | Symptom | Meaning and what to do |
@@ -82,4 +98,4 @@ checks the previous passwords are refused and the app ready. Never run
 | `atsap_bao_rotator refuses its first password` | The role exists with another password (an earlier attempt). As the superuser: `ALTER ROLE atsap_bao_rotator PASSWORD NULL`, `DROP ROLE atsap_bao_rotator`, then `--prepare`, deploy, `--enable`. |
 | App log `database password refused; waiting for the rotated one`, then `did not change` | The Agent did not re-render within 60 s (a forced rotation without a restart, or OpenBao sealed). Restart `<project>-openbao-agent-1`; check `bao status`. |
 | Alert **SecretRotationFailed** (2.8) or OpenBao log `error rotating credential` | The scheduled rotation failed: the old password stays valid and nothing breaks. Check `docker logs <project>-openbao-1` for the reason (Postgres down, rotator role changed). |
-| Postgres restored onto an empty volume | Roles are cluster-wide and not in a per-database dump, so `atsap_bao_rotator` is gone and OpenBao can no longer rotate. The restore runbook (task 7.3) re-creates it: `--prepare` (it writes a new first password once `database/config/atsapbx` is deleted), deploy, `--enable`. |
+| Postgres restored onto an empty volume | Roles are cluster-wide and not in a per-database dump, so `atsap_bao_rotator` is gone and OpenBao can no longer rotate. The restore runbook (task 7.3) re-creates it: `--prepare` (it writes a new first password once `database/config/atsapbx` is deleted), deploy, `--enable`, then `--rotate-now` (the static roles already exist, so `--enable` does not rotate them). |

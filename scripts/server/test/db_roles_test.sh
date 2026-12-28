@@ -174,6 +174,10 @@ rotator_created_with_admin_on_app_roles_only() {
     fail "the rotator changed the superuser's password"
   fi
   login "$ID-legacy" asterisk_engine "$(secret_of asterisk_engine)" || fail "asterisk_engine changed"
+  # ADMIN without SET or INHERIT: it cannot act as the RLS-bypassing worker.
+  if rotator_sql "$ID-legacy" "$first" "SET ROLE atsap_outbox_worker" >/dev/null 2>&1; then
+    fail "the rotator can SET ROLE to the worker"
+  fi
   docker logs "$ID-legacy" > "$T/log" 2>&1
   assert_not_contains "$T/log" "$first"
 }
