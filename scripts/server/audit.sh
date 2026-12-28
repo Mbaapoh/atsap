@@ -13,6 +13,14 @@
 #   - this stack's containers publish AMI 5038, ARI/HTTP 8088, Postgres 5432
 #     or NATS 4222/8222 on a non-loopback host address.
 #
+# On a stack running from OpenBao (/etc/atsapbx/<env>/openbao-migrated,
+# task 2.4, D14.5 step 4) it also enforces no_plain_secrets_on_disk:
+#   - secrets/ and the on-disk engine-conf/ are gone (the engine
+#     configuration is on the tmpfs /run/atsapbx/<env>/engine-conf);
+#   - .env, app.env and every container's environment hold no non-empty
+#     ARI/AMI/SMTP/Postgres password, JWT key, Google client secret or
+#     licence token, and no database URL with a password in it.
+#
 # Known exception, deliberately not scanned: the Docker image store. The
 # atsap-core image still bakes core/conf (development values) under the bind
 # mounts that shadow them at run time. Follow-up (prod-readiness design, "As
@@ -37,6 +45,9 @@ case "$ENV_ARG" in
 esac
 ROOT_USER="${ATSAPBX_AUDIT_ROOT_USER:-root}"
 HOST_ENV="${ATSAPBX_ETC_DIR:-/etc/atsapbx}/${ENV_ARG}/host.env"
+OPENBAO=0
+[ ! -f "${ATSAPBX_ETC_DIR:-/etc/atsapbx}/${ENV_ARG}/openbao-migrated" ] || OPENBAO=1
+RUN_DIR="${ATSAPBX_RUN_DIR:-/run/atsapbx/${ENV_ARG}}"
 [ -f "$HOST_ENV" ] || { echo "audit: ${HOST_ENV} missing: not a bootstrapped host" >&2; exit 2; }
 hostenv() { awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "$HOST_ENV"; }
 STACK_DIR="$(hostenv STACK_DIR)"
@@ -53,24 +64,51 @@ check_dev_files() {
     [ -f "$f" ] || { bad "missing: $f"; continue; }
     ! grep -q devpassword "$f" || bad "devpassword in $f"
   done
-  if [ -d "$STACK_DIR/engine-conf" ]; then
+  local conf="$STACK_DIR/engine-conf"
+  [ "$OPENBAO" -eq 0 ] || conf="$RUN_DIR/engine-conf"
+  if [ -d "$conf" ]; then
     while IFS= read -r f; do
       ! grep -q devpassword "$f" || bad "devpassword in $f"
-    done < <(find "$STACK_DIR/engine-conf" -type f)
+    done < <(find "$conf" -type f)
   else
-    bad "missing: $STACK_DIR/engine-conf"
+    bad "missing: $conf"
   fi
+}
+
+# Secret keys a stack on OpenBao must not carry anywhere but the Agents'
+# tmpfs files (a non-empty value is a finding; the name alone is not).
+PLAIN_RE='^(ARI_PASSWORD|AMI_PASSWORD|POSTGRES_PASSWORD|ATSAPBX_JWT_KEY|ATSAPBX_JWT_PREVIOUS_KEYS|ATSAPBX_SMTP_PASSWORD|GOOGLE_OIDC_CLIENT_SECRET|ATSAPBX_LICENSE_TOKEN)=.+'
+URL_RE='postgres(ql)?://[^:/@]+:[^@]+@'
+# plain_in <label> <file>: names each offending key, never a value.
+plain_in() {
+  local keys
+  keys="$( { grep -oE "$PLAIN_RE" "$2" || true; } | cut -d= -f1 | sort -u | tr '\n' ' ')"
+  [ -z "$keys" ] || bad "plain secret(s) in $1: ${keys% }"
+  ! grep -qE "$URL_RE" "$2" || bad "a database URL with a password in $1"
+}
+
+# 1b. no_plain_secrets_on_disk (OpenBao stacks only).
+check_no_plain_secrets() {
+  [ "$OPENBAO" -eq 1 ] || return 0
+  [ ! -e "$STACK_DIR/secrets" ] || bad "no_plain_secrets_on_disk: $STACK_DIR/secrets still exists"
+  [ ! -e "$STACK_DIR/engine-conf" ] || bad "no_plain_secrets_on_disk: $STACK_DIR/engine-conf still exists (engine configuration belongs on $RUN_DIR)"
+  local f
+  for f in "$STACK_DIR/.env" "$STACK_DIR/app.env"; do
+    [ ! -f "$f" ] || plain_in "$f" "$f"
+  done
 }
 
 # 2. Secret files: 0600, owned by the deploy user; host.env root-owned.
 check_modes() {
   local d="$STACK_DIR/secrets" f
-  [ -d "$d" ] || { bad "missing: $d"; return; }
-  [ "$(stat -c '%a %U' "$d")" = "700 ${DEPLOY_USER}" ] || bad "$d is not 0700 ${DEPLOY_USER}"
-  while IFS= read -r f; do
-    [ "$(stat -c '%a' "$f")" = 600 ] || bad "$f is not 0600"
-    [ "$(stat -c '%U' "$f")" = "$DEPLOY_USER" ] || bad "$f is not owned by ${DEPLOY_USER}"
-  done < <(find "$d" -type f)
+  if [ "$OPENBAO" -eq 0 ]; then
+    [ -d "$d" ] || { bad "missing: $d"; return; }
+    [ "$(stat -c '%a %U' "$d")" = "700 ${DEPLOY_USER}" ] || bad "$d is not 0700 ${DEPLOY_USER}"
+    while IFS= read -r f; do
+      [ "$(stat -c '%a' "$f")" = 600 ] || bad "$f is not 0600"
+      [ "$(stat -c '%U' "$f")" = "$DEPLOY_USER" ] || bad "$f is not owned by ${DEPLOY_USER}"
+    done < <(find "$d" -type f)
+  fi
   [ "$(stat -c '%U' "$HOST_ENV")" = "$ROOT_USER" ] || bad "$HOST_ENV is not owned by ${ROOT_USER}"
   [ "$(stat -c '%a' "$HOST_ENV")" = 644 ] || bad "$HOST_ENV is not 0644"
   # The legacy copy in the deploy-owned stack directory could be replaced
@@ -88,6 +126,11 @@ check_containers() {
     name="$(docker inspect --format '{{.Name}}' "$cid")"; name="${name#/}"
     envs="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$cid")"
     case "$envs" in *devpassword*) bad "devpassword in the environment of container ${name}" ;; esac
+    if [ "$OPENBAO" -eq 1 ]; then
+      printf '%s\n' "$envs" > "$TMPOUT"
+      plain_in "the environment of container ${name}" "$TMPOUT"
+      : > "$TMPOUT"
+    fi
     # "<port>/<proto> <host ip>" per binding; loopback is not a host interface for the world.
     docker inspect --format '{{range $p, $bs := .HostConfig.PortBindings}}{{range $bs}}{{$p}} {{.HostIp}}{{println}}{{end}}{{end}}' "$cid" \
       | while read -r port ip; do
@@ -104,6 +147,7 @@ check_containers() {
 TMPOUT="$(mktemp)"; trap 'rm -f "$TMPOUT"' EXIT
 
 check_dev_files
+check_no_plain_secrets
 check_modes
 check_containers
 
@@ -111,4 +155,4 @@ if [ "$FAILS" -gt 0 ]; then
   echo "audit: ${FAILS} failure(s) (${ENV_ARG})" >&2
   exit 1
 fi
-echo "audit: ok (${ENV_ARG}): no dev password, secret modes, host.env owner, no internal port published"
+echo "audit: ok (${ENV_ARG}): no dev password, secret modes, host.env owner, no internal port published$([ "$OPENBAO" -eq 0 ] || echo ", no_plain_secrets_on_disk")"

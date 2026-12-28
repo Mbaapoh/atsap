@@ -1401,6 +1401,75 @@ the `openbao`, `openbao-unsealer` services and `secrets` network in
   from `secrets`; another CA refused). The root-token S check is
   `bao-configure.sh`'s own post-revocation lookup in its output.
 
+### As built (2.4, 2.5), 2026-12-28
+
+Files: `scripts/server/{bao-migrate-secrets,bao-agent}.sh`,
+`deploy/openbao/agent/{app,deploy}.hcl`,
+`deploy/docker-compose.openbao-agent.yml`, OpenBao modes in
+`scripts/server/{deploy,render-app-env,render-engine-conf,rotate-engine-secrets,audit,bootstrap}.sh`,
+the bundle list in `.github/workflows/staging-deploy.yml`; tests
+`scripts/server/test/bao_agent_test.sh` (new, Docker) and new cases in
+`{compose,render,app_env,deploy,audit}_test.sh`, all in `make ops-check`.
+Runbook: `docs/runbooks/openbao-migrate.md`; rotation in
+`docs/runbooks/rotate-secrets.md`.
+
+- **The switch is a root-owned marker**, `/etc/atsapbx/<env>/openbao-migrated`,
+  written by `bao-migrate-secrets.sh` (root, owner step) beside host.env,
+  so the deploy user cannot flip a stack back. `deploy.sh`,
+  `rotate-engine-secrets.sh` and `audit.sh` read it. A stack whose plain
+  secrets are gone but which has no marker is **refused** by `deploy.sh`
+  (rendering would generate new, wrong values).
+- **Migration needs a root token**: no consumer policy may write
+  `app/*` or `deploy/*`. Staging generates one with the on-host unseal key
+  (the runbook's ceremony, one share); production prompts for one from
+  `bao operator generate-root`. It is revoked at the end. Per entry:
+  absent → written, equal → left alone (no new version), different →
+  refused before anything is written. Optional values missing from `.env`
+  (SMTP, Google, previous JWT keys) are stored as **empty fields**, so the
+  Agents' `error_on_missing_key` still catches a missing entry while the app
+  reads an empty `*_FILE` as unset (2.0c).
+- **The deploy's one-shot Agent is `docker run --rm`**, not a compose
+  profile: the same image as the server (read from the running container),
+  read-only, no capabilities, as the deploy user, on `<project>_secrets`.
+  `exit_after_auth` renders every template once (checked against 2.7.4);
+  a missing field exits 1, and `bao-agent.sh` shreds the partial output
+  (the Agent writes the templates it reached before failing).
+- **The app's secret_id is unwrapped by `bao-agent.sh`**, after checking
+  the wrapping token's `creation_path` through `sys/wrapping/lookup`, and
+  written 0640 to `/run/atsapbx/<env>/app-agent/` (the Agent container
+  gets the deploy user's group). The previous secret_id is destroyed by
+  accessor. Renewed by every deploy and by
+  `atsapbx-<env>-bao-app-secret-id.timer` (daily, and 3 minutes after
+  boot, since `/run` is empty after a reboot).
+- **`/run/atsapbx/<env>/` is a tmpfiles.d directory** (deploy user, 0750,
+  with `app-agent/` and `engine-conf/`), created by `bootstrap.sh`, so
+  Docker never creates a root-owned directory there.
+- **Engine configuration on tmpfs (2.5)**: `ENGINE_CONF_DIR` (default
+  `./engine-conf`) names the bind sources; the ten mounts use the long
+  syntax with `create_host_path: false`, so after a reboot Asterisk fails
+  to start (instead of Docker creating directories named `ari.conf`) until
+  a deploy renders the files, as D14.5 intends.
+- **Readiness of the app's Agent**: `.ready` (KV versions only) is
+  rendered last; the healthcheck is `bao policy fmt .ready` (the image has
+  no shell; a missing file fails it). The rotation waits for `.ready` to
+  **change** after restarting the Agent (`docker cp`, no shell needed),
+  because the tmpfs volume keeps the old files while the app holds it.
+- **Postgres superuser**: in OpenBao mode `deploy.sh` exports an empty
+  `POSTGRES_PASSWORD` (the shell wins over `--env-file`), so the first
+  OpenBao deploy recreates the postgres container without it; the image
+  reads it only to initialise an empty data directory. `audit.sh` then
+  flags any non-empty secret key in `.env`, `app.env` or a container's
+  environment, and any database URL with a password
+  (`no_plain_secrets_on_disk`).
+- **Rotation in OpenBao mode rotates the three engine values only**
+  (`ari`, `ami`, `asterisk_engine`): the app's two roles move to the
+  database engine in 2.6. KV is written first (as `rotate`, from a client
+  container on the secrets network, since the role's tokens are
+  CIDR-bound), then `ALTER ROLE`, so a deploy after an interrupted run
+  converges on KV. The pending state is on tmpfs (`<run>/rotation`).
+- **Not yet**: the issuer token stays a file in the stack directory
+  (D14.3 accepts it); the alerting credential is 2.8; coturn is slice 4.
+
 ### SPIKE-PR4 result (2.1, database static role; 2026-12-28)
 
 Throwaway run: OpenBao 2.7.4 (the TOOLSET index digest) in dev mode, its

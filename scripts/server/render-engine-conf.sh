@@ -7,6 +7,9 @@
 #
 # 1. Creates each missing secret in --secrets (dir 0700, files 0600,
 #    32 random bytes, URL-safe base64). Existing secrets are kept.
+#    With --no-generate (a stack on OpenBao, task 2.5: --secrets is the
+#    deploy's Agent output on tmpfs) a missing secret is refused instead,
+#    so a value that is not in KV can never be invented here.
 # 2. Renders every <name>.conf.tmpl into <name>.conf, substituting ONLY the
 #    named variables below written as ${NAME}; any other `$` syntax is left
 #    alone. Non-secret values come from the --env-file files (later files
@@ -26,7 +29,7 @@ SECRET_VARS=(ARI_PASSWORD AMI_PASSWORD ENGINE_DB_PASSWORD POSTGRES_PASSWORD APP_
 
 die() { echo "render-engine-conf: $*" >&2; exit 1; }
 
-TEMPLATES="" SECRETS="" OUT=""
+TEMPLATES="" SECRETS="" OUT="" GENERATE=1
 ENV_FILES=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -34,11 +37,12 @@ while [ $# -gt 0 ]; do
     --secrets) SECRETS="${2:?}"; shift 2 ;;
     --out) OUT="${2:?}"; shift 2 ;;
     --env-file) ENV_FILES+=("${2:?}"); shift 2 ;;
+    --no-generate) GENERATE=0; shift ;;
     *) die "unknown argument: $1" ;;
   esac
 done
 [ -n "$TEMPLATES" ] && [ -n "$SECRETS" ] && [ -n "$OUT" ] \
-  || die "usage: --templates DIR --secrets DIR --out DIR [--env-file FILE]..."
+  || die "usage: --templates DIR --secrets DIR --out DIR [--env-file FILE]... [--no-generate]"
 [ -d "$TEMPLATES" ] || die "no templates directory: $TEMPLATES"
 shopt -s nullglob
 TPLS=("$TEMPLATES"/*.conf.tmpl)
@@ -84,10 +88,17 @@ done
 
 # Secrets: generate what is missing, check what exists.
 umask 077
-[ -d "$SECRETS" ] || install -d -m 0700 "$SECRETS"
+if [ "$GENERATE" -eq 0 ]; then
+  [ -d "$SECRETS" ] || die "no secrets directory: $SECRETS (--no-generate)"
+else
+  [ -d "$SECRETS" ] || install -d -m 0700 "$SECRETS"
+fi
 chmod 0700 "$SECRETS"
 for name in "${SECRET_VARS[@]}"; do
   file="$SECRETS/$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
+  if [ ! -e "$file" ] && [ "$GENERATE" -eq 0 ]; then
+    die "secret $(basename "$file") missing in $SECRETS (--no-generate: it comes from OpenBao, never generated here)"
+  fi
   if [ ! -e "$file" ]; then
     openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n' > "$file.new"
     mv "$file.new" "$file"

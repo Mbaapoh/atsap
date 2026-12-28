@@ -31,6 +31,19 @@
 # instead of generating new ones. A completed run removes it. A run holds
 # the stack lock deploy.sh takes, so a deploy never interleaves.
 #
+# On a stack running from OpenBao (/etc/atsapbx/<env>/openbao-migrated,
+# task 2.5, design D3, D14.5) the current values come from the deploy's
+# one-shot Agent (tmpfs), and only the three engine values are rotated:
+# ari_password, ami_password, engine_db_password (the app's database roles
+# move to OpenBao's database engine in task 2.6). The new values are written
+# to atsapbx/engine/{ari,ami,asterisk_engine} as the AppRole `rotate`
+# (bao-agent.sh rotate-put) before ALTER ROLE, so OpenBao always holds the
+# value a deploy would set; the engine configuration is re-rendered onto the
+# tmpfs <run>/engine-conf; the app's Agent is restarted so it renders the
+# new ARI/AMI values (its .ready marker must change) before the app is
+# recreated. The pending state is <run>/rotation (tmpfs): if a reboot loses
+# it half-way, a deploy sets every role from OpenBao again.
+#
 # Never prints a secret, and never puts one on a command line: values travel
 # through 0600 files and stdin only (CI logs are public). --dry-run checks
 # the preconditions and prints the plan; it changes nothing.
@@ -74,19 +87,43 @@ for f in .env docker-compose.server.yml render-engine-conf.sh render-app-env.sh 
   [ -f "$f" ] || die "$f missing in ${STACK_DIR}: deploy the stack first"
 done
 [ -d conf.prod ] || die "conf.prod missing in ${STACK_DIR}: deploy the stack first"
-[ -d secrets ] && [ -O secrets ] || die "secrets/ missing or not owned by $(id -un): run as the stack's deploy user"
+OPENBAO=0
+if [ -f "${ATSAPBX_ETC_DIR:-/etc/atsapbx}/${ENV_ARG}/openbao-migrated" ]; then
+  OPENBAO=1
+  RUN_DIR="${ATSAPBX_RUN_DIR:-/run/atsapbx/${ENV_ARG}}"
+  [ -d "$RUN_DIR" ] && [ -O "$RUN_DIR" ] || die "${RUN_DIR} missing or not owned by $(id -un): run as the stack's deploy user"
+  for f in bao-agent.sh docker-compose.openbao-agent.yml; do
+    [ -f "$f" ] || die "$f missing in ${STACK_DIR}: deploy the stack first"
+  done
+  export OPENBAO_RUN_DIR="$RUN_DIR" ENGINE_CONF_DIR="$RUN_DIR/engine-conf"
+else
+  [ -d secrets ] && [ -O secrets ] || die "secrets/ missing or not owned by $(id -un): run as the stack's deploy user"
+fi
 
 exec 9> .stack.lock
 flock -n 9 || die "another rotation or a deploy holds ${STACK_DIR}/.stack.lock; try again when it ends"
 
-ROTATED=(ari_password ami_password engine_db_password app_db_password worker_db_password)
-# role secret-file database, for the old/new login checks.
-DB_ROLES=(
-  "asterisk_engine engine_db_password atsapbx"
-  "atsapbx_app app_db_password atsapbx"
-  "atsap_outbox_worker worker_db_password atsapbx"
-)
-PENDING="secrets/.rotation"
+if [ "$OPENBAO" -eq 1 ]; then
+  ROTATED=(ari_password ami_password engine_db_password)
+  DB_ROLES=("asterisk_engine engine_db_password atsapbx")
+  PENDING="$RUN_DIR/rotation"
+  # The current values (the deploy's Agent, tmpfs), shredded on exit; the
+  # merged set (current + new) is what the steps below read as secrets/.
+  trap 'bash ./bao-agent.sh shred-deploy --env "$ENV_NAME"' EXIT
+  CUR="$(bash ./bao-agent.sh render-deploy --env "$ENV_NAME" | tail -n 1)"
+  [ -d "$CUR" ] || die "the deploy's Agent rendered nothing"
+  SEC="$CUR"
+else
+  ROTATED=(ari_password ami_password engine_db_password app_db_password worker_db_password)
+  # role secret-file database, for the old/new login checks.
+  DB_ROLES=(
+    "asterisk_engine engine_db_password atsapbx"
+    "atsapbx_app app_db_password atsapbx"
+    "atsap_outbox_worker worker_db_password atsapbx"
+  )
+  PENDING="secrets/.rotation"
+  SEC=secrets
+fi
 
 valid_secret() {
   local v
@@ -99,7 +136,7 @@ wipe() {
   rm -rf "$1"
 }
 for f in "${ROTATED[@]}" postgres_password; do
-  valid_secret "secrets/$f" || die "secret $f is missing or malformed in secrets/ (a deploy creates it)"
+  valid_secret "$SEC/$f" || die "secret $f is missing or malformed in ${SEC}/ (a deploy creates it)"
 done
 
 # One running container of a compose service of this stack.
@@ -120,6 +157,7 @@ export IMAGE_TAG
 PGUSER_NAME="$(awk 'index($0, "POSTGRES_USER=") == 1 { v = substr($0, 15) } END { print v }' .env)"
 [ -n "$PGUSER_NAME" ] || die "POSTGRES_USER is not set in .env"
 COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.server.yml --env-file .env --env-file "$HOST_ENV")
+[ "$OPENBAO" -eq 0 ] || COMPOSE+=(-f docker-compose.openbao-agent.yml)
 
 echo "== ${ENV_NAME}: rotating engine secrets of ${PROJECT} (image ${IMAGE_TAG})"
 if [ -d "$PENDING" ]; then
@@ -128,9 +166,9 @@ fi
 if [ "$DRY_RUN" -eq 1 ]; then
   cat <<EOF
 dry run: nothing changed. A run would:
-  1. ${PENDING}: $([ -d "$PENDING" ] && echo "reuse the pending values" || echo "generate new values") for ${ROTATED[*]}
-  2. ALTER ROLE asterisk_engine, atsapbx_app, atsap_outbox_worker (set-db-roles.sh, superuser ${PGUSER_NAME} unchanged)
-  3. replace those secret files; re-render engine-conf/ and .env (0600)
+  1. ${PENDING}: $([ -d "$PENDING" ] && echo "reuse the pending values" || echo "generate new values") for ${ROTATED[*]}$([ "$OPENBAO" -eq 0 ] || printf '\n     and write them to OpenBao atsapbx/engine/* (AppRole rotate)')
+  2. ALTER ROLE $(for e in "${DB_ROLES[@]}"; do printf '%s ' "${e%% *}"; done)(set-db-roles.sh, superuser ${PGUSER_NAME} unchanged)
+  3. $([ "$OPENBAO" -eq 0 ] && echo "replace those secret files; re-render engine-conf/ and .env (0600)" || echo "re-render the tmpfs engine-conf; restart the app's Agent until it renders them")
   4. Asterisk: module reload res_pgsql.so, manager reload, module reload res_ari.so
   5. check ARI, AMI and the roles accept the new values and refuse the old ones
   6. recreate the app (ends its calls) and wait for https://${SITE}/readyz
@@ -150,7 +188,7 @@ if [ ! -d "$PENDING" ]; then
   wipe "$PENDING.tmp"
   mkdir -m 0700 "$PENDING.tmp" "$PENDING.tmp/new" "$PENDING.tmp/old"
   for f in "${ROTATED[@]}"; do
-    cp "secrets/$f" "$PENDING.tmp/old/$f"
+    cp "$SEC/$f" "$PENDING.tmp/old/$f"
     gen_secret "$PENDING.tmp/new/$f"
     valid_secret "$PENDING.tmp/new/$f" || die "generated a malformed value for $f"
   done
@@ -158,7 +196,26 @@ if [ ! -d "$PENDING" ]; then
   echo "new values generated for: ${ROTATED[*]}"
 fi
 # new_file <name>: the new value's file (still pending, or already in place).
-new_file() { if [ -f "$PENDING/new/$1" ]; then echo "$PENDING/new/$1"; else echo "secrets/$1"; fi; }
+new_file() { if [ -f "$PENDING/new/$1" ]; then echo "$PENDING/new/$1"; else echo "$SEC/$1"; fi; }
+
+if [ "$OPENBAO" -eq 1 ]; then
+  # 1b. OpenBao first: from here a deploy (which sets every role from KV)
+  #     converges on the new values even if this run stops.
+  echo "== OpenBao"
+  # The app's Agent re-reads KV on its own every few minutes, so take the
+  # .ready marker (KV versions only) now, before the put: step 6b waits for
+  # it to differ from this, whenever the Agent picks the new versions up.
+  AGENT_CID="$(container_of openbao-agent)"
+  ready_marker() { [ -n "$AGENT_CID" ] || return 0; docker cp "$AGENT_CID:/run/atsapbx/secrets/.ready" - 2>/dev/null | tar -xO 2>/dev/null || true; }
+  ready_before="$(ready_marker)"
+  bash ./bao-agent.sh rotate-put --env "$ENV_NAME" --from "$PENDING/new"
+  # The merged set the later steps read: current values, new ones over them.
+  wipe "$PENDING/merged"
+  mkdir -m 0700 "$PENDING/merged"
+  cp "$CUR"/* "$PENDING/merged/"
+  cp "$PENDING"/new/* "$PENDING/merged/"
+  SEC="$PENDING/merged"
+fi
 
 # 2. ALTER ROLE through the deploy's privileged stage, on a secrets set
 #    holding the new role values and the superuser's current one.
@@ -166,24 +223,32 @@ echo "== database roles"
 wipe "$PENDING/db"
 mkdir -m 0700 "$PENDING/db"
 for f in engine_db_password app_db_password worker_db_password; do cp "$(new_file "$f")" "$PENDING/db/$f"; done
-cp secrets/postgres_password "$PENDING/db/postgres_password"
+cp "$SEC/postgres_password" "$PENDING/db/postgres_password"
 bash ./set-db-roles.sh --container "$PG_CID" --secrets "$PENDING/db" --superuser "$PGUSER_NAME"
 wipe "$PENDING/db"
 
-# 3. Each secret file replaced by a rename (same directory, so atomic).
-for f in "${ROTATED[@]}"; do
-  if [ -f "$PENDING/new/$f" ]; then
-    chmod 0600 "$PENDING/new/$f"
-    mv -f "$PENDING/new/$f" "secrets/$f"
-  fi
-done
-echo "secret files replaced"
+if [ "$OPENBAO" -eq 1 ]; then
+  # 3-4. No file to replace: OpenBao holds the values. Engine configuration
+  #      onto the tmpfs (in place: single-file bind mounts).
+  echo "== engine configuration (tmpfs)"
+  bash ./render-engine-conf.sh --templates ./conf.prod --secrets "$SEC" --no-generate --out "$ENGINE_CONF_DIR" \
+    --env-file .env --env-file "$HOST_ENV"
+else
+  # 3. Each secret file replaced by a rename (same directory, so atomic).
+  for f in "${ROTATED[@]}"; do
+    if [ -f "$PENDING/new/$f" ]; then
+      chmod 0600 "$PENDING/new/$f"
+      mv -f "$PENDING/new/$f" "secrets/$f"
+    fi
+  done
+  echo "secret files replaced"
 
-# 4. Engine configuration (in place: single-file bind mounts) and the app's .env.
-echo "== engine configuration and app credentials"
-bash ./render-engine-conf.sh --templates ./conf.prod --secrets ./secrets --out ./engine-conf \
-  --env-file .env --env-file "$HOST_ENV"
-bash ./render-app-env.sh --secrets ./secrets --env-file .env
+  # 4. Engine configuration (in place: single-file bind mounts) and the app's .env.
+  echo "== engine configuration and app credentials"
+  bash ./render-engine-conf.sh --templates ./conf.prod --secrets ./secrets --out ./engine-conf \
+    --env-file .env --env-file "$HOST_ENV"
+  bash ./render-app-env.sh --secrets ./secrets --env-file .env
+fi
 
 # 5. Asterisk picks the new values up.
 cli() { docker exec "$AST_CID" asterisk -rx "$1" >/dev/null 2>&1; }
@@ -221,7 +286,7 @@ probe() {
 engine_takes_new() {
   local _
   for _ in $(seq 1 10); do
-    probe ari secrets/ari_password && probe ami secrets/ami_password && return 0
+    probe ari "$SEC/ari_password" && probe ami "$SEC/ami_password" && return 0
     sleep 2
   done
   return 1
@@ -253,11 +318,27 @@ for f in ari_password ami_password; do
 done
 for entry in "${DB_ROLES[@]}"; do
   read -r role file db <<<"$entry"
-  db_login "$role" "$db" "secrets/$file" || die "role ${role} refuses its new value"
+  db_login "$role" "$db" "$SEC/$file" || die "role ${role} refuses its new value"
   [ -f "$PENDING/old/$file" ] || continue
   ! db_login "$role" "$db" "$PENDING/old/$file" || die "role ${role} still accepts the old value"
 done
-echo "old values refused: ARI, AMI, asterisk_engine, atsapbx_app, atsap_outbox_worker"
+echo "old values refused: ARI, AMI, $(for e in "${DB_ROLES[@]}"; do printf '%s ' "${e%% *}"; done)"
+
+if [ "$OPENBAO" -eq 1 ]; then
+  # 6b. The app's Agent renders the new ARI/AMI values: restart it and wait
+  #     for its .ready marker (KV versions only) to change.
+  echo "== the app's Agent"
+  [ -n "$AGENT_CID" ] || die "the app's Agent is not running (OpenBao values are written; a deploy finishes this)"
+  docker restart "$AGENT_CID" >/dev/null
+  rendered=0
+  for _ in $(seq 1 60); do
+    now="$(ready_marker)"
+    if [ -n "$now" ] && [ "$now" != "$ready_before" ]; then rendered=1; break; fi
+    sleep 2
+  done
+  [ "$rendered" -eq 1 ] || die "the app's Agent did not render the new values within 2 minutes (OpenBao holds them; re-run or deploy)"
+  echo "the app's Agent rendered the new values"
+fi
 
 # 7. The app on its new credentials.
 echo "== app restart"

@@ -57,7 +57,40 @@ case "$ENV_NAME" in staging | production) ;; *) echo "host.env: ATSAPBX_ENV must
 SITE="$(hostenv SITE_ADDRESS)"
 PROJECT="$(hostenv COMPOSE_PROJECT_NAME)"
 COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.server.yml --env-file .env --env-file "$HOST_ENV")
-echo "== ${ENV_NAME}: ${PROJECT} at ${SITE}, image ${TAG}"
+
+# Where the stack's secrets come from (task 2.4, design D14.5). Once
+# bao-migrate-secrets.sh has copied them into OpenBao it writes this
+# root-owned marker: from then on the deploy's one-shot Agent renders the
+# engine and database values onto tmpfs (<run>/deploy/secrets), the
+# engine configuration goes to the tmpfs <run>/engine-conf (task 2.5), the
+# app's Agent renders the app's values for it, and the plain files are
+# shredded once /readyz is ready. Before it, slice 1's files are used.
+MIGRATED="${ETC_DIR}/${ENV_NAME}/openbao-migrated"
+OPENBAO=0
+if [ -f "$MIGRATED" ]; then
+  OPENBAO=1
+  RUN_DIR="${ATSAPBX_RUN_DIR:-/run/atsapbx/${ENV_NAME}}"
+  [ -d "$RUN_DIR" ] && [ -w "$RUN_DIR" ] || {
+    echo "refused: ${RUN_DIR} is missing or not writable: re-run scripts/server/bootstrap.sh --env ${ENV_NAME} on the host" >&2
+    exit 1
+  }
+  for f in bao-agent.sh docker-compose.openbao-agent.yml openbao/agent/app.hcl openbao/agent/deploy.hcl; do
+    [ -f "$f" ] || { echo "refused: the bundle has no ${f}" >&2; exit 1; }
+  done
+  export OPENBAO_RUN_DIR="$RUN_DIR" ENGINE_CONF_DIR="$RUN_DIR/engine-conf"
+  # The superuser's password stays out of the postgres container's
+  # environment (the shell wins over --env-file): the image reads it only
+  # to initialise an empty data directory, and audit.sh enforces it.
+  export POSTGRES_PASSWORD=""
+  COMPOSE+=(-f docker-compose.openbao-agent.yml)
+elif [ -f .env ] && [ ! -d secrets ] && ! grep -q '^ARI_PASSWORD=.' .env; then
+  # The plain secrets are gone (shredded after a migration) but the marker
+  # is not there: rendering now would generate new, wrong values.
+  echo "refused: ${STACK_DIR}/secrets and .env's secrets are gone but ${MIGRATED} is missing:" \
+    "restore the marker (the stack runs from OpenBao) before deploying" >&2
+  exit 1
+fi
+echo "== ${ENV_NAME}: ${PROJECT} at ${SITE}, image ${TAG}$([ "$OPENBAO" -eq 0 ] || echo ", secrets from OpenBao")"
 
 # One deploy or secret rotation at a time (rotate-engine-secrets.sh takes
 # the same lock): a deploy between a rotation's ALTER ROLE and its re-render
@@ -103,19 +136,46 @@ if [ ! -f .env ]; then
   umask 022
 fi
 
-echo "== engine configuration"
-# Generates missing secrets (0600) and renders conf.prod; refuses, before
-# anything restarts, on a development default or an unrendered variable.
-bash ./render-engine-conf.sh --templates ./conf.prod --secrets ./secrets --out ./engine-conf \
-  --env-file .env --env-file "$HOST_ENV"
+export IMAGE_TAG="$TAG"
+if [ "$OPENBAO" -eq 1 ]; then
+  echo "== OpenBao: the deploy's values (one-shot Agent, tmpfs)"
+  # The server keeps running across deploys; it must be up and unsealed
+  # (staging's unsealer does that after a start; production: the owner).
+  "${COMPOSE[@]}" up -d --wait --wait-timeout 120 openbao
+  for _ in $(seq 1 30); do
+    [ "$("${COMPOSE[@]}" exec -T openbao bao status -format=json 2>/dev/null | jq -r '.sealed')" = false ] && break
+    sleep 2
+  done
+  # Shredded on exit, success or failure: they are only needed below.
+  trap 'bash ./bao-agent.sh shred-deploy --env "$ENV_NAME"' EXIT
+  SECRETS_DIR="$(bash ./bao-agent.sh render-deploy --env "$ENV_NAME" | tail -n 1)"
+  [ -d "$SECRETS_DIR" ] || { echo "refused: the deploy's Agent rendered nothing" >&2; exit 1; }
 
-echo "== app credentials"
-# .env's ARI/AMI credentials and database passwords from the same secrets
-# (task 1.3). On a stack deployed before 1.3 this replaces its development
-# values in place; every other line of .env is kept. It also writes app.env
-# (.env without the Postgres superuser's settings), the app container's
-# only env file (task 1.7).
-bash ./render-app-env.sh --secrets ./secrets --env-file .env
+  echo "== engine configuration (tmpfs)"
+  install -d -m 0750 "$ENGINE_CONF_DIR"
+  bash ./render-engine-conf.sh --templates ./conf.prod --secrets "$SECRETS_DIR" --no-generate \
+    --out "$ENGINE_CONF_DIR" --env-file .env --env-file "$HOST_ENV"
+
+  echo "== app credentials (the app's Agent)"
+  # A fresh secret_id for the app's Agent; app.env without any secret.
+  bash ./bao-agent.sh app-secret-id --env "$ENV_NAME"
+  bash ./render-app-env.sh --openbao --env-file .env
+else
+  echo "== engine configuration"
+  # Generates missing secrets (0600) and renders conf.prod; refuses, before
+  # anything restarts, on a development default or an unrendered variable.
+  SECRETS_DIR=./secrets
+  bash ./render-engine-conf.sh --templates ./conf.prod --secrets ./secrets --out ./engine-conf \
+    --env-file .env --env-file "$HOST_ENV"
+
+  echo "== app credentials"
+  # .env's ARI/AMI credentials and database passwords from the same secrets
+  # (task 1.3). On a stack deployed before 1.3 this replaces its development
+  # values in place; every other line of .env is kept. It also writes app.env
+  # (.env without the Postgres superuser's settings), the app container's
+  # only env file (task 1.7).
+  bash ./render-app-env.sh --secrets ./secrets --env-file .env
+fi
 
 # No development password stays on the host: the example has served its
 # purpose, and a first start of Postgres creates the roles with no password
@@ -129,7 +189,6 @@ if [ -n "$leftover" ]; then
 fi
 PGUSER_NAME="$(grep ^POSTGRES_USER= .env | cut -d= -f2)"
 
-export IMAGE_TAG="$TAG"
 "${COMPOSE[@]}" pull --quiet
 
 # The internal network is pinned (manager.conf permits exactly it). A
@@ -150,7 +209,7 @@ echo "== database roles (privileged stage)"
 "${COMPOSE[@]}" up -d --wait --wait-timeout 300 postgres
 PG_CID="$("${COMPOSE[@]}" ps -q postgres)"
 [ -n "$PG_CID" ] || { echo "postgres container not found" >&2; exit 1; }
-bash ./set-db-roles.sh --container "$PG_CID" --secrets ./secrets --superuser "$PGUSER_NAME"
+bash ./set-db-roles.sh --container "$PG_CID" --secrets "$SECRETS_DIR" --superuser "$PGUSER_NAME"
 
 "${COMPOSE[@]}" up -d --remove-orphans --wait --wait-timeout 300
 
@@ -187,6 +246,19 @@ curl -fsS -o /dev/null "https://${SITE}/"
 "${COMPOSE[@]}" exec -T postgres psql -U "$PGUSER_NAME" \
   -d atsapbx -tAc "select 'schema '||version||case when dirty then ' DIRTY' else '' end from schema_migrations"
 "${COMPOSE[@]}" ps --format '{{.Service}} {{.Status}}'
+
+if [ "$OPENBAO" -eq 1 ]; then
+  # D14.5 step 4: ready on OpenBao's values, so the plain copies go. Until
+  # here a redeploy of the previous release could still have read them.
+  echo "== plain secrets"
+  if [ -d secrets ]; then
+    find secrets -type f -exec shred -u {} +
+    rm -rf secrets
+    echo "secrets/ shredded"
+  fi
+  bash ./render-app-env.sh --openbao --strip-secrets --env-file .env
+  [ ! -d engine-conf ] || { find engine-conf -type f -exec shred -u {} +; rm -rf engine-conf; echo "engine-conf/ shredded"; }
+fi
 
 # Remove only older AtsaPBX images no container uses (the host is shared,
 # and the other stack may run another tag: docker refuses to remove an

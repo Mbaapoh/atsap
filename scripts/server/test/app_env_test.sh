@@ -145,10 +145,73 @@ app_env_untouched_on_refusal() {
   cmp -s "$T/before" "$T/app.env" || fail "app.env changed on refusal"
 }
 
+# Task 2.4: a stack on OpenBao. app.env carries no secret (the app's Agent
+# renders them for *_FILE) and passwordless database URLs; .env keeps its
+# lines until --strip-secrets, which also drops the superuser's password.
+openbao_env() {
+  secrets; legacy_env
+  run >/dev/null
+  {
+    echo 'ATSAPBX_SMTP_USER=mailer'
+    echo 'ATSAPBX_SMTP_PASSWORD=smtp-secret-value'
+    echo 'GOOGLE_OIDC_CLIENT_ID=client.apps.googleusercontent.com'
+    echo 'GOOGLE_OIDC_CLIENT_SECRET=google-secret-value'
+    echo 'ATSAPBX_LICENSE_TOKEN=licence-secret-value'
+    echo 'ATSAPBX_JWT_PREVIOUS_KEYS=old-jwt-key'
+  } >> "$T/.env"
+}
+SECRET_KEYS=(ARI_PASSWORD AMI_PASSWORD ATSAPBX_JWT_KEY ATSAPBX_JWT_PREVIOUS_KEYS ATSAPBX_SMTP_USER
+  ATSAPBX_SMTP_PASSWORD GOOGLE_OIDC_CLIENT_SECRET ATSAPBX_LICENSE_TOKEN)
+appval() { grep "^$1=" "$T/app.env" | cut -d= -f2-; }
+
+openbao_app_env_has_no_secret() {
+  openbao_env
+  cp "$T/.env" "$T/env.before"
+  bash "$RENDER_ENV" --openbao --env-file "$T/.env" >/dev/null
+  local k f
+  for k in "${SECRET_KEYS[@]}" POSTGRES_PASSWORD; do
+    ! grep -q "^$k=" "$T/app.env" || fail "app.env still has $k"
+  done
+  for f in "${SECRET_FILES[@]}"; do assert_not_contains "$T/app.env" "$(s "$f")"; done
+  assert_not_contains "$T/app.env" 0123abcd
+  assert_eq "$(appval DATABASE_URL)" "postgres://atsapbx_app@postgres:5432/atsapbx?sslmode=disable"
+  assert_eq "$(appval DATABASE_WORKER_URL)" "postgres://atsap_outbox_worker@postgres:5432/atsapbx?sslmode=disable"
+  assert_eq "$(appval ARI_USERNAME)" voipapp
+  assert_eq "$(appval GOOGLE_OIDC_CLIENT_ID)" client.apps.googleusercontent.com "non-secret kept"
+  assert_eq "$(mode_of "$T/app.env")" 600 "app.env mode"
+  cmp -s "$T/env.before" "$T/.env" || fail ".env changed without --strip-secrets"
+}
+
+openbao_strip_secrets_rewrites_env() {
+  openbao_env
+  bash "$RENDER_ENV" --openbao --strip-secrets --env-file "$T/.env" >/dev/null
+  local k f
+  for k in "${SECRET_KEYS[@]}" POSTGRES_PASSWORD; do
+    ! grep -q "^$k=" "$T/.env" || fail ".env still has $k"
+  done
+  for f in "${SECRET_FILES[@]}"; do assert_not_contains "$T/.env" "$(s "$f")"; done
+  assert_eq "$(val POSTGRES_USER)" "$(grep '^POSTGRES_USER=' "$ROOT/.env.example" | cut -d= -f2-)" "POSTGRES_USER kept"
+  assert_eq "$(val DATABASE_URL)" "postgres://atsapbx_app@postgres:5432/atsapbx?sslmode=disable"
+  assert_eq "$(val ATSAPBX_LICENCE_TOKEN)" keep-me "unrelated line kept"
+  # Idempotent.
+  cp "$T/.env" "$T/e1"; cp "$T/app.env" "$T/a1"
+  bash "$RENDER_ENV" --openbao --strip-secrets --env-file "$T/.env" >/dev/null
+  cmp -s "$T/e1" "$T/.env" || fail "second strip changed .env"
+  cmp -s "$T/a1" "$T/app.env" || fail "second strip changed app.env"
+}
+
+openbao_refuses_mixed_arguments() {
+  secrets; legacy_env
+  if bash "$RENDER_ENV" --openbao --secrets "$T/secrets" --env-file "$T/.env" 2>"$T/err"; then fail "--openbao with --secrets accepted"; fi
+  if bash "$RENDER_ENV" --strip-secrets --secrets "$T/secrets" --env-file "$T/.env" 2>"$T/err"; then fail "--strip-secrets without --openbao accepted"; fi
+  assert_contains "$T/err" "--strip-secrets needs --openbao"
+}
+
 for t in rewrites_legacy_env_from_secrets keeps_other_lines appends_missing_and_dedupes \
   second_run_is_identical follows_a_rotated_secret refuses_missing_secret_untouched \
   refuses_leftover_devpassword_untouched app_env_has_no_superuser_password \
-  app_env_rerun_identical_and_follows_rotation app_env_untouched_on_refusal; do
+  app_env_rerun_identical_and_follows_rotation app_env_untouched_on_refusal \
+  openbao_app_env_has_no_secret openbao_strip_secrets_rewrites_env openbao_refuses_mixed_arguments; do
   run_test "$t"
 done
 finish

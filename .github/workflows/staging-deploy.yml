@@ -125,11 +125,13 @@ jobs:
           EOF
       - name: Copy the stack
         run: |
-          mkdir -p bundle/postgres bundle/conf.prod bundle/openbao
+          mkdir -p bundle/postgres bundle/conf.prod bundle/openbao/agent
           cp deploy/openbao/openbao.hcl bundle/openbao/
-          cp deploy/docker-compose.server.yml scripts/server/deploy.sh scripts/server/render-engine-conf.sh \
+          cp deploy/openbao/agent/app.hcl deploy/openbao/agent/deploy.hcl bundle/openbao/agent/
+          cp deploy/docker-compose.server.yml deploy/docker-compose.openbao-agent.yml \
+            scripts/server/deploy.sh scripts/server/render-engine-conf.sh \
             scripts/server/render-app-env.sh scripts/server/set-db-roles.sh \
-            scripts/server/rotate-engine-secrets.sh bundle/
+            scripts/server/rotate-engine-secrets.sh scripts/server/bao-agent.sh bundle/
           cp core/conf.prod/*.conf.tmpl bundle/conf.prod/
           cp .env.example bundle/env.example
           cp -r deploy/postgres/init bundle/postgres/

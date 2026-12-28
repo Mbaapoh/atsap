@@ -75,7 +75,44 @@ t_port_published() {
 }
 t_port_loopback_ok() { setup; printf '8088/tcp 127.0.0.1\n5060/udp 0.0.0.0\n' > "$T/ct.ports"; run_audit || fail "loopback/SIP flagged"; }
 
-for t in t_clean t_container_env t_env_file t_engine_conf t_secret_mode t_secret_owner t_host_env_owner t_port_published t_port_loopback_ok; do
+# Task 2.4: a stack on OpenBao (the marker): no_plain_secrets_on_disk.
+osetup() {
+  setup
+  echo "migrated" > "$T/etc/staging/openbao-migrated"
+  rm -rf "$T/stack/secrets"
+  mkdir -p "$T/run/engine-conf"
+  mv "$T/stack/engine-conf/ari.conf" "$T/run/engine-conf/"
+  rmdir "$T/stack/engine-conf"
+  printf 'ARI_USERNAME=voipapp\nDATABASE_URL=postgres://atsapbx_app@postgres:5432/atsapbx?sslmode=disable\nATSAPBX_JWT_PREVIOUS_KEYS=\n' \
+    | tee "$T/stack/.env" > "$T/stack/app.env"
+  printf 'ARI_PASSWORD_FILE=/run/atsapbx/secrets/ari_password\nPOSTGRES_PASSWORD=\n' > "$T/ct.env"
+}
+orun() {
+  PATH="$T/bin:$PATH" ATSAPBX_ETC_DIR="$T/etc" ATSAPBX_RUN_DIR="$T/run" ATSAPBX_AUDIT_ROOT_USER="$(cat "$T/me")" \
+    bash "$AUDIT" --env staging --deploy-user "$(cat "$T/me")" >"$T/out" 2>&1
+}
+oexpect_fail() { # <substring in output>
+  ! orun || fail "audit passed, expected failure"
+  assert_contains "$T/out" "$1"
+  assert_not_contains "$T/out" "$SECRET_VALUE"
+}
+t_openbao_clean() { osetup; orun || { cat "$T/out"; fail "clean OpenBao stack failed"; }; assert_contains "$T/out" no_plain_secrets_on_disk; }
+t_openbao_secrets_dir_left() { osetup; mkdir "$T/stack/secrets"; oexpect_fail "$T/stack/secrets still exists"; }
+t_openbao_engine_conf_on_disk() { osetup; mkdir "$T/stack/engine-conf"; oexpect_fail "engine-conf still exists"; }
+t_openbao_env_line() { osetup; echo "ATSAPBX_JWT_KEY=$SECRET_VALUE" >> "$T/stack/.env"; oexpect_fail "plain secret(s) in $T/stack/.env: ATSAPBX_JWT_KEY"; }
+t_openbao_url_password() {
+  osetup; echo "DATABASE_WORKER_URL=postgres://atsap_outbox_worker:$SECRET_VALUE@postgres/atsapbx" >> "$T/stack/app.env"
+  oexpect_fail "a database URL with a password in $T/stack/app.env"
+}
+t_openbao_container_env() {
+  osetup; echo "POSTGRES_PASSWORD=$SECRET_VALUE" >> "$T/ct.env"
+  oexpect_fail "plain secret(s) in the environment of container atsapbx-app-1: POSTGRES_PASSWORD"
+}
+t_openbao_engine_conf_missing() { osetup; rm -r "$T/run/engine-conf"; oexpect_fail "missing: $T/run/engine-conf"; }
+
+for t in t_clean t_container_env t_env_file t_engine_conf t_secret_mode t_secret_owner t_host_env_owner t_port_published t_port_loopback_ok \
+  t_openbao_clean t_openbao_secrets_dir_left t_openbao_engine_conf_on_disk t_openbao_env_line t_openbao_url_password \
+  t_openbao_container_env t_openbao_engine_conf_missing; do
   run_test "$t"
 done
 finish

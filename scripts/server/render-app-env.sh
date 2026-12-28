@@ -17,6 +17,18 @@
 # Then writes app.env next to it: .env without its POSTGRES_ lines, the app
 # container's only env file (task 1.7). The superuser's password stays in
 # .env, which compose reads to interpolate the postgres service alone.
+#
+# With --openbao (a stack migrated to OpenBao, task 2.4) no secret is read
+# or written: app.env drops every value the app's Agent renders (ARI/AMI
+# passwords, JWT keys, SMTP credentials, the Google client secret, the
+# licence token) and names the database users without a password (the app
+# reads DATABASE_PASSWORD_FILE and DATABASE_WORKER_PASSWORD_FILE, and a
+# URL with a password beside the file stops it). .env is left as it is,
+# unless --strip-secrets: then .env loses the same lines and
+# POSTGRES_PASSWORD too (deploy.sh, once /readyz is ready; D14.5 step 4).
+#
+#   render-app-env.sh --openbao [--strip-secrets] --env-file .env
+#
 # Refuses, leaving .env untouched, if the result still contains
 # `devpassword`. The file is replaced atomically, mode 0600. Idempotent: a
 # re-run with the same secrets leaves both files byte-identical.
@@ -24,15 +36,22 @@ set -euo pipefail
 
 die() { echo "render-app-env: $*" >&2; exit 1; }
 
-SECRETS="" ENV_FILE=""
+SECRETS="" ENV_FILE="" OPENBAO=0 STRIP=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --secrets) SECRETS="${2:?}"; shift 2 ;;
     --env-file) ENV_FILE="${2:?}"; shift 2 ;;
+    --openbao) OPENBAO=1; shift ;;
+    --strip-secrets) STRIP=1; shift ;;
     *) die "unknown argument: $1" ;;
   esac
 done
-[ -n "$SECRETS" ] && [ -n "$ENV_FILE" ] || die "usage: --secrets DIR --env-file FILE"
+if [ "$OPENBAO" -eq 1 ]; then
+  [ -z "$SECRETS" ] && [ -n "$ENV_FILE" ] || die "usage: --openbao [--strip-secrets] --env-file FILE (no --secrets)"
+else
+  [ "$STRIP" -eq 0 ] || die "--strip-secrets needs --openbao"
+  [ -n "$SECRETS" ] && [ -n "$ENV_FILE" ] || die "usage: --secrets DIR --env-file FILE"
+fi
 [ -f "$ENV_FILE" ] || die "env file not found: $ENV_FILE"
 
 secret() {
@@ -44,22 +63,36 @@ secret() {
   printf '%s' "$v"
 }
 
-KEYS=(ARI_USERNAME ARI_PASSWORD AMI_USERNAME AMI_PASSWORD DATABASE_URL DATABASE_WORKER_URL POSTGRES_PASSWORD)
-# Plain assignments, so a missing or malformed secret stops the script.
-ari="$(secret ari_password)"
-ami="$(secret ami_password)"
-app="$(secret app_db_password)"
-worker="$(secret worker_db_password)"
-super="$(secret postgres_password)"
-declare -A VAL=(
-  [ARI_USERNAME]=voipapp
-  [ARI_PASSWORD]="$ari"
-  [AMI_USERNAME]=voipapp
-  [AMI_PASSWORD]="$ami"
-  [DATABASE_URL]="postgres://atsapbx_app:${app}@postgres:5432/atsapbx?sslmode=disable"
-  [DATABASE_WORKER_URL]="postgres://atsap_outbox_worker:${worker}@postgres:5432/atsapbx?sslmode=disable"
-  [POSTGRES_PASSWORD]="$super"
-)
+if [ "$OPENBAO" -eq 1 ]; then
+  KEYS=(ARI_USERNAME AMI_USERNAME DATABASE_URL DATABASE_WORKER_URL)
+  declare -A VAL=(
+    [ARI_USERNAME]=voipapp
+    [AMI_USERNAME]=voipapp
+    [DATABASE_URL]="postgres://atsapbx_app@postgres:5432/atsapbx?sslmode=disable"
+    [DATABASE_WORKER_URL]="postgres://atsap_outbox_worker@postgres:5432/atsapbx?sslmode=disable"
+  )
+  # Rendered by the app's Agent (docker-compose.openbao-agent.yml *_FILE).
+  DROP="ARI_PASSWORD AMI_PASSWORD ATSAPBX_JWT_KEY ATSAPBX_JWT_PREVIOUS_KEYS ATSAPBX_SMTP_USER ATSAPBX_SMTP_PASSWORD GOOGLE_OIDC_CLIENT_SECRET ATSAPBX_LICENSE_TOKEN"
+  [ "$STRIP" -eq 0 ] || DROP+=" POSTGRES_PASSWORD"
+else
+  KEYS=(ARI_USERNAME ARI_PASSWORD AMI_USERNAME AMI_PASSWORD DATABASE_URL DATABASE_WORKER_URL POSTGRES_PASSWORD)
+  # Plain assignments, so a missing or malformed secret stops the script.
+  ari="$(secret ari_password)"
+  ami="$(secret ami_password)"
+  app="$(secret app_db_password)"
+  worker="$(secret worker_db_password)"
+  super="$(secret postgres_password)"
+  declare -A VAL=(
+    [ARI_USERNAME]=voipapp
+    [ARI_PASSWORD]="$ari"
+    [AMI_USERNAME]=voipapp
+    [AMI_PASSWORD]="$ami"
+    [DATABASE_URL]="postgres://atsapbx_app:${app}@postgres:5432/atsapbx?sslmode=disable"
+    [DATABASE_WORKER_URL]="postgres://atsap_outbox_worker:${worker}@postgres:5432/atsapbx?sslmode=disable"
+    [POSTGRES_PASSWORD]="$super"
+  )
+  DROP=""
+fi
 
 umask 077
 DIR="$(dirname "$ENV_FILE")"
@@ -70,16 +103,18 @@ VARS="$(mktemp)"
 trap 'rm -f "$NEW" "$APP_NEW" "$VARS"' EXIT
 # The values go to awk through a 0600 file, never on a command line.
 for k in "${KEYS[@]}"; do printf '%s=%s\n' "$k" "${VAL[$k]}" >> "$VARS"; done
-awk -v varsfile="$VARS" '
+awk -v varsfile="$VARS" -v drop="$DROP" '
   BEGIN {
     while ((getline line < varsfile) > 0) {
       i = index(line, "="); k = substr(line, 1, i - 1); val[k] = substr(line, i + 1); order[++n] = k
     }
     close(varsfile)
+    m = split(drop, d, " "); for (i = 1; i <= m; i++) dropped[d[i]] = 1
   }
   {
     eq = index($0, "=")
     k = eq > 1 ? substr($0, 1, eq - 1) : ""
+    if (k in dropped) next
     if (k in val) {
       if (!(k in done)) { print k "=" val[k]; done[k] = 1 }
       next
@@ -105,5 +140,9 @@ install_file() {
     echo "$(basename "$2"): credentials written from secrets"
   fi
 }
-install_file "$NEW" "$ENV_FILE"
+if [ "$OPENBAO" -eq 1 ] && [ "$STRIP" -eq 0 ]; then
+  rm -f "$NEW" # .env keeps its lines until the deploy strips them
+else
+  install_file "$NEW" "$ENV_FILE"
+fi
 install_file "$APP_NEW" "$APP_ENV"

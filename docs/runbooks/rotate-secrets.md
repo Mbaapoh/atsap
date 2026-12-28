@@ -116,6 +116,35 @@ A deploy that runs while a rotation is pending prints a warning. It deploys
 on the current secret files, which stay consistent. Re-run the rotation
 afterwards to finish it.
 
+## On a stack running from OpenBao (task 2.5)
+
+Once a stack has been moved into OpenBao (`docs/runbooks/openbao-migrate.md`,
+marker `/etc/atsapbx/<env>/openbao-migrated`), the same command works, with
+these differences:
+
+- It rotates **three** values: `ari_password`, `ami_password` and
+  `engine_db_password`. The app's two database roles move to OpenBao's
+  database engine in task 2.6.
+- The current values come from the deploy's one-shot Agent, on tmpfs. The
+  new ones go to `atsapbx/engine/{ari,ami,asterisk_engine}` as the AppRole
+  `rotate` **before** `ALTER ROLE`. So if the run stops, a deploy (which
+  sets every role from OpenBao) converges on the new values.
+- No file is swapped. The engine configuration is re-rendered onto
+  `/run/atsapbx/<env>/engine-conf`.
+- After the engine checks, it restarts the app's Agent and waits for it to
+  render the new values (its `.ready` marker changes), then recreates the
+  app.
+- The pending state is `/run/atsapbx/<env>/rotation` (tmpfs). If a reboot
+  loses it half-way, deploy, then run the rotation again.
+
+Extra messages:
+
+| Message | Meaning and what to do |
+|---|---|
+| `the deploy's Agent failed to render the engine values` | OpenBao is sealed, the issuer token expired, or a KV entry is missing. Check `docker exec <openbao> bao status`, then re-run. |
+| `the rotate role's login was refused` | The issuer token or the AppRole is misconfigured. Re-run `bao-configure.sh`. |
+| `the app's Agent did not render the new values within 2 minutes` | OpenBao holds the new values. Check `docker logs --tail 50 <project>-openbao-agent-1`, then re-run or deploy. |
+
 ## S tier: check it on staging (task 1.6, at the gate)
 
 Run this from the operator's machine, as root on the host. It needs the
