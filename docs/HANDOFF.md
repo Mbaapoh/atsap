@@ -684,4 +684,5 @@ Run from the repo root; `mise` pins the toolchain (`.mise.toml`, `console/mise.t
 | Architecture and failure model | `docs/hld/` (T-6 trunk health is in `11-decisions.md`) |
 | Tools and versions | [TOOLSET.md](TOOLSET.md); `.mise.toml` |
 | Test conventions | [TESTING.md](TESTING.md); human UAT procedures in `docs/uat/` |
+| Operations runbooks (deployed stacks) | [runbooks/rotate-secrets.md](runbooks/rotate-secrets.md) (engine secret rotation) |
 | Archived change records (with proofs) | `openspec/changes/archive/<date>-<name>/tasks.md` and `coverage.md` |

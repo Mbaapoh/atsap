@@ -424,6 +424,73 @@ in `pjsip.conf` `[global]`; `servername` in `http.conf` with no version.
   `direct_media = no` and no NAT options. That does not contradict this:
   they are file endpoints on the dev rig's own network, not projected rows.
 
+**As built (1.6), 2026-12-28.** Departures and details:
+
+- *Files.* `scripts/server/rotate-engine-secrets.sh --env <e> [--dry-run]`,
+  in the deploy bundle (the staging workflow copies it) next to `deploy.sh`.
+  The runbook is `docs/runbooks/rotate-secrets.md`, linked from HANDOFF §7.
+  It runs on the host as the stack's deploy user (`sudo -u deploy` or
+  `deploy-prod`), because those users' SSH keys only run the deploy gate.
+  It refuses root, a `--env` that differs from `host.env`, and a
+  `secrets/` that user does not own.
+- *Scope.* Rotates five values: `ari_password`, `ami_password`,
+  `engine_db_password`, `app_db_password` and `worker_db_password`. *Not
+  rotated:* `postgres_password` (the superuser, which CDR/CEL use). Compose
+  interpolates it into the postgres service, so changing it recreates the
+  database container. It is left to slice 2 (D14).
+- *Order.* (1) New values, with the old ones kept for the refusal checks,
+  are written to `secrets/.rotation/` through a scratch directory renamed
+  whole. (2) `set-db-roles.sh` runs on an overlay set: the new role values
+  plus the current superuser value. That is the deploy's own mechanism, so
+  no second `ALTER ROLE` path exists. (3) Each secret file is replaced by a
+  rename in the same directory. (4) `render-engine-conf.sh` rewrites in
+  place, as the bind mounts need. `render-app-env.sh` replaces atomically,
+  0600. (5) Asterisk runs `module reload res_pgsql.so`, `manager reload` and
+  `module reload res_ari.so`. No `pjsip reload`: `pjsip.conf` carries no
+  rotated value. If ARI or AMI still refuses the new value, the engine is
+  restarted once. (6) ARI, AMI and the three roles must accept the new
+  values and refuse the old ones. (7) The app is recreated (`up -d
+  --no-deps --pull never --force-recreate --wait app`) on the tag it runs
+  now, read from the running container, and `/readyz` must answer. (8)
+  `.rotation/` is shredded.
+- *Idempotence.* Rotating means new values on every completed run. An
+  interrupted run leaves `.rotation/` behind, and the next run finishes it
+  with the same values. Every step converges: `set-db-roles.sh` alters
+  only a role that does not already log in.
+- *ARI/AMI checks* use busybox `nc` in the postgres container. That
+  container is on the stack network, which `manager.conf` permits, and
+  ARI/AMI are not published. The `atsap-core` image has no `curl`. The
+  credential goes in on stdin and stays in shell builtins, so it is on no
+  command line.
+- *Stack lock (new in `deploy.sh`).* Both scripts take `flock` on
+  `<stack>/.stack.lock`. Without it, a deploy between a rotation's `ALTER
+  ROLE` and its re-render would set the roles back. A rotation refuses at
+  once, and a deploy waits up to 15 minutes. A deploy that finds a pending
+  rotation warns and deploys on the current files, which stay consistent.
+- *Tests (K).* `scripts/server/test/rotate_test.sh` runs in `make
+  ops-check` when Docker is there. It uses both environments' stack
+  layouts, from the bundle's files and the bootstrap's `host.env`. It runs
+  against a throwaway `postgres:16-alpine` built from the real init scripts
+  and a busybox stand-in engine that serves ARI/AMI from the files it last
+  "loaded". A `docker` shim answers the compose-label lookups and the app
+  restart. It records every argument list, and the test asserts that no
+  value appears in any of them or in the output. The test covers: old
+  values refused and new accepted, for the roles, ARI and AMI; files 0600
+  and `.env`'s other lines kept; a re-run rotating again; a dry run
+  changing nothing; an interrupted run resuming with its values; a reload
+  that does not take, followed by an engine restart; a wrong `--env`; a
+  held lock. `engine_load_test.sh` (`CORE_IMAGE`) adds the real engine: a
+  re-render in place plus `manager reload` / `module reload res_ari.so`
+  makes ARI and AMI take the new values and refuse the old ones, through
+  the same `nc` login.
+- *S at the gate.* These are the runbook's "S tier" commands. Keep the old
+  `ari_password` in a root-only file, rotate, then check: ARI answers `401`
+  to the old value and `200` to the new one, from the postgres container,
+  and `https://atsap.uat.mbaapoh.com/readyz` answers. Needs the staging
+  lock row.
+- *Not done here.* There is no production workflow yet, so production gets
+  the script with its first bundle (D10).
+
 ## D4. The TLS certificate for SIP and TURN
 
 Traefik obtains the Let's Encrypt certificate for `SITE_ADDRESS` (it
