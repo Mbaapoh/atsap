@@ -1,0 +1,46 @@
+# Plain HTTP inside the network: on staging the host's Traefik terminates
+# TLS (Let's Encrypt) and forwards here (D-108).
+:80 {
+	# JSON access log on stdout (CrowdSec reads Traefik's log, which sees real client IPs).
+	log {
+		output stdout
+		format json
+	}
+
+	encode zstd gzip
+
+	header {
+		# Set by Caddy so it holds whatever proxy is in front.
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# ConnectRPC services (the console's API).
+	@api path /atsapbx.v1.*
+	handle @api {
+		reverse_proxy app:8080
+	}
+
+	# Health, for the deploy job's smoke test.
+	handle /healthz {
+		reverse_proxy app:8080
+	}
+	handle /readyz {
+		reverse_proxy app:8080
+	}
+
+	# The browser phone's SIP over WebSocket. Only /ws is exposed:
+	# ARI and the rest of Asterisk's HTTP server stay internal.
+	handle /ws {
+		reverse_proxy asterisk:8088
+	}
+
+	# The console (a single-page app).
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

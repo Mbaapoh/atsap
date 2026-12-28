@@ -4045,6 +4045,61 @@ D-99 (superseded for parking), D-104
 
 ---
 
+**D-108 · A staging host deployed on every merge to develop (owner
+instruction 2026-12-28).**
+
+**Decision:** Every merge to `develop` is built and deployed by GitHub
+Actions (D-105) to the staging host `atsap.uat.mbaapoh.com`, a Hetzner
+Cloud CAX21 (arm64, 4 vCPU, 8 GB). Images are built for `linux/arm64` on
+GitHub's native arm64 runners and pushed to GHCR (private); the job logs
+in as a `deploy` user with a dedicated, restricted key, the host pulls,
+restarts (the app migrates on start) and a smoke test checks `/readyz`,
+the console and the schema version. Caddy serves the console and
+terminates TLS (Let's Encrypt), proxying the API and the browser phone's
+`/ws`. **The host is shared** (owner decision 2026-12-28: it already
+runs Traefik and other services), so the web container sits behind the
+host's Traefik (network `traefik_public`, resolver `le`) and publishes no
+port; only Asterisk's SIP/RTP are published, limited to the owner's
+allow-list in ufw and a dedicated chain jumped to from DOCKER-USER, so
+other services' traffic is untouched. The deploy key is locked to a
+forced command (unpack the stack, log in to GHCR, run `deploy.sh <sha>`),
+because the docker group is root-equivalent on a shared host; containers
+carry memory limits and cleanup removes only this stack's images. The
+bootstrap never resets the firewall, restarts Docker or changes SSH.
+Unattended upgrades and CrowdSec (security
+engine plus the iptables firewall bouncer on INPUT and DOCKER-USER;
+sshd and Traefik's access log parsed (covering every site behind it),
+with the http-cve scenarios;
+attacking IPs shared with, and the community blocklist received from,
+CrowdSec's central API; no console enrolment), replacing fail2ban
+(`scripts/staging/bootstrap.sh`, run once by the owner). Staging's
+security is meant to mimic production's, so security issues surface
+there first.
+
+**Follow-ups before production (owner, 2026-12-28):** CrowdSec's Asterisk
+collection needs Asterisk's security log (no `logger.conf` security
+channel in the image yet); and `core/conf.prod` with per-deployment
+random ARI/AMI/Postgres secrets, so staging stops running the dev
+passwords.
+
+**Staging is not production:** its own `.env` (random JWT key), test data
+only, never customer data. Its Asterisk runs the dev configuration baked
+into the image, whose internal ARI/AMI/Postgres passwords are the dev
+values; acceptable only because none of those ports is published.
+Production needs `core/conf.prod` with real secrets first.
+
+**Reason:** test every merged change on real hardware and a public
+address as the work progresses, without tying up the owner's dev rig.
+
+**Alternatives:** a manual deploy button (rejected: the owner chose every
+merge); x86 images under emulation (rejected: slow; the host is arm64).
+
+**Related Decisions:** D-71, D-105, D-107
+**Traceability:** `.github/workflows/staging-deploy.yml`,
+`deploy/docker-compose.staging.yml`, `deploy/web/`, `scripts/staging/`
+
+---
+
 ## Known and accepted limitations
 
 - A call already in progress on a failed carrier route cannot be moved. External
