@@ -43,7 +43,7 @@ func NewHealth(socketPath string) *Health {
 // ErrSealed when it is sealed, ErrUnavailable otherwise (the Agent or the
 // server unreachable, or not initialised). sys/health needs no token.
 func (h *Health) Check(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://openbao/v1/sys/health", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://openbao/v1/sys/health?standbyok=true&perfstandbyok=true", nil)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}

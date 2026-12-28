@@ -68,7 +68,7 @@ after boot. Each deploy mints one-use `secret_id`s for itself. Both use the
 
 | Symptom | Fix |
 |---|---|
-| Agent log `no known role ID` or `invalid secret id` | `sudo -u deploy bash /opt/atsapbx/bao-agent.sh app-secret-id --env staging`, then `docker restart atsapbx-openbao-agent-1` |
+| Agent log `no known role ID`, or a login refused (`invalid role or secret ID`, `permission denied`) | Staging: `sudo -u deploy bash /opt/atsapbx/bao-agent.sh app-secret-id --env staging`, then `docker restart atsapbx-openbao-agent-1`. Production: `sudo -u deploy-prod bash /opt/atsapbx-prod/bao-agent.sh app-secret-id --env production`, then `docker restart atsapbx-prod-openbao-agent-1`. |
 | `bao-agent: ... issuer token` errors, or the timers fail | The issuer token expired (OpenBao sealed for more than 72 h). Re-run `bao-configure.sh --env <env>` with a root token (ceremony below): it writes a new issuer token. Then run the line above. |
 | `systemctl list-timers \| grep atsapbx` lacks a timer | Re-run `bootstrap.sh --env <env>` as root. |
 
@@ -76,7 +76,7 @@ after boot. Each deploy mints one-use `secret_id`s for itself. Both use the
 
 No root token exists between operations: every script that needs one
 revokes it at the end. To get one (a configuration change, a policy
-update, a recovery):
+update, a rekey, a recovery):
 
 ```bash
 docker exec -it atsapbx-prod-openbao-1 bao operator generate-root -init      # prints a nonce and an OTP
@@ -85,11 +85,21 @@ docker exec -it atsapbx-prod-openbao-1 bao operator generate-root -nonce=<nonce>
 docker exec -it atsapbx-prod-openbao-1 bao operator generate-root -decode=<encoded> -otp=<otp>
 ```
 
-Use the token for the task (paste it at the script's hidden prompt), then
-make sure it is gone: the owner scripts revoke it; otherwise
-`BAO_TOKEN=<token> bao token revoke -self`. Cancel a started attempt with
-`bao operator generate-root -cancel`. On staging the owner scripts
-generate their own root token with the on-host share.
+Use the token for the task: paste it at an owner script's hidden prompt,
+or, for a command of your own, read it into the shell without echo or
+history and pass it through the environment:
+
+```bash
+read -rsp 'Root token: ' BAO_TOKEN; echo; export BAO_TOKEN
+docker exec -e BAO_TOKEN atsapbx-prod-openbao-1 bao <command>
+```
+
+Then make sure it is gone: the owner scripts revoke it; otherwise
+`docker exec -e BAO_TOKEN atsapbx-prod-openbao-1 bao token revoke -self; unset BAO_TOKEN`.
+Cancel a started attempt with
+`docker exec atsapbx-prod-openbao-1 bao operator generate-root -cancel`.
+On staging the owner scripts generate their own root token with the
+on-host share.
 
 ## Transit key rotation and rewrap
 
@@ -98,7 +108,8 @@ The recording store's key-encryption key is `transit/keys/atsapbx-storage-kek`
 version; old wrapped keys still decrypt.
 
 ```bash
-BAO_TOKEN=<root> docker exec -e BAO_TOKEN atsapbx-prod-openbao-1 bao write -f transit/keys/atsapbx-storage-kek/rotate
+# BAO_TOKEN read as in the ceremony above
+docker exec -e BAO_TOKEN atsapbx-prod-openbao-1 bao write -f transit/keys/atsapbx-storage-kek/rotate
 ```
 
 Rewrapping the stored tenant keys onto the newest version, and raising
@@ -116,13 +127,20 @@ forced rotation, the first switch, and failures, see
 
 The three shares live apart: your password manager, an offline copy
 (paper or encrypted USB) in another place, and a third custodian or safe.
-If one is lost or may be exposed, **rekey** with 2 of the current shares.
-This issues 3 new shares and voids every old one:
+If one is lost or may be exposed, **rekey**. Rekey is authenticated on
+this server (`deploy/openbao/openbao.hcl`), so first get a root token
+(ceremony above, which uses 2 current shares) and read it into
+`BAO_TOKEN`. With `-verify`, the old shares stay valid until two of the
+new ones have been entered back, so a mistyped or lost new share cannot
+lock you out:
 
 ```bash
-docker exec -it atsapbx-prod-openbao-1 bao operator rekey -init -key-shares=3 -key-threshold=2
-docker exec -it atsapbx-prod-openbao-1 bao operator rekey -nonce=<nonce>   # current share 1
-docker exec -it atsapbx-prod-openbao-1 bao operator rekey -nonce=<nonce>   # current share 2: prints 3 new shares
+docker exec -it -e BAO_TOKEN atsapbx-prod-openbao-1 bao operator rekey -init -key-shares=3 -key-threshold=2 -verify
+docker exec -it -e BAO_TOKEN atsapbx-prod-openbao-1 bao operator rekey -nonce=<nonce>   # current share 1
+docker exec -it -e BAO_TOKEN atsapbx-prod-openbao-1 bao operator rekey -nonce=<nonce>   # current share 2: prints 3 new shares and a verification nonce
+docker exec -it -e BAO_TOKEN atsapbx-prod-openbao-1 bao operator rekey -verify -nonce=<verification nonce>   # new share 1
+docker exec -it -e BAO_TOKEN atsapbx-prod-openbao-1 bao operator rekey -verify -nonce=<verification nonce>   # new share 2: the new shares take effect
+docker exec -e BAO_TOKEN atsapbx-prod-openbao-1 bao token revoke -self; unset BAO_TOKEN
 ```
 
 Store the new shares as above at once and destroy the old ones. Do a

@@ -119,6 +119,24 @@ func TestReadyz_DegradingCheckerStays200(t *testing.T) {
 	}
 }
 
+// A wedged degrading check is cut at its own budget and never makes a
+// required check listed after it fail.
+func TestReadyz_WedgedDegradingCheckDoesNotStarveRequired(t *testing.T) {
+	srv := NewWithChecks(":0", []Checker{
+		{Name: "openbao", Degrades: true, Check: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }},
+		{Name: "postgres", Check: func(ctx context.Context) error { return ctx.Err() }},
+	})
+	start := time.Now()
+	w := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if w.Code != http.StatusOK || !contains(w.Body.String(), `"openbao":"degraded"`) || !contains(w.Body.String(), `"postgres":"ok"`) {
+		t.Fatalf("status = %d body = %q", w.Code, w.Body.String())
+	}
+	if d := time.Since(start); d > degradingCheckTimeout+time.Second {
+		t.Errorf("took %v, want about %v", d, degradingCheckTimeout)
+	}
+}
+
 func TestNew_ServerSettings(t *testing.T) {
 	srv := New(":9999")
 
