@@ -4433,6 +4433,19 @@ token. The owner accepts it with compensating controls: no policy grants
 (no published port), CI's image scan allow-lists exactly that CVE ID with
 an expiry date and the finding is re-checked monthly, and OpenBao is
 upgraded as soon as a release fixes it.
+
+**OpenBao on the shared host (owner, 2026-12-28):** OpenBao 2.x cannot
+lock its memory, so with swap on its secrets could be paged to disk; the
+owner keeps swap on for the host's other services and accepts that risk
+(reading swap needs root, which already exposes the secrets; staging holds
+test data), to revisit on a dedicated production host. Root-token
+regeneration from the unseal shares stays enabled
+(`disable_unauthed_generate_root_endpoints = false`), so OpenBao can be
+reconfigured after the root token is revoked; it still needs the unseal
+threshold (2 of 3 shares in production). The owner also freed the host
+for AtsaPBX: SonarQube deleted with its data; Keycloak, the
+residencecallens WordPress site and fintech-showcase's Keycloak Postgres
+stopped with restart disabled (data kept).
 ---
 
 ## Known and accepted limitations

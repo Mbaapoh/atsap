@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# K tier (prod-readiness tasks 1.1, 1.4, 1.5; design D1, D2): the server compose file
+# K tier (prod-readiness tasks 1.1, 1.4, 1.5, 2.2; design D1, D2, D14.1): the server compose file
 # rendered for each environment with the host.env bootstrap writes.
 # Needs docker compose (v2.17+, no daemon access) and jq.
 #   scripts/server/test/compose_test.sh
@@ -122,7 +122,7 @@ no_port_shared_between_envs() {
 internal_ports_never_published() {
   local e p
   for e in staging production; do
-    for p in 5038 8088 8080 5432 4222 1025 8025 80 443; do
+    for p in 5038 8088 8080 5432 4222 1025 8025 80 443 8200 8201; do
       ! grep -qx "$p/tcp" <<<"$(published "$e")" || fail "$e publishes $p/tcp"
     done
   done
@@ -203,11 +203,97 @@ app_never_receives_superuser_password() {
   done
 }
 
+# Task 2.2: OpenBao is on the internal `secrets` network only, publishes
+# nothing (no 8200 anywhere), and the network is pinned per stack (the
+# AppRoles bind to it).
+openbao_on_internal_secrets_network_only() {
+  local e j
+  for e in staging production; do
+    stack "$e" >/dev/null
+    j="$(json "$e")"
+    assert_eq "$(jq -r '.services.openbao.ports // [] | length' <<<"$j")" 0 "$e openbao ports"
+    assert_eq "$(jq -r '.services.openbao.networks | keys | join(",")' <<<"$j")" secrets "$e openbao networks"
+    assert_eq "$(jq -r '.services.openbao.networks.secrets.aliases | join(",")' <<<"$j")" openbao.internal "$e alias"
+    assert_eq "$(jq -r '.networks.secrets.internal' <<<"$j")" true "$e secrets network internal"
+    assert_eq "$(jq -r '.networks.secrets.ipam.config[0].subnet' <<<"$j")" "$(hostenv "$e" SECRETS_SUBNET)" "$e secrets subnet"
+    assert_eq "$(jq -r '[.services | to_entries[] | select(.value.labels["traefik.enable"]? == "true") | .key] | join(",")' <<<"$j")" \
+      web "$e: only web is routed by Traefik"
+    ! grep -q '^820[01]/' <<<"$(published "$e")" || fail "$e publishes 8200/8201"
+  done
+  [ "$(hostenv staging SECRETS_SUBNET)" != "$(hostenv production SECRETS_SUBNET)" ] || fail "both stacks on one secrets subnet"
+  [ "$(hostenv staging SECRETS_SUBNET)" != "$(hostenv staging VOIP_SUBNET)" ] || fail "secrets subnet is the voip one"
+}
+
+# Task 2.2: Raft data on the project's openbao-data volume; TLS and config
+# read-only; the file audit device on the host path logrotate rotates.
+openbao_storage_tls_audit_mounts() {
+  local e j
+  for e in staging production; do
+    stack "$e" >/dev/null
+    j="$(json "$e")"
+    assert_eq "$(jq -r '.services.openbao.volumes[] | select(.target == "/openbao/data") | "\(.type) \(.source)"' <<<"$j")" \
+      "volume openbao-data" "$e data volume"
+    assert_eq "$(jq -r '.volumes["openbao-data"].name' <<<"$j")" "$(jq -r .name <<<"$j")_openbao-data" "$e volume name"
+    assert_eq "$(jq -r '.services.openbao.volumes[] | select(.target == "/openbao/tls") | "\(.type) \(.source) \(.read_only)"' <<<"$j")" \
+      "bind $(hostenv "$e" OPENBAO_TLS_DIR) true" "$e tls mount"
+    assert_eq "$(jq -r '.services.openbao.volumes[] | select(.target == "/openbao/config/openbao.hcl") | .read_only' <<<"$j")" true "$e config ro"
+    assert_eq "$(jq -r '.services.openbao.volumes[] | select(.target == "/openbao/audit") | "\(.type) \(.source)"' <<<"$j")" \
+      "bind $(hostenv "$e" OPENBAO_AUDIT_DIR)" "$e audit mount"
+    assert_eq "$(jq -r '.services.openbao.read_only' <<<"$j")" true "$e read-only root fs"
+    assert_eq "$(jq -r '.services.openbao.cap_drop | join(",")' <<<"$j")" ALL "$e cap_drop"
+  done
+  [ "$(hostenv staging OPENBAO_AUDIT_DIR)" != "$(hostenv production OPENBAO_AUDIT_DIR)" ] || fail "one audit directory for both"
+  assert_eq "$(hostenv staging OPENBAO_AUDIT_DIR)" /var/lib/atsapbx/staging/openbao-audit "staging audit dir"
+}
+
+# Task 2.2, OQ-12b / OQ-12: the unsealer sidecar runs on staging only and
+# reads the key directory read-only; production has none to read.
+openbao_unsealer_staging_only() {
+  local s
+  s="$(json staging)"
+  assert_eq "$(json production | jq -r '.services | has("openbao-unsealer")')" false "production unsealer"
+  assert_eq "$(jq -r '.services["openbao-unsealer"].volumes[] | select(.target == "/run/openbao-unseal") | "\(.source) \(.read_only)"' <<<"$s")" \
+    "$(hostenv staging OPENBAO_UNSEAL_DIR) true" "staging unseal key mount"
+  assert_eq "$(jq -r '.services["openbao-unsealer"].networks | keys | join(",")' <<<"$s")" secrets "unsealer networks"
+  assert_eq "$(hostenv production OPENBAO_UNSEAL_DIR)" "" "production has no unseal key directory"
+}
+
+# Task 2.2 (OQ-11, D14.9): our image of the vetted release. The compose tag
+# names the OpenBao version; the Dockerfile pins every base by digest.
+openbao_image_pinned() {
+  local df="$ROOT/deploy/openbao/Dockerfile"
+  assert_eq "$(json staging | jq -r .services.openbao.image)" ghcr.io/mbaapoh/atsap-openbao:2.7.4 "openbao image"
+  assert_eq "$(grep -c '^FROM ' "$df")" 2 "Dockerfile stages"
+  assert_eq "$(grep '^FROM ' "$df" | grep -vc '@sha256:[0-9a-f]\{64\}' || true)" 0 "a FROM without a digest"
+  assert_contains "$df" "quay.io/openbao/openbao@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908"
+  assert_contains "$df" "gcr.io/distroless/static-debian12:nonroot@sha256:"
+}
+
+# Task 2.2: the server configuration's static rules (the runtime lint is
+# bao_server_test.sh, which starts a server on it).
+openbao_server_config_rules() {
+  local c="$ROOT/deploy/openbao/openbao.hcl"
+  # OpenBao 2.x has no mlock (an unknown field warns); bootstrap warns on swap (accepted risk, D-109).
+  ! grep -qE '^[[:space:]]*disable_mlock' "$c" || fail "disable_mlock set (unknown to OpenBao 2.x)"
+  assert_contains "$c" 'disable_unauthed_generate_root_endpoints = false'
+  assert_contains "$c" 'storage "raft"'
+  assert_contains "$c" 'path    = "/openbao/data"'
+  assert_contains "$c" 'tls_cert_file   = "/openbao/tls/server.crt"'
+  assert_contains "$c" 'unauthenticated_metrics_access = true'
+  assert_contains "$c" 'audit "file" "file"'
+  assert_contains "$c" 'file_path = "/openbao/audit/audit.log"'
+  assert_contains "$c" 'audit "file" "stdout"'
+  assert_not_contains "$c" 'tls_disable'
+  assert_eq "$(grep -c '^listener ' "$c")" 1 "one listener"
+}
+
 for t in config_valid_per_env host_env_matches_d2_port_plan project_names_and_volumes \
   every_service_has_mem_limit mailpit_only_on_staging published_ports_within_d2_list \
   no_port_shared_between_envs internal_ports_never_published engine_conf_mounted_per_template \
   asterisk_reads_engine_conf_group voip_subnets_pinned_and_distinct traefik_routers_distinct \
-  rtp_and_sip_consistent_with_firewall asterisk_logs_on_host_path app_never_receives_superuser_password; do
+  rtp_and_sip_consistent_with_firewall asterisk_logs_on_host_path app_never_receives_superuser_password \
+  openbao_on_internal_secrets_network_only openbao_storage_tls_audit_mounts openbao_unsealer_staging_only \
+  openbao_image_pinned openbao_server_config_rules; do
   run_test "$t"
 done
 finish

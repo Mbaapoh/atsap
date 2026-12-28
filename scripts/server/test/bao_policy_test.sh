@@ -6,9 +6,9 @@
 # table below names and is refused (403) everywhere else; the issuer mints
 # secret_ids only response-wrapped with a short wrap TTL.
 #
-# The last test, test_configure_creates_approles, stays red until task
-# 2.3 adds scripts/server/bao-configure.sh; 2.3 wires this file into
-# `make ops-check` once it is green.
+# Task 2.3 adds the bao-configure.sh tests (AppRoles, CIDR binding,
+# wrapping, the issuer token file, root revocation, idempotency) and wires
+# this file into `make ops-check`.
 #
 # Needs Docker and jq. OPENBAO_IMAGE overrides the image (default: the digest
 # under vetting in docs/TOOLSET.md).
@@ -77,9 +77,29 @@ UNIVERSE+=(
   auth/approle/role/app/secret-id/lookup auth/token/create
   sys/policies/acl/app sys/mounts/atsapbx sys/storage/raft/snapshot-force
   sys/seal sys/audit sys/raw/core
+  # D-109: no policy may enable an auth method (go-jose v3 is reachable
+  # only through the OIDC/JWT, Kubernetes and Okta methods).
+  sys/auth sys/auth/approle sys/auth/oidc sys/auth/jwt sys/auth/kubernetes sys/auth/okta
 )
 
 bao_exec() { docker exec -i -e BAO_ADDR=http://127.0.0.1:8200 -e BAO_TOKEN="${TOKEN:-root}" "$BAO_CTR" bao "$@"; }
+
+# configure [args]: bao-configure.sh against the dev server, the roles bound
+# to CIDR (default: a network the test's requests never come from), the
+# issuer token file in $T.
+configure() {
+  BAO_CONTAINER="$BAO_CTR" BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN="${CFG_TOKEN:-root}" \
+    BAO_SECRETS_CIDR="${CIDR:-10.255.0.0/24}" BAO_ISSUER_TOKEN_FILE="$T/issuer.token" \
+    scripts/server/bao-configure.sh "$@"
+}
+
+# login <role> <secret_id>: an AppRole login from inside the container
+# (source 127.0.0.1); prints the answer, fails as the CLI does.
+login() {
+  local rid
+  rid="$(TOKEN=root bao_exec read -field=role_id "auth/approle/role/$1/role-id")"
+  TOKEN=root bao_exec write -format=json auth/approle/login role_id="$rid" secret_id="$2"
+}
 
 start_server() {
   docker run -d --name "$BAO_CTR" --entrypoint bao "$IMAGE" \
@@ -110,6 +130,13 @@ test_no_glob_in_any_path() {
   local bad
   bad="$(grep -nE '^[[:space:]]*path[[:space:]]+"[^"]*[*+][^"]*"' "$POLICIES"/*.hcl || true)"
   [ -z "$bad" ] || fail "glob in a policy path: $bad"
+}
+
+# D-109's compensating control, read statically too.
+test_no_policy_names_sys_auth() {
+  local bad
+  bad="$(grep -n 'sys/auth' "$POLICIES"/*.hcl || true)"
+  [ -z "$bad" ] || fail "a policy names sys/auth: $bad"
 }
 
 test_no_sudo_list_or_stray_sys() {
@@ -187,22 +214,115 @@ test_issuer_mints_only_wrapped_secret_ids() {
     || fail "issuer cannot mint a wrapped secret_id"
 }
 
-# Red until task 2.3: bao-configure.sh creates the six AppRoles, each
-# bound to its own policy alone, token TTL 1 h renewable to 24 h.
+# bao-configure.sh creates the six AppRoles, each bound to its own policy
+# alone, token TTL 1 h renewable to 24 h, secret_ids and tokens bound to
+# the secrets network, secret_id TTL 7 days (deploy: 15 min, one use); a
+# second run leaves everything as the first did.
 test_configure_creates_approles() {
   [ -x scripts/server/bao-configure.sh ] || fail "scripts/server/bao-configure.sh missing (task 2.3)"
-  BAO_CONTAINER="$BAO_CTR" BAO_TOKEN=root scripts/server/bao-configure.sh >/dev/null
-  local r
+  configure --keep-root-token >/dev/null
+  local r ttl uses
   for r in app deploy rotate backup coturn alerting; do
     assert_eq "$(TOKEN=root bao_exec read -field=token_policies "auth/approle/role/$r")" "[$r]" "$r policies"
     assert_eq "$(TOKEN=root bao_exec read -field=token_ttl "auth/approle/role/$r")" 3600 "$r token_ttl"
     assert_eq "$(TOKEN=root bao_exec read -field=token_max_ttl "auth/approle/role/$r")" 86400 "$r token_max_ttl"
+    assert_eq "$(TOKEN=root bao_exec read -field=secret_id_bound_cidrs "auth/approle/role/$r")" "[10.255.0.0/24]" "$r secret_id cidrs"
+    assert_eq "$(TOKEN=root bao_exec read -field=token_bound_cidrs "auth/approle/role/$r")" "[10.255.0.0/24]" "$r token cidrs"
+    ttl=604800 uses=0
+    [ "$r" != deploy ] || { ttl=900; uses=1; }
+    assert_eq "$(TOKEN=root bao_exec read -field=secret_id_ttl "auth/approle/role/$r")" "$ttl" "$r secret_id_ttl"
+    assert_eq "$(TOKEN=root bao_exec read -field=secret_id_num_uses "auth/approle/role/$r")" "$uses" "$r secret_id_num_uses"
+    TOKEN=root bao_exec read -format=json "auth/approle/role/$r" | jq -S .data > "$T/first-$r"
   done
+  # Idempotent: a second run converges to the same roles and engines.
+  TOKEN=root bao_exec secrets list -format=json | jq -S 'map_values(.type)' > "$T/mounts-1"
+  configure --keep-root-token >/dev/null
+  for r in app deploy rotate backup coturn alerting; do
+    TOKEN=root bao_exec read -format=json "auth/approle/role/$r" | jq -S .data > "$T/second-$r"
+    diff -u "$T/first-$r" "$T/second-$r" || fail "$r changed on a second run"
+  done
+  TOKEN=root bao_exec secrets list -format=json | jq -S 'map_values(.type)' > "$T/mounts-2"
+  diff -u "$T/mounts-1" "$T/mounts-2" || fail "mounts changed on a second run"
+  assert_eq "$(jq -r '."atsapbx/", ."database/", ."transit/"' "$T/mounts-2" | tr '\n' ' ')" "kv database transit " "engines"
+  assert_eq "$(TOKEN=root bao_exec auth list -format=json | jq -r 'keys | join(",")')" "approle/,token/" "auth methods"
+  local key
+  key="$(TOKEN=root bao_exec read -format=json transit/keys/atsapbx-storage-kek)"
+  assert_eq "$(jq -r '.data | "\(.type) \(.exportable) \(.allow_plaintext_backup) \(.deletion_allowed)"' <<<"$key")" \
+    "aes256-gcm96 false false false" "Transit KEK settings"
+}
+
+# The issuer token file is 0600, holds a token carrying the issuer policy
+# only (and default), and mints wrapped secret_ids; a re-run keeps it.
+test_configure_writes_issuer_token() {
+  configure --keep-root-token >/dev/null
+  assert_eq "$(mode_of "$T/issuer.token")" 600 "issuer.token mode"
+  local tok
+  tok="$(cat "$T/issuer.token")"
+  assert_eq "$(TOKEN=$tok bao_exec token lookup -format=json | jq -r '.data.policies | join(",")')" default,issuer "issuer policies"
+  assert_eq "$(TOKEN=$tok bao_exec token lookup -format=json | jq -r '.data.period')" 259200 "issuer period"
+  TOKEN=$tok bao_exec write -wrap-ttl=120s -field=wrapping_token -f auth/approle/role/deploy/secret-id >/dev/null \
+    || fail "the issuer token cannot mint a wrapped secret_id"
+  configure --keep-root-token >/dev/null
+  assert_eq "$(cat "$T/issuer.token")" "$tok" "a valid issuer token is kept"
+}
+
+# A secret_id used from outside the secrets network is refused; the same
+# login from inside the bound CIDR works.
+test_secret_id_from_outside_cidr_refused() {
+  configure --keep-root-token >/dev/null
+  local sid out
+  sid="$(TOKEN=root bao_exec write -field=secret_id -f auth/approle/role/app/secret-id)"
+  if out="$(login app "$sid" 2>&1)"; then fail "login from 127.0.0.1 outside 10.255.0.0/24 accepted"; fi
+  grep -qiE 'cidr|unauthorized|permission denied' <<<"$out" || fail "unexpected refusal: $out"
+  CIDR=127.0.0.1/32 configure --keep-root-token >/dev/null
+  sid="$(TOKEN=root bao_exec write -field=secret_id -f auth/approle/role/app/secret-id)"
+  login app "$sid" | jq -e '.auth.client_token != null' >/dev/null || fail "login from inside the bound CIDR refused"
+  configure --keep-root-token >/dev/null # back to the default binding
+}
+
+# A wrapped secret_id unwraps once; a second unwrap is refused.
+test_wrapped_secret_id_second_unwrap_refused() {
+  configure --keep-root-token >/dev/null
+  local issuer wrap out
+  issuer="$(cat "$T/issuer.token")"
+  wrap="$(TOKEN=$issuer bao_exec write -wrap-ttl=120s -field=wrapping_token -f auth/approle/role/app/secret-id)"
+  TOKEN=$wrap bao_exec unwrap -field=secret_id >/dev/null || fail "first unwrap refused"
+  if out="$(TOKEN=$wrap bao_exec unwrap -field=secret_id 2>&1)"; then fail "second unwrap accepted"; fi
+}
+
+# A wrapping token past its TTL is refused.
+test_expired_wrap_refused() {
+  configure --keep-root-token >/dev/null
+  local issuer wrap
+  issuer="$(cat "$T/issuer.token")"
+  wrap="$(TOKEN=$issuer bao_exec write -wrap-ttl=1s -field=wrapping_token -f auth/approle/role/app/secret-id)"
+  sleep 3
+  if TOKEN=$wrap bao_exec unwrap -field=secret_id >/dev/null 2>&1; then fail "an expired wrapping token unwrapped"; fi
+}
+
+# Without --keep-root-token the root token it ran with no longer works.
+test_configure_revokes_its_root_token() {
+  local child
+  child="$(TOKEN=root bao_exec token create -policy=root -field=token)"
+  CFG_TOKEN="$child" configure > "$T/out" || { cat "$T/out" >&2; fail "configure failed"; }
+  assert_contains "$T/out" "root token revoked"
+  if TOKEN=$child bao_exec token lookup >/dev/null 2>&1; then fail "the root token still works"; fi
+  ! grep -qF "$child" "$T/out" || fail "configure printed the root token"
+  ! grep -qF "$(cat "$T/issuer.token")" "$T/out" || fail "configure printed the issuer token"
+}
+
+# A non-root token is refused before anything changes.
+test_configure_refuses_non_root_token() {
+  local app
+  app="$(token_for app)"
+  if CFG_TOKEN="$app" configure --keep-root-token > "$T/out" 2>&1; then fail "configured with a non-root token"; fi
+  assert_contains "$T/out" "not a root token"
 }
 
 run_test test_policy_set_is_exactly_the_consumers
 run_test test_no_glob_in_any_path
 run_test test_no_sudo_list_or_stray_sys
+run_test test_no_policy_names_sys_auth
 docker info >/dev/null 2>&1 || { echo "Docker is not available"; exit 1; }
 run_test test_fmt_leaves_every_file_unchanged
 trap stop_server EXIT
@@ -211,4 +331,10 @@ run_test test_each_consumer_reaches_exactly_its_paths
 run_test test_live_reads_allowed_and_refused
 run_test test_issuer_mints_only_wrapped_secret_ids
 run_test test_configure_creates_approles
+run_test test_configure_writes_issuer_token
+run_test test_secret_id_from_outside_cidr_refused
+run_test test_wrapped_secret_id_second_unwrap_refused
+run_test test_expired_wrap_refused
+run_test test_configure_refuses_non_root_token
+run_test test_configure_revokes_its_root_token
 finish

@@ -1,0 +1,13 @@
+# Trivy allow-list for the OpenBao image only (make image-scan; D-109,
+# prod-readiness design D14.9, task 2.2). One entry, dated: Trivy stops
+# ignoring it after the date, so the scan fails until the finding is
+# re-checked (monthly) and either the date is moved or OpenBao is upgraded.
+#
+# CVE-2026-116587 (= GO-2026-6810): github.com/go-jose/go-jose/v3 3.0.5 in
+# the bao binary, no fixed v3 release. Reachable only through the Okta,
+# JWT/OIDC and Kubernetes auth methods; AtsaPBX mounts only AppRole and
+# token, no policy grants sys/auth (bao_policy_test.sh, bao_server_test.sh,
+# bao-configure.sh refuses another method), OpenBao is internal-only.
+# Accepted by the owner 2026-12-28. Remove on the first OpenBao release
+# without go-jose v3.
+CVE-2026-116587 exp:2027-01-28
