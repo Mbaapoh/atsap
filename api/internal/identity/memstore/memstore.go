@@ -468,10 +468,10 @@ func (s *Store) ListMemberships(_ context.Context, id domain.UserID) ([]domain.M
 		if p.UserID != id || t.Status != domain.TenantActive {
 			continue
 		}
-		m := domain.Membership{PrincipalID: p.ID, TenantID: p.TenantID, TenantName: t.Name, Status: p.Status, Roles: []string{}}
-		for _, b := range s.bindingsOf(p.TenantID, p.ID) {
-			m.Roles = append(m.Roles, b.Role)
-		}
+		// Distinct role names, sorted, as the postgres store returns them.
+		m := domain.Membership{PrincipalID: p.ID, TenantID: p.TenantID, TenantName: t.Name, Status: p.Status,
+			Roles: domain.RoleNames(s.bindingsOf(p.TenantID, p.ID))}
+		sort.Strings(m.Roles)
 		out = append(out, m)
 	}
 	sort.Slice(out, func(i, j int) bool {

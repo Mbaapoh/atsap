@@ -130,13 +130,14 @@ func (s *Store) SetUserStatus(ctx context.Context, id domain.UserID, status doma
 
 // ListMemberships reads a person's memberships across tenants under the
 // self-only policy (app.user_id): the transaction can see that person's
-// principals and their bindings, and nothing else of any tenant.
+// principals and their bindings, and nothing else of any tenant. A role
+// bound at several scopes is one role: the names are distinct.
 func (s *Store) ListMemberships(ctx context.Context, id domain.UserID) ([]domain.Membership, error) {
 	var out []domain.Membership
 	err := s.withUser(ctx, id, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT p.id, p.tenant_id, t.name, p.status,
-			       COALESCE(array_agg(b.role ORDER BY b.role) FILTER (WHERE b.role IS NOT NULL), '{}')
+			       COALESCE(array_agg(DISTINCT b.role ORDER BY b.role) FILTER (WHERE b.role IS NOT NULL), '{}')
 			  FROM principals p
 			  JOIN tenants t ON t.id = p.tenant_id
 			  LEFT JOIN role_bindings b ON b.principal_id = p.id

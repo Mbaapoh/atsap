@@ -668,3 +668,25 @@ func TestFallbackMailer_NeverLogsTheLink(t *testing.T) {
 	assert.NotContains(t, logs.String(), "/invite#", "the link never reaches a log")
 	assert.NotContains(t, logs.String(), "new@example.com", "nor the full address")
 }
+
+// TestSignIn_RoleHeldAtTwoScopesIsListedOnce: the bootstrap administrator
+// holds PLATFORM_ADMIN at tenant and at system scope — two legitimate
+// bindings of one role. The membership and the access token name the role
+// once (UAT: "roles":["PLATFORM_ADMIN","PLATFORM_ADMIN"]).
+func TestSignIn_RoleHeldAtTwoScopesIsListedOnce(t *testing.T) {
+	a := newAcct(t)
+	ctx := context.Background()
+	p := a.member(t, a.tenant, "root@example.com", "correct horse battery", "PLATFORM_ADMIN")
+	require.NoError(t, a.svc.GrantRole(ctx, application.SystemActor(), a.tenant.ID, p.ID, "PLATFORM_ADMIN", domain.ScopeSystem))
+	require.NoError(t, a.svc.GrantRole(ctx, application.SystemActor(), a.tenant.ID, p.ID, "AGENT", domain.ScopeTenant))
+
+	res := a.signIn(t, "root@example.com", "correct horse battery")
+	require.Len(t, res.Memberships, 1)
+	assert.Equal(t, []string{"AGENT", "PLATFORM_ADMIN"}, res.Memberships[0].Roles, "distinct role names, sorted")
+
+	require.NotNil(t, res.Access, "a single membership is selected at sign-in")
+	tc, err := a.validate(res.Access.Token)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"AGENT", "PLATFORM_ADMIN"}, tc.Roles, "the token context names each role once")
+	assert.ElementsMatch(t, []string{domain.ScopeTenant, domain.ScopeSystem}, tc.Scopes, "both scopes still apply")
+}

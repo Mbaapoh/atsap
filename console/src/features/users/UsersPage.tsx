@@ -27,9 +27,22 @@ export const userColumns: Column<UserRow>[] = [
   {
     key: "roles",
     header: "Roles",
-    render: (u) => (u.roles.length ? u.roles.map((r) => roleLabel(r.role)).join(", ") : "No role"),
+    render: (u) => (u.roles.length ? rolesSummary(u.roles) : "No role"),
   },
 ];
+
+// rolesSummary names each role once; a role held at several scopes lists them.
+function rolesSummary(grants: RoleGrant[]): string {
+  const scopes = new Map<string, string[]>();
+  for (const g of grants) {
+    const held = scopes.get(g.role) ?? [];
+    if (!held.includes(g.scope)) held.push(g.scope);
+    scopes.set(g.role, held);
+  }
+  return [...scopes]
+    .map(([role, held]) => (held.length > 1 ? `${roleLabel(role)} (${held.join(", ")})` : roleLabel(role)))
+    .join(", ");
+}
 
 // UsersPage lists the people who are members of this tenant, with their
 // status and roles (CONSOLE-DESIGN "Users"). No extension column, agent
