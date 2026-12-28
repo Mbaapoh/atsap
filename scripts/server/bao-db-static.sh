@@ -107,6 +107,18 @@ login() {
       exec psql -X -w -At -h "$1" -U "$2" -d "$3" -c "select 1"' sh "$DB_HOST" "$1" "$DB_NAME" >/dev/null 2>&1
 }
 
+# refused <role> <password>: true only when Postgres itself refuses the
+# password (28P01), never on a network or container failure, which must
+# not count as proof that a password stopped working.
+refused() {
+  local err
+  err="$(printf '%s\n' "$2" | docker run --rm -i --network "$NETWORK" --read-only --cap-drop ALL \
+    --security-opt no-new-privileges:true -e PGCONNECT_TIMEOUT=5 --entrypoint sh "$PG_IMAGE" -c '
+      IFS= read -r PGPASSWORD; export PGPASSWORD
+      exec psql -X -w -At -h "$1" -U "$2" -d "$3" -c "select 1"' sh "$DB_HOST" "$1" "$DB_NAME" 2>&1 >/dev/null)" && return 1
+  grep -q 'password authentication failed' <<<"$err"
+}
+
 # kv_put <path> <json>: writes the whole entry from stdin, check-and-set on
 # the version read (refuses if someone wrote in between).
 kv_put() {
@@ -192,11 +204,11 @@ enable() {
   # after a run that stopped between the config and rotate-root. The first
   # password leaves KV only once Postgres refuses it.
   if [ -n "$ROTATOR_PW" ]; then
-    if login "$ROTATOR" "$ROTATOR_PW"; then
-      bao write -f "database/rotate-root/$CONN" >/dev/null
-      echo "${ROTATOR}'s password rotated by OpenBao (rotate-root)"
-    fi
-    ! login "$ROTATOR" "$ROTATOR_PW" || die "${ROTATOR} still accepts its first password after rotate-root"
+    # Always (repeating it is harmless): a failed login check must never be
+    # what skips it.
+    bao write -f "database/rotate-root/$CONN" >/dev/null
+    echo "${ROTATOR}'s password rotated by OpenBao (rotate-root)"
+    refused "$ROTATOR" "$ROTATOR_PW" || die "${ROTATOR}'s first password is not refused after rotate-root (kept in KV)"
     ROTATOR_PW=""
     kv_put deploy/postgres "$(jq -cS '.data.data | del(.bao_rotator_password)' <<<"$have")"
     echo "atsapbx/deploy/postgres: the first rotator password removed"
@@ -235,8 +247,8 @@ enable() {
     login "${PG_ROLE[$r]}" "$(bao read -field=password "database/static-creds/$r")" \
       || die "${PG_ROLE[$r]} refuses its static-creds password"
   done
-  [ -z "$old_app" ] || ! login atsapbx_app "$old_app" || die "atsapbx_app still accepts its old password"
-  [ -z "$old_worker" ] || ! login atsap_outbox_worker "$old_worker" || die "atsap_outbox_worker still accepts its old password"
+  [ -z "$old_app" ] || refused atsapbx_app "$old_app" || die "atsapbx_app's old password is not refused"
+  [ -z "$old_worker" ] || refused atsap_outbox_worker "$old_worker" || die "atsap_outbox_worker's old password is not refused"
   old_app="" old_worker=""
   echo "static roles in charge: both roles accept only OpenBao's current passwords"
 }
@@ -253,8 +265,8 @@ rotate_now() {
   done
   restart_agent_until "# database/app $(rotation_of app)" "# database/worker $(rotation_of worker)"
   wait_ready
-  ! login atsapbx_app "$old_app" || die "atsapbx_app still accepts its previous password"
-  ! login atsap_outbox_worker "$old_worker" || die "atsap_outbox_worker still accepts its previous password"
+  refused atsapbx_app "$old_app" || die "atsapbx_app's previous password is not refused"
+  refused atsap_outbox_worker "$old_worker" || die "atsap_outbox_worker's previous password is not refused"
   old_app="" old_worker=""
   for r in app worker; do
     login "${PG_ROLE[$r]}" "$(bao read -field=password "database/static-creds/$r")" || die "${PG_ROLE[$r]} refuses its new password"
