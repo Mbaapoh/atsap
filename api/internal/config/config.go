@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"strconv"
@@ -40,6 +41,13 @@ type Config struct {
 	// interchangeable, and deriving one from the other by string
 	// manipulation invites exactly that mistake.
 	DatabaseWorkerURL string
+	// DatabasePasswordFile and DatabaseWorkerPasswordFile are the paths
+	// of DATABASE_PASSWORD_FILE and DATABASE_WORKER_PASSWORD_FILE: when
+	// set, the matching URL carries no password and Load composes it from
+	// the file (prod-readiness D14.4). Kept so the pool can re-read a
+	// rotated password for each new connection.
+	DatabasePasswordFile       string
+	DatabaseWorkerPasswordFile string
 	// NATSURL is the JetStream connection string.
 	NATSURL string
 	// JWTPrivateKeyHex is the hex-encoded 32-byte Ed25519 seed the token
@@ -170,47 +178,56 @@ type Config struct {
 // defaults for local development. It returns an error if a required
 // value is missing or malformed.
 func Load() (Config, error) {
+	env := &envReader{}
 	cfg := Config{
-		HTTPAddr:          getEnv("HTTP_ADDR", ":8080"),
-		LogLevel:          getEnv("LOG_LEVEL", "info"),
-		ARIURL:            getEnv("ARI_URL", "http://asterisk:8088/ari"),
-		ARIUsername:       getEnv("ARI_USERNAME", "voipapp"),
-		ARIPassword:       getEnv("ARI_PASSWORD", ""),
-		ARIAppName:        getEnv("ARI_APP_NAME", "voip-app"),
-		AMIAddr:           getEnv("AMI_ADDR", "asterisk:5038"),
-		AMIUsername:       getEnv("AMI_USERNAME", "voipapp"),
-		AMIPassword:       getEnv("AMI_PASSWORD", ""),
-		DatabaseURL:       getEnv("DATABASE_URL", ""),
-		DatabaseWorkerURL: getEnv("DATABASE_WORKER_URL", ""),
-		NATSURL:           getEnv("NATS_URL", ""),
-		JWTPrivateKeyHex:  getEnv("ATSAPBX_JWT_KEY", ""),
+		HTTPAddr:          env.get("HTTP_ADDR", ":8080"),
+		LogLevel:          env.get("LOG_LEVEL", "info"),
+		ARIURL:            env.get("ARI_URL", "http://asterisk:8088/ari"),
+		ARIUsername:       env.get("ARI_USERNAME", "voipapp"),
+		ARIPassword:       env.get("ARI_PASSWORD", ""),
+		ARIAppName:        env.get("ARI_APP_NAME", "voip-app"),
+		AMIAddr:           env.get("AMI_ADDR", "asterisk:5038"),
+		AMIUsername:       env.get("AMI_USERNAME", "voipapp"),
+		AMIPassword:       env.get("AMI_PASSWORD", ""),
+		DatabaseURL:       env.get("DATABASE_URL", ""),
+		DatabaseWorkerURL: env.get("DATABASE_WORKER_URL", ""),
+		NATSURL:           env.get("NATS_URL", ""),
+		JWTPrivateKeyHex:  env.get("ATSAPBX_JWT_KEY", ""),
 		// "asterisk" is PJSIP's own default realm, so the default here
 		// matches an unconfigured engine rather than silently disagreeing
 		// with one.
-		SIPRealm:               getEnv("SIP_REALM", "asterisk"),
-		SIPTransport:           getEnv("SIP_TRANSPORT", "transport-udp"),
-		SIPWebRTCTransport:     getEnv("SIP_WEBRTC_TRANSPORT", "transport-wss"),
-		SIPWebRTCURL:           getEnv("SIP_WEBRTC_URL", ""),
-		TURNURLs:               splitList(getEnv("TURN_URLS", "")),
-		TURNUsername:           getEnv("TURN_USERNAME", ""),
-		TURNCredential:         getEnv("TURN_CREDENTIAL", ""),
-		SIPPublicHost:          getEnv("SIP_PUBLIC_HOST", ""),
-		SIPPublicTransport:     getEnv("SIP_PUBLIC_TRANSPORT", "udp"),
-		LicenseToken:           getEnv("ATSAPBX_LICENSE_TOKEN", ""),
-		JWTPreviousKeysHex:     getEnv("ATSAPBX_JWT_PREVIOUS_KEYS", ""),
-		ConsoleURL:             getEnv("ATSAPBX_CONSOLE_URL", "http://localhost:8080"),
-		GoogleOIDCClientID:     getEnv("GOOGLE_OIDC_CLIENT_ID", ""),
-		GoogleOIDCClientSecret: getEnv("GOOGLE_OIDC_CLIENT_SECRET", ""),
-		GoogleOIDCRedirectURL:  getEnv("GOOGLE_OIDC_REDIRECT_URL", ""),
-		GoogleOIDCIssuer:       getEnv("GOOGLE_OIDC_ISSUER", "https://accounts.google.com"),
-		SMTPAddr:               getEnv("ATSAPBX_SMTP_ADDR", ""),
-		SMTPFrom:               getEnv("ATSAPBX_SMTP_FROM", "AtsaPBX <no-reply@localhost>"),
-		SMTPUser:               getEnv("ATSAPBX_SMTP_USER", ""),
-		SMTPPassword:           getEnv("ATSAPBX_SMTP_PASSWORD", ""),
-		SMTPInsecure:           getEnv("ATSAPBX_SMTP_INSECURE", "") == "true",
-		CookieInsecure:         getEnv("ATSAPBX_COOKIE_INSECURE", "") == "true",
-		TrustedProxies:         getEnv("ATSAPBX_TRUSTED_PROXIES", ""),
-		RecordingLocalDir:      getEnv("ATSAPBX_RECORDING_LOCAL_DIR", "/var/lib/atsapbx/recordings"),
+		SIPRealm:               env.get("SIP_REALM", "asterisk"),
+		SIPTransport:           env.get("SIP_TRANSPORT", "transport-udp"),
+		SIPWebRTCTransport:     env.get("SIP_WEBRTC_TRANSPORT", "transport-wss"),
+		SIPWebRTCURL:           env.get("SIP_WEBRTC_URL", ""),
+		TURNURLs:               splitList(env.get("TURN_URLS", "")),
+		TURNUsername:           env.get("TURN_USERNAME", ""),
+		TURNCredential:         env.get("TURN_CREDENTIAL", ""),
+		SIPPublicHost:          env.get("SIP_PUBLIC_HOST", ""),
+		SIPPublicTransport:     env.get("SIP_PUBLIC_TRANSPORT", "udp"),
+		LicenseToken:           env.get("ATSAPBX_LICENSE_TOKEN", ""),
+		JWTPreviousKeysHex:     env.get("ATSAPBX_JWT_PREVIOUS_KEYS", ""),
+		ConsoleURL:             env.get("ATSAPBX_CONSOLE_URL", "http://localhost:8080"),
+		GoogleOIDCClientID:     env.get("GOOGLE_OIDC_CLIENT_ID", ""),
+		GoogleOIDCClientSecret: env.get("GOOGLE_OIDC_CLIENT_SECRET", ""),
+		GoogleOIDCRedirectURL:  env.get("GOOGLE_OIDC_REDIRECT_URL", ""),
+		GoogleOIDCIssuer:       env.get("GOOGLE_OIDC_ISSUER", "https://accounts.google.com"),
+		SMTPAddr:               env.get("ATSAPBX_SMTP_ADDR", ""),
+		SMTPFrom:               env.get("ATSAPBX_SMTP_FROM", "AtsaPBX <no-reply@localhost>"),
+		SMTPUser:               env.get("ATSAPBX_SMTP_USER", ""),
+		SMTPPassword:           env.get("ATSAPBX_SMTP_PASSWORD", ""),
+		SMTPInsecure:           env.get("ATSAPBX_SMTP_INSECURE", "") == "true",
+		CookieInsecure:         env.get("ATSAPBX_COOKIE_INSECURE", "") == "true",
+		TrustedProxies:         env.get("ATSAPBX_TRUSTED_PROXIES", ""),
+		RecordingLocalDir:      env.get("ATSAPBX_RECORDING_LOCAL_DIR", "/var/lib/atsapbx/recordings"),
+	}
+	// A refused *_FILE variable is reported before any "is required", so
+	// an operator sees the real cause (a missing Agent file), not its echo.
+	if env.err != nil {
+		return Config{}, env.err
+	}
+	if err := cfg.loadDatabasePasswords(); err != nil {
+		return Config{}, err
 	}
 
 	if cfg.ARIPassword == "" {
@@ -231,7 +248,7 @@ func Load() (Config, error) {
 	if cfg.JWTPrivateKeyHex == "" {
 		return cfg, fmt.Errorf("ATSAPBX_JWT_KEY is required")
 	}
-	if err := cfg.loadSIPPublic(); err != nil {
+	if err := cfg.loadSIPPublic(env); err != nil {
 		return cfg, err
 	}
 	if cfg.SIPWebRTCURL != "" {
@@ -240,38 +257,147 @@ func Load() (Config, error) {
 			return cfg, fmt.Errorf("SIP_WEBRTC_URL must be a ws:// or wss:// URL with a host")
 		}
 	}
-	interval, err := time.ParseDuration(getEnv("ATSAPBX_TRUNK_PROBE_INTERVAL", "10s"))
+	interval, err := time.ParseDuration(env.get("ATSAPBX_TRUNK_PROBE_INTERVAL", "10s"))
 	if err != nil || interval < 0 || (interval > 0 && interval < 5*time.Second) {
 		return cfg, fmt.Errorf("ATSAPBX_TRUNK_PROBE_INTERVAL must be a duration of 5s or more, or 0 to turn scheduled checks off")
 	}
 	cfg.TrunkProbeInterval = interval
 
-	callerTimeout, err := time.ParseDuration(getEnv("ATSAPBX_PLACEMENT_CALLER_TIMEOUT", "30s"))
+	callerTimeout, err := time.ParseDuration(env.get("ATSAPBX_PLACEMENT_CALLER_TIMEOUT", "30s"))
 	if err != nil || callerTimeout <= 0 {
 		return cfg, fmt.Errorf("ATSAPBX_PLACEMENT_CALLER_TIMEOUT must be a positive duration")
 	}
 	cfg.PlacementCallerTimeout = callerTimeout
 
-	cfg.LicensingConfirmer = getEnv("LICENSING_CONFIRMER", "local")
+	cfg.LicensingConfirmer = env.get("LICENSING_CONFIRMER", "local")
 	if cfg.LicensingConfirmer != "local" {
 		return cfg, fmt.Errorf("LICENSING_CONFIRMER %q is not supported; accepted values: local", cfg.LicensingConfirmer)
 	}
 
-	if raw := getEnv("ATSAPBX_CARRIER_ALERT_EMAILS", ""); raw != "" {
+	if raw := env.get("ATSAPBX_CARRIER_ALERT_EMAILS", ""); raw != "" {
 		for _, address := range strings.Split(raw, ",") {
 			if address = strings.TrimSpace(address); address != "" {
 				cfg.CarrierAlertEmails = append(cfg.CarrierAlertEmails, address)
 			}
 		}
 	}
+	if env.err != nil {
+		return Config{}, env.err
+	}
 
 	return cfg, nil
 }
 
+// loadDatabasePasswords composes DatabaseURL and DatabaseWorkerURL with the
+// passwords read from DATABASE_PASSWORD_FILE and
+// DATABASE_WORKER_PASSWORD_FILE when those are set (prod-readiness D14.4:
+// OpenBao's Agent renders each role's current password to a file and the
+// URLs carry none). The paths are kept on Config so the pool can re-read a
+// rotated password for each new connection (task 2.6).
+func (c *Config) loadDatabasePasswords() error {
+	var err error
+	c.DatabasePasswordFile = getEnv("DATABASE_PASSWORD_FILE", "")
+	if c.DatabaseURL, err = withPasswordFile(c.DatabaseURL, "DATABASE_URL", c.DatabasePasswordFile, "DATABASE_PASSWORD_FILE"); err != nil {
+		return err
+	}
+	c.DatabaseWorkerPasswordFile = getEnv("DATABASE_WORKER_PASSWORD_FILE", "")
+	c.DatabaseWorkerURL, err = withPasswordFile(c.DatabaseWorkerURL, "DATABASE_WORKER_URL", c.DatabaseWorkerPasswordFile, "DATABASE_WORKER_PASSWORD_FILE")
+	return err
+}
+
+// withPasswordFile returns dsn with the password read from path set on its
+// user. An empty path leaves dsn as it is. The URL must be a postgres://
+// URL with a user and no password of its own: two sources for one
+// password are refused, as for every *_FILE variable. Errors name the
+// variables, never the URL (it may hold a password) or the file content.
+func withPasswordFile(dsn, dsnVar, path, fileVar string) (string, error) {
+	if path == "" {
+		return dsn, nil
+	}
+	if dsn == "" {
+		// The "is required" check reports the missing URL.
+		return dsn, nil
+	}
+	u, err := url.Parse(dsn)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.User == nil || u.User.Username() == "" {
+		return "", fmt.Errorf("%s must be a postgres:// URL with a user when %s is set", dsnVar, fileVar)
+	}
+	if _, has := u.User.Password(); has {
+		return "", fmt.Errorf("%s holds a password and %s is set: use one, not both", dsnVar, fileVar)
+	}
+	password, err := readSecretFile(fileVar, path)
+	if err != nil {
+		return "", err
+	}
+	if password == "" {
+		return "", fmt.Errorf("%s names an empty file", fileVar)
+	}
+	u.User = url.UserPassword(u.User.Username(), password)
+	return u.String(), nil
+}
+
+// maxSecretFileBytes bounds a *_FILE read: every secret is far smaller,
+// and a wrong path (a log, a device) must not be read whole.
+const maxSecretFileBytes = 64 << 10
+
+// envReader reads configuration values with the <NAME>_FILE convention
+// (prod-readiness D14.5): when NAME_FILE is set, NAME's value is the
+// content of that file, minus one trailing newline. Setting both NAME and
+// NAME_FILE is refused, so a stale plain value can never shadow, or be
+// shadowed by, the file the secrets manager renders. An empty value is
+// unset, as getEnv. The first refusal is kept in err and the reader
+// returns the fallback from then on; Load checks err before using values.
+type envReader struct {
+	err error
+}
+
+func (r *envReader) get(key, fallback string) string {
+	if r.err != nil {
+		return fallback
+	}
+	fileVar := key + "_FILE"
+	path := getEnv(fileVar, "")
+	if path == "" {
+		return getEnv(key, fallback)
+	}
+	if getEnv(key, "") != "" {
+		r.err = fmt.Errorf("%s and %s are both set: use one, not both", key, fileVar)
+		return fallback
+	}
+	v, err := readSecretFile(fileVar, path)
+	if err != nil {
+		r.err = err
+		return fallback
+	}
+	if v == "" {
+		return fallback
+	}
+	return v
+}
+
+// readSecretFile reads a *_FILE value. The error names the variable and
+// the path, never any of the file's content.
+func readSecretFile(fileVar, path string) (string, error) {
+	f, err := os.Open(path) //nolint:gosec // G304: the path is the operator's own *_FILE setting.
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", fileVar, err)
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, maxSecretFileBytes+1))
+	if err != nil {
+		return "", fmt.Errorf("%s: cannot read %s", fileVar, path)
+	}
+	if len(b) > maxSecretFileBytes {
+		return "", fmt.Errorf("%s: %s is larger than %d bytes", fileVar, path, maxSecretFileBytes)
+	}
+	s := strings.TrimSuffix(string(b), "\n")
+	return strings.TrimSuffix(s, "\r"), nil
+}
+
 // loadSIPPublic reads and checks the public registrar settings. A bad
 // value fails startup, where it is cheap to see, rather than at a phone.
-func (c *Config) loadSIPPublic() error {
-	port, err := strconv.Atoi(getEnv("SIP_PUBLIC_PORT", "5060"))
+func (c *Config) loadSIPPublic(env *envReader) error {
+	port, err := strconv.Atoi(env.get("SIP_PUBLIC_PORT", "5060"))
 	if err != nil || port < 1 || port > 65535 {
 		return fmt.Errorf("SIP_PUBLIC_PORT must be a port number 1-65535")
 	}
