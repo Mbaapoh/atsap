@@ -155,4 +155,13 @@ if [ "$FAILS" -gt 0 ]; then
   echo "audit: ${FAILS} failure(s) (${ENV_ARG})" >&2
   exit 1
 fi
-echo "audit: ok (${ENV_ARG}): no dev password, secret modes, host.env owner, no internal port published$([ "$OPENBAO" -eq 0 ] || echo ", no_plain_secrets_on_disk")"
+# Where the secrets live (D-110): OpenBao, or root-only files on the host
+# (OpenBao off by the install's choice, or not migrated yet).
+if [ "$OPENBAO" -eq 1 ]; then
+  SECRETS_MODE="secrets: OpenBao"
+elif [ "$(hostenv OPENBAO)" = off ]; then
+  SECRETS_MODE="secrets: plain (OpenBao off, D-110)"
+else
+  SECRETS_MODE="secrets: plain (OpenBao not migrated yet)"
+fi
+echo "audit: ok (${ENV_ARG}): no dev password, secret modes, host.env owner, no internal port published$([ "$OPENBAO" -eq 0 ] || echo ", no_plain_secrets_on_disk"); ${SECRETS_MODE}"

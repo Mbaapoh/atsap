@@ -11,6 +11,10 @@
 #
 #   (production also needs DEPLOY_PUBKEY="ssh-ed25519 ... deploy-prod")
 #
+#   A self-hosted install may run without OpenBao (D-110, task 2.10): pass
+#   OPENBAO=off once; it is kept in host.env for later runs (OPENBAO=on
+#   turns it back on). Refused on a stack already running from OpenBao.
+#
 # Print what an environment gets, without root and without touching
 # anything (the K-tier tests use these): its host.env, its DOCKER-USER
 # rules, its logrotate snippet, its CrowdSec acquisition file:
@@ -145,6 +149,22 @@ OPENBAO_LOGROTATE_FILE="/etc/logrotate.d/atsapbx-${ENV_NAME}-openbao-audit"
 # Staging only (OQ-12b): where bao-init.sh writes the one unseal key.
 OPENBAO_UNSEAL_DIR=""
 [ "$ENV_NAME" != staging ] || OPENBAO_UNSEAL_DIR="${OPENBAO_DIR}/unseal"
+# OpenBao on or off (D-110, task 2.10): OPENBAO from the caller, else the
+# value already recorded, else on. Off: no OpenBao host side, no timers,
+# and host.env names no OpenBao directory (deploy.sh then leaves out
+# docker-compose.openbao.yml).
+if [ -z "${OPENBAO:-}" ] && [ -f "$PREV_HOST_ENV" ]; then
+  OPENBAO="$(sed -n 's/^OPENBAO=//p' "$PREV_HOST_ENV")"
+fi
+OPENBAO="${OPENBAO:-on}"
+case "$OPENBAO" in on | off) ;; *) echo "OPENBAO must be on or off" >&2; exit 2 ;; esac
+if [ "$OPENBAO" = off ] && [ -f "${HOST_ENV_DIR}/openbao-migrated" ]; then
+  echo "refused: OPENBAO=off but ${ENV_NAME} runs from OpenBao (${HOST_ENV_DIR}/openbao-migrated)" >&2
+  exit 1
+fi
+if [ "$OPENBAO" = off ]; then
+  OPENBAO_TLS_DIR="" OPENBAO_AUDIT_DIR="" OPENBAO_UNSEAL_DIR=""
+fi
 
 # The allow-list: SIP_ALLOW from the caller, else the one already recorded.
 if [ -z "${SIP_ALLOW:-}" ] && [ -f "$PREV_HOST_ENV" ]; then
@@ -178,6 +198,7 @@ SIP_ALLOW=${SIP_ALLOW}
 SMTP_ADDR=${SMTP_ADDR}
 SMTP_INSECURE=${SMTP_INSECURE}
 ASTERISK_LOG_DIR=${ASTERISK_LOG_DIR}
+OPENBAO=${OPENBAO}
 OPENBAO_TLS_DIR=${OPENBAO_TLS_DIR}
 OPENBAO_AUDIT_DIR=${OPENBAO_AUDIT_DIR}
 OPENBAO_UNSEAL_DIR=${OPENBAO_UNSEAL_DIR}
@@ -450,6 +471,14 @@ logrotate_conf > "$LOGROTATE_FILE"
 chmod 0644 "$LOGROTATE_FILE"
 logrotate --debug "$LOGROTATE_FILE" >/dev/null 2>&1 || { echo "logrotate rejects ${LOGROTATE_FILE}" >&2; exit 1; }
 
+if [ "$OPENBAO" = off ]; then
+  echo "== OpenBao: off for ${ENV_NAME} (D-110): no host side, no timers"
+  for t in bao-issuer-renew bao-app-secret-id; do
+    systemctl disable --now "atsapbx-${ENV_NAME}-${t}.timer" 2>/dev/null || true
+  done
+else
+# --- OpenBao on: everything up to the matching `fi` below (not indented:
+# it holds heredocs).
 echo "== OpenBao host side: ${OPENBAO_DIR}, ${OPENBAO_AUDIT_DIR}"
 install -d -m 0755 -o root -g root "$OPENBAO_DIR"
 chown root:root "$OPENBAO_DIR"; chmod 0755 "$OPENBAO_DIR"
@@ -551,6 +580,8 @@ EOF
 systemctl daemon-reload
 systemctl enable --now "atsapbx-${ENV_NAME}-bao-issuer-renew.timer"
 systemctl enable --now "atsapbx-${ENV_NAME}-bao-app-secret-id.timer"
+fi
+# --- end of OpenBao on
 
 echo "== CrowdSec"
 if ! command -v cscli >/dev/null; then

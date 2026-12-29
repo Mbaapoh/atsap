@@ -154,7 +154,7 @@ deploy_stack() {
   local env="$1" s="$W/stacks/$1"
   mkdir -p "$s/conf.prod"
   cp "$ROOT"/scripts/server/{rotate-engine-secrets,render-engine-conf,render-app-env,set-db-roles}.sh "$s/"
-  cp "$ROOT/deploy/docker-compose.server.yml" "$s/"
+  cp "$ROOT/deploy/docker-compose.server.yml" "$ROOT/deploy/docker-compose.openbao.yml" "$s/"
   cp "$ROOT"/core/conf.prod/*.conf.tmpl "$s/conf.prod/"
   # host.env where the bootstrap puts it (root's /etc/atsapbx/<env>, task 1.7).
   mkdir -p "$W/etc/$env"

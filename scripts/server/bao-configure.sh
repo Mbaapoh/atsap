@@ -66,6 +66,7 @@ if [ -n "$ENV_NAME" ] && { [ -z "$CTR" ] || [ -z "$CIDR" ] || [ -z "$ISSUER_FILE
   HOST_ENV="${ATSAPBX_ETC_DIR:-/etc/atsapbx}/${ENV_NAME}/host.env"
   [ -f "$HOST_ENV" ] || die "${HOST_ENV} missing: run bootstrap.sh --env ${ENV_NAME} first"
   hostenv() { awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "$HOST_ENV"; }
+  [ "$(hostenv OPENBAO)" != off ] || die "refused: OpenBao is off for this stack (host.env OPENBAO=off, D-110)"
   STACK_DIR="$(hostenv STACK_DIR)"
   : "${CIDR:=$(hostenv SECRETS_SUBNET)}"
   : "${ISSUER_FILE:=${STACK_DIR}/openbao/issuer.token}"

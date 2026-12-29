@@ -4448,6 +4448,38 @@ residencecallens WordPress site and fintech-showcase's Keycloak Postgres
 stopped with restart disabled (data kept).
 ---
 
+**D-110 · OpenBao is optional for a self-hosted install: on by default
+for AtsaPBX's own staging and production, off by choice for a partner's
+infrastructure (owner, 2026-12-29).**
+
+**Context:** D-109 brought OpenBao into the server stack (prod-readiness
+slice 2). Partners deploy AtsaPBX on their own infrastructure (Commercial,
+above), and some will not want to run, unseal and keep the shares of a
+secrets server. The app already reads every secret from an environment
+variable or a `*_FILE`, and the server deploy uses OpenBao only once a
+stack is migrated; but `docker-compose.server.yml` still starts the
+OpenBao server on every stack and `bootstrap.sh` always prepares it.
+
+**Decision:** OpenBao is a per-stack choice. AtsaPBX's own staging and
+production keep it on (D-109 unchanged). A self-hosted install may set
+`OPENBAO=off` in its host configuration: the OpenBao containers do not
+start (compose profile), `bootstrap.sh` skips the OpenBao host setup,
+the migration refuses to run, and the secrets stay in root-only files on
+the host (slice 1's layout). The audit names such a stack "plain secrets"
+instead of failing it.
+
+**Trade-off:** without OpenBao a stolen disk, snapshot or backup exposes
+the secrets, rotation is the scripts' only (no static database roles, no
+Transit-wrapped storage keys: the recording store keeps its key on the
+host), and there is no secret audit log. Simpler to run, nothing to
+unseal after a reboot. The choice is the partner's and is documented in
+the runbook.
+
+**Owner's words:** "is this openbao optional, can someone choose to use
+atsap in his infra without it, it should be if they chose to" and "yes,
+add the openbao opt-out task after #31 and your recommendation".
+---
+
 ## Known and accepted limitations
 
 - A call already in progress on a failed carrier route cannot be moved. External

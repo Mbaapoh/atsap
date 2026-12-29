@@ -12,15 +12,19 @@ BOOTSTRAP="$ROOT/scripts/server/bootstrap.sh"
 # shellcheck source=scripts/server/test/lib.sh
 . "$HERE/lib.sh"
 
-# stack <env>: a stack directory as the host has it ($T/<env>), with the
-# bootstrap's host.env and a minimal .env. Built once per test (helpers run
-# concurrently in process substitutions and must not rewrite it).
+# stack <env>[-off]: a stack directory as the host has it ($T/<name>), with
+# the bootstrap's host.env and a minimal .env. "<env>-off" is the same
+# environment bootstrapped with OPENBAO=off (D-110, task 2.10). Built once
+# per test (helpers run concurrently in process substitutions and must not
+# rewrite it).
 stack() {
-  local d="$T/$1"
+  local d="$T/$1" env="${1%-off}" mode=on
+  [ "$env" = "$1" ] || mode=off
   [ -f "$d/host.env" ] && { echo "$d"; return; }
   mkdir -p "$d"
   cp "$COMPOSE_FILE" "$d/docker-compose.server.yml"
-  ENGINE_CONF_GID=1001 bash "$BOOTSTRAP" --env "$1" --print-host-env > "$d/host.env"
+  cp "$ROOT/deploy/docker-compose.openbao.yml" "$d/"
+  OPENBAO="$mode" ENGINE_CONF_GID=1001 bash "$BOOTSTRAP" --env "$env" --print-host-env > "$d/host.env"
   printf '%s\n' POSTGRES_DB=asterisk POSTGRES_USER=asterisk POSTGRES_PASSWORD=superuser-k-tier \
     DATABASE_URL=postgres://atsapbx_app:x@postgres:5432/atsapbx > "$d/.env"
   # render-app-env.sh's app.env: .env without its POSTGRES_ lines.
@@ -28,9 +32,13 @@ stack() {
   echo "$d"
 }
 
+# compose <dir> ...: as deploy.sh runs it: the OpenBao overlay unless
+# host.env says OPENBAO=off.
 compose() {
-  local d="$1"; shift
-  IMAGE_TAG=0000000000000000000000000000000000000000 docker compose --env-file "$d/.env" --env-file "$d/host.env" -f "$d/docker-compose.server.yml" "$@"
+  local d="$1" bao=(); shift
+  grep -qx 'OPENBAO=off' "$d/host.env" || bao=(-f "$d/docker-compose.openbao.yml")
+  IMAGE_TAG=0000000000000000000000000000000000000000 docker compose --env-file "$d/.env" --env-file "$d/host.env" \
+    -f "$d/docker-compose.server.yml" "${bao[@]}" "$@"
 }
 
 json() { compose "$(stack "$1")" config --format json; }
@@ -338,13 +346,36 @@ openbao_agent_overlay() {
   done
 }
 
+# Task 2.10 (D-110): OpenBao off for a self-hosted install. No OpenBao
+# service or volume, host.env names no OpenBao directory, and the rest of
+# the stack (ports, services) is the same as with OpenBao on.
+openbao_off_mode() {
+  local e on off
+  for e in staging production; do
+    on="$(json "$e")"
+    off="$(json "$e-off")"
+    assert_eq "$(hostenv "$e" OPENBAO)" on "$e default OPENBAO"
+    assert_eq "$(hostenv "$e-off" OPENBAO)" off "$e-off OPENBAO"
+    assert_eq "$(hostenv "$e-off" OPENBAO_TLS_DIR)$(hostenv "$e-off" OPENBAO_AUDIT_DIR)$(hostenv "$e-off" OPENBAO_UNSEAL_DIR)" "" "$e-off OpenBao dirs"
+    assert_eq "$(jq -r '[.services | keys[] | select(startswith("openbao"))] | length' <<<"$off")" 0 "$e-off openbao services"
+    assert_eq "$(jq -r '.volumes | has("openbao-data")' <<<"$off")" false "$e-off openbao volume"
+    assert_eq "$(jq -r '[.services | keys[] | select(startswith("openbao") | not)] | join(",")' <<<"$off")" \
+      "$(jq -r '[.services | keys[] | select(startswith("openbao") | not)] | join(",")' <<<"$on")" "$e same services otherwise"
+    assert_eq "$(jq -r '[.services[].ports[]?.published] | sort | join(",")' <<<"$off")" \
+      "$(jq -r '[.services[].ports[]?.published] | sort | join(",")' <<<"$on")" "$e same published ports"
+  done
+  # With OpenBao on, the server and its data volume come from the overlay.
+  assert_eq "$(json production | jq -r '.services | has("openbao")')" true "production openbao"
+  assert_eq "$(json staging | jq -r '[.services | has("openbao"), has("openbao-unsealer")] | join(",")')" true,true "staging openbao + unsealer"
+}
+
 for t in config_valid_per_env host_env_matches_d2_port_plan project_names_and_volumes \
   every_service_has_mem_limit mailpit_only_on_staging published_ports_within_d2_list \
   no_port_shared_between_envs internal_ports_never_published engine_conf_mounted_per_template \
   asterisk_reads_engine_conf_group voip_subnets_pinned_and_distinct traefik_routers_distinct \
   rtp_and_sip_consistent_with_firewall asterisk_logs_on_host_path app_never_receives_superuser_password \
   openbao_on_internal_secrets_network_only openbao_storage_tls_audit_mounts openbao_unsealer_staging_only \
-  openbao_image_pinned openbao_server_config_rules openbao_agent_overlay; do
+  openbao_image_pinned openbao_server_config_rules openbao_agent_overlay openbao_off_mode; do
   run_test "$t"
 done
 finish

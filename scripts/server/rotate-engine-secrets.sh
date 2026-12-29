@@ -87,8 +87,16 @@ for f in .env docker-compose.server.yml render-engine-conf.sh render-app-env.sh 
   [ -f "$f" ] || die "$f missing in ${STACK_DIR}: deploy the stack first"
 done
 [ -d conf.prod ] || die "conf.prod missing in ${STACK_DIR}: deploy the stack first"
+# OpenBao on or off for this stack (D-110, task 2.10), as deploy.sh.
+BAO_MODE="$(hostenv OPENBAO)"
+case "${BAO_MODE:=on}" in
+  on) [ -f docker-compose.openbao.yml ] || die "docker-compose.openbao.yml missing in ${STACK_DIR}: deploy the stack first" ;;
+  off) ;;
+  *) die "host.env: OPENBAO must be on or off" ;;
+esac
 OPENBAO=0
 if [ -f "${ATSAPBX_ETC_DIR:-/etc/atsapbx}/${ENV_ARG}/openbao-migrated" ]; then
+  [ "$BAO_MODE" = on ] || die "refused: host.env says OPENBAO=off but the stack runs from OpenBao"
   OPENBAO=1
   RUN_DIR="${ATSAPBX_RUN_DIR:-/run/atsapbx/${ENV_ARG}}"
   [ -d "$RUN_DIR" ] && [ -O "$RUN_DIR" ] || die "${RUN_DIR} missing or not owned by $(id -un): run as the stack's deploy user"
@@ -157,6 +165,7 @@ export IMAGE_TAG
 PGUSER_NAME="$(awk 'index($0, "POSTGRES_USER=") == 1 { v = substr($0, 15) } END { print v }' .env)"
 [ -n "$PGUSER_NAME" ] || die "POSTGRES_USER is not set in .env"
 COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.server.yml --env-file .env --env-file "$HOST_ENV")
+[ "$BAO_MODE" = off ] || COMPOSE+=(-f docker-compose.openbao.yml)
 [ "$OPENBAO" -eq 0 ] || COMPOSE+=(-f docker-compose.openbao-agent.yml)
 
 echo "== ${ENV_NAME}: rotating engine secrets of ${PROJECT} (image ${IMAGE_TAG})"

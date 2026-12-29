@@ -58,6 +58,19 @@ SITE="$(hostenv SITE_ADDRESS)"
 PROJECT="$(hostenv COMPOSE_PROJECT_NAME)"
 COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.server.yml --env-file .env --env-file "$HOST_ENV")
 
+# OpenBao on or off for this stack (D-110, task 2.10). Off is a
+# self-hosted install's choice (bootstrap.sh OPENBAO=off): no OpenBao
+# container, secrets stay in root-only files. A host.env without the line
+# predates the choice and is on.
+BAO_MODE="$(hostenv OPENBAO)"
+case "${BAO_MODE:=on}" in
+  on)
+    [ -f docker-compose.openbao.yml ] || { echo "refused: the bundle has no docker-compose.openbao.yml" >&2; exit 1; }
+    COMPOSE+=(-f docker-compose.openbao.yml) ;;
+  off) ;;
+  *) echo "host.env: OPENBAO must be on or off" >&2; exit 1 ;;
+esac
+
 # Where the stack's secrets come from (task 2.4, design D14.5). Once
 # bao-migrate-secrets.sh has copied them into OpenBao it writes this
 # root-owned marker: from then on the deploy's one-shot Agent renders the
@@ -67,7 +80,11 @@ COMPOSE=(docker compose -p "$PROJECT" -f docker-compose.server.yml --env-file .e
 # shredded once /readyz is ready. Before it, slice 1's files are used.
 MIGRATED="${ETC_DIR}/${ENV_NAME}/openbao-migrated"
 OPENBAO=0
-if [ -f "$MIGRATED" ]; then
+if [ -f "$MIGRATED" ] && [ "$BAO_MODE" = off ]; then
+  echo "refused: ${HOST_ENV} says OPENBAO=off but the stack runs from OpenBao (${MIGRATED}):" \
+    "turning it off would leave the stack without its secrets" >&2
+  exit 1
+elif [ -f "$MIGRATED" ]; then
   OPENBAO=1
   RUN_DIR="${ATSAPBX_RUN_DIR:-/run/atsapbx/${ENV_NAME}}"
   [ -d "$RUN_DIR" ] && [ -w "$RUN_DIR" ] || {
@@ -115,7 +132,10 @@ fi
 # OpenBao's host side (task 2.2): the TLS material and the audit directory
 # the bootstrap creates, and the pinned secrets subnet. Without them Docker
 # would create root-owned empty directories and the server could not start.
-for k in SECRETS_SUBNET OPENBAO_TLS_DIR OPENBAO_AUDIT_DIR; do
+# With OpenBao off only the subnet is needed (postgres's second network).
+BAO_HOST_KEYS="SECRETS_SUBNET OPENBAO_TLS_DIR OPENBAO_AUDIT_DIR"
+[ "$BAO_MODE" = on ] || BAO_HOST_KEYS="SECRETS_SUBNET"
+for k in $BAO_HOST_KEYS; do
   v="$(hostenv "$k")"
   if [ -z "$v" ] || { [ "$k" != SECRETS_SUBNET ] && [ ! -d "$v" ]; }; then
     echo "refused: ${k} (${v:-unset in host.env}) is missing:" \

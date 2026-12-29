@@ -56,6 +56,7 @@ ETC_ENV_DIR="${ATSAPBX_ETC_DIR:-/etc/atsapbx}/${ENV_NAME}"
 HOST_ENV="${ETC_ENV_DIR}/host.env"
 if [ -f "$HOST_ENV" ]; then
   hostenv() { awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "$HOST_ENV"; }
+  [ "$(hostenv OPENBAO)" != off ] || die "refused: OpenBao is off for this stack (host.env OPENBAO=off, D-110)"
   : "${STACK_DIR:=$(hostenv STACK_DIR)}"
   if [ -z "$CTR" ]; then
     CTR="$(docker ps -q --filter "label=com.docker.compose.project=$(hostenv COMPOSE_PROJECT_NAME)" \

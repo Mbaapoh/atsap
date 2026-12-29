@@ -9,7 +9,8 @@
 # layout.md "Files the app's Agent renders"); the app reads them through
 # <NAME>_FILE. It starts with the Agent and waits for `.ready` (written
 # after every other file) before reading its configuration, so a start
-# while OpenBao is sealed recovers by itself after the unseal (task 2.8). app.env then carries no secret (render-app-env.sh --openbao).
+# while OpenBao is sealed recovers by itself after the unseal (task 2.8).
+# app.env then carries no secret (render-app-env.sh --openbao).
 
 services:
   openbao-agent:
