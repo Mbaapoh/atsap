@@ -223,6 +223,11 @@ func TestLocalKeyring_WrapUnwrapAndEnvValidation(t *testing.T) {
 	require.ErrorIs(t, err, recordingstore.ErrRefused)
 	_, err = envelope.ParseHeader([]byte("short"))
 	require.ErrorIs(t, err, recordingstore.ErrCorrupt)
+	_, err = envelope.PlaintextSize(envelope.HeaderSize+envelope.TagSize, 0)
+	require.ErrorIs(t, err, recordingstore.ErrCorrupt)
+	ps, err := envelope.PlaintextSize(envelope.HeaderSize+envelope.TagSize, envelope.DefaultChunkSize)
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), ps)
 }
 
 func FuzzParseHeader(f *testing.F) {
