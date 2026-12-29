@@ -12,7 +12,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 | `prod-readiness` | **Claude Code** (all slices while Antigravity is away until 2027-01-04) | `change/prod-readiness` | 0040 (endpoint NAT, 1.4b) | `pbx.proto` (IceServer.credential_expires_at) | proposal merged (#16, #18, #19); implementing: 0.x and slice 1 |
 | `staging-deploy` (D-108) | Claude Code | `fix/staging-deploy` | none | `.github/workflows/staging-deploy.yml`, `deploy/` staging overlay, `scripts/staging/` | PR #17: live at https://atsap.uat.mbaapoh.com (run 52255717798 green); awaiting review |
 | `no-self-merge` | Claude Code | `fix/no-self-merge` | none | none (docs: COLLABORATION, AGENTS) | in progress |
-| `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes, shipped), 0044 (tenant keys, hand-off journal), 0045 (messages) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | 2.1 merged (#35); Antigravity implementing 2.3 (migration 0044, renumbered from 0037 per D-100 + recordingstore/postgres + Store) |
+| `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes, shipped), 0044 (tenant keys, hand-off journal), 0045 (messages) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | 2.1 merged (#35); 1.2–1.5 + 2.0c–2.2 ticked & 2.3 (migration 0044 per D-100) open in PR #36 (`fc1f1b3`); next 2.4–2.6 |
 | `recording-store-s3` | Claude Code | `change/recording-store-s3` | 0046 (tenant buckets) | none yet (BYO-bucket RPCs added by its own contract task) | draft PR #12 (proposal approved); minio-go v7 + MinIO image approved by the owner 2026-12-27; starts after pbx-voicemail slice 2 (renumbered from 0039 per D-100) |
 | `ivr-menu-shortcuts` | Antigravity | `change/ivr-menu-shortcuts` | none (JSONB flow graph) | `api/proto/atsapbx/v1/pbx.proto` (`FlowMenuNode.direct_dial_allow = 8`) | proposal approved (PR #9); implementing Slice 1 |
 
@@ -24,7 +24,6 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `pbx-voicemail` 2.3 (migration 0044 + recordingstore/postgres + Store) | Antigravity | `change/pbx-voicemail-2.3` | 2026-12-29T21:04Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
 ## Next free numbers
