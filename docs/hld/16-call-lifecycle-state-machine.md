@@ -59,10 +59,14 @@ stateDiagram-v2
 
 ## 4. Participant sub-states
 
-Canonical set (code names kept; `Parked` added): `Invited`, `Ringing`,
-`Connected`, `OnHold`, `Parked`, `Transferring`, `Disconnected`. Full
+Canonical set (code names kept; `Parked` ~~added~~ *dropped from R1.0 per [D-107](../DECISIONS.md)*): `Invited`, `Ringing`,
+`Connected`, `OnHold`, ~~`Parked`~~, `Transferring`, `Disconnected`. Full
 transition table, guards and `left_reason` values:
 [LLD-01 §11.2](../lld/LLD-01-telephony-core-walking-skeleton.md).
+
+> **D-107 (2026-12-27):** Call park is dropped from R1.0; the `Parked`
+> state and transitions in the diagram below are retained only for
+> historical reference.
 
 ```mermaid
 stateDiagram-v2
