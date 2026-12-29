@@ -25,7 +25,6 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `pbx-voicemail` 2.1 (recordingstore/envelope AES-256-GCM + HKDF + KEK keyring) | Antigravity | `change/pbx-voicemail-2.1` | 2026-12-29T16:19Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
 ## Next free numbers
