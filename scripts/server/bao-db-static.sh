@@ -67,9 +67,12 @@ NETWORK="${BAO_NETWORK:-}" STACK_DIR="${BAO_STACK_DIR:-}" SITE="${BAO_SITE-}" DB
 KEY_FILE=""
 ETC_ENV_DIR="${ATSAPBX_ETC_DIR:-/etc/atsapbx}/${ENV_NAME}"
 HOST_ENV="${ETC_ENV_DIR}/host.env"
+# OpenBao off for this stack (D-110): refused on every path, overrides or not.
+if [ -f "$HOST_ENV" ] && grep -qx 'OPENBAO=off' "$HOST_ENV"; then
+  die "refused: OpenBao is off for this stack (host.env OPENBAO=off, D-110)"
+fi
 if [ -f "$HOST_ENV" ]; then
   hostenv() { awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "$HOST_ENV"; }
-  [ "$(hostenv OPENBAO)" != off ] || die "refused: OpenBao is off for this stack (host.env OPENBAO=off, D-110)"
   PROJECT="$(hostenv COMPOSE_PROJECT_NAME)"
   service() { docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$1"; }
   : "${CTR:=$(service openbao)}" "${PG_CTR:=$(service postgres)}" "${AGENT_CTR:=$(service openbao-agent)}"

@@ -282,7 +282,7 @@ openbao_overlay_per_mode() {
 openbao_off_deploys_without_openbao() {
   local s; s="$(STACK_OPENBAO=off stack production)"
   rm -r "$T/etc/production/openbao" "$T/lib/production/openbao-audit"
-  rm "$s/docker-compose.openbao.yml"
+  rm "$s/docker-compose.openbao.yml" "$s/openbao/openbao.hcl"
   deploy "$s" --env production "$TAG" > "$T/out" 2>&1 || { cat "$T/out" >&2; fail "deploy failed"; }
   assert_eq "$(grep '^docker compose' "$T/log.txt" | grep -c -- 'openbao' || true)" 0 "no OpenBao file or service (off)"
   assert_eq "$(steps | tr '\n' ' ')" "render-engine-conf render-app-env pull up-postgres set-db-roles up-all reconcile smoke " "step order (off)"
@@ -309,7 +309,9 @@ openbao_scripts_refuse_when_off() {
   local f args
   for f in bao-migrate-secrets bao-init bao-configure bao-db-static; do
     args=(--env production); [ "$f" != bao-db-static ] || args=(--prepare --env production)
-    if ATSAPBX_ETC_DIR="$T/etc" PATH="$T/bin:$PATH" bash "$ROOT/scripts/server/$f.sh" "${args[@]}" </dev/null > "$T/out" 2>&1; then
+    # The K-test overrides must not skip the refusal either.
+    if BAO_CONTAINER=x BAO_UNSEAL_KEY_FILE=/x BAO_SECRETS_CIDR=10.0.0.0/24 BAO_ISSUER_TOKEN_FILE=/x BAO_STACK_DIR=/x \
+      ATSAPBX_ETC_DIR="$T/etc" PATH="$T/bin:$PATH" bash "$ROOT/scripts/server/$f.sh" "${args[@]}" </dev/null > "$T/out" 2>&1; then
       fail "$f ran with OPENBAO=off"
     fi
     assert_contains "$T/out" "refused: OpenBao is off for this stack"

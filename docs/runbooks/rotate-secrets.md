@@ -110,7 +110,7 @@ pending ("reuse the pending values").
 | `ALTER ROLE ... failed` or `role ... does not authenticate` (from `set-db-roles.sh`) | The database did not take the new values. Nothing has been swapped yet, unless this is a resumed run. Re-run. |
 | `ARI or AMI refuses the new value after an engine restart` | Check `docker logs --tail 50 <asterisk container>`. The rendered files can be compared by name only (`ls -l /opt/atsapbx/engine-conf`). Re-run after fixing. |
 | `... still accepts the old value` | A reload did not take, or something else holds the old value. Re-run. If it persists, restart the stack with a deploy and re-run. |
-| `readyz is not ready after the restart` | The secrets are already rotated. Look at `docker compose -p atsapbx -f docker-compose.server.yml --env-file .env --env-file /etc/atsapbx/staging/host.env logs --tail 100 app` (run from the stack directory as the deploy user). Then re-run, which repeats the restart and the checks. |
+| `readyz is not ready after the restart` | The secrets are already rotated. Look at `docker compose -p atsapbx -f docker-compose.server.yml -f docker-compose.openbao.yml --env-file .env --env-file /etc/atsapbx/staging/host.env logs --tail 100 app` (leave out `-f docker-compose.openbao.yml` on a stack with OpenBao off) (run from the stack directory as the deploy user). Then re-run, which repeats the restart and the checks. |
 
 A deploy that runs while a rotation is pending prints a warning. It deploys
 on the current secret files, which stay consistent. Re-run the rotation

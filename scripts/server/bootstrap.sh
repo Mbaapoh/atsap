@@ -336,7 +336,9 @@ if [ -n "$TLS_ONLY" ]; then
 fi
 
 case "$PRINT" in
-  openbao-logrotate) openbao_logrotate_conf; exit 0 ;;
+  openbao-logrotate)
+    [ "$OPENBAO" = on ] || { echo "OpenBao is off for ${ENV_NAME}: no audit log to rotate" >&2; exit 1; }
+    openbao_logrotate_conf; exit 0 ;;
   host-env) ENGINE_CONF_GID="${ENGINE_CONF_GID:-1000}"; host_env; exit 0 ;;
   host-env-path) echo "$HOST_ENV_FILE"; exit 0 ;;
   firewall) IFACE="<iface>" KEEP_OLD=0; fw_rules; exit 0 ;;
