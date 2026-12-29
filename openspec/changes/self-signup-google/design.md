@@ -8,11 +8,11 @@ only what the change decides on top of them. A departure is marked
 tenants" from this file in task 0.2. The LLD has no sign-up section
 today, so this design is its source until then.
 
-## Decisions taken (owner: recommended options) — D-110
+## Decisions taken (owner: recommended options) — D-111
 
 The owner decided the path on 2026-12-28 and named the recommended
 choices. The rest are taken under D-104. Task 0.2 records them as
-**D-110**, which supersedes **only** the "No self-signup" bullet of D-67
+**D-111**, which supersedes **only** the "No self-signup" bullet of D-67
 and the "Sign-in never creates a person" bullet of D-83 for the sign-up
 path. Every other rule of D-67 and D-83 stands: Google sign-in,
 invitation and account linking are unchanged, and nothing is linked by
@@ -133,7 +133,7 @@ test asserts this.
 ## D3. Schema (0041, 0042, 0043)
 
 ```sql
--- 0040_self_signup
+-- 0041_self_signup
 CREATE TABLE installation_signup_settings (           -- one row, id = TRUE
   id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
   enabled BOOLEAN NOT NULL DEFAULT FALSE,
@@ -168,10 +168,10 @@ CREATE TABLE tenant_trials (
   source_digest VARCHAR(64) NOT NULL, version BIGINT NOT NULL DEFAULT 1);
 -- ENABLE + FORCE RLS; tenant_isolation policy; GRANT SELECT, INSERT, UPDATE to atsapbx_app.
 
--- 0041_calls_live_by_tenant
+-- 0042_calls_live_by_tenant
 CREATE INDEX calls_live_by_tenant ON calls (tenant_id) WHERE <state not terminated>;
 
--- 0042_trial_scan
+-- 0043_trial_scan
 CREATE POLICY tenant_trials_scan ON tenant_trials FOR SELECT
   USING (current_setting('app.trial_scan', true) = 'on');
 CREATE FUNCTION trial_tenants_scan(due_before TIMESTAMPTZ) RETURNS TABLE(...)  -- sets flag, one SELECT, clears flag (0016 pattern)

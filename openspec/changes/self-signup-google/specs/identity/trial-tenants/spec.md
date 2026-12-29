@@ -2,7 +2,7 @@
 
 A tenant created by self sign-up is a trial: bounded in time, extensions,
 concurrent calls and outbound reach. It is suspended when it ends, and a
-platform administrator approves, extends, ends or converts it (D-110).
+platform administrator approves, extends, ends or converts it (D-111).
 
 ## ADDED Requirements
 

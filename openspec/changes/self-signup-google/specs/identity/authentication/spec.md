@@ -6,7 +6,7 @@ The system SHALL find a person by the provider's issuer and stable
 subject only. It SHALL NOT create a person or a membership from a Google
 **sign-in**, and SHALL refuse an account with no link exactly as a wrong
 password is refused. Only the separate self sign-up path (capability
-`identity/self-signup`, D-110) MAY create a person and a membership from
+`identity/self-signup`, D-111) MAY create a person and a membership from
 Google, and only when sign-up is switched on, the email is verified, and
 neither the Google account nor the email belongs to anyone. A sign-in
 callback SHALL never be treated as a sign-up.

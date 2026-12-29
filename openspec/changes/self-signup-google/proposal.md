@@ -47,7 +47,7 @@ every installation until a platform administrator turns it on.
 
 ## What Changes
 
-- **New decision D-110** (task 0.2), superseding **only** the "no
+- **New decision D-111** (task 0.2), superseding **only** the "no
   self-signup" rule of D-67 and the "sign-in never creates a person" rule
   of D-83 **for this path**. Google sign-in, invitations and linking stay
   exactly as built. Accounts are still never linked by matching email.
@@ -209,7 +209,7 @@ proposal or any task before 5.1:
   - `deploy/crowdsec/`: the `atsapbx/signup-abuse` scenario and its hub
     test.
 - **Docs:**
-  - D-110;
+  - D-111;
   - the PRD:
     - non-goal "Self-service sign-up" reworded;
     - AC-01.8 amended;
@@ -218,7 +218,7 @@ proposal or any task before 5.1:
   - `docs/uat/self-signup.md` is new, and `docs/uat/google-sign-in.md`
     case 4 is reworded;
   - `docs/API.md`.
-- **Decisions:** supersedes part of D-67 and D-83 (by D-110). It works
+- **Decisions:** supersedes part of D-67 and D-83 (by D-111). It works
   within the following and re-decides none of them:
   - D-51 and D-52 (the tenant cap; no tenant in Setup);
   - D-61 (one person per email);

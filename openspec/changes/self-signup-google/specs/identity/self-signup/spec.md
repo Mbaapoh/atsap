@@ -3,7 +3,7 @@
 A public "Sign up with Google" lets a person with a verified Google
 account create a new trial company and become its administrator, behind
 an installation switch that is off by default, rate limits, domain lists
-and an audit trail (D-110).
+and an audit trail (D-111).
 
 ## ADDED Requirements
 
