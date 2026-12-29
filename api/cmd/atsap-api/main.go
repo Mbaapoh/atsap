@@ -69,6 +69,12 @@ const (
 )
 
 func main() {
+	// Serving under OpenBao: wait for the Agent's files before reading
+	// config, so a start while OpenBao is sealed recovers by itself after
+	// the unseal (D14.8).
+	if !awaitSecrets() {
+		os.Exit(0) // stopped while waiting for the Agent's files
+	}
 	os.Exit(run())
 }
 

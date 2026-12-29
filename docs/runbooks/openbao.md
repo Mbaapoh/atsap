@@ -23,7 +23,7 @@ docker exec atsapbx-openbao-1 bao status        # Sealed, Initialized, Version
 | Situation | Calls | Console / app | Engine |
 |---|---|---|---|
 | Sealed or down while the stack runs | continue | keeps serving with the secrets and database connections it holds; `/readyz` stays **ready** and shows `"openbao":"degraded"` | unaffected |
-| The app or its Agent recreated while sealed (a deploy) | ended by the restart | does **not** start: the Agent cannot log in, renders no file, stays unhealthy, and compose does not start the app | unaffected |
+| The app or its Agent recreated while sealed (a deploy) | ended by the restart | starts but stays **not-ready** (`/readyz` 503, `"secrets":"waiting"`): the Agent cannot log in and renders no file, and the app waits for its `.ready` file. It comes back by itself once OpenBao is unsealed and the Agent renders (within about a minute). A deploy run while sealed fails its readiness wait | unaffected |
 | Host reboot | ended | production: blocked until you unseal **and** redeploy. Staging: unseals itself, the app comes back by itself, Asterisk waits for a redeploy | blocked until a deploy re-renders its config |
 | A scheduled database rotation while sealed | continue | the password does not change while sealed, so new connections still work | unaffected |
 
@@ -53,10 +53,13 @@ Then:
 - if the stack was running when it sealed: nothing else. The app's Agent
   logs in again by itself, and `/readyz` shows `"openbao":"ok"` within a
   minute;
-- after a **reboot**, or if a deploy ran while sealed: redeploy the running
-  tag (production-deploy workflow, same tag; staging: "Re-run jobs" on the
-  last staging deploy). The deploy re-renders the engine configuration and
-  starts the app.
+- if the app was recreated while sealed: nothing else either. It was
+  waiting for its files and starts once the Agent renders them. Re-run the
+  failed deploy afterwards so it finishes its own steps;
+- after a **reboot**: redeploy the running tag (production-deploy
+  workflow, same tag; staging: "Re-run jobs" on the last staging deploy).
+  The app comes back by itself, but only the deploy re-renders the engine
+  configuration that Asterisk needs.
 
 ## Reissue `secret_id`s
 
