@@ -21,7 +21,7 @@ stack() {
   local env="$1" s="$T/opt/$1"
   mkdir -p "$s/conf.prod" "$s/postgres" "$s/openbao" "$T/bin" "$T/etc/$env" "$T/log/$env" \
     "$T/etc/$env/openbao/tls" "$T/lib/$env/openbao-audit"
-  cp "$ROOT/scripts/server/deploy.sh" "$ROOT/deploy/docker-compose.server.yml" "$s/"
+  cp "$ROOT/scripts/server/deploy.sh" "$ROOT/deploy/docker-compose.server.yml" "$ROOT/deploy/docker-compose.openbao.yml" "$s/"
   cp "$ROOT/deploy/openbao/openbao.hcl" "$s/openbao/"
   cp "$ROOT"/core/conf.prod/*.conf.tmpl "$s/conf.prod/"
   cp -R "$ROOT/deploy/postgres/init" "$s/postgres/"
@@ -61,7 +61,7 @@ EOF
   # The deploy's waits (smoke, unseal) need no real time here.
   printf '#!/usr/bin/env bash\nexit 0\n' > "$T/bin/sleep"
   chmod +x "$T/bin/docker" "$T/bin/curl" "$T/bin/sleep"
-  bash "$BOOTSTRAP" --env "$env" --print-host-env \
+  OPENBAO="${STACK_OPENBAO:-on}" bash "$BOOTSTRAP" --env "$env" --print-host-env \
     | sed -e "s|^STACK_DIR=.*|STACK_DIR=$s|" -e "s|^ASTERISK_LOG_DIR=.*|ASTERISK_LOG_DIR=$T/log/$env|" \
       -e "s|^OPENBAO_TLS_DIR=.*|OPENBAO_TLS_DIR=$T/etc/$env/openbao/tls|" \
       -e "s|^OPENBAO_AUDIT_DIR=.*|OPENBAO_AUDIT_DIR=$T/lib/$env/openbao-audit|" \
@@ -272,11 +272,57 @@ refuses_shredded_stack_without_marker() {
   [ ! -e "$s/secrets" ] || fail "new secrets were generated"
 }
 
+# Task 2.10 (D-110): OpenBao on adds its overlay to every compose call; off
+# leaves it out, needs no OpenBao host side, and still deploys.
+openbao_overlay_per_mode() {
+  local s; s="$(stack staging)"
+  deploy "$s" --env staging "$TAG" > "$T/out" 2>&1 || { cat "$T/out" >&2; fail "deploy failed"; }
+  assert_eq "$(grep '^docker compose' "$T/log.txt" | grep -vc -- '-f docker-compose.openbao.yml' || true)" 0 "overlay on every call (on)"
+}
+openbao_off_deploys_without_openbao() {
+  local s; s="$(STACK_OPENBAO=off stack production)"
+  rm -r "$T/etc/production/openbao" "$T/lib/production/openbao-audit"
+  rm "$s/docker-compose.openbao.yml"
+  deploy "$s" --env production "$TAG" > "$T/out" 2>&1 || { cat "$T/out" >&2; fail "deploy failed"; }
+  assert_eq "$(grep '^docker compose' "$T/log.txt" | grep -c -- 'openbao' || true)" 0 "no OpenBao file or service (off)"
+  assert_eq "$(steps | tr '\n' ' ')" "render-engine-conf render-app-env pull up-postgres set-db-roles up-all reconcile smoke " "step order (off)"
+}
+refuses_off_on_a_migrated_stack() {
+  local s; s="$(migrated staging)"
+  sed -i 's/^OPENBAO=on$/OPENBAO=off/' "$T/etc/staging/host.env"
+  if odeploy "$s" --env staging "$TAG" > "$T/out" 2>&1; then fail "deployed OPENBAO=off on a migrated stack"; fi
+  assert_contains "$T/out" "turning it off would leave the stack without its secrets"
+  assert_eq "$(grep -c '^docker compose .* up' "$T/log.txt" || true)" 0 "compose up ran"
+}
+refuses_bad_openbao_value() {
+  local s; s="$(stack staging)"
+  sed -i 's/^OPENBAO=on$/OPENBAO=maybe/' "$T/etc/staging/host.env"
+  if deploy "$s" --env staging "$TAG" > "$T/out" 2>&1; then fail "deployed with OPENBAO=maybe"; fi
+  assert_contains "$T/out" "OPENBAO must be on or off"
+}
+# The OpenBao owner scripts refuse a stack whose host.env says OPENBAO=off,
+# before touching anything (no root or docker needed to get there).
+openbao_scripts_refuse_when_off() {
+  mkdir -p "$T/etc/production"
+  printf '%s\n' ATSAPBX_ENV=production COMPOSE_PROJECT_NAME=atsapbx-prod STACK_DIR=/nonexistent OPENBAO=off \
+    > "$T/etc/production/host.env"
+  local f args
+  for f in bao-migrate-secrets bao-init bao-configure bao-db-static; do
+    args=(--env production); [ "$f" != bao-db-static ] || args=(--prepare --env production)
+    if ATSAPBX_ETC_DIR="$T/etc" PATH="$T/bin:$PATH" bash "$ROOT/scripts/server/$f.sh" "${args[@]}" </dev/null > "$T/out" 2>&1; then
+      fail "$f ran with OPENBAO=off"
+    fi
+    assert_contains "$T/out" "refused: OpenBao is off for this stack"
+  done
+}
+
 for t in order_is_render_postgres_roles_up_reconcile_smoke reads_root_host_env_not_stack_copy \
   finds_host_env_without_env_flag legacy_host_env_warns refuses_without_host_env refuses_env_mismatch \
   app_gets_app_env_without_superuser_password bootstrap_host_env_outside_stack_dir \
   refuses_without_openbao_host_side openbao_order_and_shred_after_ready openbao_keeps_plain_files_when_not_ready \
-  openbao_second_deploy_needs_no_plain_file openbao_static_roles_left_to_openbao refuses_shredded_stack_without_marker; do
+  openbao_second_deploy_needs_no_plain_file openbao_static_roles_left_to_openbao refuses_shredded_stack_without_marker \
+  openbao_overlay_per_mode openbao_off_deploys_without_openbao refuses_off_on_a_migrated_stack refuses_bad_openbao_value \
+  openbao_scripts_refuse_when_off; do
   run_test "$t"
 done
 finish

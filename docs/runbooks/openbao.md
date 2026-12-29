@@ -18,6 +18,46 @@ ssh root@<host>
 docker exec atsapbx-openbao-1 bao status        # Sealed, Initialized, Version
 ```
 
+## Running without OpenBao (self-hosted installs)
+
+OpenBao is on for AtsaPBX's own staging and production. A partner running
+AtsaPBX on their own servers may switch it off (D-110). Choose before the
+stack is migrated to OpenBao. A migrated stack refuses to switch off,
+because its secrets exist only in OpenBao.
+
+```bash
+# on the host, as root, once; later bootstrap runs keep the choice
+OPENBAO=off bash bootstrap.sh --env production
+```
+
+With OpenBao off:
+
+- `bootstrap.sh` sets up no OpenBao host side (internal CA, TLS, audit
+  directory, run directory, timers) and disables those timers if an
+  earlier run installed them. host.env gets `OPENBAO=off`.
+- `deploy.sh` and `rotate-engine-secrets.sh` leave out
+  `docker-compose.openbao.yml`, so no OpenBao container runs. Containers
+  left from an earlier run are removed as orphans; their data volume is
+  kept.
+- `bao-migrate-secrets.sh`, `bao-init.sh`, `bao-configure.sh` and
+  `bao-db-static.sh` refuse to run.
+- The secrets stay in the stack's root-only files (`secrets/`, `.env`,
+  `engine-conf/`), as before slice 2. The audit reports
+  `secrets: plain (OpenBao off, D-110)` and does not fail for it.
+
+What you give up:
+
+- a stolen disk, snapshot or backup exposes the secrets;
+- the database passwords change only when you run the rotation script
+  (no static roles rotated by OpenBao);
+- there is no audit log of secret reads.
+
+In return there is nothing to unseal after a reboot and no key shares to
+keep. To switch OpenBao on later, run `OPENBAO=on bash bootstrap.sh --env
+<env>`, deploy once (the OpenBao server starts), initialise and configure it
+(`bao-init.sh`, `bao-configure.sh`), then follow
+[openbao-migrate.md](openbao-migrate.md).
+
 ## What keeps working while OpenBao is sealed or down
 
 | Situation | Calls | Console / app | Engine |

@@ -46,6 +46,7 @@ HOST_ENV="${ATSAPBX_ETC_DIR:-/etc/atsapbx}/${ENV_NAME}/host.env"
 if [ -z "$CTR" ] || { [ "$ENV_NAME" = staging ] && [ -z "$KEY_FILE" ]; }; then
   [ -f "$HOST_ENV" ] || die "${HOST_ENV} missing: run bootstrap.sh --env ${ENV_NAME} first"
   hostenv() { awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "$HOST_ENV"; }
+  [ "$(hostenv OPENBAO)" != off ] || die "refused: OpenBao is off for this stack (host.env OPENBAO=off, D-110)"
   if [ -z "$CTR" ]; then
     CTR="$(docker ps -q --filter "label=com.docker.compose.project=$(hostenv COMPOSE_PROJECT_NAME)" \
       --filter label=com.docker.compose.service=openbao)"
