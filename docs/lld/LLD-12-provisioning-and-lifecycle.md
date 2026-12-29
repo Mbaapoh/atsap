@@ -276,12 +276,13 @@ server, trust settings, NOTIFY policy).
 > lamps (`PB-19`, `res_mwi_external`) are unaffected, and console
 > presence keeps `Stasis:` extension device state (`LLD-03 §3.8`).
 
-Presence and BLF are designed in LLD-03 §3.8: the platform computes
-presence and publishes it as custom device state
-`Custom:atsa-<extension UUID hex>`; desk-phone subscriptions reach it
-through one static pattern-hint context `atsa-blf`, with
-`ps_endpoints.subscribe_context = atsa-blf` (SPIKE-P1). This LLD only
-renders the keys, so it follows that design exactly:
+Presence is designed in LLD-03 §3.8: the platform computes
+presence and publishes it as `Stasis:` extension device state for the
+console. ~~Desk-phone subscriptions reach it through one static
+pattern-hint context `atsa-blf`, with
+`ps_endpoints.subscribe_context = atsa-blf` (SPIKE-P1).~~ *(Dropped from
+R1.0 per [D-107](../DECISIONS.md).)* This LLD renders the remaining
+line keys:
 
 | Key `kind` | Subscription URI rendered (BLF lamp) | Number dialled on press | Pick-up on press while ringing |
 |---|---|---|---|
@@ -955,7 +956,7 @@ live Asterisk) · **C** console component · **B** browser e2e · **A** UAT
 | LAN plug-and-play | SIP multicast PnP | No | No | No | Not R1.0 (unauthenticated) |
 | SIP passwords at rest | Readable in DB | Readable | Readable | Readable | Sealed, device-bound lines only (OD-2) |
 | Firmware | Curated updates pushed by 3CX | Upload + per-model assign | Firmware slots | Manual | Operator upload, pin, window, staged batches, auto-pause |
-| BLF / line keys | Yes, from hints | Yes, from hints | Yes, from hints | Yes (device keys) | Yes; key templates; lamps from platform-computed presence via custom device state and one pattern hint (LLD-03 §3.8); keys carry an opaque key, not the number |
+| BLF / line keys | Yes, from hints | Yes, from hints | Yes, from hints | Yes (device keys) | Line/pickup/DND/speed-dial key templates; ~~BLF lamps (`SPIKE-P1`) and `park` keys~~ *(dropped R1.0, [D-107](../DECISIONS.md))*; console `Stasis:` presence and voicemail MWI (`res_mwi_external`) kept |
 | Phonebook | Yes | Yes | Yes | Yes | Yes, per request, RLS-scoped |
 | Reboot/resync | NOTIFY | NOTIFY | NOTIFY | NOTIFY via event socket | NOTIFY via AMI, **deferred while on a call** (INV-03) |
 | Status dashboard | Yes | Yes | Basic | Basic | States + config/firmware drift + identity mismatch |

@@ -192,8 +192,8 @@ coding agent. After three rounds of LLD rewrites and verification by
 
 | Area | Ready for an OpenSpec proposal | Ready, gated by a spike or owner decision | Not ready (design missing) |
 |---|---|---|---|
-| Call control (LLD-01 §11–§23) | PB-09, PB-10, PB-13 (ad hoc), call waiting, §22 engine loss, §23 contracts | PB-08 hold (SPIKE-CC-2), phone REFER (SPIKE-CC-1), PB-11 park, PB-12 pickup (SPIKE-CC-4), monitoring primitives (SPIKE-CC-3), device state (SPIKE-P1) | — |
-| PBX features (LLD-03 §3.4–§3.16) | PB-14 ring groups, PB-15–17 forwarding/follow-me/DND, PB-24 caller ID, pickup groups, park lots, conference rooms, feature codes, hot-desk | PB-18 presence/BLF on desk phones (SPIKE-P1; the console works without it), PB-19 voicemail (SPIKE-V1, A23), MOH classes (SPIKE-M1, A22) | PB-21 paging (A18: out of R1.0) |
+| Call control (LLD-01 §11–§23) | PB-09, PB-10, PB-13 (ad hoc), call waiting, §22 engine loss, §23 contracts | PB-08 hold (SPIKE-CC-2), phone REFER (SPIKE-CC-1), ~~PB-11 park~~ *(dropped R1.0, [D-107](../DECISIONS.md))*, PB-12 pickup (SPIKE-CC-4), monitoring primitives (SPIKE-CC-3), ~~device state (SPIKE-P1)~~ *(dropped R1.0, [D-107](../DECISIONS.md); console `Stasis:` presence needs no spike)* | — |
+| PBX features (LLD-03 §3.4–§3.16) | PB-14 ring groups, PB-15–17 forwarding/follow-me/DND, PB-24 caller ID, pickup groups, ~~park lots~~ *(dropped R1.0, [D-107](../DECISIONS.md))*, conference rooms, feature codes, hot-desk | ~~PB-18 BLF on desk phones (SPIKE-P1)~~ *(dropped R1.0, [D-107](../DECISIONS.md); console presence stays)*, PB-19 voicemail & MWI lamps (SPIKE-V1, A23; `res_mwi_external` unaffected by D-107), MOH classes (SPIKE-M1, A22) | PB-21 paging (A18: out of R1.0) |
 | Contact centre (LLD-03 §3.1.1, §3.3, §3.17) | IC-01–IC-05, IC-10, live view, queue event log | IC-08 supervision (SPIKE-CC-3 whisper direction), US-03.9 AC (A17) | IC-07 inbound disposition (A17) |
 | Outbound and compliance (LLD-04, LLD-06) | OB-01, OB-03, OB-05, OB-06, OB-07, OB-09–OB-12, compliance export | OB-02 preview and OB-08 drop (SPIKE D2, A19); profiles beyond US (A10); consent model (A9); stop-on-breach (A21) | OB-04 predictive is R2 but designed |
 | Records, webhooks, AI (LLD-05, LLD-09, LLD-10) | IN-02, IN-03, FL-05, RC-02, RC-03, RC-05 | RC-01 (A1, A6–A8), RC-06 (SPIKE R-S1), RC-07 (SPIKE R-S2), AI-01 and AI-06 (SPIKE AI-S1), AI-02 (provider choice) | — |
@@ -231,8 +231,8 @@ details and industry gaps as its checklist. One writer owns each file, so
 there is no concurrent editing:
 - `telephony-core` call control: LLD-01 §11, HLD-03/16/21 states;
 - `pbx-core` routing features: LLD-03 (ring groups, forwarding,
-  follow-me, DND, pickup, park, conference, caller ID, feature codes,
-  presence/BLF, hot-desk, voicemail);
+  follow-me, DND, pickup, ~~park~~, conference, caller ID, feature codes,
+  presence *(park and desk-phone BLF dropped per [D-107](../DECISIONS.md); console presence stays)*, hot-desk, voicemail);
 - `pbx-core` contact centre: LLD-03 §3.1/§3.3 and supervision, after the
   routing writer;
 - outbound and compliance: LLD-04, LLD-06;

@@ -30,7 +30,7 @@ The console enables the five HLD-18 journeys:
 | Browser phone | Connect a WEBRTC extension with SIP.js over WSS, dial, answer, mute and hang up; the SIP password is entered per session | pbx-core (projection, registrar), telephony-core (call path) |
 
 Phase A excludes User-to-Extension assignment, agents, queues, IVR, voicemail,
-recording, reporting, hold/transfer/park/conference, and partner commerce.
+recording, hold/transfer/conference *(call park dropped from R1.0 per [D-107](../DECISIONS.md))*, reporting, and partner commerce.
 Call **status and hang-up** are Phase A because click-to-call needs them
 (D-79); the other live call controls receive their own console slice with the
 Phase B/C capabilities that own them.

@@ -35,6 +35,8 @@ In AtsaPBX, telephony is modeled around persistent business concepts, not transi
 |  - billable_seconds: int                                                |
 +-------------------------------------------------------------------------+
        │ 1..N (Internal ACL only)                 │ 1..N
+
+*(CallParticipant state `Parked` is dropped from R1.0 per [D-107](../DECISIONS.md); call park retired.)*
        ▼                                          ▼
 +-----------------------------+     +-------------------------------------+
 |       ChannelHistory        |     |             UsageSecond             |
@@ -107,7 +109,7 @@ Each `CallParticipant` executes its own lifecycle independently of the parent Ca
 2. **`Ringing`:** Destination alerted (SIP 180 Ringing received).
 3. **`Connected`:** Audio bridged. Billable timer starts.
 4. **`OnHold`:** Participant placed on hold (MOH stream bridged). Participant remains billable.
-5. **`Parked`:** Participant waiting in a park slot. Remains billable.
+5. ~~**`Parked`:** Participant waiting in a park slot. Remains billable.~~ *(Dropped from R1.0 per [D-107](../DECISIONS.md); call park retired.)*
 6. **`Transferring`:** The transferee while a blind-transfer target, recall or fallback rings. Remains billable.
 7. **`Disconnected`:** Participant left the call (`left_reason` says why). Billable timer stops. Record locked.
 
