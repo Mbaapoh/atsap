@@ -7,7 +7,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `d107-leftovers` | Antigravity | `fix/d107-leftovers` | none (docs) | `docs/lld/LLD-12-provisioning-and-lifecycle.md`, `docs/hld/20-call-flow-catalogue.md`, `docs/hld/03-domain-model.md`, `docs/hld/16-call-lifecycle-state-machine.md`, `docs/hld/19-console-ui-architecture.md` | implementing item 0000 |
+| `d107-leftovers` | Antigravity | `fix/d107-leftovers` | none (docs) | `docs/lld/LLD-12-provisioning-and-lifecycle.md`, `docs/hld/20-call-flow-catalogue.md`, `docs/hld/03-domain-model.md`, `docs/hld/16-call-lifecycle-state-machine.md`, `docs/hld/19-console-ui-architecture.md` | PR #34 open (`def19bf`); awaiting CI & review |
 | `self-signup-google` | Claude Code | `change/self-signup-google` | 0041-0043 | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposing (owner request 2026-12-28) |
 | `signin-duplicate-roles` | Claude Code | `fix/signin-duplicate-roles` | none | none | in progress |
 | `prod-readiness` | **Claude Code** (all slices while Antigravity is away until 2027-01-04) | `change/prod-readiness` | 0040 (endpoint NAT, 1.4b) | `pbx.proto` (IceServer.credential_expires_at) | proposal merged (#16, #18, #19); implementing: 0.x and slice 1 |
@@ -25,7 +25,6 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `d107-leftovers` (WORKBOARD item 0000) | Antigravity | `fix/d107-leftovers` | 2026-12-29T16:04Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
 ## Next free numbers
