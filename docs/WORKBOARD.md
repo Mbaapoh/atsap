@@ -7,7 +7,6 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `d107-leftovers` | Antigravity | `fix/d107-leftovers` | none (docs) | `docs/lld/LLD-12-provisioning-and-lifecycle.md`, `docs/hld/20-call-flow-catalogue.md`, `docs/hld/03-domain-model.md`, `docs/hld/16-call-lifecycle-state-machine.md`, `docs/hld/19-console-ui-architecture.md` | PR #34 open (`def19bf`); awaiting CI & review |
 | `self-signup-google` | Claude Code | `change/self-signup-google` | 0041-0043 | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposing (owner request 2026-12-28) |
 | `signin-duplicate-roles` | Claude Code | `fix/signin-duplicate-roles` | none | none | in progress |
 | `prod-readiness` | **Claude Code** (all slices while Antigravity is away until 2027-01-04) | `change/prod-readiness` | 0040 (endpoint NAT, 1.4b) | `pbx.proto` (IceServer.credential_expires_at) | proposal merged (#16, #18, #19); implementing: 0.x and slice 1 |
@@ -46,7 +45,7 @@ Pick up your list top to bottom; lock each item in "Task locks" first.
 
 **Antigravity**
 000. Review and merge PR #15 (no self-merge rule; you merge it if you approve).
-0000. D-107 leftovers (post-merge review of #13), as a `fix/` PR, reviewed before merge:
+0000. ~~D-107 leftovers (post-merge review of #13), as a `fix/` PR, reviewed before merge:~~ Done: merged in PR #34 (`def19bf`).
     LLD-12 §A.3.9 (~:272-286) and ~:958 (BLF keys, SPIKE-P1); HLD-20 ~:195-196, ~:234
     (park lots, PB-11, BLF); HLD-03 ~:32/~:110, HLD-16 ~:62-83, HLD-19 ~:33 (Parked/park).
     Mark each dropped per D-107; keep MWI lamps and Stasis presence.
