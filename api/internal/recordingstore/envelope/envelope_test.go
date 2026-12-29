@@ -94,14 +94,14 @@ func TestEnvelope_RangedDecrypt(t *testing.T) {
 	require.ErrorIs(t, err, recordingstore.ErrRefused)
 
 	// Empty object ranged decrypt succeeds and detects tampering.
-	var ect bytes.Buffer
-	_, ecn, err := envelope.Encrypt(&ect, hdr, dek, "t1", "t1/voicemail/m/empty", bytes.NewReader(nil))
+	var emptyCT bytes.Buffer
+	_, ecn, err := envelope.Encrypt(&emptyCT, hdr, dek, "t1", "t1/voicemail/m/empty", bytes.NewReader(nil))
 	require.NoError(t, err)
-	got, total, err := envelope.DecryptRange(bytes.NewReader(ect.Bytes()), ecn, dek, "t1", "t1/voicemail/m/empty", &recordingstore.ByteRange{Offset: 0, Length: 0})
+	got, total, err := envelope.DecryptRange(bytes.NewReader(emptyCT.Bytes()), ecn, dek, "t1", "t1/voicemail/m/empty", &recordingstore.ByteRange{Offset: 0, Length: 0})
 	require.NoError(t, err)
 	assert.Equal(t, int64(0), total)
 	assert.Empty(t, got)
-	badEmpty := append([]byte(nil), ect.Bytes()...)
+	badEmpty := append([]byte(nil), emptyCT.Bytes()...)
 	badEmpty[len(badEmpty)-1] ^= 0xff
 	_, _, err = envelope.DecryptRange(bytes.NewReader(badEmpty), ecn, dek, "t1", "t1/voicemail/m/empty", &recordingstore.ByteRange{Offset: 0, Length: 0})
 	require.ErrorIs(t, err, recordingstore.ErrCorrupt)
@@ -232,7 +232,7 @@ func FuzzParseHeader(f *testing.F) {
 	}
 	f.Add([]byte("short"))
 	f.Add(make([]byte, envelope.HeaderSize))
-	f.Fuzz(func(t *testing.T, data []byte) {
+	f.Fuzz(func(_ *testing.T, data []byte) {
 		_, _ = envelope.ParseHeader(data)
 	})
 }
