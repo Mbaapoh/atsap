@@ -7,8 +7,9 @@
 # The app's OpenBao Agent renders one file per value onto the app-secrets
 # tmpfs volume (deploy/openbao/agent/app.hcl, contract deploy/openbao/
 # layout.md "Files the app's Agent renders"); the app reads them through
-# <NAME>_FILE and starts only once the Agent is healthy (every file
-# written). app.env then carries no secret (render-app-env.sh --openbao).
+# <NAME>_FILE. It starts with the Agent and waits for `.ready` (written
+# after every other file) before reading its configuration, so a start
+# while OpenBao is sealed recovers by itself after the unseal (task 2.8). app.env then carries no secret (render-app-env.sh --openbao).
 
 services:
   openbao-agent:
@@ -48,6 +49,10 @@ services:
   app:
     environment:
       OPENBAO_AGENT_SOCKET: /run/atsapbx/secrets/agent.sock
+      # The app waits for this file (not-ready meanwhile) instead of
+      # exiting, so a start while OpenBao is sealed recovers after the
+      # unseal without a redeploy (prod-readiness 2.8).
+      ATSAPBX_SECRETS_READY_PATH: /run/atsapbx/secrets/.ready
       ATSAPBX_JWT_KEY_FILE: /run/atsapbx/secrets/jwt_key
       ATSAPBX_JWT_PREVIOUS_KEYS_FILE: /run/atsapbx/secrets/jwt_previous_keys
       ATSAPBX_SMTP_USER_FILE: /run/atsapbx/secrets/smtp_user
@@ -61,8 +66,11 @@ services:
     volumes:
       - app-secrets:/run/atsapbx/secrets:ro
     depends_on:
+      # Started, not healthy: the app itself waits for `.ready`. Waiting on
+      # the Agent's health left the app created but never started when the
+      # Agent could not log in (OpenBao sealed), even after the unseal.
       openbao-agent:
-        condition: service_healthy
+        condition: service_started
 
 volumes:
   # tmpfs: the rendered values never reach a disk. Owned by the images'

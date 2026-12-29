@@ -319,13 +319,14 @@ openbao_agent_overlay() {
     # The app: never on the secrets network, waits for the Agent, reads the
     # tmpfs volume read-only, and every *_FILE points into it.
     assert_eq "$(jq -r '.services.app.networks | keys | join(",")' <<<"$j")" voip "$e app networks"
-    assert_eq "$(jq -r '.services.app.depends_on["openbao-agent"].condition' <<<"$j")" service_healthy "$e app waits for the Agent"
+    assert_eq "$(jq -r '.services.app.depends_on["openbao-agent"].condition' <<<"$j")" service_started "$e app starts with the Agent (waits for .ready itself)"
     assert_eq "$(jq -r '.services.app.volumes[] | select(.target == "/run/atsapbx/secrets") | "\(.source) \(.read_only)"' <<<"$j")" \
       "app-secrets true" "$e app secrets mount"
     assert_eq "$(jq -r '[.services.app.environment | to_entries[] | select(.key | endswith("_FILE")) | .value | startswith("/run/atsapbx/secrets/")] | all' <<<"$j")" \
       true "$e *_FILE paths"
     # 2.8: the app probes OpenBao through its Agent's socket (degrading check).
     assert_eq "$(jq -r '.services.app.environment.OPENBAO_AGENT_SOCKET' <<<"$j")" /run/atsapbx/secrets/agent.sock "$e agent socket"
+    assert_eq "$(jq -r '.services.app.environment.ATSAPBX_SECRETS_READY_PATH' <<<"$j")" /run/atsapbx/secrets/.ready "$e ready file"
     assert_eq "$(jq -r '[.services.app.environment | keys[] | select(endswith("_FILE"))] | length' <<<"$j")" 10 "$e *_FILE count"
     assert_eq "$(jq -r '.volumes["app-secrets"].driver_opts.type' <<<"$j")" tmpfs "$e app-secrets is tmpfs"
     # The engine configuration from the run directory (tmpfs), never
