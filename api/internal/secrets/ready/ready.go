@@ -36,7 +36,11 @@ func Wait(ctx context.Context, readyFile, addr string, poll, logEvery time.Durat
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", addr)
-	if err == nil {
+	if err != nil {
+		// Keep waiting without the placeholder: the real server reports
+		// the bind problem once the secrets are there.
+		_, _ = os.Stderr.WriteString("waiting for secrets: no placeholder server on " + addr + ": " + err.Error() + "\n")
+	} else {
 		go func() { _ = srv.Serve(ln) }()
 		defer func() {
 			sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

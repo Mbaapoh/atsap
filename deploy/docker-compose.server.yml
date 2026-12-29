@@ -226,8 +226,8 @@ services:
       - ${OPENBAO_TLS_DIR:?set in host.env}:/openbao/tls:ro
       - ${OPENBAO_AUDIT_DIR:?set in host.env}:/openbao/audit
     # Healthy while the API answers, sealed or not: a sealed or not yet
-    # initialised server must not fail a deploy (the Agent's health gates
-    # the app, task 2.4; OpenBaoSealed alerts, task 2.8).
+    # initialised server must not fail a deploy (the deploy waits on the
+    # app Agent's health, task 2.4; OpenBaoSealed alerts, task 2.8).
     healthcheck:
       test: ["CMD", "/usr/bin/bao", "read", "-format=json", "sys/health", "sealedcode=200", "uninitcode=200"]
       interval: 15s

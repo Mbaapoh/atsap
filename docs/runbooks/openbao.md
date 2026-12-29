@@ -23,7 +23,7 @@ docker exec atsapbx-openbao-1 bao status        # Sealed, Initialized, Version
 | Situation | Calls | Console / app | Engine |
 |---|---|---|---|
 | Sealed or down while the stack runs | continue | keeps serving with the secrets and database connections it holds; `/readyz` stays **ready** and shows `"openbao":"degraded"` | unaffected |
-| The app or its Agent recreated while sealed (a deploy) | ended by the restart | starts but stays **not-ready** (`/readyz` 503, `"secrets":"waiting"`): the Agent cannot log in and renders no file, and the app waits for its `.ready` file. It comes back by itself once OpenBao is unsealed and the Agent renders (within about a minute). A deploy run while sealed fails its readiness wait | unaffected |
+| The app or its Agent recreated while sealed (a deploy) | ended by the restart | starts but stays **not-ready** (`/readyz` 503, `"secrets":"waiting"`): the Agent cannot log in and renders no file, and the app waits for its `.ready` file. It comes back by itself once OpenBao is unsealed and the Agent logs in again (the Agent retries with a growing pause, up to about 5 minutes after a long seal; `docker restart <project>-openbao-agent-1` makes it retry at once). A deploy run while sealed fails early, at its own secret rendering, and recreates nothing | unaffected |
 | Host reboot | ended | production: blocked until you unseal **and** redeploy. Staging: unseals itself, the app comes back by itself, Asterisk waits for a redeploy | blocked until a deploy re-renders its config |
 | A scheduled database rotation while sealed | continue | the password does not change while sealed, so new connections still work | unaffected |
 

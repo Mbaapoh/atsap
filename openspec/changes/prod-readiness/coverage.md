@@ -100,7 +100,8 @@ against a dev-mode OpenBao container in CI (K); the S checks are
 | | K | `alerts_test.yml` : OpenBaoSealed, OpenBaoDown | 8.4 |
 | A voicemail left while sealed is kept | U | `transit_test.go` : `TestTransitWrapper_SealedIsUnavailable` | 2.7 |
 | | S | deposit while sealed, unseal, the message lists and plays | 2.8 |
-| The application does not start without its secrets | K | `docker compose config` : app `depends_on` the Agent `service_healthy`; Agent healthcheck requires every file | 2.4 |
+| The application does not start without its secrets | K | `docker compose config` : app `depends_on` the Agent (`service_started`) and gets `ATSAPBX_SECRETS_READY_PATH`; the Agent writes `.ready` last (2.8; was `service_healthy` in 2.4) | 2.4 |
+| | U | `internal/secrets/ready/ready_test.go` : waits (`/readyz` 503) until `.ready`, then continues | 2.8 |
 | | S | app restart while sealed stays not-ready | 2.8 |
 | Unsealing needs the threshold of shares | A | **production only** (adjusted, OQ-12b: staging auto-unseals with 1 share, threshold 1): owner enters 1 share (still sealed), then 2 (unsealed); app ready without redeploy, timed (owner step: the shares are the owner's) | 9.7 |
 | | S | staging (adjusted): restart of OpenBao and the unsealer sidecar unseals it unattended and the app becomes ready without a redeploy; `bao_policy_test.sh` : a dev container initialised 3/2 stays sealed after 1 share | 2.2, 2.9 |
