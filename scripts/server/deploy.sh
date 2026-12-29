@@ -143,7 +143,7 @@ for k in $BAO_HOST_KEYS; do
     exit 1
   fi
 done
-[ -f openbao/openbao.hcl ] || { echo "refused: the bundle has no openbao/openbao.hcl" >&2; exit 1; }
+[ "$BAO_MODE" = off ] || [ -f openbao/openbao.hcl ] || { echo "refused: the bundle has no openbao/openbao.hcl" >&2; exit 1; }
 
 # First deploy only: an .env from the example, with a random JWT signing
 # key. Its development credentials are replaced below (render-app-env.sh).

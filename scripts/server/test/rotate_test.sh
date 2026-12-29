@@ -323,6 +323,19 @@ refuses_while_locked() {
   assert_eq "$(state_hash)" "$before" "state after a refusal"
 }
 
+# Task 2.10 (D-110): with OpenBao off the rotation leaves out the OpenBao
+# overlay, needs no docker-compose.openbao.yml, and still rotates.
+rotation_with_openbao_off() {
+  local h="$W/etc/staging/host.env"
+  sed -i 's/^OPENBAO=on$/OPENBAO=off/' "$h"
+  mv "$S/docker-compose.openbao.yml" "$T/overlay"
+  snapshot > "$T/old"; : > "$SHIM_LOG"
+  rotate --env staging > "$T/out" 2>&1 || { cat "$T/out" >&2; mv "$T/overlay" "$S/docker-compose.openbao.yml"; sed -i 's/^OPENBAO=off$/OPENBAO=on/' "$h"; fail "rotation failed"; }
+  mv "$T/overlay" "$S/docker-compose.openbao.yml"; sed -i 's/^OPENBAO=off$/OPENBAO=on/' "$h"
+  assert_rotated "$T/old" "$T/out"
+  assert_eq "$(grep '^docker compose' "$SHIM_LOG" | grep -c openbao || true)" 0 "OpenBao in a compose call (off)"
+}
+
 production_rotation() {
   use_stack production
   snapshot > "$T/old"; : > "$SHIM_LOG"
@@ -340,7 +353,7 @@ no_secret_in_server_log() {
 }
 
 for t in staging_rotation rerun_rotates_again dry_run_changes_nothing interrupted_rotation_resumes \
-  reload_not_taken_restarts_engine refuses_wrong_env refuses_while_locked production_rotation \
+  reload_not_taken_restarts_engine refuses_wrong_env refuses_while_locked rotation_with_openbao_off production_rotation \
   no_secret_in_server_log; do
   run_test "$t"
 done

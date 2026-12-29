@@ -41,8 +41,10 @@ With OpenBao off:
   kept.
 - `bao-migrate-secrets.sh`, `bao-init.sh`, `bao-configure.sh` and
   `bao-db-static.sh` refuse to run.
-- The secrets stay in the stack's root-only files (`secrets/`, `.env`,
-  `engine-conf/`), as before slice 2. The audit reports
+- The secrets stay in files on the host that only the stack's deploy user
+  and root can read (`secrets/`, `.env`, `engine-conf/`; the audit checks
+  their modes), as before slice 2. Switching off leaves the OpenBao
+  logrotate file and the disabled timer units in place; they do nothing. The audit reports
   `secrets: plain (OpenBao off, D-110)` and does not fail for it.
 
 What you give up:

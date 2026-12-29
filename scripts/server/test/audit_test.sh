@@ -96,7 +96,18 @@ oexpect_fail() { # <substring in output>
   assert_contains "$T/out" "$1"
   assert_not_contains "$T/out" "$SECRET_VALUE"
 }
-t_openbao_clean() { osetup; orun || { cat "$T/out"; fail "clean OpenBao stack failed"; }; assert_contains "$T/out" no_plain_secrets_on_disk; }
+t_openbao_clean() {
+  osetup; orun || { cat "$T/out"; fail "clean OpenBao stack failed"; }
+  assert_contains "$T/out" no_plain_secrets_on_disk; assert_contains "$T/out" "secrets: OpenBao"
+}
+# D-110: where the secrets live, without OpenBao (not migrated, or off).
+t_secrets_mode_plain() {
+  setup; run_audit || { cat "$T/out"; fail "clean host failed"; }
+  assert_contains "$T/out" "secrets: plain (OpenBao not migrated yet)"
+  echo OPENBAO=off >> "$T/etc/staging/host.env"
+  run_audit || { cat "$T/out"; fail "OpenBao-off host failed"; }
+  assert_contains "$T/out" "secrets: plain (OpenBao off, D-110)"
+}
 t_openbao_secrets_dir_left() { osetup; mkdir "$T/stack/secrets"; oexpect_fail "$T/stack/secrets still exists"; }
 t_openbao_engine_conf_on_disk() { osetup; mkdir "$T/stack/engine-conf"; oexpect_fail "engine-conf still exists"; }
 t_openbao_env_line() { osetup; echo "ATSAPBX_JWT_KEY=$SECRET_VALUE" >> "$T/stack/.env"; oexpect_fail "plain secret(s) in $T/stack/.env: ATSAPBX_JWT_KEY"; }
@@ -112,7 +123,7 @@ t_openbao_engine_conf_missing() { osetup; rm -r "$T/run/engine-conf"; oexpect_fa
 
 for t in t_clean t_container_env t_env_file t_engine_conf t_secret_mode t_secret_owner t_host_env_owner t_port_published t_port_loopback_ok \
   t_openbao_clean t_openbao_secrets_dir_left t_openbao_engine_conf_on_disk t_openbao_env_line t_openbao_url_password \
-  t_openbao_container_env t_openbao_engine_conf_missing; do
+  t_openbao_container_env t_openbao_engine_conf_missing t_secrets_mode_plain; do
   run_test "$t"
 done
 finish

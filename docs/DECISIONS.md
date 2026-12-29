@@ -4463,9 +4463,12 @@ OpenBao server on every stack and `bootstrap.sh` always prepares it.
 **Decision:** OpenBao is a per-stack choice. AtsaPBX's own staging and
 production keep it on (D-109 unchanged). A self-hosted install may set
 `OPENBAO=off` in its host configuration: the OpenBao containers do not
-start (compose profile), `bootstrap.sh` skips the OpenBao host setup,
-the migration refuses to run, and the secrets stay in root-only files on
-the host (slice 1's layout). The audit names such a stack "plain secrets"
+start (deploy.sh leaves out the `docker-compose.openbao.yml` overlay; a
+compose profile cannot, since compose interpolates the required variables
+of inactive services too), `bootstrap.sh` skips the OpenBao host setup,
+the OpenBao scripts and the migration refuse to run, and the secrets stay
+in files on the host readable only by the stack's deploy user and root
+(slice 1's layout). The audit names such a stack "plain secrets"
 instead of failing it.
 
 **Trade-off:** without OpenBao a stolen disk, snapshot or backup exposes

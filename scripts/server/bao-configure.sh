@@ -61,12 +61,15 @@ die() { echo "bao-configure: $*" >&2; exit 1; }
 CTR="${BAO_CONTAINER:-}" CIDR="${BAO_SECRETS_CIDR:-}" ISSUER_FILE="${BAO_ISSUER_TOKEN_FILE:-}" ISSUER_OWNER=""
 if [ -n "$ENV_NAME" ]; then
   case "$ENV_NAME" in staging | production) ;; *) echo "$USAGE" >&2; exit 2 ;; esac
+  # OpenBao off for this stack (D-110): refused on every path, overrides or not.
+  if grep -qsx 'OPENBAO=off' "${ATSAPBX_ETC_DIR:-/etc/atsapbx}/${ENV_NAME}/host.env"; then
+    die "refused: OpenBao is off for this stack (host.env OPENBAO=off, D-110)"
+  fi
 fi
 if [ -n "$ENV_NAME" ] && { [ -z "$CTR" ] || [ -z "$CIDR" ] || [ -z "$ISSUER_FILE" ]; }; then
   HOST_ENV="${ATSAPBX_ETC_DIR:-/etc/atsapbx}/${ENV_NAME}/host.env"
   [ -f "$HOST_ENV" ] || die "${HOST_ENV} missing: run bootstrap.sh --env ${ENV_NAME} first"
   hostenv() { awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "$HOST_ENV"; }
-  [ "$(hostenv OPENBAO)" != off ] || die "refused: OpenBao is off for this stack (host.env OPENBAO=off, D-110)"
   STACK_DIR="$(hostenv STACK_DIR)"
   : "${CIDR:=$(hostenv SECRETS_SUBNET)}"
   : "${ISSUER_FILE:=${STACK_DIR}/openbao/issuer.token}"
