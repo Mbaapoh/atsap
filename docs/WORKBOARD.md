@@ -24,7 +24,8 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | in review (PR #30) |
+| `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
+| `prod-readiness` 2.10 (OpenBao opt-out for self-hosted, D-110) | Claude Code | `change/prod-readiness` | 2026-12-29T06:50Z | in progress |
 
 ## Next free numbers
 
