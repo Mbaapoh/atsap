@@ -25,7 +25,7 @@ This file is the only one any agent may push straight to `develop`.
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
 | `pbx-voicemail` 4.3 & 3.7 review fixes (0051 RLS lift + backfill test on #45; coverage.md merge on #50) | Antigravity | `change/pbx-voicemail-mwi-43` | 2026-12-30T19:57Z | in progress |
-| `self-signup-google` 1.6 (slice-1 gate: full I, E on the rig's local OIDC issuer, and the console rig specs) | Claude Code | `change/self-signup-google-gate-16` | 2026-12-30T21:30Z | in progress |
+| `self-signup-google` 1.6 (slice-1 gate: full I, E on the rig's local OIDC issuer, and the console rig specs) | Claude Code | `change/self-signup-google-gate-16` | 2026-12-30T21:30Z | PR #64 open |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
 ## Next free numbers
