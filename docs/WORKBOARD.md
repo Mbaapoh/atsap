@@ -8,7 +8,6 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
 | `self-signup-google` | Claude Code | `change/self-signup-google` | 0048-0050 (0041 renumbered, D-100) | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposal merged (#22, D-111); ready for slice 0/1 |
-| `signup-migration-number` | Claude Code | `fix/signup-migration-number` | none (renames a file inside the `self-signup-google` reservation) | none | PR #51 open |
 | `signin-duplicate-roles` | Claude Code | `fix/signin-duplicate-roles` | none | none | in progress |
 | `prod-readiness` | **Claude Code** (all slices while Antigravity is away until 2027-01-04) | `change/prod-readiness` | 0040 (endpoint NAT, 1.4b) | `pbx.proto` (IceServer.credential_expires_at) | proposal merged (#16, #18, #19); implementing: 0.x and slice 1 |
 | `staging-deploy` (D-108) | Claude Code | `fix/staging-deploy` | none | `.github/workflows/staging-deploy.yml`, `deploy/` staging overlay, `scripts/staging/` | PR #17: live at https://atsap.uat.mbaapoh.com (run 52255717798 green); awaiting review |
@@ -28,10 +27,7 @@ This file is the only one any agent may push straight to `develop`.
 |---|---|---|---|---|
 | `pbx-voicemail` 3.6 (PR #47 review fixes: delegate full_notified_on claim to 6.2 OnMailboxFull, redact spool name from errors, partial WAV fallback) | Antigravity | `change/pbx-voicemail-recovery-36` | 2026-12-30T19:26Z | in progress |
 | `fix/integration-timeout` (add -timeout 30m to Go integration CI and HANDOFF) | Antigravity | `fix/integration-timeout` | 2026-12-30T19:18Z | in progress |
-| `fix/signup-migration-number` (0041 renumbered to 0048: skipped on databases at 0045) | Claude Code | `fix/signup-migration-number` | 2026-12-30T18:20Z | in progress |
-| `self-signup-google` 1.3 (application: SignUpService.Begin, OAuthStateSignUp branch of CompleteGoogleSignIn, settings via AuthorizeSystem) | Claude Code | `change/self-signup-google-app-13` | 2026-12-30T17:55Z | PR #52 open |
-| `self-signup-google` 1.4 (API: BeginGoogleSignUp, sign-up outcome, GetSignInOptions flags, Membership trial fields, Get/UpdateSignUpSettings, refusal details) | Claude Code | `change/self-signup-google-api-14` | 2026-12-30T19:40Z | in progress |
-| `self-signup-google` 1.5 (console: Sign up with Google, /signup, callback outcomes and refusal texts, trial banner, Settings > Sign-up) | Claude Code | `change/self-signup-google-console-15` | 2026-12-30T20:40Z | in progress |
+| `self-signup-google` 1.6 (slice-1 gate: full I, E on the rig's local OIDC issuer, R for 1.5; ticks 1.5 when R passes) | Claude Code | `change/self-signup-google-gate-16` | 2026-12-30T21:30Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
 ## Next free numbers
