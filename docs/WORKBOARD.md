@@ -25,7 +25,6 @@ This file is the only one any agent may push straight to `develop`.
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
-| `pbx-voicemail` 4.1, 5.1, 6.1 (domain & signed media token) | Antigravity | `change/pbx-voicemail-domain-456` | 2026-12-30T07:15Z | locking |
 
 ## Next free numbers
 
