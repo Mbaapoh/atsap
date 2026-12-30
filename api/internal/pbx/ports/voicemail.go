@@ -142,3 +142,57 @@ type MailboxService interface {
 	GetVoicemailSettings(ctx context.Context, tenantID shareddomain.TenantID) (domain.VoicemailSettings, error)
 	UpdateVoicemailSettings(ctx context.Context, tenantID shareddomain.TenantID, s domain.VoicemailSettings) (domain.VoicemailSettings, error)
 }
+
+// VoicemailMessage is one row of voicemail_messages (migration 0045).
+type VoicemailMessage struct {
+	ID             uuid.UUID
+	TenantID       shareddomain.TenantID
+	MailboxID      uuid.UUID
+	Folder         string
+	CallerNumber   string
+	CallerName     string
+	DurationMS     int
+	StorageKey     string
+	StoreRef       string
+	ReceivedAt     time.Time
+	ExpiresAt      time.Time
+	NotifiedAt     *time.Time
+	NotifyFailed   bool
+	NotifyAttempts int
+	NextNotifyAt   time.Time
+}
+
+// VoicemailScanRef identifies one tenant-scoped row returned by the D-101
+// voicemail cross-tenant scan functions (migration 0045).
+type VoicemailScanRef struct {
+	TenantID shareddomain.TenantID
+	ID       uuid.UUID
+}
+
+// VoicemailMailer sends plain-text voicemail notices (design D7). Wired in
+// cmd/ to internal/mail.
+type VoicemailMailer interface {
+	Send(ctx context.Context, to, subject, body string) error
+}
+
+// VoicemailNoticeScanner lists messages whose next_notify_at is due across
+// tenants via the D-101 function voicemail_due_notices (design D7).
+type VoicemailNoticeScanner interface {
+	DueNotices(ctx context.Context, limit int) ([]VoicemailScanRef, error)
+}
+
+// VoicemailNoticeStore updates voicemail notice delivery state and claims
+// the once-per-day mailbox-full email inside the caller's tenant tx.
+type VoicemailNoticeStore interface {
+	// LockMessageForNotify locks one voicemail_messages row with
+	// FOR UPDATE SKIP LOCKED. Returns (zero, false, nil) when the row is
+	// held by another worker or missing.
+	LockMessageForNotify(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (VoicemailMessage, bool, error)
+	MarkNotified(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID, at time.Time) error
+	RecordNotifyRetry(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID, attempts int, nextAt time.Time) error
+	MarkNotifyFailed(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID, attempts int) error
+	// ClaimMailboxFullNotice atomically sets full_notified_on to tenantDate
+	// (YYYY-MM-DD in the tenant's IANA time zone) when not already equal.
+	// Returns true when this call claimed today's notice.
+	ClaimMailboxFullNotice(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, mailboxID uuid.UUID, tenantDate string) (bool, error)
+}
