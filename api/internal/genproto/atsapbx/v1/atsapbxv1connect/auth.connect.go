@@ -67,6 +67,9 @@ const (
 	// AuthServiceCompleteGoogleLinkProcedure is the fully-qualified name of the AuthService's
 	// CompleteGoogleLink RPC.
 	AuthServiceCompleteGoogleLinkProcedure = "/atsapbx.v1.AuthService/CompleteGoogleLink"
+	// AuthServiceBeginGoogleSignUpProcedure is the fully-qualified name of the AuthService's
+	// BeginGoogleSignUp RPC.
+	AuthServiceBeginGoogleSignUpProcedure = "/atsapbx.v1.AuthService/BeginGoogleSignUp"
 )
 
 // AuthServiceClient is a client for the atsapbx.v1.AuthService service.
@@ -111,6 +114,21 @@ type AuthServiceClient interface {
 	// CompleteGoogleLink finishes that link. It does not start a session:
 	// the caller is already signed in.
 	CompleteGoogleLink(context.Context, *connect.Request[v1.CompleteGoogleLinkRequest]) (*connect.Response[v1.CompleteGoogleLinkResponse], error)
+	// BeginGoogleSignUp starts a self sign-up (D-111): it checks the company
+	// name, the accepted terms version, the throttles and the licence, then
+	// returns the Google redirect URL. CompleteGoogleSignIn finishes it; the
+	// state's purpose decides that, so a sign-in never becomes a sign-up.
+	// Public: no token.
+	//
+	// Errors, each with a SignUpRefusal detail for the console's text:
+	// FAILED_PRECONDITION UNAVAILABLE "Sign-up is not available" (off, or
+	// Google not configured); INVALID_ARGUMENT COMPANY_NAME "Enter your
+	// company name (up to 100 characters)"; INVALID_ARGUMENT TERMS "Accept
+	// the terms to continue" (also when the terms changed while the page was
+	// open); RESOURCE_EXHAUSTED THROTTLED "Too many sign-up attempts. Try
+	// again later" with retry_after_seconds; FAILED_PRECONDITION CLOSED
+	// "Sign-up is closed right now" (tenant cap, or no licence).
+	BeginGoogleSignUp(context.Context, *connect.Request[v1.BeginGoogleSignUpRequest]) (*connect.Response[v1.BeginGoogleSignUpResponse], error)
 }
 
 // NewAuthServiceClient constructs a client for the atsapbx.v1.AuthService service. By default, it
@@ -196,6 +214,12 @@ func NewAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(authServiceMethods.ByName("CompleteGoogleLink")),
 			connect.WithClientOptions(opts...),
 		),
+		beginGoogleSignUp: connect.NewClient[v1.BeginGoogleSignUpRequest, v1.BeginGoogleSignUpResponse](
+			httpClient,
+			baseURL+AuthServiceBeginGoogleSignUpProcedure,
+			connect.WithSchema(authServiceMethods.ByName("BeginGoogleSignUp")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -213,6 +237,7 @@ type authServiceClient struct {
 	completeGoogleSignIn  *connect.Client[v1.CompleteGoogleSignInRequest, v1.SignInResponse]
 	beginGoogleLink       *connect.Client[v1.BeginGoogleLinkRequest, v1.BeginGoogleLinkResponse]
 	completeGoogleLink    *connect.Client[v1.CompleteGoogleLinkRequest, v1.CompleteGoogleLinkResponse]
+	beginGoogleSignUp     *connect.Client[v1.BeginGoogleSignUpRequest, v1.BeginGoogleSignUpResponse]
 }
 
 // DiscoverSignIn calls atsapbx.v1.AuthService.DiscoverSignIn.
@@ -275,6 +300,11 @@ func (c *authServiceClient) CompleteGoogleLink(ctx context.Context, req *connect
 	return c.completeGoogleLink.CallUnary(ctx, req)
 }
 
+// BeginGoogleSignUp calls atsapbx.v1.AuthService.BeginGoogleSignUp.
+func (c *authServiceClient) BeginGoogleSignUp(ctx context.Context, req *connect.Request[v1.BeginGoogleSignUpRequest]) (*connect.Response[v1.BeginGoogleSignUpResponse], error) {
+	return c.beginGoogleSignUp.CallUnary(ctx, req)
+}
+
 // AuthServiceHandler is an implementation of the atsapbx.v1.AuthService service.
 type AuthServiceHandler interface {
 	// DiscoverSignIn returns how an email signs in: a password today, or
@@ -317,6 +347,21 @@ type AuthServiceHandler interface {
 	// CompleteGoogleLink finishes that link. It does not start a session:
 	// the caller is already signed in.
 	CompleteGoogleLink(context.Context, *connect.Request[v1.CompleteGoogleLinkRequest]) (*connect.Response[v1.CompleteGoogleLinkResponse], error)
+	// BeginGoogleSignUp starts a self sign-up (D-111): it checks the company
+	// name, the accepted terms version, the throttles and the licence, then
+	// returns the Google redirect URL. CompleteGoogleSignIn finishes it; the
+	// state's purpose decides that, so a sign-in never becomes a sign-up.
+	// Public: no token.
+	//
+	// Errors, each with a SignUpRefusal detail for the console's text:
+	// FAILED_PRECONDITION UNAVAILABLE "Sign-up is not available" (off, or
+	// Google not configured); INVALID_ARGUMENT COMPANY_NAME "Enter your
+	// company name (up to 100 characters)"; INVALID_ARGUMENT TERMS "Accept
+	// the terms to continue" (also when the terms changed while the page was
+	// open); RESOURCE_EXHAUSTED THROTTLED "Too many sign-up attempts. Try
+	// again later" with retry_after_seconds; FAILED_PRECONDITION CLOSED
+	// "Sign-up is closed right now" (tenant cap, or no licence).
+	BeginGoogleSignUp(context.Context, *connect.Request[v1.BeginGoogleSignUpRequest]) (*connect.Response[v1.BeginGoogleSignUpResponse], error)
 }
 
 // NewAuthServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -398,6 +443,12 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(authServiceMethods.ByName("CompleteGoogleLink")),
 		connect.WithHandlerOptions(opts...),
 	)
+	authServiceBeginGoogleSignUpHandler := connect.NewUnaryHandler(
+		AuthServiceBeginGoogleSignUpProcedure,
+		svc.BeginGoogleSignUp,
+		connect.WithSchema(authServiceMethods.ByName("BeginGoogleSignUp")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/atsapbx.v1.AuthService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AuthServiceDiscoverSignInProcedure:
@@ -424,6 +475,8 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 			authServiceBeginGoogleLinkHandler.ServeHTTP(w, r)
 		case AuthServiceCompleteGoogleLinkProcedure:
 			authServiceCompleteGoogleLinkHandler.ServeHTTP(w, r)
+		case AuthServiceBeginGoogleSignUpProcedure:
+			authServiceBeginGoogleSignUpHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -479,4 +532,8 @@ func (UnimplementedAuthServiceHandler) BeginGoogleLink(context.Context, *connect
 
 func (UnimplementedAuthServiceHandler) CompleteGoogleLink(context.Context, *connect.Request[v1.CompleteGoogleLinkRequest]) (*connect.Response[v1.CompleteGoogleLinkResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.AuthService.CompleteGoogleLink is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) BeginGoogleSignUp(context.Context, *connect.Request[v1.BeginGoogleSignUpRequest]) (*connect.Response[v1.BeginGoogleSignUpResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.AuthService.BeginGoogleSignUp is not implemented"))
 }

@@ -417,3 +417,44 @@ func TestClient_SetChannelVariable(t *testing.T) {
 		t.Errorf("variable/value = %q/%q, want ATSA_PARTICIPANT_ID/participant-1", gotVar, gotVal)
 	}
 }
+
+func TestClient_RecordChannel(t *testing.T) {
+	var gotPath string
+	var gotQuery map[string]string
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotQuery = map[string]string{
+			"name":               r.URL.Query().Get("name"),
+			"format":             r.URL.Query().Get("format"),
+			"ifExists":           r.URL.Query().Get("ifExists"),
+			"beep":               r.URL.Query().Get("beep"),
+			"maxDurationSeconds": r.URL.Query().Get("maxDurationSeconds"),
+			"maxSilenceSeconds":  r.URL.Query().Get("maxSilenceSeconds"),
+			"terminateOn":        r.URL.Query().Get("terminateOn"),
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"name":"vm-123"}`))
+	})
+
+	err := c.RecordChannel(context.Background(), "chan1", RecordRequest{
+		Name:               "vm-123",
+		MaxDurationSeconds: 180,
+		MaxSilenceSeconds:  10,
+		TerminateOn:        "#",
+		Beep:               false,
+	})
+	if err != nil {
+		t.Fatalf("RecordChannel() returned error: %v", err)
+	}
+	if gotPath != "/channels/chan1/record" {
+		t.Errorf("path = %q, want /channels/chan1/record", gotPath)
+	}
+	if gotQuery["name"] != "vm-123" || gotQuery["format"] != "wav" || gotQuery["ifExists"] != "fail" ||
+		gotQuery["beep"] != "false" || gotQuery["maxDurationSeconds"] != "180" ||
+		gotQuery["maxSilenceSeconds"] != "10" || gotQuery["terminateOn"] != "#" {
+		t.Errorf("unexpected query params: %+v", gotQuery)
+	}
+	if err := c.RecordChannel(context.Background(), "chan1", RecordRequest{}); err == nil {
+		t.Fatal("RecordChannel() with empty name expected error, got nil")
+	}
+}

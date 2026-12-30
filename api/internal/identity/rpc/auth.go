@@ -297,6 +297,8 @@ var AuthPublicProcedures = []string{
 	atsapbxv1connect.AuthServiceGetSignInOptionsProcedure,
 	atsapbxv1connect.AuthServiceBeginGoogleSignInProcedure,
 	atsapbxv1connect.AuthServiceCompleteGoogleSignInProcedure,
+	// Self sign-up starts before any session exists (D-111).
+	atsapbxv1connect.AuthServiceBeginGoogleSignUpProcedure,
 }
 
 // PasswordChangeProcedures are the only procedures a must-change token may

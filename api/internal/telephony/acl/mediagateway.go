@@ -184,3 +184,20 @@ func (a *MediaGatewayAdapter) SetChannelVariable(ctx context.Context, channelRef
 	}
 	return nil
 }
+
+// StartRecording starts recording channelRef to the engine spool
+// (pbx-voicemail design D4).
+func (a *MediaGatewayAdapter) StartRecording(ctx context.Context, channelRef ports.ChannelRef, req ports.RecordRequest) error {
+	if err := a.ari.RecordChannel(ctx, string(channelRef), ari.RecordRequest{
+		Name:               req.Name,
+		Format:             req.Format,
+		MaxDurationSeconds: req.MaxDurationSeconds,
+		MaxSilenceSeconds:  req.MaxSilenceSeconds,
+		TerminateOn:        req.TerminateOn,
+		IfExists:           req.IfExists,
+		Beep:               req.Beep,
+	}); err != nil {
+		return fmt.Errorf("acl: start recording: %w", err)
+	}
+	return nil
+}
