@@ -365,6 +365,16 @@ func DecryptRange(ct io.ReaderAt, cipherSize int64, dek []byte, tenantID, keyPat
 	return out, plainSize, nil
 }
 
+// PlaintextSize computes the plaintext byte length of a format v1 ciphertext
+// object of size cipherSize using chunkSize.
+func PlaintextSize(cipherSize int64, chunkSize uint32) (int64, error) {
+	if chunkSize == 0 || chunkSize > MaxChunkSize {
+		return 0, fmt.Errorf("invalid chunk size %d: %w", chunkSize, recordingstore.ErrCorrupt)
+	}
+	plainSize, _, err := cipherLayout(cipherSize, chunkSize)
+	return plainSize, err
+}
+
 func cipherLayout(cipherSize int64, chunkSize uint32) (plainSize int64, numChunks uint64, err error) {
 	body := cipherSize - HeaderSize
 	if body < TagSize {
