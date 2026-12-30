@@ -1,5 +1,11 @@
 -- self-signup-google task 1.2 (design D2, D3; D-111): installation sign-up
 -- settings, the sign-up throttle, sign-up OAuth state, and trial tenants.
+--
+-- Numbered 0048, not the provisional 0041 (D-100): migrate never applies a
+-- version below the database's current one, so as 0041 it was skipped
+-- silently by every database already at 0045. Every statement is safe to
+-- re-run, because a database migrated fresh while the file was 0041 has
+-- already applied it and will apply it again as 0048.
 
 -- One row, installation-scoped (no tenant RLS, like tenants). Sign-up is
 -- off until a platform administrator turns it on.
@@ -49,6 +55,7 @@ ALTER TABLE oauth_login_states ADD COLUMN IF NOT EXISTS signup_terms_version VAR
 ALTER TABLE oauth_login_states DROP CONSTRAINT IF EXISTS oauth_login_states_purpose_valid;
 ALTER TABLE oauth_login_states ADD CONSTRAINT oauth_login_states_purpose_valid
     CHECK (purpose IN ('SIGN_IN', 'LINK', 'INVITE', 'SIGNUP'));
+ALTER TABLE oauth_login_states DROP CONSTRAINT IF EXISTS oauth_login_states_signup_fields;
 ALTER TABLE oauth_login_states ADD CONSTRAINT oauth_login_states_signup_fields
     CHECK ((purpose = 'SIGNUP') = (signup_company IS NOT NULL AND signup_terms_version IS NOT NULL));
 
@@ -82,6 +89,7 @@ CREATE TABLE IF NOT EXISTS tenant_trials (
 );
 ALTER TABLE tenant_trials ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tenant_trials FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_trials ON tenant_trials;
 CREATE POLICY tenant_isolation_trials ON tenant_trials
     USING (tenant_id = (NULLIF(current_setting('app.tenant_id', true), ''))::uuid)
     WITH CHECK (tenant_id = (NULLIF(current_setting('app.tenant_id', true), ''))::uuid);

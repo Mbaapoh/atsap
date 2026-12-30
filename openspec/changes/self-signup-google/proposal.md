@@ -6,10 +6,10 @@
   `origin/develop`), merged into `develop` by PR per slice gate or at the
   change end (docs/COLLABORATION.md).
 - Migrations reserved:
-  - **0041** (sign-up settings, sign-up throttle, the sign-up columns on
+  - **0048** (sign-up settings, sign-up throttle, the sign-up columns on
     `oauth_login_states`, `tenant_trials`);
-  - **0042** (the index for counting a tenant's live calls);
-  - **0043** (the flag-gated cross-tenant trial read of D-101).
+  - **0049** (the index for counting a tenant's live calls);
+  - **0050** (the flag-gated cross-tenant trial read of D-101).
 
   Next free for others: **0044**. The
   `docs/WORKBOARD.md` row is updated with these numbers by the lock commit
@@ -176,14 +176,14 @@ proposal or any task before 5.1:
 
 - **Specs:** two new capabilities and four deltas, listed above.
 - **Database:**
-  - 0041 adds:
+  - 0048 adds:
     - `installation_signup_settings` (one row, off by default);
     - `signup_throttle`;
     - `oauth_login_states.signup_company` and `signup_terms_version`;
     - `tenant_trials` (RLS per tenant; the Google-subject and mailbox
       digests are unique).
-  - 0042 adds the index for counting a tenant's live calls;
-  - 0043 adds the D-101 flag-gated SELECT policy on `tenant_trials`, with
+  - 0049 adds the index for counting a tenant's live calls;
+  - 0050 adds the D-101 flag-gated SELECT policy on `tenant_trials`, with
     `trial_tenants_scan()` for the sweeper and the Trials view.
 - **Code:**
   - `identity`:
