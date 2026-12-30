@@ -3,14 +3,18 @@ import { flushSync } from "react-dom";
 import { parseQueueRef, queueRef } from "../queues/adapter";
 import {
   addOption,
+  allowListTarget,
+  backToParentMenu,
   branchName,
   childSlots,
   chooseThen,
   entrySlot,
   fieldTarget,
   limitTarget,
+  parentMenus,
   patchMenu,
   removeOption,
+  repeatMenu,
   setOptionKey,
   setPrompt,
   setSchedule,
@@ -196,6 +200,17 @@ function StepItem({ id }: { id: string }) {
               <input type="checkbox" checked={n.directDial} onChange={(e) => onChange(patchMenu(draft, id, { directDial: e.target.checked }))} />
               Allow direct dial
             </label>
+            <Field label="Allowed extensions (optional)" target={allowListTarget(id)}>
+              {(c) => (
+                <input
+                  {...c}
+                  className="input"
+                  placeholder="e.g. 100, 200-299"
+                  value={n.directDialAllow ?? ""}
+                  onChange={(e) => onChange(patchMenu(draft, id, { directDialAllow: e.target.value }))}
+                />
+              )}
+            </Field>
             {n.options.map((o, i) => (
               <OptionRow key={i} step={id} index={i} optionKey={o.key} />
             ))}
@@ -242,6 +257,7 @@ function ScheduleField({ id, scheduleId }: { id: string; scheduleId: string }) {
 function OptionRow({ step, index, optionKey }: { step: string; index: number; optionKey: string }) {
   const { draft, onChange } = useEditor();
   const slot = { from: step, branch: index };
+  const parents = parentMenus(draft, step);
   return (
     <BranchFields
       slot={slot}
@@ -251,16 +267,52 @@ function OptionRow({ step, index, optionKey }: { step: string; index: number; op
         </Field>
       }
       trail={
-        <button type="button" className="button" aria-label={`Remove option ${index + 1}`} onClick={(e) => {
-          // Focus goes to the row that takes this one's place, else the
-          // one before it, else Add option: never back to the page.
-          const scope = e.currentTarget.closest(".flow-step-fields");
-          flushSync(() => onChange(removeOption(draft, step, index)));
-          const rows = index > 0 ? [index, index - 1] : [index];
-          focusIn(scope, rows.map((i) => fieldTarget({ from: step, branch: i }, "key")), "[data-add-option]");
-        }}>
-          Remove
-        </button>
+        <div className="flow-option-actions">
+          <button
+            type="button"
+            className="button"
+            onClick={() => onChange(repeatMenu(draft, step, index))}
+          >
+            Repeat this menu
+          </button>
+          {parents.length > 1 ? (
+            <select
+              className="input"
+              aria-label={`Back to previous menu for option ${index + 1}`}
+              value=""
+              onChange={(e) => {
+                if (e.target.value !== "") onChange(backToParentMenu(draft, step, index, e.target.value));
+              }}
+            >
+              <option value="">Back to previous menu…</option>
+              {parents.map((p) => (
+                <option key={p} value={p}>Step {p}</option>
+              ))}
+            </select>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="button"
+                disabled={parents.length === 0}
+                onClick={() => onChange(backToParentMenu(draft, step, index))}
+              >
+                Back to previous menu
+              </button>
+              {parents.length === 0 ? <span className="hint">No previous menu</span> : null}
+            </>
+          )}
+          <button type="button" className="button" aria-label={`Remove option ${index + 1}`} onClick={(e) => {
+            // Focus goes to the row that takes this one's place, else the
+            // one before it, else Add option: never back to the page.
+            const scope = e.currentTarget.closest(".flow-step-fields");
+            flushSync(() => onChange(removeOption(draft, step, index)));
+            const rows = index > 0 ? [index, index - 1] : [index];
+            focusIn(scope, rows.map((i) => fieldTarget({ from: step, branch: i }, "key")), "[data-add-option]");
+          }}>
+            Remove
+          </button>
+        </div>
       }
     />
   );
