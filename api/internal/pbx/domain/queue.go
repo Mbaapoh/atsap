@@ -283,6 +283,7 @@ func (c QueueConfig) Destinations() []QueueDestinationSlot { return c.destinatio
 // (design D3), queue included.
 var queueDestinationKinds = map[FlowDestinationKind]bool{
 	FlowDestExtension: true, FlowDestFlow: true, FlowDestExternal: true, FlowDestHangup: true, FlowDestQueue: true,
+	FlowDestVoicemail: true,
 }
 
 func checkQueueDestination(field, label string, d FlowDestination) error {
@@ -291,6 +292,7 @@ func checkQueueDestination(field, label string, d FlowDestination) error {
 	}
 	reg := NewDestinationRegistry()
 	reg.Enable(FlowDestQueue)
+	reg.Enable(FlowDestVoicemail)
 	if err := reg.Check(d); err != nil {
 		return fieldErr(field, "%s is not valid", label)
 	}

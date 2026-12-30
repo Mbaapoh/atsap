@@ -77,7 +77,7 @@ func (r *DestinationRegistry) Check(d FlowDestination) error {
 		return fmt.Errorf("%w: %q", ErrDestinationKindNotAvailable, d.Kind)
 	}
 	switch d.Kind {
-	case FlowDestHangup:
+	case FlowDestHangup, FlowDestVoicemailMain:
 		return nil
 	case FlowDestExternal:
 		if !isE164(d.Ref) {
@@ -86,6 +86,11 @@ func (r *DestinationRegistry) Check(d FlowDestination) error {
 	case FlowDestQueue:
 		// {"queue_id": "<uuid>", "priority": 0-9} (pbx-queues design D3).
 		if _, err := ParseQueueRef(d.Ref); err != nil {
+			return err
+		}
+	case FlowDestVoicemail:
+		// {"mailbox_id": "<uuid>"} (pbx-voicemail design D3).
+		if _, err := ParseVoicemailRef(d.Ref); err != nil {
 			return err
 		}
 	default:
