@@ -135,13 +135,15 @@ trap revoke EXIT
 # by jq from the environment, so no value is ever an argument.
 SMTP_USER="$(env_value ATSAPBX_SMTP_USER)" SMTP_PASSWORD="$(env_value ATSAPBX_SMTP_PASSWORD)"
 GOOGLE="$(env_value GOOGLE_OIDC_CLIENT_SECRET)" LICENCE="$(env_value ATSAPBX_LICENSE_TOKEN)"
+MEDIA_SIGNING="$(env_value ATSAPBX_MEDIA_SIGNING_KEY)"
 JWT_PREV="$(env_value ATSAPBX_JWT_PREVIOUS_KEYS)"
-export ARI AMI ENGINE_DB APP_DB WORKER_DB PG JWT JWT_PREV SMTP_USER SMTP_PASSWORD GOOGLE LICENCE
+export ARI AMI ENGINE_DB APP_DB WORKER_DB PG JWT JWT_PREV SMTP_USER SMTP_PASSWORD GOOGLE LICENCE MEDIA_SIGNING
 ENTRIES=(
   "app/jwt private_key=JWT previous_keys=JWT_PREV"
   "app/smtp user=SMTP_USER password=SMTP_PASSWORD"
   "app/google_oidc client_secret=GOOGLE"
   "app/licence token=LICENCE"
+  "app/media_signing key=MEDIA_SIGNING"
   "app/database app_password=APP_DB worker_password=WORKER_DB"
   "engine/ari password=ARI"
   "engine/ami password=AMI"

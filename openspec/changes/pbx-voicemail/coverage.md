@@ -437,6 +437,12 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 
 *(Filled at each slice gate and at 7.1, verbatim, as in `pbx-queues`.)*
 
+### Task 4.4 (slice-4 ConnectRPC handlers, /media/rec/{token} mount, and OpenBao app/media_signing)
+
+- `golangci-lint run --build-tags=integration,e2e ./internal/pbx/... ./cmd/atsap-api/...` → `0 issues.`
+- `go test -race -count=1 ./internal/pbx/... ./cmd/atsap-api/...` (container `golang:1.26.12-bookworm`) → all packages PASS (including `TestListVoicemails_Wire`, `TestGetVoicemail_Wire`, `TestGetVoicemailPlaybackURL_NonOwnerWithoutReasonIsInvalidArgument`, `TestGetVoicemailPlaybackURL_IsPlatformOriginOpaqueAndExpiring`, `TestListVoicemails_SupervisorNonOwnerIsPermissionDenied`, `TestGetVoicemail_OtherTenantIsNotFound`, `TestVoicemailResponses_HaveNoEngineOrStorageFields`, `TestVoicemailMessagesRPC_MarkDeleteGreetingAndErrorMapping`).
+- Server K tests: `shellcheck` + `scripts/server/test/bao_agent_test.sh` + `deploy_test.sh` + `app_env_test.sh` + `audit_test.sh` → all PASS.
+
 ### Task 4.2 (VoicemailMessageService, `/media/rec/{token}` handler, `ATSAPBX_MEDIA_SIGNING_KEY` — I, W, K)
 
 *(Task 4.1 domain + `TokenSigner` landed in PR #39; its non-malleable signature fix and purpose claim are verified below.)*

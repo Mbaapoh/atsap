@@ -70,6 +70,7 @@ for f in ari_password ami_password engine_db_password app_db_password worker_db_
 done
 s() { cat "$STACK/secrets/$1"; }
 JWT_FIXTURE="$(gen)" # generated per run: no key-shaped literal in the tree
+MEDIA_SIGNING_FIXTURE="$(openssl rand -hex 32)"
 cat > "$STACK/.env" <<EOF
 POSTGRES_USER=asterisk
 POSTGRES_PASSWORD=$(s postgres_password)
@@ -82,6 +83,7 @@ DATABASE_WORKER_URL=postgres://atsap_outbox_worker:$(s worker_db_password)@postg
 ATSAPBX_JWT_KEY=${JWT_FIXTURE}
 ATSAPBX_JWT_PREVIOUS_KEYS=
 ATSAPBX_LICENSE_TOKEN=licence-k-tier-token
+ATSAPBX_MEDIA_SIGNING_KEY=${MEDIA_SIGNING_FIXTURE}
 EOF
 bash scripts/server/bootstrap.sh --env staging --print-host-env \
   | sed -e "s|^STACK_DIR=.*|STACK_DIR=$STACK|" -e "s|^OPENBAO_TLS_DIR=.*|OPENBAO_TLS_DIR=$W/tls|" > "$ETC/staging/host.env"
@@ -113,7 +115,7 @@ agent() { # <bao-agent.sh args>
     BAO_ISSUER_TOKEN_FILE="$W/issuer.token" BAO_AGENT_CONFIG_DIR="$ROOT/deploy/openbao/agent" \
     bash scripts/server/bao-agent.sh "$@"
 }
-secret_values() { cat "$STACK"/secrets/* "$W/issuer.token"; grep -E '^(ATSAPBX_JWT_KEY|ATSAPBX_LICENSE_TOKEN)=' "$STACK/.env" | cut -d= -f2-; }
+secret_values() { cat "$STACK"/secrets/* "$W/issuer.token"; grep -E '^(ATSAPBX_JWT_KEY|ATSAPBX_LICENSE_TOKEN|ATSAPBX_MEDIA_SIGNING_KEY)=' "$STACK/.env" | cut -d= -f2-; }
 assert_no_secret_in() { # <file>
   local v
   while IFS= read -r v; do [ -z "$v" ] || assert_not_contains "$1" "$v"; done < <(secret_values)
@@ -130,6 +132,7 @@ test_migrate_copies_unchanged_and_prints_no_value() {
   assert_eq "$(kv app/jwt private_key)" "$JWT_FIXTURE" "app/jwt"
   assert_eq "$(kv app/jwt previous_keys)" "" "app/jwt previous (empty field)"
   assert_eq "$(kv app/licence token)" licence-k-tier-token "app/licence"
+  assert_eq "$(kv app/media_signing key)" "$MEDIA_SIGNING_FIXTURE" "app/media_signing"
   assert_eq "$(kv app/smtp user)" "" "app/smtp user (empty field)"
   assert_eq "$(kv app/google_oidc client_secret)" "" "google (empty field)"
   assert_contains "$ETC/staging/openbao-migrated" "migrated "
@@ -204,9 +207,10 @@ test_app_agent_renders_every_file() {
   assert_eq "$(rd database_worker_password)" "$(s worker_db_password)" "database_worker_password"
   assert_eq "$(rd jwt_key)" "$JWT_FIXTURE" "jwt_key"
   assert_eq "$(rd licence_token)" licence-k-tier-token "licence_token"
+  assert_eq "$(rd media_signing_key)" "$MEDIA_SIGNING_FIXTURE" "media_signing_key"
   assert_eq "$(rd smtp_user)" "" "smtp_user (empty: unset)"
   docker cp "$ID-agent:/run/atsapbx/secrets" "$T/" >/dev/null
-  for f in jwt_key jwt_previous_keys smtp_user smtp_password google_oidc_client_secret licence_token \
+  for f in jwt_key jwt_previous_keys smtp_user smtp_password google_oidc_client_secret licence_token media_signing_key \
     ari_password ami_password database_password database_worker_password; do
     [ -f "$T/secrets/$f" ] || fail "$f not rendered"
     assert_eq "$(mode_of "$T/secrets/$f")" 400 "$f mode"

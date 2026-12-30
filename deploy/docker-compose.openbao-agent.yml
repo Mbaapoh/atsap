@@ -60,6 +60,7 @@ services:
       ATSAPBX_SMTP_PASSWORD_FILE: /run/atsapbx/secrets/smtp_password
       GOOGLE_OIDC_CLIENT_SECRET_FILE: /run/atsapbx/secrets/google_oidc_client_secret
       ATSAPBX_LICENSE_TOKEN_FILE: /run/atsapbx/secrets/licence_token
+      ATSAPBX_MEDIA_SIGNING_KEY_FILE: /run/atsapbx/secrets/media_signing_key
       ARI_PASSWORD_FILE: /run/atsapbx/secrets/ari_password
       AMI_PASSWORD_FILE: /run/atsapbx/secrets/ami_password
       DATABASE_PASSWORD_FILE: /run/atsapbx/secrets/database_password
