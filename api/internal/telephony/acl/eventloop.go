@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"strings"
+	"time"
 
 	"atsap-api/internal/telephony/acl/ari"
 )
@@ -41,6 +42,12 @@ type EventSink interface {
 	// so a flow's play node moves on (pbx-ivr-flow-graph D3). The sink
 	// decides whether the playback is the one its session waits for.
 	IVRPlaybackFinished(ctx context.Context, channelID, playbackID string) error
+	// RecordingFinished reports that a live recording completed on the
+	// engine spool (pbx-voicemail design D4, D6). Delivered even after the
+	// caller hung up so the session finishes the hand-off.
+	RecordingFinished(ctx context.Context, name string, duration time.Duration, cause string) error
+	// RecordingFailed reports that a live recording failed on the engine.
+	RecordingFailed(ctx context.Context, name, cause string) error
 }
 
 // ChannelVariableReader reads a variable off a live engine channel. It
@@ -107,6 +114,10 @@ func (l *EventLoop) Handle(ctx context.Context, ev ari.Event) {
 		l.handleIVRDigit(ctx, ev)
 	case "PlaybackFinished":
 		l.handlePlaybackFinished(ctx, ev)
+	case "RecordingFinished", "ChannelRecordingFinished":
+		l.handleRecordingFinished(ctx, ev)
+	case "RecordingFailed", "ChannelRecordingFailed":
+		l.handleRecordingFailed(ctx, ev)
 	}
 }
 
@@ -255,5 +266,42 @@ func (l *EventLoop) handlePlaybackFinished(ctx context.Context, ev ari.Event) {
 	}
 	if err := l.sink.IVRPlaybackFinished(ctx, channelID, payload.Playback.ID); err != nil {
 		l.logger.Error("acl: IVR playback handler failed", "channel_id", channelID, "error", err)
+	}
+}
+
+type recordingPayload struct {
+	Recording struct {
+		Name     string `json:"name"`
+		Duration int    `json:"duration"`
+		Cause    string `json:"cause"`
+	} `json:"recording"`
+}
+
+func (l *EventLoop) handleRecordingFinished(ctx context.Context, ev ari.Event) {
+	var payload recordingPayload
+	if err := json.Unmarshal(ev.Raw, &payload); err != nil {
+		l.logger.Warn("acl: failed to decode RecordingFinished", "error", err)
+		return
+	}
+	if payload.Recording.Name == "" {
+		return
+	}
+	dur := time.Duration(payload.Recording.Duration) * time.Second
+	if err := l.sink.RecordingFinished(ctx, payload.Recording.Name, dur, payload.Recording.Cause); err != nil {
+		l.logger.Error("acl: recording-finished handler failed", "recording", payload.Recording.Name, "error", err)
+	}
+}
+
+func (l *EventLoop) handleRecordingFailed(ctx context.Context, ev ari.Event) {
+	var payload recordingPayload
+	if err := json.Unmarshal(ev.Raw, &payload); err != nil {
+		l.logger.Warn("acl: failed to decode RecordingFailed", "error", err)
+		return
+	}
+	if payload.Recording.Name == "" {
+		return
+	}
+	if err := l.sink.RecordingFailed(ctx, payload.Recording.Name, payload.Recording.Cause); err != nil {
+		l.logger.Error("acl: recording-failed handler failed", "recording", payload.Recording.Name, "error", err)
 	}
 }

@@ -68,6 +68,14 @@ func Run(t *testing.T, gw ports.MediaGateway, obs WireObserver) {
 		require.NoError(t, gw.AddChannelToBridge(ctx, bridgeID, ref))
 		_, err = gw.StartPlayback(ctx, ref, "sound:hello-world")
 		require.NoError(t, err)
+		require.NoError(t, gw.StartRecording(ctx, ref, ports.RecordRequest{
+			Name:               "vm-conformance-0001",
+			Format:             "wav",
+			MaxDurationSeconds: 60,
+			MaxSilenceSeconds:  10,
+			TerminateOn:        "#",
+			IfExists:           "fail",
+		}))
 		require.NoError(t, gw.DestroyChannel(ctx, ref))
 		require.NoError(t, gw.DestroyBridge(ctx, bridgeID))
 	})
@@ -143,6 +151,10 @@ func RunFailure(t *testing.T, gw ports.MediaGateway) {
 	t.Run("playback/failure-propagates", func(t *testing.T) {
 		_, err := gw.StartPlayback(ctx, "chan-1", "sound:hello-world")
 		assert.Error(t, err)
+	})
+
+	t.Run("record/failure-propagates", func(t *testing.T) {
+		assert.Error(t, gw.StartRecording(ctx, "chan-1", ports.RecordRequest{Name: "vm-fail-1"}))
 	})
 
 	t.Run("queue/failure-propagates", func(t *testing.T) {

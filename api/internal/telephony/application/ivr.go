@@ -99,7 +99,10 @@ func (s *Service) enterIVR(ctx context.Context, call *domain.Call, flow ports.IV
 func (s *Service) IVRDigit(ctx context.Context, channelID, digit string) error {
 	session := s.claimIVR(channelID, 0, false)
 	if session == nil {
-		return nil // not an IVR channel, or a digit after the flow moved on
+		if handled, err := s.voicemailDigit(ctx, channelID, digit); handled {
+			return err
+		}
+		return nil // not an IVR or voicemail channel, or a digit after the flow moved on
 	}
 	defer s.lockCall(session.callID)()
 	session.hops = 0
@@ -115,6 +118,9 @@ func (s *Service) IVRPlaybackFinished(ctx context.Context, channelID, playbackID
 	}
 	session, step := s.claimIVRPlayback(channelID, playbackID)
 	if session == nil {
+		if handled, err := s.voicemailPlaybackFinished(ctx, channelID, playbackID); handled {
+			return err
+		}
 		return nil
 	}
 	defer s.lockCall(session.callID)()
@@ -424,10 +430,13 @@ func (s *Service) followIVRResolution(ctx context.Context, session *ivrSession, 
 		session.flow, session.node, session.attempts = res.Flow, res.Flow.Entry(), 0
 		return s.stepIVR(ctx, session, ports.IVREvent{Kind: ports.IVREventEntered})
 	case res.Refused != "":
-		// Screened out at dial time (D9), or a queue refused the caller:
+		// Screened out at dial time (D9), or a queue/voicemail refused the caller:
 		// nothing is dialled and the call ends with the stated reason.
 		s.logger.Info("IVR route refused at call time; ending the call",
 			"call_id", session.callID, "reason", res.Refused, "busy", res.Busy)
+		if res.Refused == "voicemail_unavailable" {
+			return s.refuseVoicemailUnavailableIVR(ctx, session, res.Refused)
+		}
 		if res.Busy {
 			return s.refuseBusyIVR(ctx, session, res.Refused)
 		}
@@ -436,6 +445,8 @@ func (s *Service) followIVRResolution(ctx context.Context, session *ivrSession, 
 		// pbx-core joined the caller to a queue (design D4 item 1): the
 		// session ends here and the caller waits in the entry.
 		return s.holdFromIVR(ctx, session, *res.Queue)
+	case res.Voicemail != nil:
+		return s.enterVoicemailFromIVR(ctx, session, res.Voicemail)
 	case res.Destination != nil:
 		return s.routeIVR(ctx, session, *res.Destination)
 	}
@@ -444,7 +455,30 @@ func (s *Service) followIVRResolution(ctx context.Context, session *ivrSession, 
 
 // ivrResolutionEmpty reports whether res names nowhere to go.
 func ivrResolutionEmpty(res ports.IVRResolution) bool {
-	return res.Destination == nil && res.Flow == nil && res.Queue == nil && res.Refused == ""
+	return res.Destination == nil && res.Flow == nil && res.Queue == nil && res.Voicemail == nil && res.Refused == ""
+}
+
+func (s *Service) enterVoicemailFromIVR(ctx context.Context, session *ivrSession, vm ports.VoicemailSession) error {
+	call := s.loadCallOrNil(session.callID)
+	if call == nil {
+		return nil
+	}
+	return s.enterVoicemail(ctx, call, vm, session.callerRef)
+}
+
+// refuseVoicemailUnavailableIVR implements design D3: a disabled or missing
+// mailbox at call time refuses 480 before answer; after answer it plays a
+// busy tone and hangs up with the stated reason (never silence).
+func (s *Service) refuseVoicemailUnavailableIVR(ctx context.Context, session *ivrSession, reason string) error {
+	call := s.loadCallOrNil(session.callID)
+	if call == nil {
+		return nil
+	}
+	if a, ok := s.arrivedOf(session.callID); ok && !a.answered {
+		s.dropBridge(ctx, session.callID)
+		return s.refuseArrived(ctx, session.callID, session.callerRef, ports.RefusalUnreachable, reason)
+	}
+	return s.busyThenHangup(ctx, call, session.callerRef, reason)
 }
 
 // routeIVR rings a resolved destination as the call's next leg. The call

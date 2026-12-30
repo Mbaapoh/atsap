@@ -50,9 +50,11 @@ type fakeMediaGateway struct {
 
 	failOriginate     error
 	failPlayback      error
+	failRecord        error
 	failCreateBridge  error
 	failAddToBridge   error
 	failDestroyBridge error
+	recorded          []ports.RecordRequest
 
 	// onPlayback, when set, runs after StartPlayback recorded the prompt
 	// and before it returns, outside the fake's lock: it models the

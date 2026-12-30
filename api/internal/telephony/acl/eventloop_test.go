@@ -56,6 +56,12 @@ func (s *domainSink) IVRDigit(context.Context, string, string) error { return ni
 
 func (s *domainSink) IVRPlaybackFinished(context.Context, string, string) error { return nil }
 
+func (s *domainSink) RecordingFinished(context.Context, string, time.Duration, string) error {
+	return nil
+}
+
+func (s *domainSink) RecordingFailed(context.Context, string, string) error { return nil }
+
 var fixedEventTime = time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC)
 
 func stasisStartEvent(t *testing.T, channelID string) ari.Event {
@@ -300,8 +306,14 @@ func TestEventLoop_ChannelHangupRequest(t *testing.T) {
 }
 
 type recordingSink struct {
-	ivrDigits        []struct{ channelID, digit string }
-	playbacks        []struct{ channelID, playbackID string }
+	ivrDigits         []struct{ channelID, digit string }
+	playbacks         []struct{ channelID, playbackID string }
+	recordingFinished []struct {
+		name     string
+		duration time.Duration
+		cause    string
+	}
+	recordingFailed  []struct{ name, cause string }
 	answeredCalls    int
 	leftCalls        int
 	lastAnsweredChan string
@@ -343,6 +355,44 @@ func (s *recordingSink) IVRDigit(_ context.Context, channelID, digit string) err
 func (s *recordingSink) IVRPlaybackFinished(_ context.Context, channelID, playbackID string) error {
 	s.playbacks = append(s.playbacks, struct{ channelID, playbackID string }{channelID, playbackID})
 	return s.err
+}
+
+func (s *recordingSink) RecordingFinished(_ context.Context, name string, duration time.Duration, cause string) error {
+	s.recordingFinished = append(s.recordingFinished, struct {
+		name     string
+		duration time.Duration
+		cause    string
+	}{name: name, duration: duration, cause: cause})
+	return s.err
+}
+
+func (s *recordingSink) RecordingFailed(_ context.Context, name, cause string) error {
+	s.recordingFailed = append(s.recordingFailed, struct{ name, cause string }{name: name, cause: cause})
+	return s.err
+}
+
+func TestEventLoop_RecordingFinishedAndFailed(t *testing.T) {
+	registry := acl.NewCorrelationRegistry()
+	sink := &recordingSink{}
+	loop := acl.NewEventLoop(registry, sink, discardLogger())
+
+	loop.Handle(context.Background(), ari.Event{
+		Type: "RecordingFinished",
+		Raw:  []byte(`{"type":"RecordingFinished","recording":{"name":"vm-abc","duration":7,"cause":"hangup"}}`),
+	})
+	loop.Handle(context.Background(), ari.Event{
+		Type: "RecordingFailed",
+		Raw:  []byte(`{"type":"RecordingFailed","recording":{"name":"vm-bad","cause":"write_error"}}`),
+	})
+
+	require.Len(t, sink.recordingFinished, 1)
+	assert.Equal(t, "vm-abc", sink.recordingFinished[0].name)
+	assert.Equal(t, 7*time.Second, sink.recordingFinished[0].duration)
+	assert.Equal(t, "hangup", sink.recordingFinished[0].cause)
+
+	require.Len(t, sink.recordingFailed, 1)
+	assert.Equal(t, "vm-bad", sink.recordingFailed[0].name)
+	assert.Equal(t, "write_error", sink.recordingFailed[0].cause)
 }
 
 // mapVarReader stands in for the ARI client's channel-variable reads.

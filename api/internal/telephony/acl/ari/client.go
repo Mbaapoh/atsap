@@ -347,6 +347,50 @@ func (c *Client) SetChannelVariable(ctx context.Context, channelID, name, value 
 	return err
 }
 
+// RecordRequest configures ARI POST /channels/{channelID}/record
+// (pbx-voicemail design D4).
+type RecordRequest struct {
+	Name               string
+	Format             string
+	MaxDurationSeconds int
+	MaxSilenceSeconds  int
+	TerminateOn        string
+	IfExists           string
+	Beep               bool
+}
+
+// RecordChannel starts recording channelID to a stored recording in the
+// engine spool. Defaults: format="wav", ifExists="fail".
+func (c *Client) RecordChannel(ctx context.Context, channelID string, req RecordRequest) error {
+	if req.Name == "" {
+		return errors.New("ari: record needs a recording name")
+	}
+	format := req.Format
+	if format == "" {
+		format = "wav"
+	}
+	ifExists := req.IfExists
+	if ifExists == "" {
+		ifExists = "fail"
+	}
+	q := url.Values{}
+	q.Set("name", req.Name)
+	q.Set("format", format)
+	q.Set("ifExists", ifExists)
+	q.Set("beep", strconv.FormatBool(req.Beep))
+	if req.MaxDurationSeconds > 0 {
+		q.Set("maxDurationSeconds", strconv.Itoa(req.MaxDurationSeconds))
+	}
+	if req.MaxSilenceSeconds > 0 {
+		q.Set("maxSilenceSeconds", strconv.Itoa(req.MaxSilenceSeconds))
+	}
+	if req.TerminateOn != "" {
+		q.Set("terminateOn", req.TerminateOn)
+	}
+	_, err := c.do(ctx, http.MethodPost, fmt.Sprintf("/channels/%s/record?%s", channelID, q.Encode()), nil)
+	return err
+}
+
 // StatusError is a non-2xx ARI response. Callers that must tell one
 // status from another (409 on a reused channel id, SPIKE-Q3) read Code
 // with errors.As.
