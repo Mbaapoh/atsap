@@ -13,9 +13,9 @@
 
 ## Slice 3 · Console flow editor shortcuts & allow-list UI (F2, F4)
 - [x] 3.1 Add cycle-safe pure helper in `console/src/features/flows/graph.ts` to find enclosing parent menu(s) (walking back through `menu.options`, `play.next`, `schedule.{open,closed,holiday}`) and compile "Repeat this menu" / "Back to previous menu" to `menu.options` edges (not `goto` nodes), with unit tests.
-- [ ] 3.2 Update `console/src/features/flows/FlowEditor.tsx`, `adapter.ts`, and console MSW mocks (`console/src/api/mocks/`) to expose "Repeat this menu" and "Back to previous menu" shortcuts (single parent, sorted multi-parent picker, disabled on entry menu) and the optional `direct_dial_allow` input with inline validation.
-- [ ] 3.3 Add component tests (`editor.test.tsx`, `flows.test.tsx`) covering repeat shortcut, back shortcut (direct parent, through `play` node, multi-parent picker, disabled on entry), and `direct_dial_allow` round-trip and validation errors (bad entry, descending/mismatched range, >64 entries).
-- [ ] 3.4 **Slice-3 gate:** console lint, typecheck, coverage floors, and browser mocked E2E (`console-e2e`).
+- [x] 3.2 Update `console/src/features/flows/FlowEditor.tsx`, `adapter.ts`, and console MSW mocks (`console/src/api/mocks/`) to expose "Repeat this menu" and "Back to previous menu" shortcuts (single parent, sorted multi-parent picker, disabled on entry menu) and the optional `direct_dial_allow` input with inline validation.
+- [x] 3.3 Add component tests (`editor.test.tsx`, `flows.test.tsx`) covering repeat shortcut, back shortcut (direct parent, through `play` node, multi-parent picker, disabled on entry), and `direct_dial_allow` round-trip and validation errors (bad entry, descending/mismatched range, >64 entries).
+- [x] 3.4 **Slice-3 gate:** console lint, typecheck, coverage floors, and browser mocked E2E (`console-e2e`).
 
 ## Slice 4 · Docs, verification, and archive
 - [ ] 4.1 Amend `docs/DECISIONS.md` D-104 (F2 compiles to option edges, not `goto` nodes), update `docs/lld/03-pbx-core.md` (allow-list format, directory-filtered no-oracle rule, `omitempty` rollback behavior) and `docs/API.md`; write `openspec/changes/ivr-menu-shortcuts/coverage.md` and `acceptance.md`.
