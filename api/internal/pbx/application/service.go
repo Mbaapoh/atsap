@@ -251,9 +251,11 @@ func (s *Service) CreateExtension(ctx context.Context, cmd ports.CreateExtension
 			return err
 		}
 		if s.mailboxes != nil {
-			if err := s.mailboxes.InsertMailbox(ctx, tx, cmd.TenantID, domain.NewMailbox(uuid.New(), ext)); err != nil {
+			mb := domain.NewMailbox(uuid.New(), ext)
+			if err := s.mailboxes.InsertMailbox(ctx, tx, cmd.TenantID, mb); err != nil {
 				return err
 			}
+			ext.MailboxID = mb.ID
 		}
 		if err := s.projector.ProjectExtension(ctx, tx, ext); err != nil {
 			return err
