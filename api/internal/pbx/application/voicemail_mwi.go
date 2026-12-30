@@ -104,7 +104,10 @@ func (m *VoicemailMWI) RunCountChange(
 // PublishCounts pushes newCount and savedCount for mailboxID to the media
 // engine outside any database transaction and records last_mwi_at on
 // success. On failure, last_mwi_at is left untouched so the 60 s
-// reconciler republishes it.
+// reconciler republishes it. If two concurrent count changes on one
+// mailbox publish out of order, the 60 s reconciler's 10-minute look-back
+// window (updated_at >= now - 10 min) is the ordering backstop that
+// converges Asterisk to the authoritative DB counts.
 func (m *VoicemailMWI) PublishCounts(ctx context.Context, tenantID shareddomain.TenantID, mailboxID uuid.UUID, newCount, savedCount int) error {
 	if m.d.Publisher == nil {
 		return nil

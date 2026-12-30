@@ -436,3 +436,9 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 ## Gate results
 
 *(Filled at each slice gate and at 7.1, verbatim, as in `pbx-queues`.)*
+
+### Task 4.3 (MWI publisher, endpoint projection migration 0051, and 60 s reconciler)
+
+- `golangci-lint run --build-tags=integration,e2e ./internal/pbx/... ./internal/telephony/... ./cmd/atsap-api/...` → `0 issues.`
+- `go test -race -count=1 ./internal/pbx/... ./internal/telephony/... ./cmd/atsap-api/...` (container `golang:1.26.12-bookworm`) → all packages PASS (`ari/mailboxes_test.go`, `acl/mailbox_publisher_test.go`, `pbx/domain/...`).
+- `go test -tags=integration -count=1 -v ./internal/pbx/acl/asterisk -run 'TestProjector_WritesEndpointMailboxes|TestReconcile'` and `./internal/pbx/application -run 'TestMWI'` (scratch DB `atsapbx_test_antigravity`, with `0051_endpoint_mwi` up/down/up idempotent backfill verified) → all PASS.

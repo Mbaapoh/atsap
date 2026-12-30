@@ -20,7 +20,7 @@ import (
 	shareddomain "atsap-api/internal/shared/domain"
 )
 
-type mwiCall struct {
+type mwiReconcilerCall struct {
 	name        string
 	newMessages int
 	oldMessages int
@@ -28,7 +28,7 @@ type mwiCall struct {
 
 type fakeMailboxPublisher struct {
 	mu      sync.Mutex
-	calls   []mwiCall
+	calls   []mwiReconcilerCall
 	deleted []string
 	onSet   func(ctx context.Context, name string, newMessages, oldMessages int) error
 }
@@ -43,7 +43,7 @@ func (f *fakeMailboxPublisher) Set(ctx context.Context, name string, newMessages
 		}
 	}
 	f.mu.Lock()
-	f.calls = append(f.calls, mwiCall{name: name, newMessages: newMessages, oldMessages: oldMessages})
+	f.calls = append(f.calls, mwiReconcilerCall{name: name, newMessages: newMessages, oldMessages: oldMessages})
 	f.mu.Unlock()
 	return nil
 }
@@ -55,10 +55,10 @@ func (f *fakeMailboxPublisher) Delete(_ context.Context, name string) error {
 	return nil
 }
 
-func (f *fakeMailboxPublisher) snapshot() []mwiCall {
+func (f *fakeMailboxPublisher) snapshot() []mwiReconcilerCall {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := make([]mwiCall, len(f.calls))
+	out := make([]mwiReconcilerCall, len(f.calls))
 	copy(out, f.calls)
 	return out
 }
@@ -170,7 +170,7 @@ func TestMWI_DepositPublishesCountsAfterCommit(t *testing.T) {
 
 	calls := mh.pub.snapshot()
 	require.Len(t, calls, 1)
-	assert.Equal(t, mwiCall{name: wantName, newMessages: 1, oldMessages: 0}, calls[0])
+	assert.Equal(t, mwiReconcilerCall{name: wantName, newMessages: 1, oldMessages: 0}, calls[0])
 
 	var lastMWI *time.Time
 	require.NoError(t, mh.pool.WithTenant(context.Background(), mh.tenant, func(ctx context.Context, tx pgx.Tx) error {
@@ -216,7 +216,7 @@ func TestMWI_SaveAndDeletePublishZeroNew(t *testing.T) {
 	}))
 
 	calls := mh.pub.snapshot()
-	require.Equal(t, []mwiCall{
+	require.Equal(t, []mwiReconcilerCall{
 		{name: wantName, newMessages: 1, oldMessages: 0},
 		{name: wantName, newMessages: 0, oldMessages: 1},
 		{name: wantName, newMessages: 1, oldMessages: 1},
@@ -239,7 +239,7 @@ func TestMWIReconciler_RepublishesChangedMailboxesWithin60s(t *testing.T) {
 	n, err := mh.mwi.ReconcileStartup(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, 1, n)
-	require.Equal(t, []mwiCall{{name: wantName, newMessages: 0, oldMessages: 0}}, mh.pub.snapshot())
+	require.Equal(t, []mwiReconcilerCall{{name: wantName, newMessages: 0, oldMessages: 0}}, mh.pub.snapshot())
 
 	// Next publish fails once (e.g., transient ARI outage).
 	var failOnce sync.Once
@@ -255,7 +255,7 @@ func TestMWIReconciler_RepublishesChangedMailboxesWithin60s(t *testing.T) {
 	// The failed call did not record a successful publish.
 	require.Len(t, mh.pub.snapshot(), 1, "failed publish must not be counted")
 
-	// 60 s later, the reconciler picks up updated_at > last_mwi_at and
+	// 60 s later, the reconciler picks up the changed mailbox and
 	// republishes the exact counts.
 	mh.now = mh.now.Add(60 * time.Second)
 	n, err = mh.mwi.ReconcileOnce(context.Background())
@@ -264,11 +264,40 @@ func TestMWIReconciler_RepublishesChangedMailboxesWithin60s(t *testing.T) {
 
 	calls := mh.pub.snapshot()
 	require.Len(t, calls, 2)
-	assert.Equal(t, mwiCall{name: wantName, newMessages: 1, oldMessages: 0}, calls[1])
+	assert.Equal(t, mwiReconcilerCall{name: wantName, newMessages: 1, oldMessages: 0}, calls[1])
 
 	// Once past the 10-minute look-back window with last_mwi_at >= updated_at,
 	// a quiet mailbox is no longer republished on every tick.
 	mh.now = mh.now.Add(15 * time.Minute)
+	n, err = mh.mwi.ReconcileOnce(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 0, n)
+
+	// Isolate the updated_at > last_mwi_at branch from the 10-minute
+	// look-back window: a deposit whose publish fails is still caught even
+	// after the 10-minute window has elapsed (updated_at < now - 10 min).
+	var failSecond sync.Once
+	mh.pub.onSet = func(_ context.Context, _ string, _, _ int) error {
+		var err error
+		failSecond.Do(func() { err = errors.New("ari still down") })
+		return err
+	}
+	mh.now = mh.now.Add(time.Minute)
+	mh.deposit(t, mbID)
+	require.Len(t, mh.pub.snapshot(), 2, "second failed publish must not be counted")
+
+	// Advance 20 minutes (> 10-minute look-back window) so updated_at < since,
+	// proving voicemail_mwi_changed catches the row solely via updated_at > last_mwi_at.
+	mh.now = mh.now.Add(20 * time.Minute)
+	n, err = mh.mwi.ReconcileOnce(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	calls = mh.pub.snapshot()
+	require.Len(t, calls, 3)
+	assert.Equal(t, mwiReconcilerCall{name: wantName, newMessages: 2, oldMessages: 0}, calls[2])
+
+	// A subsequent tick without further changes republishes nothing.
+	mh.now = mh.now.Add(time.Minute)
 	n, err = mh.mwi.ReconcileOnce(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, 0, n)
