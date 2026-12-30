@@ -107,7 +107,6 @@ function reasonOf(raw: string): RefusalReason {
   if (known) return known;
   if (lowerCause?.startsWith("destination kind is not yet available")) return "not-available";
   const m = raw.toLowerCase();
-  if (m.includes("not yet available") || m.includes("not available")) return "not-available";
   if (m.includes("dead end")) return "dead-end";
   if (m.includes("too deep")) return "too-deep";
   if (m.includes("prompt")) return "prompt";
