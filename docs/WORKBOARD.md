@@ -12,7 +12,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 | `prod-readiness` | **Claude Code** (all slices while Antigravity is away until 2027-01-04) | `change/prod-readiness` | 0040 (endpoint NAT, 1.4b) | `pbx.proto` (IceServer.credential_expires_at) | proposal merged (#16, #18, #19); implementing: 0.x and slice 1 |
 | `staging-deploy` (D-108) | Claude Code | `fix/staging-deploy` | none | `.github/workflows/staging-deploy.yml`, `deploy/` staging overlay, `scripts/staging/` | PR #17: live at https://atsap.uat.mbaapoh.com (run 52255717798 green); awaiting review |
 | `no-self-merge` | Claude Code | `fix/no-self-merge` | none | none (docs: COLLABORATION, AGENTS) | in progress |
-| `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes, shipped), 0044 (tenant keys, hand-off journal), 0045 (messages, shipped), 0047 (endpoint MWI, SPIKE-V2) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | 2.1 (#35), 2.3 (#36, 0044), 2.4–2.6 (#37), 3.1–3.2 (#38, 0045), 4.1/5.1/6.1 (#39) merged; PRs #40 (6.2–6.3), #42 (3.3, 5.2), #43 (4.2), #45 (4.3, 0047), #46 (3.0c, 4.0c), #47 (3.6) open; next 3.4–3.5, 3.7, 4.4–4.5, 5.3 |
+| `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes, shipped), 0044 (tenant keys, hand-off journal), 0045 (messages, shipped), 0047 (endpoint MWI, SPIKE-V2) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | 2.1 (#35), 2.3 (#36, 0044), 2.4–2.6 (#37), 3.1–3.2 (#38, 0045), 4.1/5.1/6.1 (#39), 3.3/5.2 (#42) merged; PRs #40 (6.2–6.3), #43 (4.2), #45 (4.3, 0047), #46 (3.0c, 4.0c), #47 (3.6), #50 (3.7) open; next 3.4–3.5, 4.4–4.5, 5.3 |
 | `recording-store-s3` | Claude Code | `change/recording-store-s3` | 0046 (tenant buckets) | none yet (BYO-bucket RPCs added by its own contract task) | draft PR #12 (proposal approved); minio-go v7 + MinIO image approved by the owner 2026-12-27; starts after pbx-voicemail slice 2 (renumbered from 0039 per D-100) |
 | `ivr-menu-shortcuts` | Antigravity | `change/ivr-menu-shortcuts` | none (JSONB flow graph) | `api/proto/atsapbx/v1/pbx.proto` (`FlowMenuNode.direct_dial_allow = 8`) | proposal approved (PR #9); implementing Slice 1 |
 
@@ -24,7 +24,6 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `pbx-voicemail` 3.7 (console flow & queue voicemail pickers) | Antigravity | `change/pbx-voicemail-console-pickers-37` | 2026-12-30T18:05Z | in progress |
 | `self-signup-google` 1.3 (application: SignUpService.Begin, OAuthStateSignUp branch of CompleteGoogleSignIn, settings via AuthorizeSystem) | Claude Code | `change/self-signup-google-app-13` | 2026-12-30T17:55Z | in progress |
 | `self-signup-google` 1.2c (contract: auth.proto sign-up RPCs, identity.proto settings RPCs, generated code, MSW) | Claude Code | `change/self-signup-google-contract-12c` | 2026-12-30T17:55Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
