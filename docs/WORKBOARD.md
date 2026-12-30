@@ -27,7 +27,8 @@ This file is the only one any agent may push straight to `develop`.
 |---|---|---|---|---|
 | `pbx-voicemail` 3.4 (deposit session, hand-off wiring, mailbox graph/queue validation, MailboxInUse) | Antigravity | `change/pbx-voicemail-deposit-34` | 2026-12-30T18:30Z | in progress |
 | `fix/signup-migration-number` (0041 renumbered to 0048: skipped on databases at 0045) | Claude Code | `fix/signup-migration-number` | 2026-12-30T18:20Z | in progress |
-| `self-signup-google` 1.3 (application: SignUpService.Begin, OAuthStateSignUp branch of CompleteGoogleSignIn, settings via AuthorizeSystem) | Claude Code | `change/self-signup-google-app-13` | 2026-12-30T17:55Z | in progress |
+| `self-signup-google` 1.3 (application: SignUpService.Begin, OAuthStateSignUp branch of CompleteGoogleSignIn, settings via AuthorizeSystem) | Claude Code | `change/self-signup-google-app-13` | 2026-12-30T17:55Z | PR #52 open |
+| `self-signup-google` 1.4 (API: BeginGoogleSignUp, sign-up outcome, GetSignInOptions flags, Membership trial fields, Get/UpdateSignUpSettings, refusal details) | Claude Code | `change/self-signup-google-api-14` | 2026-12-30T19:40Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
 ## Next free numbers
