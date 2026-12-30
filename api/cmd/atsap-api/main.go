@@ -534,6 +534,10 @@ func runSubcommand(cfg config.Config) (code int, ran bool) {
 		// `atsap-api admin reset-password` is off-network recovery for an
 		// installation nobody can sign in to (D-66).
 		return runAdmin(cfg), true
+	case "storage":
+		// `atsap-api storage rewrap` rotates wrapped tenant data keys onto
+		// the current platform KEK (pbx-voicemail design D13).
+		return runStorage(cfg), true
 	}
 	return 0, false
 }

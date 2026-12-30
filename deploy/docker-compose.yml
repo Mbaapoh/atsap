@@ -56,6 +56,7 @@ services:
     volumes:
       - asterisk-data:/var/lib/asterisk
       - asterisk-logs:/var/log/asterisk
+      - asterisk-spool:/var/spool/asterisk/recording
     # NOTE: asterisk-data persists /var/lib/asterisk across image rebuilds.
     # After a major Asterisk version bump, delete it once
     # (docker volume rm deploy_asterisk-data) — stale xmldoc/astdb files
@@ -197,5 +198,6 @@ networks:
 volumes:
   asterisk-data:
   asterisk-logs:
+  asterisk-spool:
   postgres-data:
   atsapbx-recordings:
