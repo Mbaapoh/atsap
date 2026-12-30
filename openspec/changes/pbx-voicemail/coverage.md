@@ -400,6 +400,7 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 | | E | `TestVoicemail_FlowVoicemailMenuAsksForMailbox` | 5.4 |
 | | B | `flows.spec.ts` : `"flows: Voicemail menu is offered"` | 3.7 |
 | A missing or disabled mailbox is refused **(new)** | I | `flows_integration_test.go` : `TestPublish_MissingDisabledOrOtherTenantMailboxRefusedNamingNode` (`FOR KEY SHARE` held) | 3.4 |
+| | C | `editor.test.tsx` : it `"offers Voicemail menu without a ref, keeps an unlisted mailbox, and places mailbox refusals"` | 3.7 |
 | | B | `flows.spec.ts` : `"flows: a disabled mailbox refusal stays in the dialog"` | 3.7 |
 | A mailbox disabled after publish ends the call with a stated reason **(new)** | I | `TestIVRResolve_DisabledMailboxIsRefusedVoicemailUnavailable` | 3.4 |
 | | U | `TestVoicemailRunner_RefusedAfterAnswerBusyToneThenHangup` | 3.3 |

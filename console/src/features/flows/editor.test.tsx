@@ -251,8 +251,11 @@ describe("tree editor edges", () => {
     await user.click(publish);
     expect(await within(dialogEl).findByRole("alert")).toHaveTextContent(/Step m, key 1: what it points to no longer exists/);
 
-    answer = { code: "invalid_argument", message: 'invalid input: node "vmm": destination kind "voicemail_main" is not available' };
+    answer = { code: "invalid_argument", message: 'invalid input: node "vmm": destination kind is not yet available: "voicemail_main"' };
     await user.click(publish);
+    expect(await within(dialogEl).findByRole("alert")).toHaveTextContent(
+      /Step m, key 2: this destination is not available yet; choose another\./,
+    );
     await waitFor(() => expect(within(opt2).getByLabelText("Then")).toHaveFocus());
     expect(published).toHaveLength(3);
     const sentVmm = published[0]!.graph!.nodes.vmm as { goto: { destination: { kind: string; ref?: string } } };

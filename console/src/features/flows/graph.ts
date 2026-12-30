@@ -668,6 +668,7 @@ const reasons: Record<RefusalReason, string> = {
   policy: "the outbound policy refuses this number.",
   missing: "what it points to no longer exists; choose another.",
   disabled: "what it points to is disabled; choose another or enable it.",
+  "not-available": "this destination is not available yet; choose another.",
   timeout: limits.timeout.text,
   retries: limits.retries.text,
   other: "this step was refused; check its fields.",
