@@ -317,7 +317,7 @@ service PbxService {
   // announce_mode, an empty or over-100-character name, or a destination
   // whose kind is not accepted or whose ref is malformed;
   // FAILED_PRECONDITION naming the destination when it names a missing or
-  // disabled extension, flow or queue; FAILED_PRECONDITION "A queue can't
+  // disabled extension, flow, queue or mailbox; FAILED_PRECONDITION "A queue can't
   // overflow to itself" / "These queues overflow into each other" (a cycle,
   // or a chain deeper than 5); ALREADY_EXISTS "A queue called Support
   // exists", or the number is already used in the tenant; RESOURCE_EXHAUSTED
@@ -641,11 +641,14 @@ message FlowConfig {
   string invalid_extension_id = 9;
 }
 
-// FlowDestination is where a goto node hands the call off (design D2).
-// kind is one of: extension, flow, external, hangup. The reserved kinds
-// (queue, ring_group, voicemail, voicemail_main, conference, park_lot,
-// ai_agent) are refused as not yet available. ref is the extension or
-// flow id, or the E.164 number for external; empty for hangup.
+// FlowDestination is where a goto node hands the call off (design D2,
+// pbx-voicemail 3.0c). kind is one of: extension, flow, queue,
+// voicemail, voicemail_main, external, hangup. The reserved kinds
+// (ring_group, conference, park_lot, ai_agent) are refused as not yet
+// available. ref is the extension or flow id, the JSON
+// {"queue_id": "<uuid>", "priority": 0-9} for queue, the JSON
+// {"mailbox_id": "<uuid>"} for voicemail, the E.164 number for
+// external, or empty for voicemail_main and hangup.
 message FlowDestination {
   string kind = 1;
   string ref = 2;
@@ -1490,8 +1493,9 @@ message QueueSettings {
   // default 30.
   int32 leave_grace_seconds = 14;
   // Required: where a caller goes after max_wait_seconds. A flow
-  // destination of kind extension, flow, external, hangup or queue; a
-  // queue ref is the JSON {"queue_id": "<uuid>", "priority": 0-9}.
+  // destination of kind extension, flow, external, hangup, queue or
+  // voicemail; a queue ref is the JSON {"queue_id": "<uuid>", "priority": 0-9}
+  // and a voicemail ref is the JSON {"mailbox_id": "<uuid>"}.
   FlowDestination overflow_destination = 15;
   // Optional: where a refused join or an unstaffed queue sends the caller;
   // unset uses overflow_destination.

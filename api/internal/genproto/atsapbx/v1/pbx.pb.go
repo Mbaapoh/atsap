@@ -1796,11 +1796,14 @@ func (x *FlowConfig) GetInvalidExtensionId() string {
 	return ""
 }
 
-// FlowDestination is where a goto node hands the call off (design D2).
-// kind is one of: extension, flow, external, hangup. The reserved kinds
-// (queue, ring_group, voicemail, voicemail_main, conference, park_lot,
-// ai_agent) are refused as not yet available. ref is the extension or
-// flow id, or the E.164 number for external; empty for hangup.
+// FlowDestination is where a goto node hands the call off (design D2,
+// pbx-voicemail 3.0c). kind is one of: extension, flow, queue,
+// voicemail, voicemail_main, external, hangup. The reserved kinds
+// (ring_group, conference, park_lot, ai_agent) are refused as not yet
+// available. ref is the extension or flow id, the JSON
+// {"queue_id": "<uuid>", "priority": 0-9} for queue, the JSON
+// {"mailbox_id": "<uuid>"} for voicemail, the E.164 number for
+// external, or empty for voicemail_main and hangup.
 type FlowDestination struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
@@ -8636,8 +8639,9 @@ type QueueSettings struct {
 	// default 30.
 	LeaveGraceSeconds int32 `protobuf:"varint,14,opt,name=leave_grace_seconds,json=leaveGraceSeconds,proto3" json:"leave_grace_seconds,omitempty"`
 	// Required: where a caller goes after max_wait_seconds. A flow
-	// destination of kind extension, flow, external, hangup or queue; a
-	// queue ref is the JSON {"queue_id": "<uuid>", "priority": 0-9}.
+	// destination of kind extension, flow, external, hangup, queue or
+	// voicemail; a queue ref is the JSON {"queue_id": "<uuid>", "priority": 0-9}
+	// and a voicemail ref is the JSON {"mailbox_id": "<uuid>"}.
 	OverflowDestination *FlowDestination `protobuf:"bytes,15,opt,name=overflow_destination,json=overflowDestination,proto3" json:"overflow_destination,omitempty"`
 	// Optional: where a refused join or an unstaffed queue sends the caller;
 	// unset uses overflow_destination.

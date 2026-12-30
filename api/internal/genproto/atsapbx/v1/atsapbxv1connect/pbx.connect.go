@@ -439,7 +439,7 @@ type PbxServiceClient interface {
 	// announce_mode, an empty or over-100-character name, or a destination
 	// whose kind is not accepted or whose ref is malformed;
 	// FAILED_PRECONDITION naming the destination when it names a missing or
-	// disabled extension, flow or queue; FAILED_PRECONDITION "A queue can't
+	// disabled extension, flow, queue or mailbox; FAILED_PRECONDITION "A queue can't
 	// overflow to itself" / "These queues overflow into each other" (a cycle,
 	// or a chain deeper than 5); ALREADY_EXISTS "A queue called Support
 	// exists", or the number is already used in the tenant; RESOURCE_EXHAUSTED
@@ -1644,7 +1644,7 @@ type PbxServiceHandler interface {
 	// announce_mode, an empty or over-100-character name, or a destination
 	// whose kind is not accepted or whose ref is malformed;
 	// FAILED_PRECONDITION naming the destination when it names a missing or
-	// disabled extension, flow or queue; FAILED_PRECONDITION "A queue can't
+	// disabled extension, flow, queue or mailbox; FAILED_PRECONDITION "A queue can't
 	// overflow to itself" / "These queues overflow into each other" (a cycle,
 	// or a chain deeper than 5); ALREADY_EXISTS "A queue called Support
 	// exists", or the number is already used in the tenant; RESOURCE_EXHAUSTED
