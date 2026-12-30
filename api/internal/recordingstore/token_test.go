@@ -41,12 +41,33 @@ func TestTokenSigner_SignVerifyExpiryAndTamper(t *testing.T) {
 	assert.Equal(t, recordingstore.PlatformLocal, claims.Ref)
 	assert.Equal(t, key, claims.Key)
 
-	// Tampered signature or body refused.
+	// Tampered signature or body refused (including every last-character
+	// base64url padding-bit variant so signature encoding is non-malleable).
 	parts := strings.Split(tok, ".")
 	require.Len(t, parts, 2)
 	_, err = signer.Verify(parts[0] + ".tampered")
 	require.ErrorIs(t, err, recordingstore.ErrTokenInvalid)
 	_, err = signer.Verify("not-a-token")
+	require.ErrorIs(t, err, recordingstore.ErrTokenInvalid)
+
+	const b64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	lastChar := parts[1][len(parts[1])-1]
+	for i := range len(b64Alphabet) {
+		ch := b64Alphabet[i]
+		if ch == lastChar {
+			continue
+		}
+		variant := parts[0] + "." + parts[1][:len(parts[1])-1] + string(ch)
+		_, err = signer.Verify(variant)
+		require.ErrorIs(t, err, recordingstore.ErrTokenInvalid, "malleable last char %q must be refused", ch)
+	}
+	midPayload := []byte(parts[0])
+	midPayload[len(midPayload)/2] ^= 0x01
+	_, err = signer.Verify(string(midPayload) + "." + parts[1])
+	require.ErrorIs(t, err, recordingstore.ErrTokenInvalid)
+	midSig := []byte(parts[1])
+	midSig[len(midSig)/2] ^= 0x01
+	_, err = signer.Verify(parts[0] + "." + string(midSig))
 	require.ErrorIs(t, err, recordingstore.ErrTokenInvalid)
 
 	// Expired token refused.
