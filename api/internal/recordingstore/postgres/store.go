@@ -98,7 +98,7 @@ func (ks *KeyStore) GetOrCreateActive(ctx context.Context, tx pgx.Tx, tenant sha
 		return TenantKey{}, false, fmt.Errorf("invalid tenant storage key version %d", rawVersion)
 	}
 	k.TenantID = tenant
-	k.Version = uint32(rawVersion) //nolint:gosec // checked >= 1 above
+	k.Version = uint32(rawVersion)
 	return k, created, nil
 }
 
@@ -124,7 +124,7 @@ func (ks *KeyStore) GetByVersion(ctx context.Context, tx pgx.Tx, tenant shareddo
 		return TenantKey{}, fmt.Errorf("invalid tenant storage key version %d", rawVersion)
 	}
 	k.TenantID = tenant
-	k.Version = uint32(rawVersion) //nolint:gosec // checked >= 1 above
+	k.Version = uint32(rawVersion)
 	return k, nil
 }
 
@@ -371,7 +371,7 @@ func KeysWrappedBy(ctx context.Context, pool *corepostgres.Pool, kekID string, l
 		if rawVersion < 1 {
 			return nil, fmt.Errorf("invalid key version %d", rawVersion)
 		}
-		out = append(out, KeyRef{TenantID: tid, Version: uint32(rawVersion)}) //nolint:gosec // checked >= 1 above
+		out = append(out, KeyRef{TenantID: tid, Version: uint32(rawVersion)})
 	}
 	return out, rows.Err()
 }
@@ -593,12 +593,15 @@ func (s *Store) Get(ctx context.Context, tenant shareddomain.TenantID, ref recor
 		return nil, recordingstore.Info{}, err
 	}
 	pr, pw := io.Pipe()
+	done := make(chan error, 1)
 	go func() {
-		defer func() { _ = ct.Close() }()
+		defer close(done)
 		_, _, derr := envelope.Decrypt(pw, ct, dek, tenant.String(), key.String())
+		cerr := ct.Close()
 		_ = pw.CloseWithError(derr)
+		done <- cerr
 	}()
-	return &pipeCloseWrapper{pr: pr, ct: ct}, info, nil
+	return &pipeCloseWrapper{pr: pr, done: done}, info, nil
 }
 
 // Stat reads the object's header and ciphertext size to report plaintext size.
@@ -792,8 +795,8 @@ func (r *backendReaderAt) ReadAt(p []byte, off int64) (int, error) {
 }
 
 type pipeCloseWrapper struct {
-	pr *io.PipeReader
-	ct io.ReadCloser
+	pr   *io.PipeReader
+	done <-chan error
 }
 
 func (w *pipeCloseWrapper) Read(p []byte) (int, error) {
@@ -802,7 +805,7 @@ func (w *pipeCloseWrapper) Read(p []byte) (int, error) {
 
 func (w *pipeCloseWrapper) Close() error {
 	perr := w.pr.Close()
-	cerr := w.ct.Close()
+	cerr := <-w.done
 	if perr != nil {
 		return perr
 	}
