@@ -1040,8 +1040,9 @@ this holds and adds the projection if it does not.
 After 30 days the trial is `PURGE_DUE`. That is a list for a person,
 not a job. The purge itself is HLD-05 §2's offboarding (status
 `DELETING`, crypto-shredding of the tenant key, multi-store purge, a
-deletion certificate). It must reconcile AC-01.4 (no role deletes audit
-entries) with erasure, which is a policy question for the owner (OA-1).
+deletion certificate). It reconciles AC-01.4 (no role deletes audit
+entries) with erasure as the owner decided (OA-1, 2026-12-28): the
+trial's data is deleted and its audit entries are kept pseudonymised.
 Building a partial purge here would leave recordings in S3 and audit rows
 behind, while claiming the tenant was deleted.
 

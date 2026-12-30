@@ -2226,7 +2226,7 @@ SSO of D-63 because a Gmail address has no company domain behind it.
   membership. An administrator adds the person by email, as today.
   *(Superseded for the sign-up path only by D-111: an installation may
   open Google trial sign-up. Sign-in itself still never creates a
-  person.)*
+  person or a membership.)*
 - **Linking happens one of two ways, never by matching email at sign-in.**
   1. *On invitation:* the invitee opens the emailed link and chooses
      Google. The link is made only if Google's verified email equals the
@@ -4534,10 +4534,15 @@ is ever linked by matching email.
 | DT-17 | **No CAPTCHA.** | A CAPTCHA: a new dependency and a third party, while Google sign-in already blocks unattended account creation. |
 | DT-18 | **Reminder emails at 3 days and at expiry go through the existing `Mailer` port** (the invitation path). | No reminder: a surprise suspension makes a support call. |
 
-**Open owner items (not blocking code):** OA-1 (purge of expired trials
-belongs to tenant offboarding), OA-2 (a terms URL before production) and
-OA-3 (a licence with room under `MaxTenants`); OA-2 and OA-3 gate only
-the staging UAT (task 5.1).
+**Owner answers (2026-12-28, proposal.md):** OA-1: the purge of an
+expired trial deletes its data (extensions, calls, recordings, people)
+and keeps its audit entries pseudonymised (personal fields replaced by a
+keyed hash, so the chain stays tamper-evident); the purge itself is
+tenant offboarding's. OA-2: placeholder terms and privacy pages on UAT;
+production sign-up stays off until the owner supplies the real URLs.
+OA-3: decided at production; the production licence must leave room
+under `MaxTenants` before sign-up is switched on there (UAT's licence has
+no tenant limit).
 ---
 
 ## Known and accepted limitations
