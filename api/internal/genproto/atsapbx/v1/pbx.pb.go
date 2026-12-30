@@ -2037,18 +2037,22 @@ func (x *FlowScheduleNode) GetHoliday() string {
 // FlowMenuNode plays a prompt and branches on a key (0-9, * or #).
 // timeout_seconds is 1-60 and retries 0-5. no_input and invalid are
 // optional: without them the call ends with a stated reason.
+// direct_dial_allow optionally restricts direct-dialled extensions to up to
+// 64 entries (each a single number `^[0-9]{1,16}$` or same-length ascending
+// inclusive range `start-end`); empty allows every tenant extension.
 type FlowMenuNode struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Prompt         string                 `protobuf:"bytes,1,opt,name=prompt,proto3" json:"prompt,omitempty"`
 	TimeoutSeconds int32                  `protobuf:"varint,2,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
 	Retries        int32                  `protobuf:"varint,3,opt,name=retries,proto3" json:"retries,omitempty"`
 	// Key -> node id.
-	Options       map[string]string `protobuf:"bytes,4,rep,name=options,proto3" json:"options,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	DirectDial    bool              `protobuf:"varint,5,opt,name=direct_dial,json=directDial,proto3" json:"direct_dial,omitempty"`
-	NoInput       string            `protobuf:"bytes,6,opt,name=no_input,json=noInput,proto3" json:"no_input,omitempty"`
-	Invalid       string            `protobuf:"bytes,7,opt,name=invalid,proto3" json:"invalid,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Options         map[string]string `protobuf:"bytes,4,rep,name=options,proto3" json:"options,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	DirectDial      bool              `protobuf:"varint,5,opt,name=direct_dial,json=directDial,proto3" json:"direct_dial,omitempty"`
+	NoInput         string            `protobuf:"bytes,6,opt,name=no_input,json=noInput,proto3" json:"no_input,omitempty"`
+	Invalid         string            `protobuf:"bytes,7,opt,name=invalid,proto3" json:"invalid,omitempty"`
+	DirectDialAllow []string          `protobuf:"bytes,8,rep,name=direct_dial_allow,json=directDialAllow,proto3" json:"direct_dial_allow,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *FlowMenuNode) Reset() {
@@ -2128,6 +2132,13 @@ func (x *FlowMenuNode) GetInvalid() string {
 		return x.Invalid
 	}
 	return ""
+}
+
+func (x *FlowMenuNode) GetDirectDialAllow() []string {
+	if x != nil {
+		return x.DirectDialAllow
+	}
+	return nil
 }
 
 // FlowPlayNode plays a prompt, then moves to next.
@@ -12323,7 +12334,7 @@ const file_atsapbx_v1_pbx_proto_rawDesc = "" +
 	"scheduleId\x12\x12\n" +
 	"\x04open\x18\x02 \x01(\tR\x04open\x12\x16\n" +
 	"\x06closed\x18\x03 \x01(\tR\x06closed\x12\x18\n" +
-	"\aholiday\x18\x04 \x01(\tR\aholiday\"\xbc\x02\n" +
+	"\aholiday\x18\x04 \x01(\tR\aholiday\"\xe8\x02\n" +
 	"\fFlowMenuNode\x12\x16\n" +
 	"\x06prompt\x18\x01 \x01(\tR\x06prompt\x12'\n" +
 	"\x0ftimeout_seconds\x18\x02 \x01(\x05R\x0etimeoutSeconds\x12\x18\n" +
@@ -12332,7 +12343,8 @@ const file_atsapbx_v1_pbx_proto_rawDesc = "" +
 	"\vdirect_dial\x18\x05 \x01(\bR\n" +
 	"directDial\x12\x19\n" +
 	"\bno_input\x18\x06 \x01(\tR\anoInput\x12\x18\n" +
-	"\ainvalid\x18\a \x01(\tR\ainvalid\x1a:\n" +
+	"\ainvalid\x18\a \x01(\tR\ainvalid\x12*\n" +
+	"\x11direct_dial_allow\x18\b \x03(\tR\x0fdirectDialAllow\x1a:\n" +
 	"\fOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\":\n" +
