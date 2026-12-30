@@ -335,7 +335,7 @@ openbao_agent_overlay() {
     # 2.8: the app probes OpenBao through its Agent's socket (degrading check).
     assert_eq "$(jq -r '.services.app.environment.OPENBAO_AGENT_SOCKET' <<<"$j")" /run/atsapbx/secrets/agent.sock "$e agent socket"
     assert_eq "$(jq -r '.services.app.environment.ATSAPBX_SECRETS_READY_PATH' <<<"$j")" /run/atsapbx/secrets/.ready "$e ready file"
-    assert_eq "$(jq -r '[.services.app.environment | keys[] | select(endswith("_FILE"))] | length' <<<"$j")" 10 "$e *_FILE count"
+    assert_eq "$(jq -r '[.services.app.environment | keys[] | select(endswith("_FILE"))] | length' <<<"$j")" 11 "$e *_FILE count"
     assert_eq "$(jq -r '.volumes["app-secrets"].driver_opts.type' <<<"$j")" tmpfs "$e app-secrets is tmpfs"
     # The engine configuration from the run directory (tmpfs), never
     # created by Docker when missing.
