@@ -133,6 +133,11 @@ type Service struct {
 	// queueBusyTone is how long a busy refusal plays its tone before the
 	// hang-up (queueBusyToneDuration; tests shorten it).
 	queueBusyTone time.Duration
+
+	// Voicemail session runner (pbx-voicemail design D4, D6, D14).
+	mediaStager  ports.MediaStager
+	voicemail    map[string]*vmSession // channel id -> active session
+	vmRecordings map[string]*vmSession // recording name -> session awaiting RecordingFinished
 }
 
 // Live-call concurrency (pbx-queues task 5.3 gate). A live call's
@@ -306,6 +311,8 @@ func NewService(
 		outcomeRetryFirst:     outcomeRetryFirst,
 		outcomeRetryBudget:    outcomeRetryBudget,
 		queueBusyTone:         queueBusyToneDuration,
+		voicemail:             make(map[string]*vmSession),
+		vmRecordings:          make(map[string]*vmSession),
 	}
 }
 
@@ -602,6 +609,9 @@ func (s *Service) orderedDestination(call *domain.Call, participantID shareddoma
 func (s *Service) connectArrived(ctx context.Context, call *domain.Call, decision ports.InboundDecision, callerRef ports.ChannelRef, now time.Time) error {
 	if decision.Flow != nil {
 		return s.enterIVR(ctx, call, decision.Flow, callerRef)
+	}
+	if decision.Voicemail != nil {
+		return s.enterVoicemail(ctx, call, decision.Voicemail, callerRef)
 	}
 	tenantID, callID := call.TenantID, call.ID
 	destination := &domain.CallParticipant{
@@ -1323,12 +1333,22 @@ func (s *Service) finalizeTermination(ctx context.Context, call *domain.Call, re
 			delete(s.ivrPlaying, channelID)
 		}
 	}
+	vmSess, vmRelease := s.detachVoicemailLocked(call.ID)
 	bridgeID, hasBridge := s.bridges[call.ID.String()]
 	delete(s.bridges, call.ID.String())
 	// A bridge still being created (InitiateCall holds no call lock while
 	// it creates one) is destroyed by its creator once it exists.
 	s.bridgeClosed[call.ID.String()] = struct{}{}
 	s.mu.Unlock()
+
+	if vmRelease != nil {
+		vmRelease()
+	}
+	if vmSess != nil && !vmSess.ended {
+		if _, err := vmSess.session.On(ctx, ports.MediaEvent{Kind: ports.MediaEventCallerLeft}); err != nil {
+			s.logger.Warn("voicemail caller-left notification failed", "call_id", call.ID, "error", err)
+		}
+	}
 
 	if hasBridge {
 		if err := s.mediaGateway.DestroyBridge(ctx, bridgeID); err != nil {

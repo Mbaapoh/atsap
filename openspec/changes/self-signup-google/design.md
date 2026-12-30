@@ -130,10 +130,10 @@ It can never grant a system-scope binding. `TrialTenantParams` has no
 role field, and the role is the constant `TENANT_ADMIN`. An integration
 test asserts this.
 
-## D3. Schema (0041, 0042, 0043)
+## D3. Schema (0048, 0049, 0050; renumbered from the provisional 0041-0043 by D-100)
 
 ```sql
--- 0041_self_signup
+-- 0048_self_signup
 CREATE TABLE installation_signup_settings (           -- one row, id = TRUE
   id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
   enabled BOOLEAN NOT NULL DEFAULT FALSE,
@@ -168,10 +168,10 @@ CREATE TABLE tenant_trials (
   source_digest VARCHAR(64) NOT NULL, version BIGINT NOT NULL DEFAULT 1);
 -- ENABLE + FORCE RLS; tenant_isolation policy; GRANT SELECT, INSERT, UPDATE to atsapbx_app.
 
--- 0042_calls_live_by_tenant
+-- 0049_calls_live_by_tenant
 CREATE INDEX calls_live_by_tenant ON calls (tenant_id) WHERE <state not terminated>;
 
--- 0043_trial_scan
+-- 0050_trial_scan
 CREATE POLICY tenant_trials_scan ON tenant_trials FOR SELECT
   USING (current_setting('app.trial_scan', true) = 'on');
 CREATE FUNCTION trial_tenants_scan(due_before TIMESTAMPTZ) RETURNS TABLE(...)  -- sets flag, one SELECT, clears flag (0016 pattern)
@@ -301,8 +301,9 @@ this holds and adds the projection if it does not.
 After 30 days the trial is `PURGE_DUE`. That is a list for a person,
 not a job. The purge itself is HLD-05 §2's offboarding (status
 `DELETING`, crypto-shredding of the tenant key, multi-store purge, a
-deletion certificate). It must reconcile AC-01.4 (no role deletes audit
-entries) with erasure, which is a policy question for the owner (OA-1).
+deletion certificate). It reconciles AC-01.4 (no role deletes audit
+entries) with erasure as the owner decided (OA-1, 2026-12-28): the
+trial's data is deleted and its audit entries are kept pseudonymised.
 Building a partial purge here would leave recordings in S3 and audit rows
 behind, while claiming the tenant was deleted.
 

@@ -78,6 +78,12 @@ const (
 	// IdentityServiceSetTenantTimeZoneProcedure is the fully-qualified name of the IdentityService's
 	// SetTenantTimeZone RPC.
 	IdentityServiceSetTenantTimeZoneProcedure = "/atsapbx.v1.IdentityService/SetTenantTimeZone"
+	// IdentityServiceGetSignUpSettingsProcedure is the fully-qualified name of the IdentityService's
+	// GetSignUpSettings RPC.
+	IdentityServiceGetSignUpSettingsProcedure = "/atsapbx.v1.IdentityService/GetSignUpSettings"
+	// IdentityServiceUpdateSignUpSettingsProcedure is the fully-qualified name of the IdentityService's
+	// UpdateSignUpSettings RPC.
+	IdentityServiceUpdateSignUpSettingsProcedure = "/atsapbx.v1.IdentityService/UpdateSignUpSettings"
 )
 
 // IdentityServiceClient is a client for the atsapbx.v1.IdentityService service.
@@ -135,6 +141,21 @@ type IdentityServiceClient interface {
 	// "Local" or an empty one is INVALID_ARGUMENT. Audited. A schedule
 	// already saved keeps its own zone.
 	SetTenantTimeZone(context.Context, *connect.Request[v1.SetTenantTimeZoneRequest]) (*connect.Response[v1.SetTenantTimeZoneResponse], error)
+	// GetSignUpSettings reads the installation's self sign-up settings
+	// (D-111) with their etag. Platform administrators only (system scope);
+	// anyone else is PERMISSION_DENIED.
+	GetSignUpSettings(context.Context, *connect.Request[v1.GetSignUpSettingsRequest]) (*connect.Response[v1.GetSignUpSettingsResponse], error)
+	// UpdateSignUpSettings replaces the settings whole, only when etag is
+	// still current, and returns them with the new etag. Audited. A change
+	// does not alter trials that already exist.
+	//
+	// Errors: PERMISSION_DENIED for anyone but a platform administrator;
+	// INVALID_ARGUMENT for an empty etag, a value out of range (naming the
+	// field and its range: trial_days 1-90, trial_max_extensions 1-50,
+	// trial_max_concurrent_calls 1-20, each limit at least 1), a malformed
+	// domain, or enabled with an empty terms_url or terms_version; ABORTED
+	// "Someone else changed these settings; reload" when etag is stale.
+	UpdateSignUpSettings(context.Context, *connect.Request[v1.UpdateSignUpSettingsRequest]) (*connect.Response[v1.UpdateSignUpSettingsResponse], error)
 }
 
 // NewIdentityServiceClient constructs a client for the atsapbx.v1.IdentityService service. By
@@ -238,6 +259,18 @@ func NewIdentityServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(identityServiceMethods.ByName("SetTenantTimeZone")),
 			connect.WithClientOptions(opts...),
 		),
+		getSignUpSettings: connect.NewClient[v1.GetSignUpSettingsRequest, v1.GetSignUpSettingsResponse](
+			httpClient,
+			baseURL+IdentityServiceGetSignUpSettingsProcedure,
+			connect.WithSchema(identityServiceMethods.ByName("GetSignUpSettings")),
+			connect.WithClientOptions(opts...),
+		),
+		updateSignUpSettings: connect.NewClient[v1.UpdateSignUpSettingsRequest, v1.UpdateSignUpSettingsResponse](
+			httpClient,
+			baseURL+IdentityServiceUpdateSignUpSettingsProcedure,
+			connect.WithSchema(identityServiceMethods.ByName("UpdateSignUpSettings")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -258,6 +291,8 @@ type identityServiceClient struct {
 	setUserStatus          *connect.Client[v1.SetUserStatusRequest, v1.SetUserStatusResponse]
 	getTenantTimeZone      *connect.Client[v1.GetTenantTimeZoneRequest, v1.GetTenantTimeZoneResponse]
 	setTenantTimeZone      *connect.Client[v1.SetTenantTimeZoneRequest, v1.SetTenantTimeZoneResponse]
+	getSignUpSettings      *connect.Client[v1.GetSignUpSettingsRequest, v1.GetSignUpSettingsResponse]
+	updateSignUpSettings   *connect.Client[v1.UpdateSignUpSettingsRequest, v1.UpdateSignUpSettingsResponse]
 }
 
 // AuthenticateUser calls atsapbx.v1.IdentityService.AuthenticateUser.
@@ -335,6 +370,16 @@ func (c *identityServiceClient) SetTenantTimeZone(ctx context.Context, req *conn
 	return c.setTenantTimeZone.CallUnary(ctx, req)
 }
 
+// GetSignUpSettings calls atsapbx.v1.IdentityService.GetSignUpSettings.
+func (c *identityServiceClient) GetSignUpSettings(ctx context.Context, req *connect.Request[v1.GetSignUpSettingsRequest]) (*connect.Response[v1.GetSignUpSettingsResponse], error) {
+	return c.getSignUpSettings.CallUnary(ctx, req)
+}
+
+// UpdateSignUpSettings calls atsapbx.v1.IdentityService.UpdateSignUpSettings.
+func (c *identityServiceClient) UpdateSignUpSettings(ctx context.Context, req *connect.Request[v1.UpdateSignUpSettingsRequest]) (*connect.Response[v1.UpdateSignUpSettingsResponse], error) {
+	return c.updateSignUpSettings.CallUnary(ctx, req)
+}
+
 // IdentityServiceHandler is an implementation of the atsapbx.v1.IdentityService service.
 type IdentityServiceHandler interface {
 	// AuthenticateUser exchanges an email and password for a short-lived
@@ -390,6 +435,21 @@ type IdentityServiceHandler interface {
 	// "Local" or an empty one is INVALID_ARGUMENT. Audited. A schedule
 	// already saved keeps its own zone.
 	SetTenantTimeZone(context.Context, *connect.Request[v1.SetTenantTimeZoneRequest]) (*connect.Response[v1.SetTenantTimeZoneResponse], error)
+	// GetSignUpSettings reads the installation's self sign-up settings
+	// (D-111) with their etag. Platform administrators only (system scope);
+	// anyone else is PERMISSION_DENIED.
+	GetSignUpSettings(context.Context, *connect.Request[v1.GetSignUpSettingsRequest]) (*connect.Response[v1.GetSignUpSettingsResponse], error)
+	// UpdateSignUpSettings replaces the settings whole, only when etag is
+	// still current, and returns them with the new etag. Audited. A change
+	// does not alter trials that already exist.
+	//
+	// Errors: PERMISSION_DENIED for anyone but a platform administrator;
+	// INVALID_ARGUMENT for an empty etag, a value out of range (naming the
+	// field and its range: trial_days 1-90, trial_max_extensions 1-50,
+	// trial_max_concurrent_calls 1-20, each limit at least 1), a malformed
+	// domain, or enabled with an empty terms_url or terms_version; ABORTED
+	// "Someone else changed these settings; reload" when etag is stale.
+	UpdateSignUpSettings(context.Context, *connect.Request[v1.UpdateSignUpSettingsRequest]) (*connect.Response[v1.UpdateSignUpSettingsResponse], error)
 }
 
 // NewIdentityServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -489,6 +549,18 @@ func NewIdentityServiceHandler(svc IdentityServiceHandler, opts ...connect.Handl
 		connect.WithSchema(identityServiceMethods.ByName("SetTenantTimeZone")),
 		connect.WithHandlerOptions(opts...),
 	)
+	identityServiceGetSignUpSettingsHandler := connect.NewUnaryHandler(
+		IdentityServiceGetSignUpSettingsProcedure,
+		svc.GetSignUpSettings,
+		connect.WithSchema(identityServiceMethods.ByName("GetSignUpSettings")),
+		connect.WithHandlerOptions(opts...),
+	)
+	identityServiceUpdateSignUpSettingsHandler := connect.NewUnaryHandler(
+		IdentityServiceUpdateSignUpSettingsProcedure,
+		svc.UpdateSignUpSettings,
+		connect.WithSchema(identityServiceMethods.ByName("UpdateSignUpSettings")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/atsapbx.v1.IdentityService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case IdentityServiceAuthenticateUserProcedure:
@@ -521,6 +593,10 @@ func NewIdentityServiceHandler(svc IdentityServiceHandler, opts ...connect.Handl
 			identityServiceGetTenantTimeZoneHandler.ServeHTTP(w, r)
 		case IdentityServiceSetTenantTimeZoneProcedure:
 			identityServiceSetTenantTimeZoneHandler.ServeHTTP(w, r)
+		case IdentityServiceGetSignUpSettingsProcedure:
+			identityServiceGetSignUpSettingsHandler.ServeHTTP(w, r)
+		case IdentityServiceUpdateSignUpSettingsProcedure:
+			identityServiceUpdateSignUpSettingsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -588,4 +664,12 @@ func (UnimplementedIdentityServiceHandler) GetTenantTimeZone(context.Context, *c
 
 func (UnimplementedIdentityServiceHandler) SetTenantTimeZone(context.Context, *connect.Request[v1.SetTenantTimeZoneRequest]) (*connect.Response[v1.SetTenantTimeZoneResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.IdentityService.SetTenantTimeZone is not implemented"))
+}
+
+func (UnimplementedIdentityServiceHandler) GetSignUpSettings(context.Context, *connect.Request[v1.GetSignUpSettingsRequest]) (*connect.Response[v1.GetSignUpSettingsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.IdentityService.GetSignUpSettings is not implemented"))
+}
+
+func (UnimplementedIdentityServiceHandler) UpdateSignUpSettings(context.Context, *connect.Request[v1.UpdateSignUpSettingsRequest]) (*connect.Response[v1.UpdateSignUpSettingsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.IdentityService.UpdateSignUpSettings is not implemented"))
 }

@@ -175,6 +175,15 @@ type Membership struct {
 	TenantName  string
 	Status      PrincipalStatus
 	Roles       []string
+	// Trial is set when the tenant was created by self sign-up (D-111).
+	Trial *MembershipTrial
+}
+
+// MembershipTrial is what a member is told about their tenant's trial.
+type MembershipTrial struct {
+	State            TrialState
+	EndsAt           time.Time
+	OutboundApproved bool
 }
 
 // --- sessions -------------------------------------------------------

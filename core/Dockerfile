@@ -90,10 +90,15 @@ RUN contrib/scripts/install_prereq install -y \
 # tunes the binary to the build machine's CPU: an image built on CI's
 # arm64 runners then dies with SIGILL (exit 132) on the staging host's
 # older Ampere cores. Disable it so the image runs on any CPU of its arch.
+# Voicemail MWI (pbx-voicemail VQ-10, SPIKE-V2): enable res_mwi_external
+# and res_ari_mailboxes, and disable Asterisk's built-in app_voicemail /
+# app_minivm so ARI owns mailbox state.
 RUN ./configure --with-pjproject-bundled --with-jansson-bundled \
       --with-externals-cache=/usr/src/externals-cache \
     && make menuselect.makeopts \
-    && menuselect/menuselect --disable BUILD_NATIVE menuselect.makeopts \
+    && menuselect/menuselect --disable BUILD_NATIVE \
+         --enable res_mwi_external --enable res_ari_mailboxes \
+         --disable app_voicemail --disable app_minivm menuselect.makeopts \
     && make -j"$(nproc)" \
     && make install \
     && make samples \
@@ -145,7 +150,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=builder /runtime/root/ /
 RUN ldconfig \
-    && groupadd -r asterisk && useradd -r -g asterisk -d /var/lib/asterisk asterisk \
+    && groupadd -r -g 999 asterisk && useradd -r -u 999 -g asterisk -d /var/lib/asterisk asterisk \
     && mkdir -p /var/run/asterisk \
     && chown -R asterisk:asterisk \
       /etc/asterisk \

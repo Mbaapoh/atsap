@@ -34,6 +34,12 @@ var IdentityActions = []string{
 	"apikey.issue",
 	"apikey.revoke",
 	"audit.read",
+	// Self sign-up (D-111, design D8): AuthorizeSystem only, so the
+	// TENANT_ADMIN wildcard never reaches them.
+	"signup.settings.read",
+	"signup.settings.write",
+	"tenant.trial.read",
+	"tenant.trial.manage",
 }
 
 // DefaultPermissions is the role-to-action table this change ships with.
@@ -120,6 +126,7 @@ type Service struct {
 	throttle     ports.LoginThrottle
 	liveness     ports.LivenessReader
 	federated    ports.FederatedIdentityStore
+	signUp       *signUpDeps
 	oauth        ports.OAuthStateStore
 	google       ports.GoogleAuthenticator
 	googleIssuer string
