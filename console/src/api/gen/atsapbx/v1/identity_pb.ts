@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file atsapbx/v1/identity.proto.
  */
 export const file_atsapbx_v1_identity: GenFile = /*@__PURE__*/
-  fileDesc("ChlhdHNhcGJ4L3YxL2lkZW50aXR5LnByb3RvEgphdHNhcGJ4LnYxIpsBCgZUZW5hbnQSEQoJdGVuYW50X2lkGAEgASgJEgwKBG5hbWUYAiABKAkSKAoGc3RhdHVzGAMgASgOMhguYXRzYXBieC52MS5UZW5hbnRTdGF0dXMSFgoOcmVzaWRlbmN5X3pvbmUYBCABKAkSLgoKY3JlYXRlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAi6wEKCVByaW5jaXBhbBIUCgxwcmluY2lwYWxfaWQYASABKAkSEQoJdGVuYW50X2lkGAIgASgJEhQKCHVzZXJuYW1lGAMgASgJQgIYARINCgVlbWFpbBgEIAEoCRIMCgRyb2xlGAUgASgJEisKBnN0YXR1cxgGIAEoDjIbLmF0c2FwYngudjEuUHJpbmNpcGFsU3RhdHVzEi4KCmNyZWF0ZWRfYXQYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3VzZXJfaWQYCCABKAkSFAoMZGlzcGxheV9uYW1lGAkgASgJIlAKF0F1dGhlbnRpY2F0ZVVzZXJSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRIQCgh1c2VybmFtZRgCIAEoCRIQCghwYXNzd29yZBgDIAEoCSKCAQoYQXV0aGVudGljYXRlVXNlclJlc3BvbnNlEg0KBXRva2VuGAEgASgJEi4KCmV4cGlyZXNfYXQYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCXRlbmFudF9pZBgDIAEoCRIUCgxwcmluY2lwYWxfaWQYBCABKAkiPgoWUHJvdmlzaW9uVGVuYW50UmVxdWVzdBIMCgRuYW1lGAEgASgJEhYKDnJlc2lkZW5jeV96b25lGAIgASgJIj0KF1Byb3Zpc2lvblRlbmFudFJlc3BvbnNlEiIKBnRlbmFudBgBIAEoCzISLmF0c2FwYngudjEuVGVuYW50IokBChlQcm92aXNpb25QcmluY2lwYWxSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRIUCgh1c2VybmFtZRgCIAEoCUICGAESDQoFZW1haWwYAyABKAkSEAoIcGFzc3dvcmQYBCABKAkSDAoEcm9sZRgFIAEoCRIUCgxkaXNwbGF5X25hbWUYBiABKAkiRgoaUHJvdmlzaW9uUHJpbmNpcGFsUmVzcG9uc2USKAoJcHJpbmNpcGFsGAEgASgLMhUuYXRzYXBieC52MS5QcmluY2lwYWwiVQoWU2V0VGVuYW50U3RhdHVzUmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSKAoGc3RhdHVzGAIgASgOMhguYXRzYXBieC52MS5UZW5hbnRTdGF0dXMiPQoXU2V0VGVuYW50U3RhdHVzUmVzcG9uc2USIgoGdGVuYW50GAEgASgLMhIuYXRzYXBieC52MS5UZW5hbnQicQoZU2V0UHJpbmNpcGFsU3RhdHVzUmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSFAoMcHJpbmNpcGFsX2lkGAIgASgJEisKBnN0YXR1cxgDIAEoDjIbLmF0c2FwYngudjEuUHJpbmNpcGFsU3RhdHVzIkYKGlNldFByaW5jaXBhbFN0YXR1c1Jlc3BvbnNlEigKCXByaW5jaXBhbBgBIAEoCzIVLmF0c2FwYngudjEuUHJpbmNpcGFsIlgKEEdyYW50Um9sZVJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEhQKDHByaW5jaXBhbF9pZBgCIAEoCRIMCgRyb2xlGAMgASgJEg0KBXNjb3BlGAQgASgJIhMKEUdyYW50Um9sZVJlc3BvbnNlIm0KEklzc3VlQXBpS2V5UmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSFAoMcHJpbmNpcGFsX2lkGAIgASgJEi4KCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wImoKE0lzc3VlQXBpS2V5UmVzcG9uc2USEgoKYXBpX2tleV9pZBgBIAEoCRIPCgdyYXdfa2V5GAIgASgJEi4KCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIjwKE1Jldm9rZUFwaUtleVJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEhIKCmFwaV9rZXlfaWQYAiABKAkiFgoUUmV2b2tlQXBpS2V5UmVzcG9uc2Ui8wEKC0F1ZGl0UmVjb3JkEgoKAmlkGAEgASgDEhEKCXRlbmFudF9pZBgCIAEoCRIQCghhY3Rvcl9pZBgDIAEoCRISCgphY3Rvcl90eXBlGAQgASgJEg4KBmFjdGlvbhgFIAEoCRIVCg1yZXNvdXJjZV90eXBlGAYgASgJEhMKC3Jlc291cmNlX2lkGAcgASgJEhkKEWJlZm9yZV9zdGF0ZV9qc29uGAggASgJEhgKEGFmdGVyX3N0YXRlX2pzb24YCSABKAkSLgoKY3JlYXRlZF9hdBgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiNAoQTGlzdEF1ZGl0UmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSDQoFbGltaXQYAiABKAUiPQoRTGlzdEF1ZGl0UmVzcG9uc2USKAoHcmVjb3JkcxgBIAMoCzIXLmF0c2FwYngudjEuQXVkaXRSZWNvcmQiKgoLUm9sZUJpbmRpbmcSDAoEcm9sZRgBIAEoCRINCgVzY29wZRgCIAEoCSJrCg9MaXN0ZWRQcmluY2lwYWwSKAoJcHJpbmNpcGFsGAEgASgLMhUuYXRzYXBieC52MS5QcmluY2lwYWwSLgoNcm9sZV9iaW5kaW5ncxgCIAMoCzIXLmF0c2FwYngudjEuUm9sZUJpbmRpbmciSQoVTGlzdFByaW5jaXBhbHNSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRINCgVsaW1pdBgCIAEoBRIOCgZvZmZzZXQYAyABKAUiSQoWTGlzdFByaW5jaXBhbHNSZXNwb25zZRIvCgpwcmluY2lwYWxzGAEgAygLMhsuYXRzYXBieC52MS5MaXN0ZWRQcmluY2lwYWwiWQoRUmV2b2tlUm9sZVJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEhQKDHByaW5jaXBhbF9pZBgCIAEoCRIMCgRyb2xlGAMgASgJEg0KBXNjb3BlGAQgASgJIhQKElJldm9rZVJvbGVSZXNwb25zZSJkCh1SZXNldFByaW5jaXBhbFBhc3N3b3JkUmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSFAoMcHJpbmNpcGFsX2lkGAIgASgJEhoKEnRlbXBvcmFyeV9wYXNzd29yZBgDIAEoCSIgCh5SZXNldFByaW5jaXBhbFBhc3N3b3JkUmVzcG9uc2UiTwoUU2V0VXNlclN0YXR1c1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRImCgZzdGF0dXMYAiABKA4yFi5hdHNhcGJ4LnYxLlVzZXJTdGF0dXMiFwoVU2V0VXNlclN0YXR1c1Jlc3BvbnNlIi0KGEdldFRlbmFudFRpbWVab25lUmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkiLgoZR2V0VGVuYW50VGltZVpvbmVSZXNwb25zZRIRCgl0aW1lX3pvbmUYASABKAkiQAoYU2V0VGVuYW50VGltZVpvbmVSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRIRCgl0aW1lX3pvbmUYAiABKAkiLgoZU2V0VGVuYW50VGltZVpvbmVSZXNwb25zZRIRCgl0aW1lX3pvbmUYASABKAkqZAoMVGVuYW50U3RhdHVzEh0KGVRFTkFOVF9TVEFUVVNfVU5TUEVDSUZJRUQQABIYChRURU5BTlRfU1RBVFVTX0FDVElWRRABEhsKF1RFTkFOVF9TVEFUVVNfU1VTUEVOREVEEAIqbwoPUHJpbmNpcGFsU3RhdHVzEiAKHFBSSU5DSVBBTF9TVEFUVVNfVU5TUEVDSUZJRUQQABIbChdQUklOQ0lQQUxfU1RBVFVTX0FDVElWRRABEh0KGVBSSU5DSVBBTF9TVEFUVVNfRElTQUJMRUQQAipbCgpVc2VyU3RhdHVzEhsKF1VTRVJfU1RBVFVTX1VOU1BFQ0lGSUVEEAASFgoSVVNFUl9TVEFUVVNfQUNUSVZFEAESGAoUVVNFUl9TVEFUVVNfRElTQUJMRUQQAjLaCgoPSWRlbnRpdHlTZXJ2aWNlEl0KEEF1dGhlbnRpY2F0ZVVzZXISIy5hdHNhcGJ4LnYxLkF1dGhlbnRpY2F0ZVVzZXJSZXF1ZXN0GiQuYXRzYXBieC52MS5BdXRoZW50aWNhdGVVc2VyUmVzcG9uc2USWgoPUHJvdmlzaW9uVGVuYW50EiIuYXRzYXBieC52MS5Qcm92aXNpb25UZW5hbnRSZXF1ZXN0GiMuYXRzYXBieC52MS5Qcm92aXNpb25UZW5hbnRSZXNwb25zZRJjChJQcm92aXNpb25QcmluY2lwYWwSJS5hdHNhcGJ4LnYxLlByb3Zpc2lvblByaW5jaXBhbFJlcXVlc3QaJi5hdHNhcGJ4LnYxLlByb3Zpc2lvblByaW5jaXBhbFJlc3BvbnNlEloKD1NldFRlbmFudFN0YXR1cxIiLmF0c2FwYngudjEuU2V0VGVuYW50U3RhdHVzUmVxdWVzdBojLmF0c2FwYngudjEuU2V0VGVuYW50U3RhdHVzUmVzcG9uc2USYwoSU2V0UHJpbmNpcGFsU3RhdHVzEiUuYXRzYXBieC52MS5TZXRQcmluY2lwYWxTdGF0dXNSZXF1ZXN0GiYuYXRzYXBieC52MS5TZXRQcmluY2lwYWxTdGF0dXNSZXNwb25zZRJICglHcmFudFJvbGUSHC5hdHNhcGJ4LnYxLkdyYW50Um9sZVJlcXVlc3QaHS5hdHNhcGJ4LnYxLkdyYW50Um9sZVJlc3BvbnNlEk4KC0lzc3VlQXBpS2V5Eh4uYXRzYXBieC52MS5Jc3N1ZUFwaUtleVJlcXVlc3QaHy5hdHNhcGJ4LnYxLklzc3VlQXBpS2V5UmVzcG9uc2USUQoMUmV2b2tlQXBpS2V5Eh8uYXRzYXBieC52MS5SZXZva2VBcGlLZXlSZXF1ZXN0GiAuYXRzYXBieC52MS5SZXZva2VBcGlLZXlSZXNwb25zZRJICglMaXN0QXVkaXQSHC5hdHNhcGJ4LnYxLkxpc3RBdWRpdFJlcXVlc3QaHS5hdHNhcGJ4LnYxLkxpc3RBdWRpdFJlc3BvbnNlElcKDkxpc3RQcmluY2lwYWxzEiEuYXRzYXBieC52MS5MaXN0UHJpbmNpcGFsc1JlcXVlc3QaIi5hdHNhcGJ4LnYxLkxpc3RQcmluY2lwYWxzUmVzcG9uc2USSwoKUmV2b2tlUm9sZRIdLmF0c2FwYngudjEuUmV2b2tlUm9sZVJlcXVlc3QaHi5hdHNhcGJ4LnYxLlJldm9rZVJvbGVSZXNwb25zZRJvChZSZXNldFByaW5jaXBhbFBhc3N3b3JkEikuYXRzYXBieC52MS5SZXNldFByaW5jaXBhbFBhc3N3b3JkUmVxdWVzdBoqLmF0c2FwYngudjEuUmVzZXRQcmluY2lwYWxQYXNzd29yZFJlc3BvbnNlElQKDVNldFVzZXJTdGF0dXMSIC5hdHNhcGJ4LnYxLlNldFVzZXJTdGF0dXNSZXF1ZXN0GiEuYXRzYXBieC52MS5TZXRVc2VyU3RhdHVzUmVzcG9uc2USYAoRR2V0VGVuYW50VGltZVpvbmUSJC5hdHNhcGJ4LnYxLkdldFRlbmFudFRpbWVab25lUmVxdWVzdBolLmF0c2FwYngudjEuR2V0VGVuYW50VGltZVpvbmVSZXNwb25zZRJgChFTZXRUZW5hbnRUaW1lWm9uZRIkLmF0c2FwYngudjEuU2V0VGVuYW50VGltZVpvbmVSZXF1ZXN0GiUuYXRzYXBieC52MS5TZXRUZW5hbnRUaW1lWm9uZVJlc3BvbnNlQjJaMGF0c2FwLWFwaS9pbnRlcm5hbC9nZW5wcm90by9hdHNhcGJ4L3YxO2F0c2FwYnh2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("ChlhdHNhcGJ4L3YxL2lkZW50aXR5LnByb3RvEgphdHNhcGJ4LnYxIpsBCgZUZW5hbnQSEQoJdGVuYW50X2lkGAEgASgJEgwKBG5hbWUYAiABKAkSKAoGc3RhdHVzGAMgASgOMhguYXRzYXBieC52MS5UZW5hbnRTdGF0dXMSFgoOcmVzaWRlbmN5X3pvbmUYBCABKAkSLgoKY3JlYXRlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAi6wEKCVByaW5jaXBhbBIUCgxwcmluY2lwYWxfaWQYASABKAkSEQoJdGVuYW50X2lkGAIgASgJEhQKCHVzZXJuYW1lGAMgASgJQgIYARINCgVlbWFpbBgEIAEoCRIMCgRyb2xlGAUgASgJEisKBnN0YXR1cxgGIAEoDjIbLmF0c2FwYngudjEuUHJpbmNpcGFsU3RhdHVzEi4KCmNyZWF0ZWRfYXQYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3VzZXJfaWQYCCABKAkSFAoMZGlzcGxheV9uYW1lGAkgASgJIlAKF0F1dGhlbnRpY2F0ZVVzZXJSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRIQCgh1c2VybmFtZRgCIAEoCRIQCghwYXNzd29yZBgDIAEoCSKCAQoYQXV0aGVudGljYXRlVXNlclJlc3BvbnNlEg0KBXRva2VuGAEgASgJEi4KCmV4cGlyZXNfYXQYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCXRlbmFudF9pZBgDIAEoCRIUCgxwcmluY2lwYWxfaWQYBCABKAkiPgoWUHJvdmlzaW9uVGVuYW50UmVxdWVzdBIMCgRuYW1lGAEgASgJEhYKDnJlc2lkZW5jeV96b25lGAIgASgJIj0KF1Byb3Zpc2lvblRlbmFudFJlc3BvbnNlEiIKBnRlbmFudBgBIAEoCzISLmF0c2FwYngudjEuVGVuYW50IokBChlQcm92aXNpb25QcmluY2lwYWxSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRIUCgh1c2VybmFtZRgCIAEoCUICGAESDQoFZW1haWwYAyABKAkSEAoIcGFzc3dvcmQYBCABKAkSDAoEcm9sZRgFIAEoCRIUCgxkaXNwbGF5X25hbWUYBiABKAkiRgoaUHJvdmlzaW9uUHJpbmNpcGFsUmVzcG9uc2USKAoJcHJpbmNpcGFsGAEgASgLMhUuYXRzYXBieC52MS5QcmluY2lwYWwiVQoWU2V0VGVuYW50U3RhdHVzUmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSKAoGc3RhdHVzGAIgASgOMhguYXRzYXBieC52MS5UZW5hbnRTdGF0dXMiPQoXU2V0VGVuYW50U3RhdHVzUmVzcG9uc2USIgoGdGVuYW50GAEgASgLMhIuYXRzYXBieC52MS5UZW5hbnQicQoZU2V0UHJpbmNpcGFsU3RhdHVzUmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSFAoMcHJpbmNpcGFsX2lkGAIgASgJEisKBnN0YXR1cxgDIAEoDjIbLmF0c2FwYngudjEuUHJpbmNpcGFsU3RhdHVzIkYKGlNldFByaW5jaXBhbFN0YXR1c1Jlc3BvbnNlEigKCXByaW5jaXBhbBgBIAEoCzIVLmF0c2FwYngudjEuUHJpbmNpcGFsIlgKEEdyYW50Um9sZVJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEhQKDHByaW5jaXBhbF9pZBgCIAEoCRIMCgRyb2xlGAMgASgJEg0KBXNjb3BlGAQgASgJIhMKEUdyYW50Um9sZVJlc3BvbnNlIm0KEklzc3VlQXBpS2V5UmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSFAoMcHJpbmNpcGFsX2lkGAIgASgJEi4KCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wImoKE0lzc3VlQXBpS2V5UmVzcG9uc2USEgoKYXBpX2tleV9pZBgBIAEoCRIPCgdyYXdfa2V5GAIgASgJEi4KCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIjwKE1Jldm9rZUFwaUtleVJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEhIKCmFwaV9rZXlfaWQYAiABKAkiFgoUUmV2b2tlQXBpS2V5UmVzcG9uc2Ui8wEKC0F1ZGl0UmVjb3JkEgoKAmlkGAEgASgDEhEKCXRlbmFudF9pZBgCIAEoCRIQCghhY3Rvcl9pZBgDIAEoCRISCgphY3Rvcl90eXBlGAQgASgJEg4KBmFjdGlvbhgFIAEoCRIVCg1yZXNvdXJjZV90eXBlGAYgASgJEhMKC3Jlc291cmNlX2lkGAcgASgJEhkKEWJlZm9yZV9zdGF0ZV9qc29uGAggASgJEhgKEGFmdGVyX3N0YXRlX2pzb24YCSABKAkSLgoKY3JlYXRlZF9hdBgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiNAoQTGlzdEF1ZGl0UmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSDQoFbGltaXQYAiABKAUiPQoRTGlzdEF1ZGl0UmVzcG9uc2USKAoHcmVjb3JkcxgBIAMoCzIXLmF0c2FwYngudjEuQXVkaXRSZWNvcmQiKgoLUm9sZUJpbmRpbmcSDAoEcm9sZRgBIAEoCRINCgVzY29wZRgCIAEoCSJrCg9MaXN0ZWRQcmluY2lwYWwSKAoJcHJpbmNpcGFsGAEgASgLMhUuYXRzYXBieC52MS5QcmluY2lwYWwSLgoNcm9sZV9iaW5kaW5ncxgCIAMoCzIXLmF0c2FwYngudjEuUm9sZUJpbmRpbmciSQoVTGlzdFByaW5jaXBhbHNSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRINCgVsaW1pdBgCIAEoBRIOCgZvZmZzZXQYAyABKAUiSQoWTGlzdFByaW5jaXBhbHNSZXNwb25zZRIvCgpwcmluY2lwYWxzGAEgAygLMhsuYXRzYXBieC52MS5MaXN0ZWRQcmluY2lwYWwiWQoRUmV2b2tlUm9sZVJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEhQKDHByaW5jaXBhbF9pZBgCIAEoCRIMCgRyb2xlGAMgASgJEg0KBXNjb3BlGAQgASgJIhQKElJldm9rZVJvbGVSZXNwb25zZSJkCh1SZXNldFByaW5jaXBhbFBhc3N3b3JkUmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSFAoMcHJpbmNpcGFsX2lkGAIgASgJEhoKEnRlbXBvcmFyeV9wYXNzd29yZBgDIAEoCSIgCh5SZXNldFByaW5jaXBhbFBhc3N3b3JkUmVzcG9uc2UiTwoUU2V0VXNlclN0YXR1c1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRImCgZzdGF0dXMYAiABKA4yFi5hdHNhcGJ4LnYxLlVzZXJTdGF0dXMiFwoVU2V0VXNlclN0YXR1c1Jlc3BvbnNlIi0KGEdldFRlbmFudFRpbWVab25lUmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkiLgoZR2V0VGVuYW50VGltZVpvbmVSZXNwb25zZRIRCgl0aW1lX3pvbmUYASABKAkiQAoYU2V0VGVuYW50VGltZVpvbmVSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRIRCgl0aW1lX3pvbmUYAiABKAkiLgoZU2V0VGVuYW50VGltZVpvbmVSZXNwb25zZRIRCgl0aW1lX3pvbmUYASABKAkiqAMKDlNpZ25VcFNldHRpbmdzEg8KB2VuYWJsZWQYASABKAgSFgoOcmVzaWRlbmN5X3pvbmUYAiABKAkSEgoKdHJpYWxfZGF5cxgDIAEoBRIcChR0cmlhbF9tYXhfZXh0ZW5zaW9ucxgEIAEoBRIiChp0cmlhbF9tYXhfY29uY3VycmVudF9jYWxscxgFIAEoBRIXCg9hbGxvd2VkX2RvbWFpbnMYBiADKAkSFwoPYmxvY2tlZF9kb21haW5zGAcgAygJEhkKEXVuYmxvY2tlZF9kb21haW5zGAggAygJEiMKG3Blcl9hZGRyZXNzX2JlZ2luc19wZXJfaG91chgJIAEoBRIiChpwZXJfYWRkcmVzc190cmlhbHNfcGVyX2RheRgKIAEoBRIeChZnbG9iYWxfdHJpYWxzX3Blcl9ob3VyGAsgASgFEh0KFWdsb2JhbF90cmlhbHNfcGVyX2RheRgMIAEoBRIRCgl0ZXJtc191cmwYDSABKAkSFQoNdGVybXNfdmVyc2lvbhgOIAEoCRIYChBvcGVyYXRvcl9jb250YWN0GA8gASgJIhoKGEdldFNpZ25VcFNldHRpbmdzUmVxdWVzdCKHAQoZR2V0U2lnblVwU2V0dGluZ3NSZXNwb25zZRIsCghzZXR0aW5ncxgBIAEoCzIaLmF0c2FwYngudjEuU2lnblVwU2V0dGluZ3MSDAoEZXRhZxgCIAEoCRIuCgp1cGRhdGVkX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJZChtVcGRhdGVTaWduVXBTZXR0aW5nc1JlcXVlc3QSLAoIc2V0dGluZ3MYASABKAsyGi5hdHNhcGJ4LnYxLlNpZ25VcFNldHRpbmdzEgwKBGV0YWcYAiABKAkiigEKHFVwZGF0ZVNpZ25VcFNldHRpbmdzUmVzcG9uc2USLAoIc2V0dGluZ3MYASABKAsyGi5hdHNhcGJ4LnYxLlNpZ25VcFNldHRpbmdzEgwKBGV0YWcYAiABKAkSLgoKdXBkYXRlZF9hdBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAqZAoMVGVuYW50U3RhdHVzEh0KGVRFTkFOVF9TVEFUVVNfVU5TUEVDSUZJRUQQABIYChRURU5BTlRfU1RBVFVTX0FDVElWRRABEhsKF1RFTkFOVF9TVEFUVVNfU1VTUEVOREVEEAIqbwoPUHJpbmNpcGFsU3RhdHVzEiAKHFBSSU5DSVBBTF9TVEFUVVNfVU5TUEVDSUZJRUQQABIbChdQUklOQ0lQQUxfU1RBVFVTX0FDVElWRRABEh0KGVBSSU5DSVBBTF9TVEFUVVNfRElTQUJMRUQQAipbCgpVc2VyU3RhdHVzEhsKF1VTRVJfU1RBVFVTX1VOU1BFQ0lGSUVEEAASFgoSVVNFUl9TVEFUVVNfQUNUSVZFEAESGAoUVVNFUl9TVEFUVVNfRElTQUJMRUQQAjKnDAoPSWRlbnRpdHlTZXJ2aWNlEl0KEEF1dGhlbnRpY2F0ZVVzZXISIy5hdHNhcGJ4LnYxLkF1dGhlbnRpY2F0ZVVzZXJSZXF1ZXN0GiQuYXRzYXBieC52MS5BdXRoZW50aWNhdGVVc2VyUmVzcG9uc2USWgoPUHJvdmlzaW9uVGVuYW50EiIuYXRzYXBieC52MS5Qcm92aXNpb25UZW5hbnRSZXF1ZXN0GiMuYXRzYXBieC52MS5Qcm92aXNpb25UZW5hbnRSZXNwb25zZRJjChJQcm92aXNpb25QcmluY2lwYWwSJS5hdHNhcGJ4LnYxLlByb3Zpc2lvblByaW5jaXBhbFJlcXVlc3QaJi5hdHNhcGJ4LnYxLlByb3Zpc2lvblByaW5jaXBhbFJlc3BvbnNlEloKD1NldFRlbmFudFN0YXR1cxIiLmF0c2FwYngudjEuU2V0VGVuYW50U3RhdHVzUmVxdWVzdBojLmF0c2FwYngudjEuU2V0VGVuYW50U3RhdHVzUmVzcG9uc2USYwoSU2V0UHJpbmNpcGFsU3RhdHVzEiUuYXRzYXBieC52MS5TZXRQcmluY2lwYWxTdGF0dXNSZXF1ZXN0GiYuYXRzYXBieC52MS5TZXRQcmluY2lwYWxTdGF0dXNSZXNwb25zZRJICglHcmFudFJvbGUSHC5hdHNhcGJ4LnYxLkdyYW50Um9sZVJlcXVlc3QaHS5hdHNhcGJ4LnYxLkdyYW50Um9sZVJlc3BvbnNlEk4KC0lzc3VlQXBpS2V5Eh4uYXRzYXBieC52MS5Jc3N1ZUFwaUtleVJlcXVlc3QaHy5hdHNhcGJ4LnYxLklzc3VlQXBpS2V5UmVzcG9uc2USUQoMUmV2b2tlQXBpS2V5Eh8uYXRzYXBieC52MS5SZXZva2VBcGlLZXlSZXF1ZXN0GiAuYXRzYXBieC52MS5SZXZva2VBcGlLZXlSZXNwb25zZRJICglMaXN0QXVkaXQSHC5hdHNhcGJ4LnYxLkxpc3RBdWRpdFJlcXVlc3QaHS5hdHNhcGJ4LnYxLkxpc3RBdWRpdFJlc3BvbnNlElcKDkxpc3RQcmluY2lwYWxzEiEuYXRzYXBieC52MS5MaXN0UHJpbmNpcGFsc1JlcXVlc3QaIi5hdHNhcGJ4LnYxLkxpc3RQcmluY2lwYWxzUmVzcG9uc2USSwoKUmV2b2tlUm9sZRIdLmF0c2FwYngudjEuUmV2b2tlUm9sZVJlcXVlc3QaHi5hdHNhcGJ4LnYxLlJldm9rZVJvbGVSZXNwb25zZRJvChZSZXNldFByaW5jaXBhbFBhc3N3b3JkEikuYXRzYXBieC52MS5SZXNldFByaW5jaXBhbFBhc3N3b3JkUmVxdWVzdBoqLmF0c2FwYngudjEuUmVzZXRQcmluY2lwYWxQYXNzd29yZFJlc3BvbnNlElQKDVNldFVzZXJTdGF0dXMSIC5hdHNhcGJ4LnYxLlNldFVzZXJTdGF0dXNSZXF1ZXN0GiEuYXRzYXBieC52MS5TZXRVc2VyU3RhdHVzUmVzcG9uc2USYAoRR2V0VGVuYW50VGltZVpvbmUSJC5hdHNhcGJ4LnYxLkdldFRlbmFudFRpbWVab25lUmVxdWVzdBolLmF0c2FwYngudjEuR2V0VGVuYW50VGltZVpvbmVSZXNwb25zZRJgChFTZXRUZW5hbnRUaW1lWm9uZRIkLmF0c2FwYngudjEuU2V0VGVuYW50VGltZVpvbmVSZXF1ZXN0GiUuYXRzYXBieC52MS5TZXRUZW5hbnRUaW1lWm9uZVJlc3BvbnNlEmAKEUdldFNpZ25VcFNldHRpbmdzEiQuYXRzYXBieC52MS5HZXRTaWduVXBTZXR0aW5nc1JlcXVlc3QaJS5hdHNhcGJ4LnYxLkdldFNpZ25VcFNldHRpbmdzUmVzcG9uc2USaQoUVXBkYXRlU2lnblVwU2V0dGluZ3MSJy5hdHNhcGJ4LnYxLlVwZGF0ZVNpZ25VcFNldHRpbmdzUmVxdWVzdBooLmF0c2FwYngudjEuVXBkYXRlU2lnblVwU2V0dGluZ3NSZXNwb25zZUIyWjBhdHNhcC1hcGkvaW50ZXJuYWwvZ2VucHJvdG8vYXRzYXBieC92MTthdHNhcGJ4djFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * Tenant is a partner organisation.
@@ -921,6 +921,192 @@ export const SetTenantTimeZoneResponseSchema: GenMessage<SetTenantTimeZoneRespon
   messageDesc(file_atsapbx_v1_identity, 34);
 
 /**
+ * SignUpSettings is the installation's self sign-up configuration. The
+ * built-in list of disposable-mail domains is not here: blocked_domains
+ * adds to it and unblocked_domains removes from it.
+ *
+ * @generated from message atsapbx.v1.SignUpSettings
+ */
+export type SignUpSettings = Message<"atsapbx.v1.SignUpSettings"> & {
+  /**
+   * @generated from field: bool enabled = 1;
+   */
+  enabled: boolean;
+
+  /**
+   * The residency zone every signed-up tenant is created in.
+   *
+   * @generated from field: string residency_zone = 2;
+   */
+  residencyZone: string;
+
+  /**
+   * @generated from field: int32 trial_days = 3;
+   */
+  trialDays: number;
+
+  /**
+   * @generated from field: int32 trial_max_extensions = 4;
+   */
+  trialMaxExtensions: number;
+
+  /**
+   * @generated from field: int32 trial_max_concurrent_calls = 5;
+   */
+  trialMaxConcurrentCalls: number;
+
+  /**
+   * When not empty, only these domains (and their subdomains) may sign up.
+   *
+   * @generated from field: repeated string allowed_domains = 6;
+   */
+  allowedDomains: string[];
+
+  /**
+   * @generated from field: repeated string blocked_domains = 7;
+   */
+  blockedDomains: string[];
+
+  /**
+   * @generated from field: repeated string unblocked_domains = 8;
+   */
+  unblockedDomains: string[];
+
+  /**
+   * @generated from field: int32 per_address_begins_per_hour = 9;
+   */
+  perAddressBeginsPerHour: number;
+
+  /**
+   * @generated from field: int32 per_address_trials_per_day = 10;
+   */
+  perAddressTrialsPerDay: number;
+
+  /**
+   * @generated from field: int32 global_trials_per_hour = 11;
+   */
+  globalTrialsPerHour: number;
+
+  /**
+   * @generated from field: int32 global_trials_per_day = 12;
+   */
+  globalTrialsPerDay: number;
+
+  /**
+   * @generated from field: string terms_url = 13;
+   */
+  termsUrl: string;
+
+  /**
+   * @generated from field: string terms_version = 14;
+   */
+  termsVersion: string;
+
+  /**
+   * Shown to the administrator of an ended trial.
+   *
+   * @generated from field: string operator_contact = 15;
+   */
+  operatorContact: string;
+};
+
+/**
+ * Describes the message atsapbx.v1.SignUpSettings.
+ * Use `create(SignUpSettingsSchema)` to create a new message.
+ */
+export const SignUpSettingsSchema: GenMessage<SignUpSettings> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_identity, 35);
+
+/**
+ * @generated from message atsapbx.v1.GetSignUpSettingsRequest
+ */
+export type GetSignUpSettingsRequest = Message<"atsapbx.v1.GetSignUpSettingsRequest"> & {
+};
+
+/**
+ * Describes the message atsapbx.v1.GetSignUpSettingsRequest.
+ * Use `create(GetSignUpSettingsRequestSchema)` to create a new message.
+ */
+export const GetSignUpSettingsRequestSchema: GenMessage<GetSignUpSettingsRequest> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_identity, 36);
+
+/**
+ * @generated from message atsapbx.v1.GetSignUpSettingsResponse
+ */
+export type GetSignUpSettingsResponse = Message<"atsapbx.v1.GetSignUpSettingsResponse"> & {
+  /**
+   * @generated from field: atsapbx.v1.SignUpSettings settings = 1;
+   */
+  settings?: SignUpSettings | undefined;
+
+  /**
+   * @generated from field: string etag = 2;
+   */
+  etag: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp updated_at = 3;
+   */
+  updatedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message atsapbx.v1.GetSignUpSettingsResponse.
+ * Use `create(GetSignUpSettingsResponseSchema)` to create a new message.
+ */
+export const GetSignUpSettingsResponseSchema: GenMessage<GetSignUpSettingsResponse> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_identity, 37);
+
+/**
+ * @generated from message atsapbx.v1.UpdateSignUpSettingsRequest
+ */
+export type UpdateSignUpSettingsRequest = Message<"atsapbx.v1.UpdateSignUpSettingsRequest"> & {
+  /**
+   * @generated from field: atsapbx.v1.SignUpSettings settings = 1;
+   */
+  settings?: SignUpSettings | undefined;
+
+  /**
+   * @generated from field: string etag = 2;
+   */
+  etag: string;
+};
+
+/**
+ * Describes the message atsapbx.v1.UpdateSignUpSettingsRequest.
+ * Use `create(UpdateSignUpSettingsRequestSchema)` to create a new message.
+ */
+export const UpdateSignUpSettingsRequestSchema: GenMessage<UpdateSignUpSettingsRequest> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_identity, 38);
+
+/**
+ * @generated from message atsapbx.v1.UpdateSignUpSettingsResponse
+ */
+export type UpdateSignUpSettingsResponse = Message<"atsapbx.v1.UpdateSignUpSettingsResponse"> & {
+  /**
+   * @generated from field: atsapbx.v1.SignUpSettings settings = 1;
+   */
+  settings?: SignUpSettings | undefined;
+
+  /**
+   * @generated from field: string etag = 2;
+   */
+  etag: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp updated_at = 3;
+   */
+  updatedAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message atsapbx.v1.UpdateSignUpSettingsResponse.
+ * Use `create(UpdateSignUpSettingsResponseSchema)` to create a new message.
+ */
+export const UpdateSignUpSettingsResponseSchema: GenMessage<UpdateSignUpSettingsResponse> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_identity, 39);
+
+/**
  * TenantStatus mirrors the domain's tenant lifecycle.
  *
  * @generated from enum atsapbx.v1.TenantStatus
@@ -1200,6 +1386,37 @@ export const IdentityService: GenService<{
     methodKind: "unary";
     input: typeof SetTenantTimeZoneRequestSchema;
     output: typeof SetTenantTimeZoneResponseSchema;
+  },
+  /**
+   * GetSignUpSettings reads the installation's self sign-up settings
+   * (D-111) with their etag. Platform administrators only (system scope);
+   * anyone else is PERMISSION_DENIED.
+   *
+   * @generated from rpc atsapbx.v1.IdentityService.GetSignUpSettings
+   */
+  getSignUpSettings: {
+    methodKind: "unary";
+    input: typeof GetSignUpSettingsRequestSchema;
+    output: typeof GetSignUpSettingsResponseSchema;
+  },
+  /**
+   * UpdateSignUpSettings replaces the settings whole, only when etag is
+   * still current, and returns them with the new etag. Audited. A change
+   * does not alter trials that already exist.
+   *
+   * Errors: PERMISSION_DENIED for anyone but a platform administrator;
+   * INVALID_ARGUMENT for an empty etag, a value out of range (naming the
+   * field and its range: trial_days 1-90, trial_max_extensions 1-50,
+   * trial_max_concurrent_calls 1-20, each limit at least 1), a malformed
+   * domain, or enabled with an empty terms_url or terms_version; ABORTED
+   * "Someone else changed these settings; reload" when etag is stale.
+   *
+   * @generated from rpc atsapbx.v1.IdentityService.UpdateSignUpSettings
+   */
+  updateSignUpSettings: {
+    methodKind: "unary";
+    input: typeof UpdateSignUpSettingsRequestSchema;
+    output: typeof UpdateSignUpSettingsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_atsapbx_v1_identity, 0);

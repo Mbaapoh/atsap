@@ -73,6 +73,22 @@ service AuthService {
   // CompleteGoogleLink finishes that link. It does not start a session:
   // the caller is already signed in.
   rpc CompleteGoogleLink(CompleteGoogleLinkRequest) returns (CompleteGoogleLinkResponse);
+
+  // BeginGoogleSignUp starts a self sign-up (D-111): it checks the company
+  // name, the accepted terms version, the throttles and the licence, then
+  // returns the Google redirect URL. CompleteGoogleSignIn finishes it; the
+  // state's purpose decides that, so a sign-in never becomes a sign-up.
+  // Public: no token.
+  //
+  // Errors, each with a SignUpRefusal detail for the console's text:
+  // FAILED_PRECONDITION UNAVAILABLE "Sign-up is not available" (off, or
+  // Google not configured); INVALID_ARGUMENT COMPANY_NAME "Enter your
+  // company name (up to 100 characters)"; INVALID_ARGUMENT TERMS "Accept
+  // the terms to continue" (also when the terms changed while the page was
+  // open); RESOURCE_EXHAUSTED THROTTLED "Too many sign-up attempts. Try
+  // again later" with retry_after_seconds; FAILED_PRECONDITION CLOSED
+  // "Sign-up is closed right now" (tenant cap, or no licence).
+  rpc BeginGoogleSignUp(BeginGoogleSignUpRequest) returns (BeginGoogleSignUpResponse);
 }
 
 enum SignInMethod {
@@ -107,6 +123,22 @@ message Membership {
   string tenant_name = 2;
   string principal_id = 3;
   repeated string roles = 4;
+  // Set for a tenant created by self sign-up (D-111). trial_ends_at and
+  // trial_state are meaningful only when trial is true.
+  bool trial = 5;
+  google.protobuf.Timestamp trial_ends_at = 6;
+  TrialState trial_state = 7;
+  // False while an unapproved trial may not call trunk-bound numbers.
+  bool trial_outbound_approved = 8;
+}
+
+// TrialState is where a signed-up tenant's trial stands.
+enum TrialState {
+  TRIAL_STATE_UNSPECIFIED = 0;
+  TRIAL_STATE_ACTIVE = 1;
+  TRIAL_STATE_EXPIRED = 2;
+  TRIAL_STATE_PURGE_DUE = 3;
+  TRIAL_STATE_CONVERTED = 4;
 }
 
 // AccessToken is credential material: never log it, never store it.
@@ -125,6 +157,18 @@ message SignInResponse {
   // The password must be changed before anything else is allowed.
   bool password_change_required = 3;
   google.protobuf.Timestamp session_expires_at = 4;
+  // Set only when CompleteGoogleSignIn finished a sign-up state.
+  SignUpOutcome signup_outcome = 5;
+}
+
+// SignUpOutcome is what a completed sign-up state did.
+enum SignUpOutcome {
+  SIGN_UP_OUTCOME_UNSPECIFIED = 0;
+  // A new trial tenant was created; the person is its administrator.
+  SIGN_UP_OUTCOME_TENANT_CREATED = 1;
+  // The Google account was already linked: the person is signed in and
+  // nothing was created.
+  SIGN_UP_OUTCOME_EXISTING_ACCOUNT_SIGNED_IN = 2;
 }
 
 message RefreshSessionRequest {
@@ -168,6 +212,13 @@ message GetSignInOptionsRequest {}
 
 message GetSignInOptionsResponse {
   bool google_enabled = 1;
+  // Self sign-up is on (and Google is configured). The console then
+  // offers "Sign up with Google" with a required link to the terms.
+  bool signup_enabled = 2;
+  string signup_terms_url = 3;
+  // Sent back in BeginGoogleSignUpRequest to prove the visitor accepted
+  // these terms.
+  string signup_terms_version = 4;
 }
 
 message BeginGoogleSignInRequest {
@@ -202,4 +253,57 @@ message CompleteGoogleLinkRequest {
 
 message CompleteGoogleLinkResponse {
   string email = 1;
+}
+
+message BeginGoogleSignUpRequest {
+  // 1 to 100 characters after trimming.
+  string company_name = 1;
+  // GetSignInOptionsResponse.signup_terms_version the visitor accepted.
+  string terms_version = 2;
+  // A local console path; an absolute URL is refused.
+  string return_to = 3;
+}
+
+message BeginGoogleSignUpResponse {
+  string redirect_url = 1;
+}
+
+// SignUpRefusal is the Connect error detail on every refused sign-up,
+// from BeginGoogleSignUp, from CompleteGoogleSignIn finishing a sign-up
+// state, and (TRIAL_ENDED) from any sign-in into an ended trial. It never
+// carries an email, token, code, state, verifier or nonce. An unverified
+// Google email carries none: it is answered exactly as a refused Google
+// sign-in.
+message SignUpRefusal {
+  SignUpRefusalReason reason = 1;
+  // THROTTLED only.
+  int32 retry_after_seconds = 2;
+  // TRIAL_ENDED only: whom to contact (the installation's setting).
+  string operator_contact = 3;
+}
+
+// SignUpRefusalReason maps to the console's fixed texts.
+enum SignUpRefusalReason {
+  SIGN_UP_REFUSAL_REASON_UNSPECIFIED = 0;
+  // "Sign-up is not available"
+  SIGN_UP_REFUSAL_REASON_UNAVAILABLE = 1;
+  // "Enter your company name (up to 100 characters)"
+  SIGN_UP_REFUSAL_REASON_COMPANY_NAME = 2;
+  // "Accept the terms to continue"
+  SIGN_UP_REFUSAL_REASON_TERMS = 3;
+  // "Too many sign-up attempts. Try again later"
+  SIGN_UP_REFUSAL_REASON_THROTTLED = 4;
+  // "Sign-up is closed right now"
+  SIGN_UP_REFUSAL_REASON_CLOSED = 5;
+  // "An account with this email already exists. Sign in, then link Google
+  // from Account"
+  SIGN_UP_REFUSAL_REASON_EMAIL_EXISTS = 6;
+  // "Use a work or personal email that isn't temporary"
+  SIGN_UP_REFUSAL_REASON_DOMAIN_BLOCKED = 7;
+  // "Sign-up isn't open to this email domain"
+  SIGN_UP_REFUSAL_REASON_DOMAIN_NOT_ALLOWED = 8;
+  // "This email has already had a trial"
+  SIGN_UP_REFUSAL_REASON_ALREADY_TRIALLED = 9;
+  // "Your trial has ended", with operator_contact
+  SIGN_UP_REFUSAL_REASON_TRIAL_ENDED = 10;
 }

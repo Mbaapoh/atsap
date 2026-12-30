@@ -43,6 +43,8 @@ as gRPC, gRPC-Web, or plain HTTP+JSON at
 | `ApplyLicenseKey` | `atsapbx.v1.LicensingService` | `console-apis-phase-a` (LLD-08 §6) | Licence activation (A1, EPIC-06); system scope; no restart; the token is never echoed |
 | `ResetPrincipalPassword` | `atsapbx.v1.IdentityService` | `identity-accounts-and-sessions` (LLD-02 rev 2) | Console users screen: administrator reset; the member must change it at next sign-in; a shared person needs system scope (D-64) |
 | `SetUserStatus` | `atsapbx.v1.IdentityService` | `identity-accounts-and-sessions` | Operator console: disable a person in every tenant at once; system scope only (D-61) |
+| `GetSignUpSettings` | `atsapbx.v1.IdentityService` | `self-signup-google` (D-111) | Operator console, Settings → Sign-up: the installation's self sign-up settings with an etag; platform administrators only. `UNIMPLEMENTED` until task 1.4 |
+| `UpdateSignUpSettings` | `atsapbx.v1.IdentityService` | `self-signup-google` (D-111) | Operator console: replaces the settings when the etag is current (`ABORTED` when stale); sign-up cannot be on without terms. Audited. `UNIMPLEMENTED` until task 1.4 |
 | `DiscoverSignIn` | `atsapbx.v1.AuthService` | `identity-accounts-and-sessions` | Console sign-in, step 1: how an email signs in; the same answer for unknown emails (D-63) |
 | `SignIn` | `atsapbx.v1.AuthService` | `identity-accounts-and-sessions` | Console sign-in: a session, the refresh cookie, an access token and the person's memberships; throttled (D-62, D-64) |
 | `RefreshSession` | `atsapbx.v1.AuthService` | `identity-accounts-and-sessions` | Console session keep-alive and tenant switch; authenticated by the refresh cookie; a replay revokes the session |
@@ -50,11 +52,12 @@ as gRPC, gRPC-Web, or plain HTTP+JSON at
 | `ChangePassword` | `atsapbx.v1.AuthService` | `identity-accounts-and-sessions` | Console account screen; ends the person's other sessions; the one call a must-change token may make besides `SignOut` |
 | `RequestPasswordReset` | `atsapbx.v1.AuthService` | `identity-accounts-and-sessions` | Console "forgot password": a single-use emailed link; the same answer for every email |
 | `CompletePasswordReset` | `atsapbx.v1.AuthService` | `identity-accounts-and-sessions` | Console reset and invitation pages: redeems the link and ends every session. An unusable link and an out-of-bounds password are both `INVALID_ARGUMENT`; check the length (8–64 code points) first |
-| `GetSignInOptions` | `atsapbx.v1.AuthService` | `identity-oidc-google` | Public: installation-wide sign-in methods, currently `googleEnabled`, shown before an email is typed (D-67) |
+| `GetSignInOptions` | `atsapbx.v1.AuthService` | `identity-oidc-google` | Public: installation-wide sign-in methods, `googleEnabled` and (since `self-signup-google`) `signupEnabled` with the terms URL and version, shown before an email is typed (D-67, D-111) |
 | `BeginGoogleSignIn` | `atsapbx.v1.AuthService` | `identity-oidc-google` | Public: returns the Google redirect URL; an optional invitation secret lets the callback accept an invitation (D-67) |
 | `CompleteGoogleSignIn` | `atsapbx.v1.AuthService` | `identity-oidc-google` | Public: verifies the callback and starts the linked person's session; an unlinked account is refused like a wrong password |
 | `BeginGoogleLink` | `atsapbx.v1.AuthService` | `identity-oidc-google` | Authenticated: starts linking Google after re-entering the current password (D-67) |
 | `CompleteGoogleLink` | `atsapbx.v1.AuthService` | `identity-oidc-google` | Authenticated: completes the link and returns the linked email |
+| `BeginGoogleSignUp` | `atsapbx.v1.AuthService` | `self-signup-google` (D-111) | Public: checks the company name, the accepted terms version, the throttles and the licence, then returns the Google redirect URL; `CompleteGoogleSignIn` finishes it. Refusals carry a `SignUpRefusal` detail. `UNIMPLEMENTED` until task 1.4 |
 | `CreateExtension` | `atsapbx.v1.PbxService` | `pbx-extensions-projection` (LLD-03) | Console extensions screen; the only response carrying a generated secret |
 | `GetExtension` | `atsapbx.v1.PbxService` | `pbx-extensions-projection` (LLD-03) | Console extension detail, with live registration state |
 | `ListExtensions` | `atsapbx.v1.PbxService` | `pbx-extensions-projection` (LLD-03) | Console extensions list (flow A3) |
@@ -129,7 +132,8 @@ as gRPC, gRPC-Web, or plain HTTP+JSON at
 exactly the five calls a person needs before holding a token, or after
 losing one — `DiscoverSignIn`, `SignIn`, `RefreshSession`,
 `RequestPasswordReset`, `CompletePasswordReset`, `GetSignInOptions`,
-`BeginGoogleSignIn`, `CompleteGoogleSignIn` — each by its exact
+`BeginGoogleSignIn`, `CompleteGoogleSignIn`, and (since
+`self-signup-google`) `BeginGoogleSignUp` — each by its exact
 procedure name. `SignOut` and `ChangePassword` need a bearer token. The
 refresh secret travels only in the `atsa_refresh` cookie (`HttpOnly`,
 `SameSite=Strict`, scoped to `AuthService`), never in a body. A token
