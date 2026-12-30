@@ -27,7 +27,7 @@ This file is the only one any agent may push straight to `develop`.
 |---|---|---|---|---|
 | `pbx-voicemail` 3.6 (PR #47 review fixes: delegate full_notified_on claim to 6.2 OnMailboxFull, redact spool name from errors, partial WAV fallback) | Antigravity | `change/pbx-voicemail-recovery-36` | 2026-12-30T19:26Z | in progress |
 | `fix/integration-timeout` (add -timeout 30m to Go integration CI and HANDOFF) | Antigravity | `fix/integration-timeout` | 2026-12-30T19:18Z | in progress |
-| `self-signup-google` 1.6 (slice-1 gate: full I, E on the rig's local OIDC issuer, R for 1.5; ticks 1.5 when R passes) | Claude Code | `change/self-signup-google-gate-16` | 2026-12-30T21:30Z | in progress |
+| `self-signup-google` 1.6 (slice-1 gate: full I, E on the rig's local OIDC issuer, and the console rig specs) | Claude Code | `change/self-signup-google-gate-16` | 2026-12-30T21:30Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
 ## Next free numbers
