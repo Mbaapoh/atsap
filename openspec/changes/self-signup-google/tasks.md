@@ -1,0 +1,180 @@
+# Tasks: self sign-up with Google and trial tenants
+
+Shift-left cadence (D-93, `docs/TESTING.md` §8). Each task is one
+commit, pushed after its gates pass. Lock the task on
+`docs/WORKBOARD.md` before starting, and release the lock on push.
+
+1. `qa-engineer` writes the task's tests and shows them failing.
+2. `implementer` makes them pass and runs the fast tiers: lint, unit,
+   the affected integration package on `atsapbx_test_<agent>`, wire, and
+   console vitest with lint.
+3. `code-reviewer` approves.
+4. The main session ticks, commits and pushes.
+
+Each slice ends with a **separate slice-gate task**. The gate runs:
+
+- full Go integration (`-p 1`, `DATABASE_URL` and `ENGINE_DATABASE_URL`
+  both on the scratch database);
+- the slice's e2e after `mise exec -- make rig-restore`, under the rig
+  lock;
+- the slice's console B and R specs (axe, D-103);
+- race (§6 container recipe).
+
+The test plan is `coverage.md`, and the acceptance map is
+`acceptance.md`.
+
+Tiers:
+
+| Tier | What it is |
+|---|---|
+| U | Go unit |
+| I | Go integration (scratch database only) |
+| W | RPC wire |
+| E | Go e2e on the rig |
+| C | console component (vitest) |
+| B | Playwright with mocked transport |
+| R | Playwright on the rig API (`*.rig.spec.ts`) |
+| K | configuration check (`cscli hubtest`, run in CI's ephemeral job) |
+| A | UAT (`docs/uat/self-signup.md`, live Google on staging) |
+
+**Owner questions:** none are blocking (design "Decisions taken", D-111).
+OA-1 (purge), OA-2 (terms URL before production) and OA-3 (a licence
+with room under `MaxTenants`) are noted in `proposal.md`. OA-2 and OA-3
+gate only the staging UAT step in 5.1, not any code task.
+
+## 0. Test plan and records
+
+- [ ] 0.1 `coverage.md` and `acceptance.md` reviewed against the final delta specs. Every scenario is mapped to tiers and named tests, and gaps carry reasons (qa-engineer, product-owner). The `docs/WORKBOARD.md` row reserves migrations 0041–0043 and next free 0044.
+- [ ] 0.2 Records:
+  - D-111 in `docs/DECISIONS.md`, superseding the "no self-signup" bullet of D-67 and the "never creates a person" bullet of D-83 for the sign-up path, with DT-1 to DT-18;
+  - the PRD: the non-goal row "Self-service sign-up by end customers" reworded to "off by default; an installation may open Google trial sign-up (D-111)"; AC-01.8 amended ("…no account or membership is ever created by a Google **sign-in**"); US-01.9 and AC-01.9 to AC-01.12 added (sign-up creates a trial, no duplicates, trial limits and expiry, the platform administrator manages trials);
+  - LLD-02 §13 from `design.md`.
+
+  `make docs`. No code.
+
+## 1. Slice: a visitor signs up with Google and gets a trial company
+
+- [ ] 1.1 Domain:
+  - `SignUpPolicy` (company name rules, terms version, allow-list then block-list with parent-domain matching);
+  - `CanonicalMailbox` (lowercase, `+tag`, Gmail dots and `googlemail.com`);
+  - the embedded `disposable_domains.txt` (a test asserts `gmail.com` and `outlook.com` are absent);
+  - `TrialTerms` from the settings (design D1, D9).
+
+  Tier: U.
+- [ ] 1.2 Migration 0041 (`installation_signup_settings`, `signup_throttle`, the `oauth_login_states` sign-up columns and widened purpose, `tenant_trials` with RLS and the unique digests). The postgres stores for settings, throttle and trials, and `CreateTrialTenant` in one transaction under the tenant-cap advisory lock (design D2, D3). Tier: I:
+  - the transaction is atomic (a fault injected after the principal insert leaves no rows in any of the seven tables);
+  - two concurrent creations for one subject leave one tenant;
+  - the cap lock is shared with `CreateTenant`;
+  - no system-scope binding can be created;
+  - RLS on `tenant_trials`.
+- [ ] 1.2c **Contract (slice 1), frozen before 1.3–1.5 run in parallel.**
+  - `auth.proto`: `BeginGoogleSignUp`, `GetSignInOptionsResponse.signup_enabled`, `signup_terms_url` and `signup_terms_version`, `SignInResponse.signup_outcome`, the `Membership` trial fields and the refusal reason details;
+  - `identity.proto`: `GetSignUpSettings` and `UpdateSignUpSettings`;
+  - regenerated Go, OpenAPI and console TS, and `docs/API.md` rows;
+  - handlers registered but answering `Unimplemented` until 1.4, and console MSW handlers from the generated types;
+  - `buf breaking` clean.
+
+  Tier: W (contract shape).
+- [ ] 1.3 Application: `SignUpService.Begin` and the `OAuthStateSignUp` branch of `CompleteGoogleSignIn` (design D1 steps 1–13):
+  - a linked subject signs in, and an existing email is refused without linking;
+  - the trial digests, the per-address and global throttles (digest keys), and the tenant-cap pre-check;
+  - auth events `signup.refused` and `signup.completed`, and the `tenant.signup` audit;
+  - a sign-in state can never complete as a sign-up;
+  - settings read and update through `AuthorizeSystem`, with the four new `IdentityActions` (design D8);
+  - `UpdateSignUpSettings` refuses `enabled` with an empty `terms_url`.
+
+  Tiers: U (over memstore and a fake Google), I.
+- [ ] 1.4 API (implements the 1.2c contract): `BeginGoogleSignUp`, the sign-up outcome on `CompleteGoogleSignIn`, `GetSignInOptions` flags, the `Membership` trial fields on sign-in and refresh, `Get` and `UpdateSignUpSettings`, refusal codes and reason details, and the source address through the existing `SourceResolver`. Tier: W.
+- [ ] 1.5 Console (against the 1.2c contract and MSW, in parallel with 1.3–1.4):
+  - "Sign up with Google" on the sign-in page only when enabled;
+  - `/signup` with company name and terms;
+  - callback outcomes and every refusal text from the spec;
+  - the trial banner ("Trial: N days left");
+  - Settings → Sign-up for platform administrators only.
+
+  Tiers: C, B, R.
+- [ ] 1.6 **Slice-1 gate.** Full I. E against the rig's local OIDC issuer (the D-83 test issuer):
+  - with sign-up off, the RPC is refused;
+  - turned on, a new subject creates a tenant whose administrator lists their tenant and gets a token;
+  - the same subject again signs in;
+  - an existing email is refused.
+
+  R: a platform administrator turns sign-up on, and the sign-in page offers it. B and R axe. Lint, unit, race. Tier: E.
+
+## 2. Slice: a trial is limited (extensions, calls, outbound, trunks)
+
+*No new public API in this slice (the limits ride on existing RPCs and
+on the 1.2c `Membership` fields), so it has no contract task.*
+
+- [ ] 2.1 Identity: the `TenantLimitsReader` port and its postgres implementation (`FOR KEY SHARE` inside the caller's transaction), wired at the composition root into pbx and telephony through their own narrow interfaces (design D5). Tier: I.
+- [ ] 2.2 pbx: the extension cap becomes `min(installation, trial)` inside the existing creation transaction, with "Your trial allows N extensions" as an entitlement refusal; conversion lifts it. Tiers: U, I (two concurrent creations at 4 of 5: exactly one wins).
+- [ ] 2.3 telephony: the `TenantCallLimit` port in Screening (per-tenant advisory lock, live-call count, `tenant_limit` reason, emergency exempt, no reservation on refusal), and migration 0042 (`calls_live_by_tenant` partial index) (design D6). Tiers: U (over the fake ARI), I (two concurrent setups at 1 of 2: exactly one proceeds).
+- [ ] 2.4 pbx: placement refuses an unapproved trial's international or paid-route trunk call ("Outbound calls need approval during your trial"), with internal and emergency calls exempt. `CreateTrunk` refuses for an unapproved trial. The trial's fraud-guard row is written at creation (design D5). Tiers: U, I.
+- [ ] 2.5 Console: the refusal texts for extension create, click-to-call and trunk create are shown in their dialogs; the banner adds "Outbound calls need approval" while unapproved; Trunks hides "Add trunk" for an unapproved trial, with the reason. Tiers: C, B, R.
+- [ ] 2.6 **Slice-2 gate.** E on a signed-up trial:
+  - a 6th extension is refused;
+  - two browser-phone calls connect and a third is refused with `tenant_limit`;
+  - `+44…` via click-to-call is refused before the engine, while an internal call and the rig's emergency test number connect.
+
+  Full I, race, lint, and B and R axe. Tier: E.
+
+## 3. Slice: the trial ends, and the platform administrator manages trials
+
+- [ ] 3.0c **Contract (slice 3).** `identity.proto`: `ListTrials`, `ApproveTrialOutbound`, `ExtendTrial`, `EndTrial` and `ConvertTrial` (etag, state filter, no engine identifiers), regenerated Go, OpenAPI and TS, `docs/API.md` rows, handlers `Unimplemented` until 3.4, and the MSW handlers. Tier: W.
+- [ ] 3.1 Domain: `NextTrialState` (every row of design D4, including refused pairs and the extend bounds of 1–30 days) and `DueEvents(trial, now)`. Tier: U.
+- [ ] 3.2 Migration 0043: the flag-gated `tenant_trials_scan` policy and `trial_tenants_scan()` function in the 0016 pattern (D-101: flag set and cleared within one query, `REVOKE … FROM PUBLIC`, SELECT only), and the store. Tier: I:
+  - without the function, another tenant's trial is invisible;
+  - with it, ids and states only;
+  - the flag is off after the call, including on error.
+- [ ] 3.3 Application:
+  - the trial operations with audit (design D8);
+  - the sweeper every 5 minutes on all instances, with `FOR UPDATE` per trial: reminder emails through `Mailer` at −3 days and at expiry, expiry → `SetTenantStatus(SUSPENDED)` as the system, `PURGE_DUE` at +30 days, and throttle windows older than 2 days deleted;
+  - sign-in to an ended trial answers `TRIAL_ENDED` with the operator contact (design D4);
+  - verify that a suspended tenant's endpoints stop registering, and add the projection if not (design D7).
+
+  Tiers: U, I (two sweepers send one reminder; an active call survives expiry, from the I harness's call rows).
+- [ ] 3.4 API (implements the 3.0c contract): the five trial RPCs through `AuthorizeSystem`, refusal texts per the spec, and `TRIAL_ENDED` on `SignIn`, `CompleteGoogleSignIn` and `RefreshSession`. Tier: W.
+- [ ] 3.5 Console (against 3.0c and MSW, in parallel with 3.1–3.4):
+  - the Trials screen for platform administrators: table, state filter, days left, extensions used out of the limit, outbound approval, row actions with confirm dialogs, and the purge-due count;
+  - the "Your trial has ended" page with the contact.
+
+  Tiers: C, B, R.
+- [ ] 3.6 **Slice-3 gate.** E with the clock advanced through the trial (an injected clock on the rig's app, or the end time set through the store in the e2e harness):
+  - the reminder mail arrives in Mailpit;
+  - expiry suspends the tenant and refuses its sign-in with `TRIAL_ENDED`;
+  - extend reactivates it;
+  - approve, then a `+44…` call reaches the carrier simulator;
+  - convert lifts the 5-extension limit.
+
+  R: the Trials view drives approve and extend. Full I, race, lint, and B and R axe. Tier: E.
+
+## 4. Slice: the edge watches the sign-up endpoint
+
+*Starts after `prod-readiness` 5.2 has created `deploy/crowdsec/` and the
+Traefik acquisition (coordinate on the WORKBOARD). No API in this slice.*
+
+- [ ] 4.1 `deploy/crowdsec/atsapbx-signup-abuse.yaml` (a leaky bucket on `POST …/AuthService/BeginGoogleSignUp` from Traefik's access log, capacity 20, leak 30 s, ban 4 h), the owner's allow-list honoured, and a `cscli hubtest` replaying 21 and 20 requests. Tier: K (21 requests give a ban decision, 20 do not; run in CI's ephemeral job, never a live ban against a runner, D-109 DT-8).
+- [ ] 4.2 **Slice-4 gate.** K green in CI. On staging, a replay of the captured sign-up log lines into `cscli explain` shows the scenario firing (owner step; no live ban). Tier: K.
+
+## 5. Change end
+
+- [ ] 5.1 Full tiers:
+  - full Go e2e, `make console-check`, `make quality`, `make coverage-ratchet` (qa-engineer);
+  - `docs/uat/self-signup.md` written, and `docs/uat/google-sign-in.md` case 4 reworded for the sign-up path;
+  - the UAT run on staging with live Google: the owner turns sign-up on, with OA-2's terms URL (or a staging placeholder) and OA-3's licence.
+
+  UAT cases:
+  - sign-up creates a trial;
+  - the same account signs in;
+  - a second Google account with the same mailbox is refused;
+  - a disposable domain is refused;
+  - limits;
+  - expiry by `EndTrial`;
+  - extend;
+  - convert.
+- [ ] 5.2 Product-owner acceptance as the PRD personas: a verdict per row of `acceptance.md` (AC-01.8 amended, AC-01.9 to AC-01.12, AC-10.7, AC-10.8, AC-08.3, AC-01.7).
+- [ ] 5.3 Docs:
+  - LLD-02 §13 marked as implemented, with the as-built departures;
+  - PROGRESS and HANDOFF updated, and the WORKBOARD row released;
+  - `make docs` and `openspec validate --specs --strict` run (docs-steward);
+  - then `/opsx:archive`.
