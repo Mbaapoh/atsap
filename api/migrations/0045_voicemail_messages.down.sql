@@ -1,0 +1,12 @@
+DROP FUNCTION IF EXISTS voicemail_mwi_changed(TIMESTAMPTZ);
+DROP FUNCTION IF EXISTS voicemail_purge_due(INT);
+DROP FUNCTION IF EXISTS voicemail_expired(INT);
+DROP FUNCTION IF EXISTS voicemail_due_notices(INT);
+DROP POLICY IF EXISTS voicemail_scan_mailboxes ON voicemail_mailboxes;
+DROP POLICY IF EXISTS voicemail_scan_purge_queue ON voicemail_purge_queue;
+DROP POLICY IF EXISTS voicemail_scan_messages ON voicemail_messages;
+DROP TRIGGER IF EXISTS trg_voicemail_greetings_purge ON voicemail_greetings;
+DROP TRIGGER IF EXISTS trg_voicemail_messages_purge ON voicemail_messages;
+DROP FUNCTION IF EXISTS enqueue_voicemail_audio_purge();
+DROP TABLE IF EXISTS voicemail_purge_queue;
+DROP TABLE IF EXISTS voicemail_messages;
