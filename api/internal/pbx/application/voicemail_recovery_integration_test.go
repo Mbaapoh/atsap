@@ -378,15 +378,16 @@ func TestRecovery_FullMailboxClaimsFullNotifiedOnOncePerDayAndDiscards(t *testin
 		return nil
 	}))
 
-	// Two full-mailbox deposits on the same day trigger OnMailboxFull once and
-	// leave neither stored ciphertext nor spool files behind.
+	// Two full-mailbox deposits both invoke OnMailboxFull (leaving the atomic
+	// once-per-day full_notified_on claim to 6.2's VoicemailNotifier) and leave
+	// neither stored ciphertext nor spool files behind.
 	k1 := rh.insertRecordingHandoff(t, mbID, uuid.New(), "vm-full-1", makeRecoveryWAV(3000))
 	k2 := rh.insertRecordingHandoff(t, mbID, uuid.New(), "vm-full-2", makeRecoveryWAV(3000))
 
 	_, err := rh.recoverer.RecoverStartup(ctx)
 	require.NoError(t, err)
 
-	assert.Equal(t, int64(1), rh.fullCalled.Load(), "full_notified_on claims at most once per day")
+	assert.Equal(t, int64(2), rh.fullCalled.Load(), "OnMailboxFull fires on every full-mailbox discard for 6.2's notifier to claim once per day")
 	assert.False(t, rh.spool.has("vm-full-1"))
 	assert.False(t, rh.spool.has("vm-full-2"))
 	_, err = rh.store.Stat(ctx, rh.tenant, recordingstore.PlatformLocal, k1)

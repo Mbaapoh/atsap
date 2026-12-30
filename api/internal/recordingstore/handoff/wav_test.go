@@ -76,3 +76,38 @@ func TestParseWAVDurationMS(t *testing.T) {
 		})
 	}
 }
+
+func TestParseWAVDurationMSWithSize_PartialAndEdgeCases(t *testing.T) {
+	// Partial WAV: engine crashed before finalising the data chunk size (0 or 0xFFFFFFFF).
+	full := buildTestWAV(8000, 3500, nil)
+	zeroSize := append([]byte(nil), full...)
+	binary.LittleEndian.PutUint32(zeroSize[40:44], 0)
+	got, err := ParseWAVDurationMSWithSize(bytes.NewReader(zeroSize), int64(len(zeroSize)))
+	require.NoError(t, err)
+	assert.Equal(t, 3500, got)
+
+	unknownSize := append([]byte(nil), full...)
+	binary.LittleEndian.PutUint32(unknownSize[40:44], wavUnknownSize)
+	got, err = ParseWAVDurationMSWithSize(bytes.NewReader(unknownSize), int64(len(unknownSize)))
+	require.NoError(t, err)
+	assert.Equal(t, 3500, got)
+
+	// Header claims larger data chunk than actual file size -> clamped to available bytes.
+	oversized := append([]byte(nil), full...)
+	binary.LittleEndian.PutUint32(oversized[40:44], 99999999)
+	got, err = ParseWAVDurationMSWithSize(bytes.NewReader(oversized), int64(len(oversized)))
+	require.NoError(t, err)
+	assert.Equal(t, 3500, got)
+
+	// data chunk before fmt chunk is rejected.
+	var dataFirst bytes.Buffer
+	dataFirst.WriteString("RIFF\x24\x00\x00\x00WAVEdata\x04\x00\x00\x00\x00\x00\x00\x00")
+	_, err = ParseWAVDurationMS(bytes.NewReader(dataFirst.Bytes()))
+	assert.ErrorIs(t, err, ErrInvalidWAV)
+
+	// Zero byte rate is rejected.
+	zeroRate := append([]byte(nil), full...)
+	binary.LittleEndian.PutUint32(zeroRate[28:32], 0)
+	_, err = ParseWAVDurationMS(bytes.NewReader(zeroRate))
+	assert.ErrorIs(t, err, ErrInvalidWAV)
+}

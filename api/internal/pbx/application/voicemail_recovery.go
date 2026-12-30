@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -39,22 +38,21 @@ type VoicemailDepositCompleterDeps struct {
 	Store    ports.VoicemailDepositStore
 	Settings ports.VoicemailSettingsStore
 	Outbox   ports.OutboxWriter
-	Zones    ports.TenantZones
-	Logger   *slog.Logger
 	Now      func() time.Time
 	// OnDeposited is invoked strictly outside the database transaction after
 	// a new message commits so MWI counts can be published (design D8).
 	OnDeposited func(ctx context.Context, tenantID shareddomain.TenantID, mailboxID uuid.UUID, newCount, savedCount int)
-	// OnMailboxFull is invoked outside the transaction only when the
-	// conditional full_notified_on update claimed today's once-per-day
-	// mailbox-full notice (design D7, task 3.6/6.2).
+	// OnMailboxFull is invoked outside the transaction on every full-mailbox
+	// discard. Task 6.2's VoicemailNotifier.NotifyMailboxFull owns the
+	// atomic once-per-day full_notified_on claim and send inside its own
+	// transaction so a failed send rolls back the claim (design D7).
 	OnMailboxFull func(ctx context.Context, tenantID shareddomain.TenantID, mailboxID uuid.UUID)
 }
 
 // VoicemailDepositCompleter implements recordingstore.Completer for
 // purpose "voicemail": deposits the message idempotently on storage_key,
-// emits pbx.voicemail_deposited (ids only), handles mailbox-full conditional
-// daily notices, and invokes post-commit hooks (pbx-voicemail task 3.6,
+// emits pbx.voicemail_deposited (ids and caller number), discards full or
+// under-2 s deposits, and invokes post-commit hooks (pbx-voicemail task 3.6,
 // design D7, D12).
 type VoicemailDepositCompleter struct {
 	pool *corepostgres.Pool
@@ -65,9 +63,6 @@ var _ recordingstore.Completer = (*VoicemailDepositCompleter)(nil)
 
 // NewVoicemailDepositCompleter constructs a VoicemailDepositCompleter.
 func NewVoicemailDepositCompleter(pool *corepostgres.Pool, d VoicemailDepositCompleterDeps) *VoicemailDepositCompleter {
-	if d.Logger == nil {
-		d.Logger = slog.Default()
-	}
 	if d.Now == nil {
 		d.Now = func() time.Time { return time.Now().UTC() }
 	}
@@ -96,13 +91,9 @@ func (c *VoicemailDepositCompleter) Complete(ctx context.Context, meta recording
 		receivedAt = now
 	}
 
-	tenantZone := c.tenantLocation(ctx, meta.TenantID)
-	tenantDate := now.In(tenantZone).Format("2006-01-02")
-
 	var (
 		created     bool
 		discardFull bool
-		claimedFull bool
 		discarded   bool
 		newCount    int
 		savedCount  int
@@ -134,8 +125,7 @@ func (c *VoicemailDepositCompleter) Complete(ctx context.Context, meta recording
 			return nil
 		case errors.Is(derr, ports.ErrDepositMailboxFull):
 			discardFull = true
-			claimedFull, err = c.d.Store.ClaimFullNotice(ctx, tx, meta.TenantID, payload.MailboxID, tenantDate)
-			return err
+			return nil
 		case derr != nil:
 			return derr
 		}
@@ -162,7 +152,7 @@ func (c *VoicemailDepositCompleter) Complete(ctx context.Context, meta recording
 	}
 
 	if discardFull {
-		if claimedFull && c.d.OnMailboxFull != nil {
+		if c.d.OnMailboxFull != nil {
 			c.d.OnMailboxFull(ctx, meta.TenantID, payload.MailboxID)
 		}
 		return handoff.ErrDiscard
@@ -174,19 +164,4 @@ func (c *VoicemailDepositCompleter) Complete(ctx context.Context, meta recording
 		c.d.OnDeposited(ctx, meta.TenantID, payload.MailboxID, newCount, savedCount)
 	}
 	return nil
-}
-
-func (c *VoicemailDepositCompleter) tenantLocation(ctx context.Context, tenantID shareddomain.TenantID) *time.Location {
-	if c.d.Zones == nil {
-		return time.UTC
-	}
-	tz, err := c.d.Zones.TenantTimeZone(ctx, tenantID)
-	if err != nil || tz == "" {
-		return time.UTC
-	}
-	loc, err := time.LoadLocation(tz)
-	if err != nil {
-		return time.UTC
-	}
-	return loc
 }

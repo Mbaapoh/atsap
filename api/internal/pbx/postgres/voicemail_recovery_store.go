@@ -72,20 +72,3 @@ func (a *VoicemailDepositAdapter) TouchMailboxUpdated(ctx context.Context, tx pg
 func (a *VoicemailDepositAdapter) MailboxCounts(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, mailboxID uuid.UUID) (int, int, error) {
 	return a.messages.CountByMailbox(ctx, tx, tenantID, mailboxID)
 }
-
-// ClaimFullNotice atomically sets voicemail_mailboxes.full_notified_on to
-// tenantDate (YYYY-MM-DD in the tenant's IANA time zone) when it differs,
-// ensuring at most one "mailbox full" notice per day (design D7).
-func (a *VoicemailDepositAdapter) ClaimFullNotice(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, mailboxID uuid.UUID, tenantDate string) (bool, error) {
-	tag, err := tx.Exec(ctx, `
-		UPDATE voicemail_mailboxes
-		SET full_notified_on = $3::date, updated_at = NOW()
-		WHERE tenant_id = $1
-		  AND id = $2
-		  AND full_notified_on IS DISTINCT FROM $3::date`,
-		tenantID.String(), mailboxID, tenantDate)
-	if err != nil {
-		return false, fmt.Errorf("claim mailbox full notice: %w", err)
-	}
-	return tag.RowsAffected() == 1, nil
-}

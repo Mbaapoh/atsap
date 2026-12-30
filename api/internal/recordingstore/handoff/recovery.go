@@ -119,20 +119,20 @@ func (r *Recoverer) recoverOne(ctx context.Context, row Row, ops RecoveryOps, ch
 		return nil
 	}
 
-	rc, _, err := r.cfg.Spool.Open(ctx, row.SpoolName)
+	rc, size, err := r.cfg.Spool.Open(ctx, row.SpoolName)
 	if errors.Is(err, recordingstore.ErrNotFound) {
 		summary.Missing++
 		return ops.DeleteRow(ctx)
 	}
 	if err != nil {
-		return fmt.Errorf("handoff recovery: open spool %s: %w", row.SpoolName, err)
+		return fmt.Errorf("handoff recovery: open spool for handoff %s: %w", row.ID, err)
 	}
-	durMS, parseErr := ParseWAVDurationMS(rc)
+	durMS, parseErr := ParseWAVDurationMSWithSize(rc, size)
 	_ = rc.Close()
 
 	if parseErr != nil || (r.cfg.MinDurationMS > 0 && durMS < r.cfg.MinDurationMS) {
 		if derr := r.cfg.Spool.Delete(ctx, row.SpoolName); derr != nil {
-			return fmt.Errorf("handoff recovery: delete discarded spool %s: %w", row.SpoolName, derr)
+			return fmt.Errorf("handoff recovery: delete discarded spool for handoff %s: %w", row.ID, derr)
 		}
 		summary.Discarded++
 		return ops.DeleteRow(ctx)

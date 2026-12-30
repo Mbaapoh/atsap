@@ -33,12 +33,13 @@ type DepositMessageInput struct {
 	NextNotifyAt time.Time
 }
 
-// VoicemailDepositStore persists deposited voicemail messages, bumps
-// mailbox timestamps for MWI reconciliation, and claims the once-per-day
-// mailbox-full notice inside the caller's tenant transaction (task 3.6).
+// VoicemailDepositStore persists deposited voicemail messages and bumps
+// mailbox timestamps for MWI reconciliation inside the caller's tenant
+// transaction (task 3.6). The once-per-day full_notified_on claim is owned
+// by VoicemailNotifier.NotifyMailboxFull (task 6.2) inside its send
+// transaction so a failed email rolls back the claim.
 type VoicemailDepositStore interface {
 	DepositMessage(ctx context.Context, tx pgx.Tx, msg DepositMessageInput) (created bool, err error)
 	TouchMailboxUpdated(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, mailboxID uuid.UUID, at time.Time) error
 	MailboxCounts(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, mailboxID uuid.UUID) (newCount, savedCount int, err error)
-	ClaimFullNotice(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, mailboxID uuid.UUID, tenantDate string) (bool, error)
 }
