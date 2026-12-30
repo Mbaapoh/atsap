@@ -64,7 +64,14 @@ type MailboxStore interface {
 	// GetMailboxForUpdate reads like GetMailbox and locks the mailbox row
 	// until tx ends.
 	GetMailboxForUpdate(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (MailboxRecord, error)
+	// GetMailboxForKeyShare locks the mailbox FOR KEY SHARE until tx ends so
+	// a concurrent DeleteExtension waits for a flow or queue save to commit
+	// (pbx-voicemail design D3).
+	GetMailboxForKeyShare(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (MailboxRecord, error)
 	GetMailboxByExtension(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID) (MailboxRecord, error)
+	// GetMailboxGreetings returns the stored greeting keys and their store
+	// refs (keyed by storage_key) for deposit playback (design D6).
+	GetMailboxGreetings(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (domain.MailboxGreetingRefs, map[string]string, error)
 	// ListMailboxes returns a page ordered by number.
 	ListMailboxes(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, f MailboxFilter) ([]MailboxRecord, error)
 	UpdateMailboxConfig(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID, cfg domain.MailboxConfig, at time.Time) error

@@ -99,6 +99,8 @@ func (s *Service) ivrResolver(call ivrCall) ivrflow.IVRResolver {
 			// no-agents destination, an overflow on a second join), and
 			// any flow entered from there, counts one more hop.
 			return ivrflow.ResolveQueue(ctx, d, s.queueJoiner(call), s.ivrResolver(call.nextHop()))
+		case domain.FlowDestVoicemail:
+			return s.resolveIVRVoicemail(ctx, call, d.Ref, domain.DepositReasonUnavailable)
 		}
 		return telephonyports.IVRResolution{}, fmt.Errorf("%w: %q", errIVRDestinationNotRoutable, d.Kind)
 	}
@@ -167,6 +169,42 @@ func (s *Service) resolveIVRExtensionNumber(ctx context.Context, tenantID shared
 	}
 	dest := s.ivrDestination(ctx, tenantID, extID)
 	return telephonyports.IVRResolution{Destination: &dest}, nil
+}
+
+// resolveIVRVoicemail resolves a voicemail goto destination at call time
+// (pbx-voicemail design D3): a missing or disabled mailbox returns Refused
+// with "voicemail_unavailable" (never silence); an enabled mailbox returns
+// a VoicemailDepositSession.
+func (s *Service) resolveIVRVoicemail(ctx context.Context, call ivrCall, rawRef string, reason domain.DepositReason) (telephonyports.IVRResolution, error) {
+	if s.mailboxes == nil {
+		return telephonyports.IVRResolution{Refused: domain.ReasonVoicemailUnavailable}, nil
+	}
+	ref, err := domain.ParseVoicemailRef(rawRef)
+	if err != nil {
+		//nolint:nilerr // malformed stored ref is refused cleanly at call time
+		return telephonyports.IVRResolution{Refused: domain.ReasonVoicemailUnavailable}, nil
+	}
+	var enabled bool
+	err = s.pool.WithTenant(ctx, call.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		mb, rerr := s.mailboxes.GetMailbox(ctx, tx, call.tenantID, ref.MailboxID)
+		if rerr != nil {
+			return rerr
+		}
+		enabled = mb.Mailbox.Config.Enabled
+		return nil
+	})
+	if errors.Is(err, ports.ErrNotFound) || (err == nil && !enabled) {
+		return telephonyports.IVRResolution{Refused: domain.ReasonVoicemailUnavailable}, nil
+	}
+	if err != nil {
+		return telephonyports.IVRResolution{}, fmt.Errorf("resolve voicemail destination: %w", err)
+	}
+	var deps VoicemailDepositDeps
+	if s.vmDeposit != nil {
+		deps = *s.vmDeposit
+	}
+	session := NewVoicemailDepositSession(s.pool, s.mailboxes, deps, call.tenantID, ref.MailboxID, reason, call.caller, "", s.now)
+	return telephonyports.IVRResolution{Voicemail: session}, nil
 }
 
 // resolveIVRFlow loads the target flow's active revision under the

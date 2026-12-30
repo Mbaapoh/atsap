@@ -711,3 +711,86 @@ func TestGetMyAgent_ListsMemberQueuesByName(t *testing.T) {
 		{QueueID: support.ID, Name: "Support", Waiting: 0, Enabled: true},
 	}, got.Queues)
 }
+
+// pbx-voicemail 3.4 (coverage.md, "A queue's mailbox destination must exist"):
+// saving a queue whose overflow, no-agents or full destination names a missing,
+// disabled or other-tenant mailbox is refused naming the field; an enabled
+// mailbox saves cleanly and blocks DeleteExtension with MailboxInUse.
+func TestSaveQueue_MissingOrOtherTenantMailboxRefusedNamingField(t *testing.T) {
+	h := newQueueHarness(t)
+	ext := h.createExtension(t, "1530")
+	mbStore := pbxpg.NewMailboxStore()
+
+	var mb ports.MailboxRecord
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		mb, err = mbStore.GetMailboxByExtension(ctx, tx, h.tenant, ext.Extension.ID)
+		return err
+	}))
+
+	// Missing mailbox in overflow -> refused naming overflow_destination.
+	cfg := newQueueConfig("VM Missing")
+	cfg.Overflow = &domain.FlowDestination{
+		Kind: domain.FlowDestVoicemail,
+		Ref:  domain.VoicemailRef{MailboxID: uuid.New()}.String(),
+	}
+	_, err := h.svc.CreateQueue(h.ctx, ports.CreateQueueCommand{TenantID: h.tenant, Config: cfg})
+	var destErr *ports.QueueDestinationError
+	require.ErrorAs(t, err, &destErr)
+	assert.Equal(t, "overflow_destination", destErr.Field)
+	assert.ErrorIs(t, destErr.Err, domain.ErrGraphMailboxNotFound)
+
+	// Other tenant's mailbox in no_agents -> refused identically naming no_agents_destination.
+	otherID, otherCtx := h.otherTenant(t)
+	theirExt, err := h.svc.CreateExtension(otherCtx, ports.CreateExtensionCommand{
+		TenantID: otherID, Number: "1531", DisplayName: "OtherQ", DeviceType: domain.DeviceSIP,
+	})
+	require.NoError(t, err)
+	var theirMB ports.MailboxRecord
+	require.NoError(t, h.pool.WithTenant(context.Background(), otherID, func(ctx context.Context, tx pgx.Tx) error {
+		var rerr error
+		theirMB, rerr = mbStore.GetMailboxByExtension(ctx, tx, otherID, theirExt.Extension.ID)
+		return rerr
+	}))
+	cfg = newQueueConfig("VM Foreign")
+	cfg.NoAgents = &domain.FlowDestination{
+		Kind: domain.FlowDestVoicemail,
+		Ref:  domain.VoicemailRef{MailboxID: theirMB.Mailbox.ID}.String(),
+	}
+	_, err = h.svc.CreateQueue(h.ctx, ports.CreateQueueCommand{TenantID: h.tenant, Config: cfg})
+	require.ErrorAs(t, err, &destErr)
+	assert.Equal(t, "no_agents_destination", destErr.Field)
+	assert.ErrorIs(t, destErr.Err, domain.ErrGraphMailboxNotFound)
+
+	// Enabled mailbox saves cleanly and blocks DeleteExtension with MailboxInUse.
+	cfg = newQueueConfig("VM Enabled")
+	cfg.Overflow = &domain.FlowDestination{
+		Kind: domain.FlowDestVoicemail,
+		Ref:  domain.VoicemailRef{MailboxID: mb.Mailbox.ID}.String(),
+	}
+	q, err := h.svc.CreateQueue(h.ctx, ports.CreateQueueCommand{TenantID: h.tenant, Config: cfg})
+	require.NoError(t, err)
+	assert.Equal(t, domain.FlowDestVoicemail, q.Config.Overflow.Kind)
+
+	err = h.svc.DeleteExtension(h.ctx, h.tenant, ext.Extension.ID)
+	require.ErrorIs(t, err, ports.ErrMailboxInUse)
+	var inUse *ports.MailboxInUseError
+	require.ErrorAs(t, err, &inUse)
+	assert.Equal(t, []string{"VM Enabled"}, inUse.Queues)
+
+	// Disabled mailbox in full_destination -> refused naming full_destination.
+	disabledCfg := mb.Mailbox.Config
+	disabledCfg.Enabled = false
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		return mbStore.UpdateMailboxConfig(ctx, tx, h.tenant, mb.Mailbox.ID, disabledCfg, time.Now().UTC())
+	}))
+	cfg = newQueueConfig("VM Disabled")
+	cfg.Full = &domain.FlowDestination{
+		Kind: domain.FlowDestVoicemail,
+		Ref:  domain.VoicemailRef{MailboxID: mb.Mailbox.ID}.String(),
+	}
+	_, err = h.svc.CreateQueue(h.ctx, ports.CreateQueueCommand{TenantID: h.tenant, Config: cfg})
+	require.ErrorAs(t, err, &destErr)
+	assert.Equal(t, "full_destination", destErr.Field)
+	assert.ErrorIs(t, destErr.Err, domain.ErrGraphMailboxDisabled)
+}

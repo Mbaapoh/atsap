@@ -29,9 +29,7 @@ const auditQueueResource = "queue"
 func (s *Service) WithQueues(q ports.QueueStore, agents ports.AgentStore) *Service {
 	clone := *s
 	clone.queues, clone.agents = q, agents
-	reg := domain.NewDestinationRegistry()
-	reg.Enable(domain.FlowDestQueue)
-	clone.flowGraphs = ivrflow.NewGraphValidator(reg)
+	clone.rebuildFlowGraphs()
 	return &clone
 }
 
@@ -127,7 +125,8 @@ func (s *Service) checkQueueSave(ctx context.Context, tx pgx.Tx, tenantID shared
 
 func isGraphRefusal(err error) bool {
 	for _, cause := range []error{domain.ErrGraphExtensionNotFound, domain.ErrGraphFlowNotFound,
-		domain.ErrGraphExternalRefused, domain.ErrGraphQueueNotFound, domain.ErrGraphQueueDisabled} {
+		domain.ErrGraphExternalRefused, domain.ErrGraphQueueNotFound, domain.ErrGraphQueueDisabled,
+		domain.ErrGraphMailboxNotFound, domain.ErrGraphMailboxDisabled} {
 		if errors.Is(err, cause) {
 			return true
 		}
@@ -296,6 +295,26 @@ func (s *Service) queuesRoutingTo(ctx context.Context, tx pgx.Tx, tenantID share
 	var names []string
 	for _, q := range all {
 		if q.Config.RoutesTo(d) {
+			names = append(names, q.Config.Name)
+		}
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+// queuesRoutingToMailbox names, sorted, the tenant's queues whose overflow,
+// no-agents or full destination deposits to mailbox id (pbx-voicemail D3).
+func (s *Service) queuesRoutingToMailbox(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, mailboxID uuid.UUID) ([]string, error) {
+	if s.queues == nil {
+		return nil, nil
+	}
+	all, err := s.queues.ListQueues(ctx, tx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, q := range all {
+		if q.Config.SendsToMailbox(mailboxID) {
 			names = append(names, q.Config.Name)
 		}
 	}

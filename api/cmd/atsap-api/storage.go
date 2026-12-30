@@ -7,20 +7,33 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"atsap-api/internal/config"
 	identitydomain "atsap-api/internal/identity/domain"
 	identitypostgres "atsap-api/internal/identity/postgres"
+	pbxapp "atsap-api/internal/pbx/application"
+	pbxpostgres "atsap-api/internal/pbx/postgres"
 	corepostgres "atsap-api/internal/postgres"
 	"atsap-api/internal/recordingstore"
 	"atsap-api/internal/recordingstore/envelope"
 	"atsap-api/internal/recordingstore/keys"
+	"atsap-api/internal/recordingstore/local"
 	rspg "atsap-api/internal/recordingstore/postgres"
 	shareddomain "atsap-api/internal/shared/domain"
+	"atsap-api/internal/telephony/acl"
+	"atsap-api/internal/telephony/acl/ari"
+	telephonyapp "atsap-api/internal/telephony/application"
+)
+
+const (
+	defaultMediaPlayDir   = "/var/lib/atsapbx/media-play"
+	mediaStagerSweepEvery = 10 * time.Minute
 )
 
 func runStorage(cfg config.Config) int {
@@ -150,4 +163,87 @@ func (a *storageAuditor) AppendAudit(ctx context.Context, tx pgx.Tx, ev recordin
 		AfterState:   ev.After,
 		CreatedAt:    ev.At,
 	})
+}
+
+// wireVoicemailRuntime connects voicemail deposit sessions (pbx-voicemail 3.4)
+// and, when the storage KEK and shared media-play tmpfs are present, constructs
+// TmpfsMediaStager, cleans stale play-*.wav files on startup, starts its
+// 10-minute safety sweep, and attaches it to callService (SPIKE-V1, D14).
+func wireVoicemailRuntime(
+	ctx context.Context,
+	cfg config.Config,
+	pool *corepostgres.Pool,
+	ariClient *ari.Client,
+	callService *telephonyapp.Service,
+	pbxSvc *pbxapp.Service,
+	logger *slog.Logger,
+) (*pbxapp.Service, func(), error) {
+	pbxSvc = pbxSvc.WithVoicemailDeposit(pbxapp.VoicemailDepositDeps{
+		Counts:     pbxpostgres.NewVoicemailMessageStore(),
+		Handoffs:   rspg.NewHandoffStore(),
+		Spool:      acl.NewEngineSpoolAdapter(ariClient),
+		DefaultRef: recordingstore.PlatformLocal,
+		Logger:     logger,
+	})
+
+	cleanup := func() {}
+	if strings.TrimSpace(os.Getenv("ATSAPBX_STORAGE_KEK")) == "" {
+		return pbxSvc, cleanup, nil
+	}
+
+	wrapper, err := envelope.LoadKeyringFromEnv(os.Getenv)
+	if err != nil {
+		return nil, cleanup, fmt.Errorf("load storage keyring: %w", err)
+	}
+	localBackend, err := local.New(cfg.RecordingLocalDir)
+	if err != nil {
+		return nil, cleanup, fmt.Errorf("open local recording store: %w", err)
+	}
+	recStore, err := rspg.NewStore(rspg.StoreConfig{
+		Pool:       pool,
+		Wrapper:    wrapper,
+		DefaultRef: recordingstore.PlatformLocal,
+		Backends:   map[recordingstore.StoreRef]recordingstore.Backend{recordingstore.PlatformLocal: localBackend},
+	})
+	if err != nil {
+		return nil, cleanup, fmt.Errorf("init recording store: %w", err)
+	}
+
+	playDir := strings.TrimSpace(os.Getenv("ATSAPBX_MEDIA_PLAY_DIR"))
+	if playDir == "" {
+		if info, statErr := os.Stat(defaultMediaPlayDir); statErr == nil && info.IsDir() {
+			playDir = defaultMediaPlayDir
+		}
+	}
+	if playDir == "" {
+		return pbxSvc, cleanup, nil
+	}
+
+	stager, err := acl.NewTmpfsMediaStager(playDir, recStore)
+	if err != nil {
+		return nil, cleanup, fmt.Errorf("init tmpfs media stager: %w", err)
+	}
+	if removed, cleanErr := stager.CleanAll(); cleanErr != nil {
+		logger.Warn("media stager startup cleanup failed", "error", cleanErr)
+	} else if removed > 0 {
+		logger.Info("media stager startup cleanup removed stale files", "count", removed)
+	}
+	callService.SetMediaStager(stager)
+	go runMediaStagerSweep(ctx, stager, logger)
+	return pbxSvc, func() { _ = stager.Close() }, nil
+}
+
+func runMediaStagerSweep(ctx context.Context, stager *acl.TmpfsMediaStager, logger *slog.Logger) {
+	ticker := time.NewTicker(mediaStagerSweepEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if _, err := stager.Sweep(0); err != nil {
+				logger.Warn("media stager sweep failed", "error", err)
+			}
+		}
+	}
 }
