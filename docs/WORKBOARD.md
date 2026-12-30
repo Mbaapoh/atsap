@@ -24,7 +24,6 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `pbx-voicemail` 3.3, 5.2 (telephony VoicemailSession runner, MediaStager, ARI record, Collect) | Antigravity | `change/pbx-voicemail-telephony-33-52` | 2026-12-30T15:05Z | in progress |
 | `self-signup-google` 0.1, 0.2 (test plan review, records D-111/PRD/LLD-02) | Claude Code | `change/self-signup-google` | 2026-12-30T13:00Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
