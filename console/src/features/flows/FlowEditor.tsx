@@ -1,6 +1,7 @@
 import { createContext, use, useId, useMemo, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { parseQueueRef, queueRef } from "../queues/adapter";
+import { parseVoicemailRef, voicemailRef } from "../voicemail/adapter";
 import {
   addOption,
   branchName,
@@ -50,6 +51,8 @@ interface EditorProps {
   schedules: readonly Named[];
   // queues are the queues a branch may enter (pbx-queues 2.6).
   queues: readonly Named[];
+  // mailboxes are the mailboxes a branch may deposit to (pbx-voicemail 3.7).
+  mailboxes: readonly Named[];
   // alertId is the dialog alert holding a server refusal's message: the
   // field it names is described by it.
   alertId: string;
@@ -78,6 +81,8 @@ const thenLabels: [Exclude<ThenKind, "">, string][] = [
   ["flow", "Another call flow"],
   ["external", "External number"],
   ["queue", "Queue"],
+  ["voicemail", "Voicemail"],
+  ["voicemail_main", "Voicemail menu"],
   ["hangup", "Hang up"],
   ["step", "Another step"],
 ];
@@ -267,7 +272,7 @@ function OptionRow({ step, index, optionKey }: { step: string; index: number; op
 }
 
 function BranchFields({ slot, lead, trail }: { slot: Slot; lead?: ReactNode; trail?: ReactNode }) {
-  const { draft, w, flows, queues, directoryId, onChange } = useEditor();
+  const { draft, w, flows, queues, mailboxes, directoryId, onChange } = useEditor();
   const kind = thenOf(draft, w, slot);
   const value = valueOf(draft, slot);
   const otherSteps = w.steps.filter((id) => id !== slot.from);
@@ -309,6 +314,7 @@ function BranchFields({ slot, lead, trail }: { slot: Slot; lead?: ReactNode; tra
         </Field>
       ) : null}
       {kind === "queue" ? <QueueFields value={value} queues={queues} target={valueTarget} onChange={change} /> : null}
+      {kind === "voicemail" ? <VoicemailFields value={value} mailboxes={mailboxes} target={valueTarget} onChange={change} /> : null}
       {kind === "step" ? (
         <Field label="Step" target={valueTarget}>
           {(c) => (
@@ -352,5 +358,22 @@ function QueueFields({ value, queues, target, onChange }: { value: string; queue
         )}
       </Field>
     </>
+  );
+}
+
+// VoicemailFields is a voicemail destination: the mailbox id stored as
+// the JSON ref {"mailbox_id": "<uuid>"} the API takes (pbx-voicemail 3.7).
+function VoicemailFields({ value, mailboxes, target, onChange }: { value: string; mailboxes: readonly Named[]; target: string; onChange: (ref: string) => void }) {
+  const mailboxId = parseVoicemailRef(value);
+  return (
+    <Field label="Mailbox" target={target}>
+      {(c) => (
+        <select {...c} className="input" value={mailboxId} onChange={(e) => onChange(e.target.value ? voicemailRef(e.target.value) : "")}>
+          <option value="">Choose a mailbox</option>
+          {mailboxId !== "" && !mailboxes.some((m) => m.id === mailboxId) ? <option value={mailboxId}>{mailboxId} (no longer listed)</option> : null}
+          {mailboxes.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+        </select>
+      )}
+    </Field>
   );
 }

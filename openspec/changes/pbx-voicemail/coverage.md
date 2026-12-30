@@ -436,3 +436,11 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 ## Gate results
 
 *(Filled at each slice gate and at 7.1, verbatim, as in `pbx-queues`.)*
+
+### Task 3.7 (console pickers — C, B; R authored for slice-3 gate)
+
+- `cd console && npm run typecheck` — PASS (`tsc --noEmit`)
+- `cd console && npm run lint` — PASS (`oxlint --type-aware --deny-warnings src e2e`: 0 warnings, 0 errors on 247 files)
+- `cd console && npx vitest run --coverage --maxWorkers=2` — PASS (`58 passed (58)`, `943 passed (943)`; Statements `97.94%` >= `97.8%`, Branches `92.06%` >= `91.7%`, Functions `99.2%` >= `99.1%`, Lines `98.86%` >= `98.7%`)
+- `cd console && npx playwright test --project=e2e e2e/flows.spec.ts e2e/queues.spec.ts` — PASS (`32 passed`, axe clean)
+- `e2e/flows.rig.spec.ts` (`"flows: publish an option to a mailbox"`) — authored; runs in `3.8` once `3.4` enables `voicemail` on the rig.

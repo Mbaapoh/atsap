@@ -80,17 +80,19 @@ export class FlowRefusal extends Error {
 const NODE = /node "([^"]+)"/;
 
 // The documented node-refusal format is `invalid input: node "<id>": <cause>`
-// (pbx-ivr-flow-graph 3.4). A queue destination's causes are matched whole,
-// from this table, never by a word in the message.
+// (pbx-ivr-flow-graph 3.4). Queue and mailbox destination causes are matched
+// whole, from this table, never by a word in the message.
 const NODE_REFUSAL = /^invalid input: node "[^"]+": (.+)$/;
 const causes: Readonly<Record<string, RefusalReason>> = {
   "queue is disabled": "disabled",
   "queue not found": "missing",
+  "mailbox is disabled": "disabled",
+  "mailbox not found": "missing",
 };
 
 function reasonOf(raw: string): RefusalReason {
   const cause = NODE_REFUSAL.exec(raw)?.[1];
-  const known = cause === undefined ? undefined : causes[cause];
+  const known = cause === undefined ? undefined : causes[cause.toLowerCase()];
   if (known) return known;
   const m = raw.toLowerCase();
   if (m.includes("dead end")) return "dead-end";
