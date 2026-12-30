@@ -116,7 +116,7 @@ test("A2: reset a password (shown once, must be changed) and disable a membershi
   const them = await theirs.newPage();
   await them.goto("/sign-in");
   await them.getByLabel("Email").fill(email);
-  await them.getByRole("button", { name: "Continue" }).click();
+  await them.getByRole("button", { name: "Continue", exact: true }).click();
   await them.getByLabel("Password", { exact: true }).fill(temporary);
   await them.getByRole("button", { name: "Sign in" }).click();
   await expect(them.getByRole("heading", { level: 2, name: "Choose your own password" })).toBeVisible();
@@ -131,7 +131,7 @@ test("A2: reset a password (shown once, must be changed) and disable a membershi
   const blocked = await again.newPage();
   await blocked.goto("/sign-in");
   await blocked.getByLabel("Email").fill(email);
-  await blocked.getByRole("button", { name: "Continue" }).click();
+  await blocked.getByRole("button", { name: "Continue", exact: true }).click();
   await blocked.getByLabel("Password", { exact: true }).fill(temporary);
   await blocked.getByRole("button", { name: "Sign in" }).click();
   await expect(blocked.getByRole("heading", { level: 1, name: "Overview" })).toHaveCount(0);
