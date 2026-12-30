@@ -39,7 +39,10 @@ type VoicemailScanRef = ports.VoicemailScanRef
 // (pbx-voicemail task 3.2, design D2, D7, D11, D12).
 type VoicemailMessageStore struct{}
 
-var _ ports.VoicemailNoticeStore = (*VoicemailMessageStore)(nil)
+var (
+	_ ports.VoicemailNoticeStore    = (*VoicemailMessageStore)(nil)
+	_ ports.VoicemailRetentionStore = (*VoicemailMessageStore)(nil)
+)
 
 // NewVoicemailMessageStore returns a VoicemailMessageStore.
 func NewVoicemailMessageStore() *VoicemailMessageStore { return &VoicemailMessageStore{} }
@@ -276,6 +279,63 @@ func (s *VoicemailMessageStore) ClaimMailboxFullNotice(ctx context.Context, tx p
 	return true, nil
 }
 
+// LockMessageForExpiry locks one voicemail_messages row with
+// FOR UPDATE SKIP LOCKED for retention expiry.
+func (s *VoicemailMessageStore) LockMessageForExpiry(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (ports.VoicemailMessage, bool, error) {
+	return s.LockMessageForNotify(ctx, tx, tenantID, id)
+}
+
+// DeleteMessage removes one voicemail_messages row under the caller's
+// tenant transaction. Migration 0045's AFTER DELETE trigger enqueues its
+// storage_key and store_ref in voicemail_purge_queue automatically.
+func (s *VoicemailMessageStore) DeleteMessage(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		DELETE FROM voicemail_messages
+		WHERE tenant_id = $1 AND id = $2`,
+		tenantID.String(), id)
+	if err != nil {
+		return false, fmt.Errorf("delete voicemail message: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// LockPurgeItem locks one voicemail_purge_queue row with
+// FOR UPDATE SKIP LOCKED inside the caller's tenant transaction.
+func (s *VoicemailMessageStore) LockPurgeItem(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (ports.VoicemailPurgeItem, bool, error) {
+	var (
+		item      ports.VoicemailPurgeItem
+		rawTenant string
+	)
+	err := tx.QueryRow(ctx, `
+		SELECT id, tenant_id, storage_key, store_ref, reason, enqueued_at
+		FROM voicemail_purge_queue
+		WHERE tenant_id = $1 AND id = $2
+		FOR UPDATE SKIP LOCKED`,
+		tenantID.String(), id).Scan(
+		&item.ID, &rawTenant, &item.StorageKey, &item.StoreRef, &item.Reason, &item.EnqueuedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ports.VoicemailPurgeItem{}, false, nil
+	}
+	if err != nil {
+		return ports.VoicemailPurgeItem{}, false, fmt.Errorf("lock voicemail purge item: %w", err)
+	}
+	item.TenantID = tenantID
+	return item, true, nil
+}
+
+// DeletePurgeItem removes one processed voicemail_purge_queue row.
+func (s *VoicemailMessageStore) DeletePurgeItem(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) error {
+	_, err := tx.Exec(ctx, `
+		DELETE FROM voicemail_purge_queue
+		WHERE tenant_id = $1 AND id = $2`,
+		tenantID.String(), id)
+	if err != nil {
+		return fmt.Errorf("delete voicemail purge item: %w", err)
+	}
+	return nil
+}
+
 // VoicemailScanStore wraps the pool to expose the D-101 cross-tenant
 // voicemail scan functions behind pbx/ports interfaces.
 type VoicemailScanStore struct {
@@ -287,11 +347,24 @@ func NewVoicemailScanStore(pool *corepostgres.Pool) *VoicemailScanStore {
 	return &VoicemailScanStore{pool: pool}
 }
 
-var _ ports.VoicemailNoticeScanner = (*VoicemailScanStore)(nil)
+var (
+	_ ports.VoicemailNoticeScanner    = (*VoicemailScanStore)(nil)
+	_ ports.VoicemailRetentionScanner = (*VoicemailScanStore)(nil)
+)
 
 // DueNotices calls the D-101 function voicemail_due_notices.
 func (s *VoicemailScanStore) DueNotices(ctx context.Context, limit int) ([]ports.VoicemailScanRef, error) {
 	return VoicemailDueNotices(ctx, s.pool, limit)
+}
+
+// ExpiredMessages calls the D-101 function voicemail_expired.
+func (s *VoicemailScanStore) ExpiredMessages(ctx context.Context, limit int) ([]ports.VoicemailScanRef, error) {
+	return VoicemailExpired(ctx, s.pool, limit)
+}
+
+// PurgeDue calls the D-101 function voicemail_purge_due.
+func (s *VoicemailScanStore) PurgeDue(ctx context.Context, limit int) ([]ports.VoicemailScanRef, error) {
+	return VoicemailPurgeDue(ctx, s.pool, limit)
 }
 
 // VoicemailDueNotices calls the D-101 function voicemail_due_notices.

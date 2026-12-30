@@ -449,8 +449,8 @@ func run() int {
 		Authz:      identitySvc,
 		Audit:      identityStore,
 	})
-	if err := startVoicemailNotifier(ctx, cfg, appPool, identityStore, logger); err != nil {
-		logger.Error("voicemail notifier", "error", err)
+	if err := startVoicemailWorkers(ctx, cfg, appPool, identityStore, logger); err != nil {
+		logger.Error("voicemail workers", "error", err)
 		return 1
 	}
 	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc).WithQueues(pbxSvc).WithMailboxes(mailboxSvc),

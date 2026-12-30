@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -38,4 +39,9 @@ func TestIsEmailLinkExpired(t *testing.T) {
 	assert.False(t, domain.IsEmailLinkExpired(received, 7, received.Add(6*24*time.Hour)))
 	assert.True(t, domain.IsEmailLinkExpired(received, 7, received.Add(7*24*time.Hour)))
 	assert.True(t, domain.IsEmailLinkExpired(received, 0, received))
+}
+
+func TestMailboxMWIName(t *testing.T) {
+	id := uuid.MustParse("01234567-89ab-cdef-0123-456789abcdef")
+	assert.Equal(t, "vm_0123456789abcdef0123456789abcdef", domain.MailboxMWIName(id))
 }

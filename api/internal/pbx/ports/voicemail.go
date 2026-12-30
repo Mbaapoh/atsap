@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"atsap-api/internal/pbx/domain"
+	"atsap-api/internal/recordingstore"
 	shareddomain "atsap-api/internal/shared/domain"
 )
 
@@ -195,4 +196,44 @@ type VoicemailNoticeStore interface {
 	// (YYYY-MM-DD in the tenant's IANA time zone) when not already equal.
 	// Returns true when this call claimed today's notice.
 	ClaimMailboxFullNotice(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, mailboxID uuid.UUID, tenantDate string) (bool, error)
+}
+
+// VoicemailPurgeItem is one row of voicemail_purge_queue (migration 0045).
+type VoicemailPurgeItem struct {
+	ID         uuid.UUID
+	TenantID   shareddomain.TenantID
+	StorageKey string
+	StoreRef   string
+	Reason     string
+	EnqueuedAt time.Time
+}
+
+// VoicemailRetentionScanner lists expired messages and queued audio purges
+// across tenants via the D-101 functions voicemail_expired and
+// voicemail_purge_due (design D2, task 6.3).
+type VoicemailRetentionScanner interface {
+	ExpiredMessages(ctx context.Context, limit int) ([]VoicemailScanRef, error)
+	PurgeDue(ctx context.Context, limit int) ([]VoicemailScanRef, error)
+}
+
+// VoicemailRetentionStore deletes expired messages and drains the audio
+// purge queue inside the caller's tenant transaction (design D2, task 6.3).
+type VoicemailRetentionStore interface {
+	LockMessageForExpiry(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (VoicemailMessage, bool, error)
+	DeleteMessage(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (bool, error)
+	CountByMailbox(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, mailboxID uuid.UUID) (newCount, savedCount int, err error)
+	LockPurgeItem(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (VoicemailPurgeItem, bool, error)
+	DeletePurgeItem(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) error
+}
+
+// VoicemailAudioDeleter deletes encrypted recording audio from the backend
+// recorded on the row's store_ref. Satisfied by recordingstore.RecordingStore.
+type VoicemailAudioDeleter interface {
+	Delete(ctx context.Context, tenant shareddomain.TenantID, ref recordingstore.StoreRef, key recordingstore.Key) error
+}
+
+// VoicemailMWIPublisher publishes updated mailbox message counts to the
+// media engine outside the database transaction (design D8).
+type VoicemailMWIPublisher interface {
+	SetMailboxCounts(ctx context.Context, mailboxName string, newCount, savedCount int) error
 }
