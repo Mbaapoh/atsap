@@ -45,6 +45,7 @@ type Store struct {
 	federated  map[string]ports.FederatedIdentity
 	oauth      map[string]ports.OAuthState
 	throttle   map[string]*throttleRow
+	trials     map[shareddomain.TenantID]domain.MembershipTrial
 
 	// Audit and Events are appended in order; tests read them.
 	Audit  []domain.AuditEntry
@@ -94,6 +95,7 @@ func New() *Store {
 		federated:  map[string]ports.FederatedIdentity{},
 		oauth:      map[string]ports.OAuthState{},
 		throttle:   map[string]*throttleRow{},
+		trials:     map[shareddomain.TenantID]domain.MembershipTrial{},
 	}
 }
 
@@ -472,6 +474,9 @@ func (s *Store) ListMemberships(_ context.Context, id domain.UserID) ([]domain.M
 		m := domain.Membership{PrincipalID: p.ID, TenantID: p.TenantID, TenantName: t.Name, Status: p.Status,
 			Roles: domain.RoleNames(s.bindingsOf(p.TenantID, p.ID))}
 		sort.Strings(m.Roles)
+		if tr, ok := s.trials[p.TenantID]; ok {
+			m.Trial = &tr
+		}
 		out = append(out, m)
 	}
 	sort.Slice(out, func(i, j int) bool {

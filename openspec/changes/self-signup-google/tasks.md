@@ -94,7 +94,16 @@ gate only the staging UAT step in 5.1, not any code task.
   - Ports: `UpdateSignUpSettings` gained `ifUpdatedAt`; `TrialTenantCreator.TenantCount`; `ports.ErrStale`.
   - U: `signup_test.go`, 23 tests, every name coverage.md gives for 1.3 plus begin/name/terms, terms changed mid-flow, per-address trial limit, domain lists, store failure is not a refusal, and the settings permission/validation/etag tests. A mutation that routes sign-up states down the sign-in path fails 12 of them. Existing `google_test.go` stays green.
   - I: the postgres settings test now covers the stale etag and `TenantCount`; identity integration suite passes on a scratch database.
-- [ ] 1.4 API (implements the 1.2c contract): `BeginGoogleSignUp`, the sign-up outcome on `CompleteGoogleSignIn`, `GetSignInOptions` flags, the `Membership` trial fields on sign-in and refresh, `Get` and `UpdateSignUpSettings`, refusal codes and reason details, and the source address through the existing `SourceResolver`. Tier: W.
+- [x] 1.4 API (implements the 1.2c contract): `BeginGoogleSignUp`, the sign-up outcome on `CompleteGoogleSignIn`, `GetSignInOptions` flags, the `Membership` trial fields on sign-in and refresh, `Get` and `UpdateSignUpSettings`, refusal codes and reason details, and the source address through the existing `SourceResolver`. Tier: W.
+
+  Done 2026-12-30: `rpc/signup.go` and `rpc/auth.go`.
+  - `BeginGoogleSignUp` (source address through the existing `SourceResolver`); `GetSignInOptions` returns `signup_enabled`, `signup_terms_url`, `signup_terms_version`; `CompleteGoogleSignIn` sets `signup_outcome`.
+  - Refusals: `mapSignUpErr` gives each reason its code (THROTTLED `RESOURCE_EXHAUSTED` with `retry_after_seconds` rounded up; COMPANY_NAME and TERMS `INVALID_ARGUMENT`; the rest `FAILED_PRECONDITION`) and a `SignUpRefusal` detail with no email, token, code or state. An unverified email stays the plain `UNAUTHENTICATED` of a refused Google sign-in, with no detail.
+  - `Membership.trial`, `trial_ends_at`, `trial_state`, `trial_outbound_approved` on sign-in and refresh: `domain.Membership.Trial`; postgres `ListMemberships` reads each of the person's own tenants' `tenant_trials` row by scoping the same transaction to that tenant in turn (no new policy, no migration), memstore keeps them from `CreateTrialTenant`.
+  - `Get/UpdateSignUpSettings`: PERMISSION_DENIED off system scope, INVALID_ARGUMENT naming the field and range, ABORTED on a stale etag.
+  - `cmd/atsap-api/identity.go` wires `WithSignUp(store, store, store)`: off until a platform administrator turns it on; unavailable without Google.
+  - W: `rpc/signup_test.go` (6 tests over HTTP with the generated client: options flags, TENANT_CREATED with trial membership on sign-in and refresh, EXISTING_ACCOUNT_SIGNED_IN, begin refusals with codes and reasons, callback refusal and unverified email, CLOSED unlicensed, settings permission/field errors/etag). The 1.2c contract test now asserts each RPC is implemented.
+  - I: `TestListMemberships_CarriesTrialOnlyForTheTrialTenant`.
 - [ ] 1.5 Console (against the 1.2c contract and MSW, in parallel with 1.3–1.4):
   - "Sign up with Google" on the sign-in page only when enabled;
   - `/signup` with company name and terms;

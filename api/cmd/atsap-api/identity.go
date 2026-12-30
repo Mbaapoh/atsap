@@ -68,6 +68,9 @@ func newIdentity(ctx context.Context, cfg config.Config, pool *corepostgres.Pool
 			svc = svc.WithGoogle(google, cfg.GoogleOIDCIssuer)
 		}
 	}
+	// Self sign-up (D-111) is off until a platform administrator turns it
+	// on in Settings; without Google it stays unavailable.
+	svc = svc.WithSignUp(store, store, store)
 	return svc, store, nil
 }
 
