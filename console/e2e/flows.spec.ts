@@ -552,3 +552,45 @@ test("flows: a disabled queue refusal is shown on the node", async ({ page }) =>
   await expect(start.getByLabel("Queue")).toBeFocused();
   await expect(start.getByLabel("Queue")).toHaveAttribute("aria-invalid", "true");
 });
+
+// ivr-menu-shortcuts 3.4 (B): Repeat/Back shortcuts compile to option edges and
+// direct_dial_allow round-trips through the flow editor.
+test("flows: menu shortcuts and direct-dial allow list", async ({ page }) => {
+  const flows: FlowWire[] = [];
+  const { created } = await mockFlows(page, flows);
+  await page.goto("/flows");
+
+  await page.getByRole("button", { name: "Add flow" }).click();
+  const add = page.getByRole("dialog", { name: "Add a call flow" });
+  await add.getByLabel("DID number").fill("4490");
+  await add.getByLabel("Name").fill("Shortcuts");
+
+  await branch(add, "Start").getByLabel("Then", { exact: true }).selectOption({ label: "Menu" });
+  const main = steps(add).nth(0);
+  await main.getByLabel("Prompt", { exact: true }).fill("sound:main");
+  await main.getByLabel("Allow direct dial").check();
+  await main.getByLabel("Allowed extensions (optional)").fill("100, 200-299");
+  await addOption(main, "1", "Menu");
+
+  const sub = steps(add).nth(1);
+  await sub.getByLabel("Prompt", { exact: true }).fill("sound:sub");
+  await sub.getByRole("button", { name: "Add option" }).click();
+  const subOpt1 = sub.getByRole("group", { name: "Option 1" });
+  await subOpt1.getByLabel("Key", { exact: true }).fill("*");
+  await subOpt1.getByRole("button", { name: "Repeat this menu" }).click();
+
+  await sub.getByRole("button", { name: "Add option" }).click();
+  const subOpt2 = sub.getByRole("group", { name: "Option 2" });
+  await subOpt2.getByLabel("Key", { exact: true }).fill("0");
+  await subOpt2.getByRole("button", { name: "Back to previous menu" }).click();
+
+  await add.getByRole("button", { name: "Create flow" }).click();
+  await expect(add).toBeHidden();
+  expect(created).toHaveLength(1);
+  expect(created[0]!.graph!.nodes["menu-1"]).toMatchObject({
+    menu: { directDial: true, directDialAllow: ["100", "200-299"] },
+  });
+  expect(created[0]!.graph!.nodes["menu-2"]).toMatchObject({
+    menu: { options: { "*": "menu-2", "0": "menu-1" } },
+  });
+});
