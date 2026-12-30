@@ -407,3 +407,143 @@ func TestVoicemailRunner_RefusedAfterAnswerBusyToneThenHangup(t *testing.T) {
 		return false
 	}, time.Second, 5*time.Millisecond)
 }
+
+func TestVoicemailRunner_CollectTerminatorInterDigitAndTimeout(t *testing.T) {
+	t.Run("hash-terminator", func(t *testing.T) {
+		vm := &scriptVMSession{
+			start: []ports.MediaCommand{
+				{Kind: ports.MediaCommandAnswer},
+				{Kind: ports.MediaCommandCollect, MaxDigits: 10, Terminator: "#", InterDigit: time.Minute, Timeout: time.Minute},
+			},
+		}
+		h, _, tenant := newVoicemailTestRig(t, vm)
+		ctx := context.Background()
+		require.NoError(t, h.svc.CallArrived(ctx, tenant.String(), "trunk-1", "", "*97", "1001", "ch-col-1"))
+		for _, d := range []string{"4", "8", "2", "9", "#"} {
+			require.NoError(t, h.svc.IVRDigit(ctx, "ch-col-1", d))
+		}
+		evs := vm.Events()
+		require.Len(t, evs, 1)
+		assert.Equal(t, ports.MediaEventCollected, evs[0].Kind)
+		assert.Equal(t, "4829", evs[0].Digits)
+	})
+
+	t.Run("max-digits", func(t *testing.T) {
+		vm := &scriptVMSession{
+			start: []ports.MediaCommand{
+				{Kind: ports.MediaCommandAnswer},
+				{Kind: ports.MediaCommandCollect, MaxDigits: 4, Terminator: "#", InterDigit: time.Minute, Timeout: time.Minute},
+			},
+		}
+		h, _, tenant := newVoicemailTestRig(t, vm)
+		ctx := context.Background()
+		require.NoError(t, h.svc.CallArrived(ctx, tenant.String(), "trunk-1", "", "*97", "1001", "ch-col-2"))
+		for _, d := range []string{"1", "3", "5", "7"} {
+			require.NoError(t, h.svc.IVRDigit(ctx, "ch-col-2", d))
+		}
+		evs := vm.Events()
+		require.Len(t, evs, 1)
+		assert.Equal(t, ports.MediaEventCollected, evs[0].Kind)
+		assert.Equal(t, "1357", evs[0].Digits)
+	})
+
+	t.Run("inter-digit-timeout-delivers-collected", func(t *testing.T) {
+		vm := &scriptVMSession{
+			start: []ports.MediaCommand{
+				{Kind: ports.MediaCommandAnswer},
+				{Kind: ports.MediaCommandCollect, MaxDigits: 10, Terminator: "#", InterDigit: 25 * time.Millisecond, Timeout: time.Minute},
+			},
+		}
+		h, _, tenant := newVoicemailTestRig(t, vm)
+		ctx := context.Background()
+		require.NoError(t, h.svc.CallArrived(ctx, tenant.String(), "trunk-1", "", "*98", "1002", "ch-col-3"))
+		require.NoError(t, h.svc.IVRDigit(ctx, "ch-col-3", "1"))
+		require.NoError(t, h.svc.IVRDigit(ctx, "ch-col-3", "0"))
+		require.NoError(t, h.svc.IVRDigit(ctx, "ch-col-3", "0"))
+		require.NoError(t, h.svc.IVRDigit(ctx, "ch-col-3", "1"))
+
+		require.Eventually(t, func() bool {
+			return len(vm.Events()) == 1
+		}, time.Second, 5*time.Millisecond)
+		evs := vm.Events()
+		assert.Equal(t, ports.MediaEventCollected, evs[0].Kind)
+		assert.Equal(t, "1001", evs[0].Digits)
+	})
+
+	t.Run("overall-timeout-with-no-digits", func(t *testing.T) {
+		vm := &scriptVMSession{
+			start: []ports.MediaCommand{
+				{Kind: ports.MediaCommandAnswer},
+				{Kind: ports.MediaCommandCollect, MaxDigits: 10, Terminator: "#", InterDigit: 20 * time.Millisecond, Timeout: 30 * time.Millisecond},
+			},
+		}
+		h, _, tenant := newVoicemailTestRig(t, vm)
+		ctx := context.Background()
+		require.NoError(t, h.svc.CallArrived(ctx, tenant.String(), "trunk-1", "", "*97", "1001", "ch-col-4"))
+
+		require.Eventually(t, func() bool {
+			return len(vm.Events()) == 1
+		}, time.Second, 5*time.Millisecond)
+		evs := vm.Events()
+		assert.Equal(t, ports.MediaEventTimeout, evs[0].Kind)
+	})
+}
+
+func TestVoicemailRunner_PlayStoredReleasedOnNextHashAndDigitStop(t *testing.T) {
+	tenant := shareddomain.NewTenantID()
+	key1 := recordingstore.VoicemailMessageKey(tenant, uuid.New(), uuid.New())
+	key2 := recordingstore.VoicemailMessageKey(tenant, uuid.New(), uuid.New())
+
+	vm := &scriptVMSession{
+		start: []ports.MediaCommand{
+			{Kind: ports.MediaCommandAnswer},
+			{Kind: ports.MediaCommandPlayStored, StoreRef: recordingstore.PlatformLocal, Key: key1},
+		},
+		onEvent: func(ev ports.MediaEvent) ([]ports.MediaCommand, error) {
+			if ev.Kind == ports.MediaEventDigit {
+				switch ev.Digit {
+				case "5":
+					// Session chooses not to stop playback on an ignored key.
+					return nil, nil
+				case "6":
+					// Next message: stop current and play second stored message.
+					return []ports.MediaCommand{
+						{Kind: ports.MediaCommandStopPlayback},
+						{Kind: ports.MediaCommandPlayStored, StoreRef: recordingstore.PlatformLocal, Key: key2},
+					}, nil
+				case "#":
+					return []ports.MediaCommand{
+						{Kind: ports.MediaCommandStopPlayback},
+						{Kind: ports.MediaCommandHangup, Reason: "normal"},
+					}, nil
+				}
+			}
+			return nil, nil
+		},
+	}
+
+	h, stager, tID := newVoicemailTestRig(t, vm)
+	ctx := context.Background()
+	require.NoError(t, h.svc.CallArrived(ctx, tID.String(), "trunk-1", "", "*97", "1001", "ch-nav-1"))
+
+	// Digit "5" does not stop playback unless the session asks.
+	require.NoError(t, h.svc.IVRDigit(ctx, "ch-nav-1", "5"))
+	assert.Empty(t, h.mediaGW.stoppedPlaybacks)
+	staged, released := stager.Counts()
+	assert.Equal(t, 1, staged)
+	assert.Equal(t, 0, released)
+
+	// Digit "6" stops key1 (releasing its staged file) and stages key2.
+	require.NoError(t, h.svc.IVRDigit(ctx, "ch-nav-1", "6"))
+	assert.Equal(t, []string{"pb-1"}, h.mediaGW.stoppedPlaybacks)
+	staged, released = stager.Counts()
+	assert.Equal(t, 2, staged)
+	assert.Equal(t, 1, released)
+
+	// Digit "#" stops key2 and hangs up (releasing key2's staged file).
+	require.NoError(t, h.svc.IVRDigit(ctx, "ch-nav-1", "#"))
+	assert.Equal(t, []string{"pb-1", "pb-2"}, h.mediaGW.stoppedPlaybacks)
+	staged, released = stager.Counts()
+	assert.Equal(t, 2, staged)
+	assert.Equal(t, 2, released)
+}

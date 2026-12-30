@@ -11,6 +11,11 @@ import (
 	"atsap-api/internal/telephony/ports"
 )
 
+const (
+	defaultVMCollectInterDigit = 3 * time.Second
+	defaultVMCollectTimeout    = 10 * time.Second
+)
+
 // vmSession tracks one active voicemail Program-runner session on a live
 // caller channel (pbx-voicemail design D4, D6, D14; tasks 3.3, 5.2).
 // Mutated under the call's lock (Service.lockCall); registry membership in
@@ -27,6 +32,24 @@ type vmSession struct {
 	recordingName string
 	callerLeft    bool
 	ended         bool
+
+	// DTMF collection state (task 5.2).
+	collecting   bool
+	collectBuf   string
+	collectMax   int
+	collectTerm  string
+	collectInter time.Duration
+	collectTimer *time.Timer
+	collectGen   uint64
+}
+
+func (vs *vmSession) stopCollect() {
+	vs.collecting = false
+	vs.collectBuf = ""
+	if vs.collectTimer != nil {
+		vs.collectTimer.Stop()
+		vs.collectTimer = nil
+	}
 }
 
 func (vs *vmSession) releaseStaged() {
@@ -81,6 +104,9 @@ func (s *Service) voicemailDigit(ctx context.Context, channelID, digit string) (
 	if vs.callerLeft || vs.ended {
 		return true, nil
 	}
+	if vs.collecting {
+		return true, s.vmCollectDigit(ctx, vs, digit)
+	}
 	cmds, err := vs.session.On(ctx, ports.MediaEvent{
 		Kind:  ports.MediaEventDigit,
 		Digit: digit,
@@ -91,6 +117,88 @@ func (s *Service) voicemailDigit(ctx context.Context, channelID, digit string) (
 		return true, s.endVoicemailSilently(ctx, vs, "voicemail_error")
 	}
 	return true, s.runVoicemailCommands(ctx, vs, cmds)
+}
+
+func (s *Service) vmStartCollect(ctx context.Context, vs *vmSession, cmd ports.MediaCommand) {
+	vs.stopCollect()
+	term := cmd.Terminator
+	if term == "" {
+		term = "#"
+	}
+	inter := cmd.InterDigit
+	if inter <= 0 {
+		inter = defaultVMCollectInterDigit
+	}
+	overall := cmd.Timeout
+	if overall <= 0 {
+		overall = defaultVMCollectTimeout
+	}
+	vs.collecting = true
+	vs.collectBuf = ""
+	vs.collectMax = cmd.MaxDigits
+	vs.collectTerm = term
+	vs.collectInter = inter
+	s.armVMCollectTimer(ctx, vs, overall)
+}
+
+func (s *Service) armVMCollectTimer(ctx context.Context, vs *vmSession, d time.Duration) {
+	if vs.collectTimer != nil {
+		vs.collectTimer.Stop()
+	}
+	vs.collectGen++
+	gen := vs.collectGen
+	channelID := string(vs.callerRef)
+	vs.collectTimer = time.AfterFunc(d, func() {
+		s.vmCollectTimeout(context.WithoutCancel(ctx), channelID, gen)
+	})
+}
+
+func (s *Service) vmCollectDigit(ctx context.Context, vs *vmSession, digit string) error {
+	if digit == vs.collectTerm {
+		digits := vs.collectBuf
+		vs.stopCollect()
+		return s.vmDeliverEvent(ctx, vs, ports.MediaEvent{Kind: ports.MediaEventCollected, Digits: digits})
+	}
+	vs.collectBuf += digit
+	if vs.collectMax > 0 && len(vs.collectBuf) >= vs.collectMax {
+		digits := vs.collectBuf
+		vs.stopCollect()
+		return s.vmDeliverEvent(ctx, vs, ports.MediaEvent{Kind: ports.MediaEventCollected, Digits: digits})
+	}
+	s.armVMCollectTimer(ctx, vs, vs.collectInter)
+	return nil
+}
+
+func (s *Service) vmCollectTimeout(ctx context.Context, channelID string, gen uint64) {
+	s.mu.Lock()
+	vs, ok := s.voicemail[channelID]
+	s.mu.Unlock()
+	if !ok {
+		return
+	}
+	defer s.lockCall(vs.callID)()
+	if !vs.collecting || vs.collectGen != gen || vs.callerLeft || vs.ended {
+		return
+	}
+	digits := vs.collectBuf
+	vs.stopCollect()
+	ev := ports.MediaEvent{Kind: ports.MediaEventTimeout}
+	if digits != "" {
+		ev = ports.MediaEvent{Kind: ports.MediaEventCollected, Digits: digits}
+	}
+	if err := s.vmDeliverEvent(ctx, vs, ev); err != nil {
+		s.logger.Error("voicemail collect timeout step failed", "call_id", vs.callID, "error", err)
+	}
+}
+
+func (s *Service) vmDeliverEvent(ctx context.Context, vs *vmSession, ev ports.MediaEvent) error {
+	cmds, err := vs.session.On(ctx, ev)
+	if err != nil {
+		s.logger.Warn("voicemail step failed; ending call without announcing error",
+			"call_id", vs.callID, "error", err)
+		return s.endVoicemailSilently(ctx, vs, "voicemail_error")
+	}
+	return s.runVoicemailCommands(ctx, vs, cmds)
 }
 
 func (s *Service) voicemailPlaybackFinished(ctx context.Context, channelID, playbackID string) (bool, error) {
@@ -214,6 +322,8 @@ func (s *Service) runVoicemailCommands(ctx context.Context, vs *vmSession, cmds 
 			}
 		case ports.MediaCommandStopPlayback:
 			s.vmStopPlayback(ctx, vs)
+		case ports.MediaCommandCollect:
+			s.vmStartCollect(ctx, vs, cmd)
 		case ports.MediaCommandRecord:
 			if err := s.vmRecord(ctx, vs, cmd); err != nil {
 				return err
@@ -347,6 +457,7 @@ func (s *Service) vmRecord(ctx context.Context, vs *vmSession, cmd ports.MediaCo
 
 func (s *Service) vmHangup(ctx context.Context, vs *vmSession, reason string, busyTone bool) error {
 	vs.ended = true
+	vs.stopCollect()
 	vs.releaseStaged()
 	s.mu.Lock()
 	delete(s.voicemail, string(vs.callerRef))
@@ -389,6 +500,7 @@ func (s *Service) detachVoicemailLocked(callID shareddomain.CallID) (*vmSession,
 		}
 		delete(s.voicemail, chID)
 		vs.callerLeft = true
+		vs.stopCollect()
 		rel := vs.releaseStage
 		vs.releaseStage = nil
 		return vs, rel

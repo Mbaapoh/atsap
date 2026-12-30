@@ -158,20 +158,20 @@ func (s *TmpfsMediaStager) Stage(ctx context.Context, tenant shareddomain.Tenant
 	}
 
 	var once sync.Once
-	var timer *time.Timer
-	remove := func() {
+	removeFile := func() {
 		once.Do(func() {
-			if timer != nil {
-				timer.Stop()
-			}
 			_ = s.root.Remove(name)
 		})
 	}
-	timer = time.AfterFunc(s.maxAge, remove)
+	timer := time.AfterFunc(s.maxAge, removeFile)
+	release := func() {
+		timer.Stop()
+		removeFile()
+	}
 
 	base := strings.TrimSuffix(name, stagedFileSuffix)
 	uri := "sound:" + path.Join(s.engineDir, base)
-	return uri, remove, nil
+	return uri, release, nil
 }
 
 // CleanAll removes every play-*.wav file from the tmpfs directory at
