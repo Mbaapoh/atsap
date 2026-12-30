@@ -24,7 +24,6 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `pbx-voicemail` 4.2 (VoicemailMessageService, /media/rec/{token} handler, DeleteMailboxGreeting, ATSAPBX_MEDIA_SIGNING_KEY) | Antigravity | `change/pbx-voicemail-media-42` | 2026-12-30T15:20Z | in progress |
 | `self-signup-google` 1.1 (domain: SignUpPolicy, CanonicalMailbox, disposable list, TrialTerms) | Claude Code | `change/self-signup-google-domain-11` | 2026-12-30T16:40Z | in progress |
 | `self-signup-google` 0.1, 0.2 (test plan review, records D-111/PRD/LLD-02) | Claude Code | `change/self-signup-google` | 2026-12-30T13:00Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
