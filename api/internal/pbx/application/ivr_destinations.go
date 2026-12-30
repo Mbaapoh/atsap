@@ -99,6 +99,13 @@ func (s *Service) ivrResolver(call ivrCall) ivrflow.IVRResolver {
 			// no-agents destination, an overflow on a second join), and
 			// any flow entered from there, counts one more hop.
 			return ivrflow.ResolveQueue(ctx, d, s.queueJoiner(call), s.ivrResolver(call.nextHop()))
+		case domain.FlowDestVoicemailMain:
+			if s.mailboxes == nil {
+				return telephonyports.IVRResolution{Refused: domain.ReasonVoicemailUnavailable}, nil
+			}
+			return telephonyports.IVRResolution{
+				Voicemail: s.newVoicemailRetrievalSession(tenantID, false, nil, ""),
+			}, nil
 		}
 		return telephonyports.IVRResolution{}, fmt.Errorf("%w: %q", errIVRDestinationNotRoutable, d.Kind)
 	}

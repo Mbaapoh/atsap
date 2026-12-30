@@ -29,9 +29,7 @@ const auditQueueResource = "queue"
 func (s *Service) WithQueues(q ports.QueueStore, agents ports.AgentStore) *Service {
 	clone := *s
 	clone.queues, clone.agents = q, agents
-	reg := domain.NewDestinationRegistry()
-	reg.Enable(domain.FlowDestQueue)
-	clone.flowGraphs = ivrflow.NewGraphValidator(reg)
+	clone.rebuildFlowGraphs()
 	return &clone
 }
 

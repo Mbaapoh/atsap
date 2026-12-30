@@ -437,6 +437,13 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 
 *(Filled at each slice gate and at 7.1, verbatim, as in `pbx-queues`.)*
 
+### Task 5.3 (Phone retrieval session, atomic `VerifyPhonePin` lock window, `*97`/`*98` matcher, and `voicemail_main` — U, I)
+
+- `golangci-lint run --build-tags=integration,e2e ./internal/pbx/...` → `0 issues.`
+- `go test -count=1 ./internal/pbx/domain/... ./internal/pbx/ivrflow/...` → PASS
+- `go test -race -count=1 ./internal/pbx/domain/... ./internal/pbx/ivrflow/...` (container `golang:1.26.12-bookworm`) → PASS
+- `go test -tags=integration -p 1 -count=1 -v -run 'TestVerifyPin_LockWindowIsOneConditionalUpdate|TestRetrievalSession_|TestIVRResolve_VoicemailMainReturnsRetrievalSession' ./internal/pbx/application/...` (scratch DB `atsapbx_test_antigravity`) → PASS
+
 ### Task 4.2 (VoicemailMessageService, `/media/rec/{token}` handler, `ATSAPBX_MEDIA_SIGNING_KEY` — I, W, K)
 
 *(Task 4.1 domain + `TokenSigner` landed in PR #39; its non-malleable signature fix and purpose claim are verified below.)*

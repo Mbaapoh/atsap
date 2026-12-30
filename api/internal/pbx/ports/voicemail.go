@@ -65,6 +65,8 @@ type MailboxStore interface {
 	// until tx ends.
 	GetMailboxForUpdate(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (MailboxRecord, error)
 	GetMailboxByExtension(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID) (MailboxRecord, error)
+	// GetMailboxByNumber reads a mailbox by its extension number (*98 / voicemail_main).
+	GetMailboxByNumber(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, number string) (MailboxRecord, error)
 	// ListMailboxes returns a page ordered by number.
 	ListMailboxes(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, f MailboxFilter) ([]MailboxRecord, error)
 	UpdateMailboxConfig(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID, cfg domain.MailboxConfig, at time.Time) error
@@ -93,6 +95,12 @@ type PhonePinStore interface {
 	SetPinHash(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID, hash string, at time.Time) error
 	// GetPin reads the extension's PIN; ErrNotFound when none is set.
 	GetPin(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID) (PhonePin, error)
+	// RecordPinFailure atomically updates the extension's PIN failure window
+	// and lock state in one conditional UPDATE ... RETURNING (design D9, task 5.3).
+	RecordPinFailure(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID, now time.Time, window, lockDuration time.Duration, maxFailures int) (domain.PinLock, error)
+	// ClearPinFailures clears the failure window and lock iff the PIN is not
+	// currently locked at now, returning true when accepted and cleared.
+	ClearPinFailures(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID, now time.Time) (bool, error)
 }
 
 // MailboxView is a mailbox as a caller sees it: the record and the

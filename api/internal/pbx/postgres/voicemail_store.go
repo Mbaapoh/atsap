@@ -85,6 +85,10 @@ func (s *MailboxStore) GetMailboxByExtension(ctx context.Context, tx pgx.Tx, ten
 	return s.getOne(ctx, tx, mailboxSelect+` WHERE m.tenant_id = $1 AND m.extension_id = $2`, tenantID.String(), ext.String())
 }
 
+func (s *MailboxStore) GetMailboxByNumber(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, number string) (ports.MailboxRecord, error) {
+	return s.getOne(ctx, tx, mailboxSelect+` WHERE m.tenant_id = $1 AND m.number = $2`, tenantID.String(), number)
+}
+
 func (s *MailboxStore) getOne(ctx context.Context, tx pgx.Tx, query string, args ...any) (ports.MailboxRecord, error) {
 	rec, err := scanMailbox(tx.QueryRow(ctx, query, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -267,4 +271,72 @@ func (s *PhonePinStore) GetPin(ctx context.Context, tx pgx.Tx, tenantID shareddo
 	}
 	pin.Lock.WindowStartedAt, pin.Lock.LockedUntil = timeOrZero(window), timeOrZero(lockEnd)
 	return pin, nil
+}
+
+// RecordPinFailure atomically increments the extension's PIN failure counter
+// inside the 15-minute window and locks it for lockDuration upon reaching
+// maxFailures, all in one conditional UPDATE ... RETURNING (design D9,
+// task 5.3). An already-locked row is left untouched so a locked PIN is
+// indistinguishable from a wrong one.
+func (s *PhonePinStore) RecordPinFailure(
+	ctx context.Context,
+	tx pgx.Tx,
+	tenantID shareddomain.TenantID,
+	ext shareddomain.ExtensionID,
+	now time.Time,
+	window, lockDuration time.Duration,
+	maxFailures int,
+) (domain.PinLock, error) {
+	var (
+		lock            domain.PinLock
+		windowT, lockTo *time.Time
+	)
+	err := tx.QueryRow(ctx, `
+		UPDATE extension_pins
+		SET
+			window_started_at = CASE
+				WHEN locked_until IS NOT NULL AND locked_until > $3 THEN window_started_at
+				WHEN window_started_at IS NULL OR ($3 - window_started_at) >= make_interval(secs => $4) THEN $3
+				ELSE window_started_at
+			END,
+			failures = CASE
+				WHEN locked_until IS NOT NULL AND locked_until > $3 THEN failures
+				WHEN window_started_at IS NULL OR ($3 - window_started_at) >= make_interval(secs => $4) THEN 1
+				ELSE failures + 1
+			END,
+			locked_until = CASE
+				WHEN locked_until IS NOT NULL AND locked_until > $3 THEN locked_until
+				WHEN (CASE
+					WHEN window_started_at IS NULL OR ($3 - window_started_at) >= make_interval(secs => $4) THEN 1
+					ELSE failures + 1
+				END) >= $6 THEN $3 + make_interval(secs => $5)
+				ELSE NULL
+			END
+		WHERE tenant_id = $1 AND extension_id = $2
+		RETURNING failures, window_started_at, locked_until`,
+		tenantID.String(), ext.String(), now, window.Seconds(), lockDuration.Seconds(), maxFailures,
+	).Scan(&lock.Failures, &windowT, &lockTo)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.PinLock{}, ports.ErrNotFound
+	}
+	if err != nil {
+		return domain.PinLock{}, fmt.Errorf("record pin failure: %w", err)
+	}
+	lock.WindowStartedAt, lock.LockedUntil = timeOrZero(windowT), timeOrZero(lockTo)
+	return lock, nil
+}
+
+// ClearPinFailures resets the failure window iff the extension's PIN is not
+// locked at now, returning true when accepted and cleared.
+func (s *PhonePinStore) ClearPinFailures(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID, now time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		UPDATE extension_pins
+		SET failures = 0, window_started_at = NULL, locked_until = NULL
+		WHERE tenant_id = $1 AND extension_id = $2
+		  AND (locked_until IS NULL OR locked_until <= $3)`,
+		tenantID.String(), ext.String(), now)
+	if err != nil {
+		return false, fmt.Errorf("clear pin failures: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
 }

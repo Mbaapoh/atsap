@@ -394,6 +394,8 @@ func gotoCommand(d FlowDestination) Command {
 	switch {
 	case d.Kind == FlowDestHangup:
 		return hangup(stableReason(d.Ref))
+	case d.Kind == FlowDestVoicemailMain:
+		return Command{Kind: CommandRoute, Destination: d}
 	case d.Ref == "":
 		return hangup(ReasonIVRUnroutable)
 	}

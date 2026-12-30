@@ -95,10 +95,11 @@ type Service struct {
 	zones        ports.TenantZones
 	// mailboxes is set by WithMailboxes: every extension has a mailbox,
 	// created and renamed with it (pbx-voicemail design D2).
-	mailboxes  ports.MailboxStore
-	flowGraphs ivrflow.GraphValidator
-	rand       io.Reader
-	now        func() time.Time
+	mailboxes   ports.MailboxStore
+	vmRetrieval *VoicemailRetrievalDeps
+	flowGraphs  ivrflow.GraphValidator
+	rand        io.Reader
+	now         func() time.Time
 }
 
 var _ ports.ConfigService = (*Service)(nil)
@@ -151,7 +152,28 @@ func (s *Service) WithFlows(f ports.FlowStore) *Service {
 func (s *Service) WithMailboxes(m ports.MailboxStore) *Service {
 	clone := *s
 	clone.mailboxes = m
+	clone.rebuildFlowGraphs()
 	return &clone
+}
+
+// WithVoicemailRetrieval wires phone voicemail retrieval (*97/*98 and flow
+// voicemail_main, pbx-voicemail task 5.3, design D1, D6, D9).
+func (s *Service) WithVoicemailRetrieval(d VoicemailRetrievalDeps) *Service {
+	clone := *s
+	clone.vmRetrieval = &d
+	clone.rebuildFlowGraphs()
+	return &clone
+}
+
+func (s *Service) rebuildFlowGraphs() {
+	reg := domain.NewDestinationRegistry()
+	if s.queues != nil {
+		reg.Enable(domain.FlowDestQueue)
+	}
+	if s.mailboxes != nil {
+		reg.Enable(domain.FlowDestVoicemailMain)
+	}
+	s.flowGraphs = ivrflow.NewGraphValidator(reg)
 }
 
 // WithAssignments wires extension ownership (D-65).

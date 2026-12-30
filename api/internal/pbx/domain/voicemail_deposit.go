@@ -12,9 +12,10 @@ import (
 
 // Deposit defaults and minimum message length (pbx-voicemail design D6).
 const (
-	MinDepositDurationMS     = 2000
-	DefaultDepositMaxSilence = 10
-	DepositTerminateKey      = "#"
+	MinDepositDurationMS       = 2000
+	DefaultDepositMaxSilence   = 10
+	DepositTerminateKey        = "#"
+	ReasonVoicemailUnavailable = "voicemail_unavailable"
 )
 
 // DepositReason explains why a caller reached a mailbox.
