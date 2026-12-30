@@ -24,6 +24,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
+| `pbx-voicemail` 3.6 (restart recovery from WAV header, idempotent deposit completer, mailbox-full hook) | Antigravity | `change/pbx-voicemail-recovery-36` | 2026-12-30T16:04Z | in progress |
 | `self-signup-google` 1.2 (migration 0041, settings/throttle/trial stores, CreateTrialTenant) | Claude Code | `change/self-signup-google-store-12` | 2026-12-30T17:30Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
