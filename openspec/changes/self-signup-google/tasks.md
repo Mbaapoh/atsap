@@ -76,7 +76,7 @@ gate only the staging UAT step in 5.1, not any code task.
   - `buf breaking` clean.
 
   Tier: W (contract shape). Done 2026-12-30: `auth.proto` `BeginGoogleSignUp` (public), `GetSignInOptionsResponse.signup_enabled`, `signup_terms_url`, `signup_terms_version`, `SignInResponse.signup_outcome` (`SignUpOutcome`), `Membership.trial`, `trial_ends_at`, `trial_state` (`TrialState`) and `trial_outbound_approved`, and the `SignUpRefusal` error detail with `SignUpRefusalReason` (one value per spec text; an unverified email has none, as the spec answers it like a refused Google sign-in); `identity.proto` `GetSignUpSettings` and `UpdateSignUpSettings` (etag) with `SignUpSettings`. Regenerated Go, OpenAPI and console TS; `docs/API.md` rows; `BeginGoogleSignUp` added to `AuthPublicProcedures`. W: `TestSignUpContract_EveryRPCIsMountedAndUnimplemented`, `TestSignUpContract_RefusalAndSettingsCarryNoSecrets`. Console: typed MSW mocks `src/api/mocks/signup.ts` with five contract tests. `buf breaking` against develop clean; `buf lint` adds no finding (develop's existing ones remain); Go lint, console lint, typecheck and tests pass.
-- [ ] 1.3 Application: `SignUpService.Begin` and the `OAuthStateSignUp` branch of `CompleteGoogleSignIn` (design D1 steps 1–13):
+- [x] 1.3 Application: `SignUpService.Begin` and the `OAuthStateSignUp` branch of `CompleteGoogleSignIn` (design D1 steps 1–13):
   - a linked subject signs in, and an existing email is refused without linking;
   - the trial digests, the per-address and global throttles (digest keys), and the tenant-cap pre-check;
   - auth events `signup.refused` and `signup.completed`, and the `tenant.signup` audit;
@@ -85,6 +85,15 @@ gate only the staging UAT step in 5.1, not any code task.
   - `UpdateSignUpSettings` refuses `enabled` with an empty `terms_url`.
 
   Tiers: U (over memstore and a fake Google), I.
+
+  Done 2026-12-30: `application/signup.go` (`Service.WithSignUp`, `SignUpOptions`, `BeginGoogleSignUp`, the `OAuthStateSignUp` case of `CompleteGoogleSignIn`, `Get/UpdateSignUpSettings`) and `memstore/signup.go` (the three sign-up ports in memory, same contract as postgres).
+  - Refusals are a typed `SignUpRefusedError{Reason, RetryAfter, OperatorContact}`; each writes the auth event `signup.refused:<reason>` (no person, no email: `auth_events` has no reason column, and the code is not personal data) and, after Google, also counts against the address's begin limit.
+  - Begin: settings on and Google configured, company name, current terms version, per-address begin limit (hour window, retry-after to the window end), licence and advisory cap (`TenantCount`).
+  - Callback: settings and terms re-checked (terms changed during Google is refused), linked subject signs in (`EXISTING_ACCOUNT_SIGNED_IN`, nothing created), existing email refused with no link, domain lists, canonical mailbox, per-address trials/day, global hour/day limits (logged once per window), then `CreateTrialTenant` with subject, mailbox and source digests; `signup.completed` and a session (`TENANT_CREATED`).
+  - Settings: `AuthorizeSystem` with `signup.settings.read/write` (`tenant.trial.read/manage` added for slice 3); etag required and checked twice (service, then a conditional `UPDATE ... WHERE updated_at = $etag` that returns `ErrStale`); ranges, limits >= 1, enabled needs terms URL and version; domain lists lower-cased, de-duplicated, patterns and bare TLDs refused (review note on #44); audited in the home tenant with lists as counts.
+  - Ports: `UpdateSignUpSettings` gained `ifUpdatedAt`; `TrialTenantCreator.TenantCount`; `ports.ErrStale`.
+  - U: `signup_test.go`, 23 tests, every name coverage.md gives for 1.3 plus begin/name/terms, terms changed mid-flow, per-address trial limit, domain lists, store failure is not a refusal, and the settings permission/validation/etag tests. A mutation that routes sign-up states down the sign-in path fails 12 of them. Existing `google_test.go` stays green.
+  - I: the postgres settings test now covers the stale etag and `TenantCount`; identity integration suite passes on a scratch database.
 - [ ] 1.4 API (implements the 1.2c contract): `BeginGoogleSignUp`, the sign-up outcome on `CompleteGoogleSignIn`, `GetSignInOptions` flags, the `Membership` trial fields on sign-in and refresh, `Get` and `UpdateSignUpSettings`, refusal codes and reason details, and the source address through the existing `SourceResolver`. Tier: W.
 - [ ] 1.5 Console (against the 1.2c contract and MSW, in parallel with 1.3–1.4):
   - "Sign up with Google" on the sign-in page only when enabled;

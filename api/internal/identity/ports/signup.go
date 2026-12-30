@@ -23,6 +23,9 @@ var (
 	// ErrSignUpAlreadyTrialled is a Google account or canonical mailbox
 	// that has had a trial before (DT-14).
 	ErrSignUpAlreadyTrialled = errors.New("this email has already had a trial")
+	// ErrStale is a conditional update whose expected version is no
+	// longer current: someone else changed the row first.
+	ErrStale = errors.New("changed by someone else; reload")
 )
 
 // SignUpSettings is the installation's single sign-up settings row.
@@ -47,9 +50,11 @@ type SignUpSettings struct {
 // SignUpSettingsStore reads and writes the settings row.
 type SignUpSettingsStore interface {
 	GetSignUpSettings(ctx context.Context) (SignUpSettings, error)
-	// UpdateSignUpSettings replaces the row. ErrInvalidInput when the
-	// row's constraints refuse it (for example enabled without terms).
-	UpdateSignUpSettings(ctx context.Context, s SignUpSettings) error
+	// UpdateSignUpSettings replaces the row only while its updated_at is
+	// still ifUpdatedAt (the etag the caller read): ErrStale otherwise.
+	// ErrInvalidInput when the row's constraints refuse it (for example
+	// enabled without terms).
+	UpdateSignUpSettings(ctx context.Context, s SignUpSettings, ifUpdatedAt time.Time) error
 }
 
 // SignUpThrottle counts sign-up attempts in fixed windows. Keys are
@@ -91,4 +96,7 @@ type TrialTenantCreator interface {
 	// in one transaction. ErrEntitlementExceeded at the tenant cap,
 	// ErrSignUpEmailExists and ErrSignUpAlreadyTrialled as above.
 	CreateTrialTenant(ctx context.Context, p TrialTenantParams) error
+	// TenantCount is the installation's tenant count, for the advisory
+	// cap check before Google; CreateTrialTenant enforces the cap.
+	TenantCount(ctx context.Context) (int, error)
 }
