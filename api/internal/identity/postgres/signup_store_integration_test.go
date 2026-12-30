@@ -346,8 +346,16 @@ func TestTenantTrials_RLS(t *testing.T) {
 	defer func() { _ = tx.Rollback(ctx) }()
 	_, err = tx.Exec(ctx, "SELECT set_config('app.tenant_id', $1, true)", tenantA.String())
 	require.NoError(t, err)
-	_, err = tx.Exec(ctx, `UPDATE tenant_trials SET max_extensions = 50`)
+	tag, err := tx.Exec(ctx, `UPDATE tenant_trials SET max_extensions = 50`)
 	require.NoError(t, err)
+	require.Zero(t, tag.RowsAffected(), "another tenant's trial is invisible to UPDATE")
+	_, err = tx.Exec(ctx, `SAVEPOINT cross_insert`)
+	require.NoError(t, err)
+	_, err = tx.Exec(ctx, `INSERT INTO tenant_trials (tenant_id, state, started_at, ends_at, max_extensions, max_concurrent_calls,
+		subject_digest, mailbox_digest, admin_user_id, email_domain, source_digest)
+		VALUES ($1, 'TRIAL', NOW(), NOW() + interval '1 day', 5, 2, $2, $3, $4, 'example.cm', $5)`,
+		p.Tenant.ID.String(), digest("x1"), digest("x2"), p.User.ID.String(), digest("x3"))
+	require.Error(t, err, "a tenant cannot write a trial row for another tenant (WITH CHECK)")
 	require.NoError(t, tx.Rollback(ctx))
 	require.Equal(t, 1, countFor(t, conn, p.Tenant.ID, `SELECT COUNT(*) FROM tenant_trials WHERE max_extensions = 5`))
 }
