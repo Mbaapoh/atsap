@@ -159,16 +159,19 @@ describe("voicemail contract mocks", () => {
       voicemailMessageIds.anaSaved,
       voicemailMessageIds.anaExpiredLink,
     ]);
-    const onlyNew = (await c.listVoicemails({ mailboxId: mailboxIds.ana, folder: VoicemailFolder.NEW })).messages;
+    const onlyNew = (await c.listVoicemails({ mailboxId: mailboxIds.ana, folder: VoicemailFolder.NEW, limit: 1 })).messages;
     expect(onlyNew.map((x) => x.messageId)).toEqual([voicemailMessageIds.anaNew]);
+    expect(codeOf(await fail(c.listVoicemails({ mailboxId: "00000000-0000-4000-8000-00000000dead" })))).toBe(Code.NotFound);
 
     const deepLink = (await c.getVoicemail({ messageId: voicemailMessageIds.anaExpiredLink })).message;
     expect(deepLink?.linkExpired).toBe(true);
+    expect(codeOf(await fail(c.getVoicemail({ messageId: "00000000-0000-4000-8000-00000000dead" })))).toBe(Code.NotFound);
 
     // Owner plays without a reason; admin listening to Ben's mailbox needs a reason.
     const ownUrl = await c.getVoicemailPlaybackURL({ messageId: voicemailMessageIds.anaNew });
     expect(ownUrl.url).toMatch(/^\/media\/rec\//);
     expect(ownUrl.expiresAt).toBeDefined();
+    expect(codeOf(await fail(c.getVoicemailPlaybackURL({ messageId: "00000000-0000-4000-8000-00000000dead" })))).toBe(Code.NotFound);
 
     const noReason = await fail(c.getVoicemailPlaybackURL({ messageId: voicemailMessageIds.benNew }));
     expect(codeOf(noReason)).toBe(Code.InvalidArgument);
@@ -179,12 +182,16 @@ describe("voicemail contract mocks", () => {
 
     await c.markVoicemail({ messageIds: [voicemailMessageIds.anaNew], folder: VoicemailFolder.SAVED });
     expect(codeOf(await fail(c.markVoicemail({ messageIds: [], folder: VoicemailFolder.SAVED })))).toBe(Code.InvalidArgument);
+    expect(codeOf(await fail(c.markVoicemail({ messageIds: ["00000000-0000-4000-8000-00000000dead"], folder: VoicemailFolder.SAVED })))).toBe(Code.NotFound);
 
     await c.deleteVoicemail({ messageIds: [voicemailMessageIds.anaSaved] });
     expect(codeOf(await fail(c.deleteVoicemail({ messageIds: [] })))).toBe(Code.InvalidArgument);
+    expect(codeOf(await fail(c.deleteVoicemail({ messageIds: ["00000000-0000-4000-8000-00000000dead"] })))).toBe(Code.NotFound);
 
     await c.deleteMailboxGreeting({ mailboxId: mailboxIds.ben, kind: VoicemailGreetingKind.TEMPORARY });
+    await c.deleteMailboxGreeting({ mailboxId: mailboxIds.ana, kind: VoicemailGreetingKind.UNAVAILABLE });
     expect(codeOf(await fail(c.deleteMailboxGreeting({ mailboxId: mailboxIds.ana, kind: VoicemailGreetingKind.TEMPORARY })))).toBe(Code.NotFound);
+    expect(codeOf(await fail(c.deleteMailboxGreeting({ mailboxId: "00000000-0000-4000-8000-00000000dead", kind: VoicemailGreetingKind.BUSY })))).toBe(Code.NotFound);
     expect(codeOf(await fail(c.deleteMailboxGreeting({ mailboxId: mailboxIds.ana, kind: VoicemailGreetingKind.UNSPECIFIED })))).toBe(Code.InvalidArgument);
 
     asOwner();
@@ -208,10 +215,24 @@ describe("voicemail contract mocks", () => {
     expect(ranged.headers.get("cache-control")).toBe("private, no-store");
     expect(new Uint8Array(await ranged.arrayBuffer())).toEqual(voicemailAudioFixture.slice(0, 12));
 
-    const badRange = await fetch(`http://localhost:3000/media/rec/${voicemailMediaTokens.valid}`, {
-      headers: { Range: "bytes=99999-100000" },
+    const openEnd = await fetch(`http://localhost:3000/media/rec/${voicemailMediaTokens.valid}`, {
+      headers: { Range: "bytes=44-" },
     });
-    expect(badRange.status).toBe(416);
+    expect(openEnd.status).toBe(206);
+    expect(new Uint8Array(await openEnd.arrayBuffer())).toEqual(voicemailAudioFixture.slice(44));
+
+    const suffix = await fetch(`http://localhost:3000/media/rec/${voicemailMediaTokens.valid}`, {
+      headers: { Range: "bytes=-16" },
+    });
+    expect(suffix.status).toBe(206);
+    expect(new Uint8Array(await suffix.arrayBuffer())).toEqual(voicemailAudioFixture.slice(-16));
+
+    for (const bad of ["bytes=99999-100000", "bytes=-0", "items=0-5"]) {
+      const badRange = await fetch(`http://localhost:3000/media/rec/${voicemailMediaTokens.valid}`, {
+        headers: { Range: bad },
+      });
+      expect(badRange.status).toBe(416);
+    }
 
     for (const tok of [voicemailMediaTokens.expired, voicemailMediaTokens.deleted, "tampered"]) {
       const missing = await fetch(`http://localhost:3000/media/rec/${tok}`);

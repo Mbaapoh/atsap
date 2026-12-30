@@ -208,6 +208,13 @@ export const voicemailMessageFixtures = {
   }),
 };
 
+const greetingFlagKey: Partial<Record<VoicemailGreetingKind, keyof NonNullable<Mailbox["greetings"]>>> = {
+  [VoicemailGreetingKind.UNAVAILABLE]: "unavailable",
+  [VoicemailGreetingKind.BUSY]: "busy",
+  [VoicemailGreetingKind.NAME]: "name",
+  [VoicemailGreetingKind.TEMPORARY]: "temporary",
+};
+
 const allMessages: readonly VoicemailMessage[] = [
   voicemailMessageFixtures.benNew,
   voicemailMessageFixtures.anaNew,
@@ -224,23 +231,19 @@ const validMediaTokens = new Set<string>([
 function parseSingleByteRange(header: string, total: number): [number, number] | "invalid" {
   const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
   if (!match) return "invalid";
-  const [, rawStart, rawEnd] = match;
-  if (rawStart === "" && rawEnd === "") return "invalid";
+  const rawStart = match[1] ?? "";
+  const rawEnd = match[2] ?? "";
   if (rawStart === "") {
     const suffix = Number(rawEnd);
-    if (!Number.isInteger(suffix) || suffix <= 0) return "invalid";
-    return [Math.max(0, total - suffix), total - 1];
+    return suffix > 0 ? [Math.max(0, total - suffix), total - 1] : "invalid";
   }
   const start = Number(rawStart);
   const end = rawEnd === "" ? total - 1 : Math.min(Number(rawEnd), total - 1);
-  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start >= total || end < start) {
-    return "invalid";
-  }
-  return [start, end];
+  return start >= 0 && start < total && end >= start ? [start, end] : "invalid";
 }
 
 export const voicemailMediaHandler = http.get("http://localhost:3000/media/rec/:token", ({ params, request }) => {
-  const token = typeof params.token === "string" ? params.token : "";
+  const token = String(params.token);
   if (token === voicemailMediaTokens.corrupt) {
     return new HttpResponse(voicemailRefusalTexts.corruptAudio, {
       status: 500,
@@ -423,19 +426,13 @@ export function voicemailHandlersAs(role: VoicemailRole) {
       return {};
     }),
     pbxHandler(m.deleteMailboxGreeting, (req) => {
-      if (req.kind === VoicemailGreetingKind.UNSPECIFIED) {
+      const flag = greetingFlagKey[req.kind];
+      if (!flag) {
         return new ConnectRefusal("invalid_argument", "greeting kind is required");
       }
       const mb = visible(req.mailboxId);
       if (!mb) return notFound;
-      const g = mb.greetings;
-      const hasGreeting =
-        (req.kind === VoicemailGreetingKind.UNAVAILABLE && Boolean(g?.unavailable)) ||
-        (req.kind === VoicemailGreetingKind.BUSY && Boolean(g?.busy)) ||
-        (req.kind === VoicemailGreetingKind.NAME && Boolean(g?.name)) ||
-        (req.kind === VoicemailGreetingKind.TEMPORARY && Boolean(g?.temporary));
-      if (!hasGreeting) return new ConnectRefusal("not_found", t.greetingNotFound);
-      return {};
+      return mb.greetings?.[flag] ? {} : new ConnectRefusal("not_found", t.greetingNotFound);
     }),
     voicemailMediaHandler,
   ];

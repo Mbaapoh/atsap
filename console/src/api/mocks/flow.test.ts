@@ -45,6 +45,9 @@ describe("slice-3 flow and queue voicemail destination mocks (3.0c)", () => {
 
     const bad = await fail(c.createQueue({ settings: settingsWith({ name: "Q3", fullDestination: vmBad }) }));
     expect(codeOf(bad)).toBe(Code.InvalidArgument);
+
+    const emptyMb = create(FlowDestinationSchema, { kind: "voicemail", ref: "{}" });
+    expect(codeOf(await fail(c.createQueue({ settings: settingsWith({ name: "Q4", overflowDestination: emptyMb }) })))).toBe(Code.InvalidArgument);
   });
 
   it("accepts voicemail and voicemail_main destinations on flows, and refuses disabled mailboxes or non-empty voicemail_main ref", async () => {
@@ -58,6 +61,9 @@ describe("slice-3 flow and queue voicemail destination mocks (3.0c)", () => {
           leave: create(FlowNodeSchema, {
             kind: { case: "goto", value: { destination: { kind, ref } } },
           }),
+          done: create(FlowNodeSchema, {
+            kind: { case: "hangup", value: {} },
+          }),
         },
       });
 
@@ -67,6 +73,9 @@ describe("slice-3 flow and queue voicemail destination mocks (3.0c)", () => {
       graph: graphWith("voicemail", JSON.stringify({ mailbox_id: mailboxIds.ana })),
     })).flow;
     expect(created?.activeVersion).toBe(1);
+
+    const noGraph = (await c.createFlow({ name: "Bare", number: "+237222000101" })).flow;
+    expect(noGraph?.activeVersion).toBe(1);
 
     const published = (await c.publishFlow({
       flowId: flowIds.main,
@@ -80,6 +89,30 @@ describe("slice-3 flow and queue voicemail destination mocks (3.0c)", () => {
     }));
     expect(codeOf(disabled)).toBe(Code.InvalidArgument);
     expect(messageOf(disabled)).toContain('node "leave"');
+
+    const missing = await fail(c.publishFlow({
+      flowId: flowIds.main,
+      graph: graphWith("voicemail", JSON.stringify({ mailbox_id: "00000000-0000-4000-8000-00000000dead" })),
+    }));
+    expect(codeOf(missing)).toBe(Code.InvalidArgument);
+
+    const badJson = await fail(c.publishFlow({
+      flowId: flowIds.main,
+      graph: graphWith("voicemail", "not-json"),
+    }));
+    expect(codeOf(badJson)).toBe(Code.InvalidArgument);
+
+    const emptyId = await fail(c.publishFlow({
+      flowId: flowIds.main,
+      graph: graphWith("voicemail", "{}"),
+    }));
+    expect(codeOf(emptyId)).toBe(Code.InvalidArgument);
+
+    const reserved = await fail(c.publishFlow({
+      flowId: flowIds.main,
+      graph: graphWith("ring_group", "rg-1"),
+    }));
+    expect(codeOf(reserved)).toBe(Code.InvalidArgument);
 
     const badMain = await fail(c.publishFlow({
       flowId: flowIds.main,
