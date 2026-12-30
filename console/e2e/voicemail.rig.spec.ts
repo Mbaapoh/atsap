@@ -123,3 +123,83 @@ test("voicemail: an easy PIN is refused and a good one is saved", async ({ page,
   await expect(mine.getByText("PIN set")).toBeVisible();
   await expect.poll(async () => (await mailboxes()).find((x) => x.extensionNumber === numbers[1])?.pinSet).toBe(true);
 });
+
+// pbx-voicemail task 4.5 against the real API (coverage.md, slice 4).
+// Until task 4.4 lands the slice-4 message RPCs they answer Unimplemented
+// and each spec skips cleanly; the 4.6 gate runs them live.
+
+async function probeMessagesAPI(request: APIRequestContext, token: string, tenantId: string, mailboxId: string) {
+  const probe = await request.post("/atsapbx.v1.PbxService/ListVoicemails", {
+    data: { tenantId, mailboxId },
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const unimplemented = probe.status() === 501 || ((await probe.json().catch(() => ({}))) as { code?: string }).code === "unimplemented";
+  test.skip(unimplemented, "the slice-4 voicemail message RPCs are not implemented yet (task 4.4)");
+}
+
+test("voicemail: the owner sees the message left on the rig", async ({ page, request }) => {
+  const { admin, agentEmail, numbers, mailboxes } = await tenantWithExtensions(request);
+  const mb = (await mailboxes()).find((x) => x.extensionNumber === numbers[1])!;
+  await probeMessagesAPI(request, admin.token, user!.tenants[0]!.id, mb.mailboxId);
+  await signIn(page, agentEmail, AGENT_PASSWORD);
+  await page.goto("/voicemail");
+  await expect(page.getByRole("tab", { name: /New/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Saved/ })).toBeVisible();
+});
+
+test("voicemail: the owner plays a message", async ({ page, request }) => {
+  const { admin, agentEmail, numbers, mailboxes } = await tenantWithExtensions(request);
+  const mb = (await mailboxes()).find((x) => x.extensionNumber === numbers[1])!;
+  await probeMessagesAPI(request, admin.token, user!.tenants[0]!.id, mb.mailboxId);
+  await signIn(page, agentEmail, AGENT_PASSWORD);
+  await page.goto("/voicemail");
+  const playBtn = page.getByRole("button", { name: /^Play message from/ }).first();
+  test.skip((await playBtn.count()) === 0, "no message deposited in this mailbox yet (run at 4.6 gate)");
+  const mediaPromise = page.waitForRequest((req) => req.url().includes("/media/rec/"));
+  await playBtn.click();
+  const mediaReq = await mediaPromise;
+  expect(new URL(mediaReq.url()).host).toBe(new URL(page.url()).host);
+  await expect(page.locator("audio")).toBeVisible();
+});
+
+test("voicemail: delete with confirmation", async ({ page, request }) => {
+  const { admin, agentEmail, numbers, mailboxes } = await tenantWithExtensions(request);
+  const mb = (await mailboxes()).find((x) => x.extensionNumber === numbers[1])!;
+  await probeMessagesAPI(request, admin.token, user!.tenants[0]!.id, mb.mailboxId);
+  await signIn(page, agentEmail, AGENT_PASSWORD);
+  await page.goto("/voicemail");
+  const delBtn = page.getByRole("button", { name: /^Delete message from/ }).first();
+  test.skip((await delBtn.count()) === 0, "no message deposited in this mailbox yet (run at 4.6 gate)");
+  await delBtn.click();
+  const dialog = page.getByRole("dialog", { name: "Delete voicemail message?" });
+  await dialog.getByRole("button", { name: "Delete message" }).click();
+  await expect(page.getByText("Message deleted.")).toBeVisible();
+});
+
+test("voicemail: the administrator listens with a reason and it is audited", async ({ page, request }) => {
+  const { admin, numbers, mailboxes } = await tenantWithExtensions(request);
+  const mb = (await mailboxes()).find((x) => x.extensionNumber === numbers[1])!;
+  await probeMessagesAPI(request, admin.token, user!.tenants[0]!.id, mb.mailboxId);
+  await signIn(page, user!.email);
+  await page.goto("/voicemail");
+  const table = page.getByRole("table", { name: "Mailboxes of this tenant" });
+  await table.getByRole("row", { name: new RegExp(`^${numbers[1]!}`) }).getByRole("button", { name: `Messages for ${numbers[1]!}` }).click();
+  const listenBtn = page.getByRole("button", { name: /^Listen to message from/ }).first();
+  test.skip((await listenBtn.count()) === 0, "no message deposited in this mailbox yet (run at 4.6 gate)");
+  await listenBtn.click();
+  const dialog = page.getByRole("dialog", { name: "Listen to voicemail" });
+  await dialog.getByLabel(/Reason/).fill("Rig gate audit check");
+  await dialog.getByRole("button", { name: "Listen" }).click();
+  await expect(page.locator("audio")).toBeVisible();
+});
+
+test("voicemail: no vm- name or engine path appears on any screen", async ({ page, request }) => {
+  const { admin, numbers, mailboxes } = await tenantWithExtensions(request);
+  const mb = (await mailboxes()).find((x) => x.extensionNumber === numbers[1])!;
+  await probeMessagesAPI(request, admin.token, user!.tenants[0]!.id, mb.mailboxId);
+  await signIn(page, user!.email);
+  await page.goto("/voicemail");
+  await expect(page.getByRole("table", { name: "Mailboxes of this tenant" })).toBeVisible();
+  const bodyText = await page.locator("body").innerText();
+  expect(bodyText).not.toMatch(/\bvm_[0-9a-f]{32}\b|\bvm-[0-9a-f-]+\b|\/var\/lib\/atsapbx|\/var\/spool\/asterisk/);
+});

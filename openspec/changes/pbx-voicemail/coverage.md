@@ -436,3 +436,11 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 ## Gate results
 
 *(Filled at each slice gate and at 7.1, verbatim, as in `pbx-queues`.)*
+
+### Task 4.5 (console Voicemail page messages, greetings delete, deep link, admin Listen)
+
+- `npx tsc --noEmit`: PASS
+- `npm run lint` (oxlint `--type-aware --deny-warnings`): `0 warnings, 0 errors`
+- `npx vitest run --coverage --maxWorkers=2`: `62 passed (62), 1003 passed (1003)` (Statements 97.83%, Branches 91.75%, Functions 99.10%, Lines 98.81% — every floor held; includes all named 4.5 C tests in `voicemail.test.tsx`, `mailbox-settings.test.tsx`, and `boundary.test.ts`).
+- `npx playwright test --project=e2e e2e/voicemail.spec.ts`: `7 passed (7)` (including `"voicemail: save and mark new move the message"`, `"voicemail: /voicemail/:id opens the message after sign-in"`, and axe checks).
+- R specs authored in `console/e2e/voicemail.rig.spec.ts` (skipping cleanly while `ListVoicemails` answers `unimplemented`; runs live at the 4.6 gate once 4.4 lands).

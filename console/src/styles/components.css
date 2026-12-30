@@ -268,3 +268,14 @@
 .flow-branch .field { margin: 0; }
 .input.input-key { width: 4rem; }
 .trial-banner { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--color-info-surface); color: var(--color-info); font-weight: 600; }
+
+/* Voicemail messages & greetings (pbx-voicemail 4.5) */
+.vm-panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.tabs { display: flex; gap: var(--space-2); margin: var(--space-3) 0; border-bottom: 1px solid var(--color-border); padding-bottom: var(--space-2); }
+.tab { background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm); padding: var(--space-1) var(--space-3); cursor: pointer; font-weight: 600; color: var(--color-text-muted); }
+.tab-active { background: var(--color-surface-muted); border-color: var(--color-border); color: var(--color-text); }
+.vm-player { margin: var(--space-3) 0; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-muted); }
+.vm-player-label { margin: 0 0 var(--space-2); font-weight: 600; }
+.vm-player audio { width: 100%; max-width: 480px; }
+.vm-greetings { list-style: none; padding: 0; margin: var(--space-2) 0 var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); max-width: 420px; }
+.vm-greeting-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); }

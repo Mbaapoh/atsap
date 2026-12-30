@@ -96,6 +96,7 @@ async function mockVoicemail(page: Page, roles: string[]): Promise<{ held: Mailb
     if (settings.retentionDays < 7 || settings.retentionDays > 3650) return r.fulfill(refusal("invalid_argument", "Keep messages between 7 and 3650 days"));
     return r.fulfill(json({ settings }));
   });
+  await page.route(PBX + "ListVoicemails", (r) => r.fulfill(json({ messages: [] })));
   return { held, updates };
 }
 
@@ -186,4 +187,127 @@ test("voicemail: an agent with no extension sees no mailbox", async ({ page }) =
   await expect(nav.getByRole("link", { name: "Voicemail" })).toHaveCount(0);
   await page.goto("/voicemail");
   await expect(page.getByText(/There is no mailbox for you/)).toBeVisible();
+});
+
+// pbx-voicemail task 4.5 (browser tier, API mocked): Save / Mark new move
+// messages between New and Saved tabs, and /voicemail/:id opens the message
+// after sign-in.
+
+interface MessageWire {
+  messageId: string;
+  mailboxId: string;
+  folder: "VOICEMAIL_FOLDER_NEW" | "VOICEMAIL_FOLDER_SAVED";
+  callerNumber: string;
+  callerName: string;
+  durationMs: number;
+  receivedAt: string;
+  expiresAt: string;
+  linkExpired?: boolean;
+}
+
+const sampleMessage: MessageWire = {
+  messageId: "00000000-0000-4000-8000-000000000d01",
+  mailboxId: ana.mailboxId,
+  folder: "VOICEMAIL_FOLDER_NEW",
+  callerNumber: "+237670000011",
+  callerName: "Marie Tchoumi",
+  durationMs: 14_200,
+  receivedAt: "2026-12-30T10:15:00Z",
+  expiresAt: "2027-06-28T10:15:00Z",
+};
+
+async function mockVoicemailMessages(page: Page, roles: string[]) {
+  const { held } = await mockVoicemail(page, roles);
+  const messages = [structuredClone(sampleMessage)];
+  const recount = () => {
+    const m = held.find((x) => x.mailboxId === ana.mailboxId);
+    if (!m) return;
+    m.newCount = messages.filter((x) => x.folder === "VOICEMAIL_FOLDER_NEW").length;
+    m.savedCount = messages.filter((x) => x.folder === "VOICEMAIL_FOLDER_SAVED").length;
+  };
+  recount();
+  await page.route(PBX + "ListVoicemails", (r) => {
+    const body = r.request().postDataJSON() as { mailboxId: string; folder?: string };
+    const list = messages.filter((x) => x.mailboxId === body.mailboxId && (!body.folder || x.folder === body.folder));
+    return r.fulfill(json({ messages: list }));
+  });
+  await page.route(PBX + "GetVoicemail", (r) => {
+    const body = r.request().postDataJSON() as { messageId: string };
+    const msg = messages.find((x) => x.messageId === body.messageId);
+    return msg ? r.fulfill(json({ message: msg })) : r.fulfill(refusal("not_found", "Voicemail message not found"));
+  });
+  await page.route(PBX + "MarkVoicemail", (r) => {
+    const body = r.request().postDataJSON() as { messageIds: string[]; folder: "VOICEMAIL_FOLDER_NEW" | "VOICEMAIL_FOLDER_SAVED" };
+    for (const id of body.messageIds) {
+      const msg = messages.find((x) => x.messageId === id);
+      if (msg) msg.folder = body.folder;
+    }
+    recount();
+    return r.fulfill(json({}));
+  });
+  await page.route(PBX + "GetVoicemailPlaybackURL", (r) => {
+    const body = r.request().postDataJSON() as { messageId: string };
+    return r.fulfill(json({ url: `/media/rec/tok-${body.messageId}`, expiresAt: "2030-01-01T00:00:00Z" }));
+  });
+}
+
+test("voicemail: save and mark new move the message", async ({ page }) => {
+  await mockVoicemailMessages(page, ["AGENT"]);
+  await page.goto("/voicemail");
+
+  const newTable = page.getByRole("table", { name: "New voicemail messages" });
+  await expect(newTable.getByText("Marie Tchoumi (+237670000011)")).toBeVisible();
+  await expectAccessible(page, "Voicemail page with New message");
+
+  await newTable.getByRole("button", { name: /Save message from Marie Tchoumi/ }).click();
+  await expect(page.getByText("Message saved.")).toBeVisible();
+  await expect(page.getByText("No new messages.")).toBeVisible();
+
+  await page.getByRole("tab", { name: /Saved \(1\)/ }).click();
+  const savedTable = page.getByRole("table", { name: "Saved voicemail messages" });
+  await expect(savedTable.getByText("Marie Tchoumi (+237670000011)")).toBeVisible();
+
+  await savedTable.getByRole("button", { name: /Mark new message from Marie Tchoumi/ }).click();
+  await expect(page.getByText("Message marked new.")).toBeVisible();
+  await expect(page.getByText("No saved messages.")).toBeVisible();
+
+  await page.getByRole("tab", { name: /New \(1\)/ }).click();
+  await expect(page.getByRole("table", { name: "New voicemail messages" }).getByText("Marie Tchoumi (+237670000011)")).toBeVisible();
+});
+
+test("voicemail: /voicemail/:id opens the message after sign-in", async ({ page }) => {
+  // Start signed out: RefreshSession returns 401 until the user signs in.
+  let signedIn = false;
+  await page.route("**/atsapbx.v1.AuthService/RefreshSession", (r) =>
+    signedIn
+      ? r.fulfill(json({
+          access: { token: "e2e-token", tenantId: "11111111-1111-4111-8111-111111111111", principalId: "p", expiresAt: "2030-01-01T00:00:00Z" },
+          memberships: [{ tenantId: "11111111-1111-4111-8111-111111111111", tenantName: "Acme", principalId: "p", roles: ["AGENT"] }],
+        }))
+      : r.fulfill(json({ code: "unauthenticated", message: "no session" }, 401)),
+  );
+  await page.route("**/atsapbx.v1.AuthService/GetSignInOptions", (r) => r.fulfill(json({ googleEnabled: false, signupEnabled: false })));
+  await page.route("**/atsapbx.v1.AuthService/DiscoverSignIn", (r) => r.fulfill(json({ methods: ["SIGN_IN_METHOD_PASSWORD"] })));
+  await page.route("**/atsapbx.v1.AuthService/SignIn", (r) => {
+    signedIn = true;
+    return r.fulfill(json({
+      access: { token: "e2e-token", tenantId: "11111111-1111-4111-8111-111111111111", principalId: "p", expiresAt: "2030-01-01T00:00:00Z" },
+      memberships: [{ tenantId: "11111111-1111-4111-8111-111111111111", tenantName: "Acme", principalId: "p", roles: ["AGENT"] }],
+    }));
+  });
+  await page.route("**/atsapbx.v1.LicensingService/GetLicenceStatus", (r) => r.fulfill(json({ state: "LICENCE_STATE_ACTIVE" })));
+  await page.route(PBX + "ListMailboxes", (r) => r.fulfill(json({ mailboxes: [ana] })));
+  await page.route(PBX + "GetVoicemail", (r) => r.fulfill(json({ message: sampleMessage })));
+
+  await page.goto(`/voicemail/${sampleMessage.messageId}`);
+  await expect(page).toHaveURL(/\/sign-in/);
+  await page.getByLabel("Email").fill("ana@acme.test");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel("Password", { exact: true }).fill("secret-passphrase");
+  await page.getByRole("button", { name: "Sign in" }).click();
+
+  await expect(page).toHaveURL(new RegExp(`/voicemail/${sampleMessage.messageId}$`));
+  await expect(page.getByText("Marie Tchoumi (+237670000011)", { exact: true })).toBeVisible();
+  await expect(page.getByText("0:14")).toBeVisible();
+  await expectAccessible(page, "Voicemail deep link page");
 });
