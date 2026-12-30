@@ -147,6 +147,11 @@ func (s *Sweeper) SweepSpool(ctx context.Context) (SweepStats, error) {
 	return stats, nil
 }
 
+type sweepGroupKey struct {
+	tenant    shareddomain.TenantID
+	namespace string
+}
+
 // SweepStore deletes stored objects older than StoreMaxAge (only under
 // PlatformPrefix when set) that are owned by neither the hand-off journal
 // nor the namespace's registered KeyOwner under each tenant's RLS.
@@ -168,41 +173,14 @@ func (s *Sweeper) SweepStore(ctx context.Context) (SweepStats, error) {
 		}
 		after = blobs[len(blobs)-1].Path
 
-		// Group candidate keys by (tenant, namespace).
-		type groupKey struct {
-			tenant    shareddomain.TenantID
-			namespace string
-		}
-		groups := make(map[groupKey][]string)
-		for _, b := range blobs {
-			if s.cfg.PlatformPrefix != "" && !strings.HasPrefix(b.Path, s.cfg.PlatformPrefix) {
-				continue
-			}
-			if !b.ModifiedAt.IsZero() && !b.ModifiedAt.Before(cutoff) {
-				continue
-			}
-			tenant, ns, ok := parseTenantAndNamespace(b.Path)
-			if !ok {
-				continue
-			}
-			gk := groupKey{tenant: tenant, namespace: ns}
-			groups[gk] = append(groups[gk], b.Path)
-			stats.Scanned++
-		}
+		groups, scanned := s.groupOrphanCandidates(blobs, cutoff)
+		stats.Scanned += scanned
 
 		for gk, keys := range groups {
-			owned, err := s.cfg.OwnerCheck(ctx, gk.tenant, gk.namespace, keys)
+			deleted, err := s.deleteUnownedGroup(ctx, gk, keys)
+			stats.Deleted += deleted
 			if err != nil {
-				return stats, fmt.Errorf("handoff: check object ownership: %w", err)
-			}
-			for _, k := range keys {
-				if owned[k] {
-					continue
-				}
-				if err := s.cfg.Backend.Delete(ctx, k); err != nil {
-					return stats, fmt.Errorf("handoff: delete orphan object: %w", err)
-				}
-				stats.Deleted++
+				return stats, err
 			}
 		}
 
@@ -211,6 +189,45 @@ func (s *Sweeper) SweepStore(ctx context.Context) (SweepStats, error) {
 		}
 	}
 	return stats, nil
+}
+
+func (s *Sweeper) groupOrphanCandidates(blobs []recordingstore.BlobInfo, cutoff time.Time) (map[sweepGroupKey][]string, int) {
+	groups := make(map[sweepGroupKey][]string)
+	scanned := 0
+	for _, b := range blobs {
+		if s.cfg.PlatformPrefix != "" && !strings.HasPrefix(b.Path, s.cfg.PlatformPrefix) {
+			continue
+		}
+		if !b.ModifiedAt.IsZero() && !b.ModifiedAt.Before(cutoff) {
+			continue
+		}
+		tenant, ns, ok := parseTenantAndNamespace(b.Path)
+		if !ok {
+			continue
+		}
+		gk := sweepGroupKey{tenant: tenant, namespace: ns}
+		groups[gk] = append(groups[gk], b.Path)
+		scanned++
+	}
+	return groups, scanned
+}
+
+func (s *Sweeper) deleteUnownedGroup(ctx context.Context, gk sweepGroupKey, keys []string) (int, error) {
+	owned, err := s.cfg.OwnerCheck(ctx, gk.tenant, gk.namespace, keys)
+	if err != nil {
+		return 0, fmt.Errorf("handoff: check object ownership: %w", err)
+	}
+	deleted := 0
+	for _, k := range keys {
+		if owned[k] {
+			continue
+		}
+		if err := s.cfg.Backend.Delete(ctx, k); err != nil {
+			return deleted, fmt.Errorf("handoff: delete orphan object: %w", err)
+		}
+		deleted++
+	}
+	return deleted, nil
 }
 
 func parseTenantAndNamespace(path string) (shareddomain.TenantID, string, bool) {

@@ -101,7 +101,7 @@ func TestSweeper_SpoolAndStoreOrphans(t *testing.T) {
 	seenByTenant := make(map[shareddomain.TenantID][]string)
 	sw := NewSweeper(SweeperConfig{
 		Spool: spool,
-		SpoolKnown: func(_ context.Context, names []string) (map[string]bool, error) {
+		SpoolKnown: func(_ context.Context, _ []string) (map[string]bool, error) {
 			return map[string]bool{"vm-known": true}, nil
 		},
 		Backend:        backend,
@@ -170,4 +170,142 @@ func TestSweeper_TenantIsolationAndCancel(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("Run did not exit on cancel")
 	}
+}
+
+func TestSweeper_NilEmptyAndErrors(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 30, 4, 0, 0, 0, time.UTC)
+	tenant := shareddomain.NewTenantID()
+	key := recordingstore.VoicemailMessageKey(tenant, uuid.New(), uuid.New()).String()
+
+	// Nil spool/backend return zero stats cleanly.
+	empty := NewSweeper(SweeperConfig{})
+	stats, err := empty.SweepSpool(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, SweepStats{}, stats)
+	stats, err = empty.SweepStore(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, SweepStats{}, stats)
+
+	// Empty spool candidate list skips SpoolKnown.
+	knownCalled := false
+	sw := NewSweeper(SweeperConfig{
+		Spool: &sweepFakeSpool{entries: []SpoolEntry{{Name: "vm-young", ModifiedAt: now}}},
+		SpoolKnown: func(context.Context, []string) (map[string]bool, error) {
+			knownCalled = true
+			return nil, nil
+		},
+		Now: func() time.Time { return now },
+	})
+	stats, err = sw.SweepSpool(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, SweepStats{}, stats)
+	assert.False(t, knownCalled)
+
+	// Spool list, SpoolKnown, and spool delete errors propagate.
+	boom := recordingstore.ErrUnavailable
+	errSpool := &errFakeSpool{listErr: boom}
+	sw = NewSweeper(SweeperConfig{
+		Spool: errSpool,
+		SpoolKnown: func(context.Context, []string) (map[string]bool, error) {
+			return nil, nil
+		},
+		Now: func() time.Time { return now },
+	})
+	_, err = sw.SweepSpool(ctx)
+	require.ErrorIs(t, err, boom)
+
+	errSpool = &errFakeSpool{entries: []SpoolEntry{{Name: "vm-old", ModifiedAt: now.Add(-2 * time.Hour)}}}
+	sw = NewSweeper(SweeperConfig{
+		Spool: errSpool,
+		SpoolKnown: func(context.Context, []string) (map[string]bool, error) {
+			return nil, boom
+		},
+		Now: func() time.Time { return now },
+	})
+	_, err = sw.SweepSpool(ctx)
+	require.ErrorIs(t, err, boom)
+
+	errSpool.delErr = boom
+	sw = NewSweeper(SweeperConfig{
+		Spool: errSpool,
+		SpoolKnown: func(context.Context, []string) (map[string]bool, error) {
+			return map[string]bool{}, nil
+		},
+		Now: func() time.Time { return now },
+	})
+	_, err = sw.SweepSpool(ctx)
+	require.ErrorIs(t, err, boom)
+
+	// Backend list, OwnerCheck, and backend delete errors propagate.
+	sw = NewSweeper(SweeperConfig{
+		Backend: &errFakeBackend{listErr: boom},
+		OwnerCheck: func(context.Context, shareddomain.TenantID, string, []string) (map[string]bool, error) {
+			return nil, nil
+		},
+		Now: func() time.Time { return now },
+	})
+	_, err = sw.SweepStore(ctx)
+	require.ErrorIs(t, err, boom)
+
+	blobs := []recordingstore.BlobInfo{{Path: key, ModifiedAt: now.Add(-48 * time.Hour)}}
+	sw = NewSweeper(SweeperConfig{
+		Backend: &errFakeBackend{blobs: blobs},
+		OwnerCheck: func(context.Context, shareddomain.TenantID, string, []string) (map[string]bool, error) {
+			return nil, boom
+		},
+		Now: func() time.Time { return now },
+	})
+	_, err = sw.SweepStore(ctx)
+	require.ErrorIs(t, err, boom)
+
+	sw = NewSweeper(SweeperConfig{
+		Backend: &errFakeBackend{blobs: blobs, delErr: boom},
+		OwnerCheck: func(context.Context, shareddomain.TenantID, string, []string) (map[string]bool, error) {
+			return map[string]bool{}, nil
+		},
+		Now: func() time.Time { return now },
+	})
+	_, err = sw.SweepStore(ctx)
+	require.ErrorIs(t, err, boom)
+}
+
+type errFakeSpool struct {
+	entries []SpoolEntry
+	listErr error
+	delErr  error
+}
+
+func (s *errFakeSpool) Open(context.Context, string) (io.ReadCloser, int64, error) {
+	return nil, 0, recordingstore.ErrNotFound
+}
+
+func (s *errFakeSpool) Delete(context.Context, string) error { return s.delErr }
+
+func (s *errFakeSpool) List(context.Context, string, time.Time) ([]SpoolEntry, error) {
+	if s.listErr != nil {
+		return nil, s.listErr
+	}
+	return s.entries, nil
+}
+
+type errFakeBackend struct {
+	blobs   []recordingstore.BlobInfo
+	listErr error
+	delErr  error
+}
+
+func (b *errFakeBackend) Put(context.Context, string, io.Reader, int64) error { return nil }
+func (b *errFakeBackend) Get(context.Context, string, *recordingstore.ByteRange) (io.ReadCloser, int64, error) {
+	return nil, 0, recordingstore.ErrNotFound
+}
+func (b *errFakeBackend) Stat(context.Context, string) (recordingstore.BlobInfo, error) {
+	return recordingstore.BlobInfo{}, recordingstore.ErrNotFound
+}
+func (b *errFakeBackend) Delete(context.Context, string) error { return b.delErr }
+func (b *errFakeBackend) List(context.Context, string, string, int) ([]recordingstore.BlobInfo, error) {
+	if b.listErr != nil {
+		return nil, b.listErr
+	}
+	return b.blobs, nil
 }

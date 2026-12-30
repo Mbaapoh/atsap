@@ -88,29 +88,15 @@ type RewrapSummary struct {
 // previous), and emits one redacted storage.key_rewrapped audit row per
 // tenant when auditor is non-nil.
 func Rewrap(ctx context.Context, repo KeyRepo, wrapper envelope.KeyWrapper, auditor recordingstore.Auditor, opts RewrapOptions) (RewrapSummary, error) {
-	prevID := strings.TrimSpace(opts.PreviousID)
 	curID := wrapper.CurrentID()
+	prevID, pageSize, now, err := validateRewrapOptions(wrapper, opts)
 	summary := RewrapSummary{
 		PreviousID: prevID,
 		CurrentID:  curID,
 		DryRun:     opts.DryRun,
 	}
-	if prevID == "" {
-		return summary, fmt.Errorf("previous KEK id is required: %w", recordingstore.ErrRefused)
-	}
-	if prevID == curID {
-		return summary, fmt.Errorf("previous KEK id %q must differ from current id: %w", prevID, recordingstore.ErrRefused)
-	}
-	if !wrapper.HasID(prevID) {
-		return summary, fmt.Errorf("previous KEK id %q is not loaded in keyring: %w", prevID, recordingstore.ErrRefused)
-	}
-	pageSize := opts.PageSize
-	if pageSize <= 0 {
-		pageSize = DefaultRewrapPageSize
-	}
-	now := opts.Now
-	if now == nil {
-		now = time.Now
+	if err != nil {
+		return summary, err
 	}
 
 	if opts.DryRun {
@@ -135,44 +121,10 @@ func Rewrap(ctx context.Context, repo KeyRepo, wrapper envelope.KeyWrapper, audi
 		}
 		summary.KeysFound += len(refs)
 
-		byTenant := make(map[shareddomain.TenantID][]uint32)
-		var order []shareddomain.TenantID
-		for _, r := range refs {
-			if _, seen := byTenant[r.TenantID]; !seen {
-				order = append(order, r.TenantID)
-			}
-			byTenant[r.TenantID] = append(byTenant[r.TenantID], r.Version)
-		}
-
+		order, byTenant := groupKeyRefsByTenant(refs)
 		progress := 0
 		for _, tenant := range order {
-			versions := byTenant[tenant]
-			auditFn := func(tx pgx.Tx, count int) error {
-				if auditor == nil || count == 0 {
-					return nil
-				}
-				return auditor.AppendAudit(ctx, tx, recordingstore.AuditEvent{
-					TenantID:     tenant,
-					Action:       "storage.key_rewrapped",
-					ResourceType: "tenant_storage_key",
-					ResourceID:   tenant.String(),
-					Before:       map[string]any{"kek_id": prevID},
-					After:        map[string]any{"kek_id": curID, "keys_rewrapped": count},
-					At:           now(),
-				})
-			}
-			n, err := repo.RewrapTenant(ctx, tenant, versions, prevID, func(k WrappedKey) (string, []byte, error) {
-				dek, err := wrapper.Unwrap(k.KEKID, k.TenantID.String(), k.Version, k.Wrapped)
-				if err != nil {
-					return "", nil, err
-				}
-				newID, newWrapped, err := wrapper.Wrap(k.TenantID.String(), k.Version, dek)
-				clear(dek)
-				if err != nil {
-					return "", nil, err
-				}
-				return newID, newWrapped, nil
-			}, auditFn)
+			n, err := rewrapOneTenant(ctx, repo, wrapper, auditor, tenant, byTenant[tenant], prevID, curID, now)
 			if err != nil {
 				return summary, fmt.Errorf("rewrap tenant keys: %w", err)
 			}
@@ -188,4 +140,69 @@ func Rewrap(ctx context.Context, repo KeyRepo, wrapper envelope.KeyWrapper, audi
 		}
 	}
 	return summary, nil
+}
+
+func validateRewrapOptions(wrapper envelope.KeyWrapper, opts RewrapOptions) (string, int, func() time.Time, error) {
+	prevID := strings.TrimSpace(opts.PreviousID)
+	curID := wrapper.CurrentID()
+	if prevID == "" {
+		return prevID, 0, nil, fmt.Errorf("previous KEK id is required: %w", recordingstore.ErrRefused)
+	}
+	if prevID == curID {
+		return prevID, 0, nil, fmt.Errorf("previous KEK id %q must differ from current id: %w", prevID, recordingstore.ErrRefused)
+	}
+	if !wrapper.HasID(prevID) {
+		return prevID, 0, nil, fmt.Errorf("previous KEK id %q is not loaded in keyring: %w", prevID, recordingstore.ErrRefused)
+	}
+	pageSize := opts.PageSize
+	if pageSize <= 0 {
+		pageSize = DefaultRewrapPageSize
+	}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	return prevID, pageSize, now, nil
+}
+
+func groupKeyRefsByTenant(refs []KeyRef) ([]shareddomain.TenantID, map[shareddomain.TenantID][]uint32) {
+	byTenant := make(map[shareddomain.TenantID][]uint32)
+	var order []shareddomain.TenantID
+	for _, r := range refs {
+		if _, seen := byTenant[r.TenantID]; !seen {
+			order = append(order, r.TenantID)
+		}
+		byTenant[r.TenantID] = append(byTenant[r.TenantID], r.Version)
+	}
+	return order, byTenant
+}
+
+func rewrapOneTenant(ctx context.Context, repo KeyRepo, wrapper envelope.KeyWrapper, auditor recordingstore.Auditor, tenant shareddomain.TenantID, versions []uint32, prevID, curID string, now func() time.Time) (int, error) {
+	auditFn := func(tx pgx.Tx, count int) error {
+		if auditor == nil || count == 0 {
+			return nil
+		}
+		return auditor.AppendAudit(ctx, tx, recordingstore.AuditEvent{
+			TenantID:     tenant,
+			Action:       "storage.key_rewrapped",
+			ResourceType: "tenant_storage_key",
+			ResourceID:   tenant.String(),
+			Before:       map[string]any{"kek_id": prevID},
+			After:        map[string]any{"kek_id": curID, "keys_rewrapped": count},
+			At:           now(),
+		})
+	}
+	rewrapFn := func(k WrappedKey) (string, []byte, error) {
+		dek, err := wrapper.Unwrap(k.KEKID, k.TenantID.String(), k.Version, k.Wrapped)
+		if err != nil {
+			return "", nil, err
+		}
+		newID, newWrapped, err := wrapper.Wrap(k.TenantID.String(), k.Version, dek)
+		clear(dek)
+		if err != nil {
+			return "", nil, err
+		}
+		return newID, newWrapped, nil
+	}
+	return repo.RewrapTenant(ctx, tenant, versions, prevID, rewrapFn, auditFn)
 }

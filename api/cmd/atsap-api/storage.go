@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -98,7 +99,7 @@ func (r *pgStorageKeyRepo) RewrapTenant(ctx context.Context, tenant shareddomain
 				WHERE tenant_id = $1 AND version = $2 AND kek_id = $3
 				FOR UPDATE`,
 				tenant.String(), int32(ver), prevID).Scan(&kekID, &wrapped) //nolint:gosec // key versions are small positive integers
-			if err == pgx.ErrNoRows {
+			if errors.Is(err, pgx.ErrNoRows) {
 				continue
 			}
 			if err != nil {

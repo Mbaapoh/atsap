@@ -419,3 +419,118 @@ func TestWorker_WakeAndRunCancel(t *testing.T) {
 		t.Fatal("Run did not exit on context cancel")
 	}
 }
+
+func TestWorker_StateEdgesMissingCompleterAndAlertClear(t *testing.T) {
+	ctx := context.Background()
+	tenant := shareddomain.NewTenantID()
+	now := time.Date(2026, 12, 30, 4, 0, 0, 0, time.UTC)
+	spool := newFakeSpool()
+	store := newFakeStore()
+	journal := newFakeJournal(func() time.Time { return now })
+
+	alerts := 0
+	w := NewWorker(Config{
+		Store:        store,
+		Spool:        spool,
+		Journal:      journal,
+		Completers:   map[string]recordingstore.Completer{},
+		MinDurations: map[string]int{"voicemail": 2000},
+		Now:          func() time.Time { return now },
+		OnAlert: func(_ context.Context, _ shareddomain.TenantID, _ recordingstore.StoreRef) {
+			alerts++
+		},
+	})
+
+	// StateRecording is a no-op via advanceRow.
+	recRow := newTestRow(tenant, StateRecording, 0)
+	journal.rows[recRow.ID] = recRow
+	claimed, err := journal.ProcessRow(ctx, DueRef{TenantID: tenant, ID: recRow.ID}, w.advanceRow)
+	require.NoError(t, err)
+	assert.True(t, claimed)
+	assert.Equal(t, StateRecording, journal.rows[recRow.ID].State)
+	delete(journal.rows, recRow.ID)
+
+	// Unknown state returns an error.
+	badRow := newTestRow(tenant, "bogus", 0)
+	journal.rows[badRow.ID] = badRow
+	_, err = journal.ProcessRow(ctx, DueRef{TenantID: tenant, ID: badRow.ID}, w.advanceRow)
+	require.Error(t, err)
+	delete(journal.rows, badRow.ID)
+
+	// Missing completer schedules retry rather than failing silently.
+	upRow := newTestRow(tenant, StateUploaded, 4000)
+	journal.rows[upRow.ID] = upRow
+	_, err = w.ProcessDue(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, journal.rows[upRow.ID].Attempts)
+	delete(journal.rows, upRow.ID)
+
+	// Short recording whose spool delete fails schedules retry.
+	shortRow := newTestRow(tenant, StateFinished, 500)
+	spool.delErr = recordingstore.ErrUnavailable
+	journal.rows[shortRow.ID] = shortRow
+	_, err = w.ProcessDue(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, journal.rows[shortRow.ID].Attempts)
+	delete(journal.rows, shortRow.ID)
+	spool.delErr = nil
+
+	// Alert fires once past AlertAfter, then clears on successful upload.
+	failRow := newTestRow(tenant, StateFinished, 5000)
+	spool.files[failRow.SpoolName] = []byte("audio")
+	journal.rows[failRow.ID] = failRow
+	store.putErr = recordingstore.ErrUnavailable
+	failRow.FirstFailedAt = now.Add(-20 * time.Minute)
+	_, err = w.ProcessDue(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, alerts)
+	// Second alert while still set is suppressed.
+	journal.rows[failRow.ID].NextAttemptAt = now
+	journal.rows[failRow.ID].AlertedAt = time.Time{}
+	_, err = w.ProcessDue(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, alerts)
+
+	// Once storage recovers and completer is registered, alert clears and row finishes.
+	store.putErr = nil
+	w.cfg.Completers["voicemail"] = &fakeCompleter{}
+	journal.rows[failRow.ID].NextAttemptAt = now
+	_, err = w.ProcessDue(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, journal.rows)
+	w.alertMu.Lock()
+	assert.Empty(t, w.alerted)
+	w.alertMu.Unlock()
+
+	// Invalid key on finished and uploaded rows schedules retry instead of crashing.
+	badKeyRow := newTestRow(tenant, StateFinished, 5000)
+	badKeyRow.StorageKey = "not/a/valid/key"
+	journal.rows[badKeyRow.ID] = badKeyRow
+	_, err = w.ProcessDue(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, journal.rows[badKeyRow.ID].Attempts)
+	badKeyRow.State = StateUploaded
+	badKeyRow.NextAttemptAt = now
+	journal.rows[badKeyRow.ID] = badKeyRow
+	_, err = w.ProcessDue(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 2, journal.rows[badKeyRow.ID].Attempts)
+	delete(journal.rows, badKeyRow.ID)
+
+	// Committed row whose spool delete fails schedules retry.
+	comRow := newTestRow(tenant, StateCommitted, 4000)
+	spool.delErr = recordingstore.ErrUnavailable
+	journal.rows[comRow.ID] = comRow
+	_, err = w.ProcessDue(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, journal.rows[comRow.ID].Attempts)
+	spool.delErr = nil
+}
+
+func TestRetryReason(t *testing.T) {
+	assert.Equal(t, "storage_unavailable", retryReason(recordingstore.ErrUnavailable))
+	assert.Equal(t, "storage_refused", retryReason(recordingstore.ErrRefused))
+	assert.Equal(t, "storage_corrupt", retryReason(recordingstore.ErrCorrupt))
+	assert.Equal(t, "not_found", retryReason(recordingstore.ErrNotFound))
+	assert.Equal(t, "handoff_error", retryReason(errors.New("boom")))
+}

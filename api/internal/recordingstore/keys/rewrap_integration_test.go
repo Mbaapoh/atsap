@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -55,7 +56,7 @@ func (r *pgKeyRepo) RewrapTenant(ctx context.Context, tenant shareddomain.Tenant
 				WHERE tenant_id = $1 AND version = $2 AND kek_id = $3
 				FOR UPDATE`,
 				tenant.String(), int32(ver), prevID).Scan(&kekID, &wrapped)
-			if err == pgx.ErrNoRows {
+			if errors.Is(err, pgx.ErrNoRows) {
 				continue
 			}
 			if err != nil {
