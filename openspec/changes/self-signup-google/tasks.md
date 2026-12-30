@@ -54,13 +54,13 @@ gate only the staging UAT step in 5.1, not any code task.
 
 ## 1. Slice: a visitor signs up with Google and gets a trial company
 
-- [ ] 1.1 Domain:
+- [x] 1.1 Domain:
   - `SignUpPolicy` (company name rules, terms version, allow-list then block-list with parent-domain matching);
   - `CanonicalMailbox` (lowercase, `+tag`, Gmail dots and `googlemail.com`);
   - the embedded `disposable_domains.txt` (a test asserts `gmail.com` and `outlook.com` are absent);
   - `TrialTerms` from the settings (design D1, D9).
 
-  Tier: U.
+  Tier: U. Done 2026-12-30: `identity/domain` `signup_policy.go` (`SignUpPolicy.CompanyName`, `CheckTerms`, `CheckDomain`: allow-list first, then (seeded ∪ blocked) minus unblocked, each entry matching its subdomains), `mailbox.go` (`CanonicalMailbox`), `trial.go` (`TrialTerms`, `DefaultTrialTerms`, `NewTrial`, `TrialState`), and `disposable_domains.txt` (218 entries, each present in the CC0 disposable-email-domains list at commit 5eb01f8, recorded in its header). U: the seven named tests of `coverage.md` plus `TestTrialTerms_Validate` and `TestTrialState_Valid`; new code 100% covered, unit coverage 86.3% (floor 85.5%), lint clean.
 - [ ] 1.2 Migration 0041 (`installation_signup_settings`, `signup_throttle`, the `oauth_login_states` sign-up columns and widened purpose, `tenant_trials` with RLS and the unique digests). The postgres stores for settings, throttle and trials, and `CreateTrialTenant` in one transaction under the tenant-cap advisory lock (design D2, D3). Tier: I:
   - the transaction is atomic (a fault injected after the principal insert leaves no rows in any of the seven tables);
   - two concurrent creations for one subject leave one tenant;
