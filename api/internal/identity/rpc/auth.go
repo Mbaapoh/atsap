@@ -80,8 +80,15 @@ func (h *AuthHandler) SignIn(ctx context.Context, req *connect.Request[atsapbxv1
 
 // GetSignInOptions reports installation-wide methods (Google), shown
 // before an email is typed (D-67).
-func (h *AuthHandler) GetSignInOptions(_ context.Context, _ *connect.Request[atsapbxv1.GetSignInOptionsRequest]) (*connect.Response[atsapbxv1.GetSignInOptionsResponse], error) {
-	return connect.NewResponse(&atsapbxv1.GetSignInOptionsResponse{GoogleEnabled: h.svc.GoogleEnabled()}), nil
+func (h *AuthHandler) GetSignInOptions(ctx context.Context, _ *connect.Request[atsapbxv1.GetSignInOptionsRequest]) (*connect.Response[atsapbxv1.GetSignInOptionsResponse], error) {
+	su, err := h.svc.SignUpOptions(ctx)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return connect.NewResponse(&atsapbxv1.GetSignInOptionsResponse{
+		GoogleEnabled: h.svc.GoogleEnabled(),
+		SignupEnabled: su.Enabled, SignupTermsUrl: su.TermsURL, SignupTermsVersion: su.TermsVersion,
+	}), nil
 }
 
 func (h *AuthHandler) BeginGoogleSignIn(ctx context.Context, req *connect.Request[atsapbxv1.BeginGoogleSignInRequest]) (*connect.Response[atsapbxv1.BeginGoogleSignInResponse], error) {
@@ -95,9 +102,11 @@ func (h *AuthHandler) BeginGoogleSignIn(ctx context.Context, req *connect.Reques
 func (h *AuthHandler) CompleteGoogleSignIn(ctx context.Context, req *connect.Request[atsapbxv1.CompleteGoogleSignInRequest]) (*connect.Response[atsapbxv1.SignInResponse], error) {
 	res, err := h.svc.CompleteGoogleSignIn(h.withSource(ctx, req), req.Msg.GetState(), req.Msg.GetCode())
 	if err != nil {
-		return nil, mapErr(err)
+		return nil, mapSignUpErr(err)
 	}
-	resp := connect.NewResponse(signInResponse(res.Session))
+	out := signInResponse(res.Session)
+	out.SignupOutcome = toProtoSignUpOutcome(res.SignUpOutcome)
+	resp := connect.NewResponse(out)
 	h.setCookie(resp.Header(), res.Session.RefreshSecret, res.Session.ExpiresAt)
 	return resp, nil
 }
@@ -280,6 +289,12 @@ func toProtoMemberships(ms []domain.Membership) []*atsapbxv1.Membership {
 		out[i] = &atsapbxv1.Membership{
 			TenantId: m.TenantID.String(), TenantName: m.TenantName,
 			PrincipalId: m.PrincipalID.String(), Roles: m.Roles,
+		}
+		if m.Trial != nil {
+			out[i].Trial = true
+			out[i].TrialEndsAt = timestamppb.New(m.Trial.EndsAt)
+			out[i].TrialState = toProtoTrialState(m.Trial.State)
+			out[i].TrialOutboundApproved = m.Trial.OutboundApproved
 		}
 	}
 	return out

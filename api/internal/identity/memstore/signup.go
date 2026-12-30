@@ -149,6 +149,7 @@ func (s *SignUp) CreateTrialTenant(_ context.Context, p ports.TrialTenantParams)
 		PrincipalID: p.PrincipalID, TenantID: t.ID, Role: "TENANT_ADMIN", Scope: domain.ScopeTenant,
 	})
 	s.Trials[t.ID.String()] = p
+	s.st.trials[t.ID] = domain.MembershipTrial{State: p.Trial.State, EndsAt: p.Trial.EndsAt.UTC(), OutboundApproved: p.Trial.OutboundApproved}
 	s.subjects[p.SubjectDigest], s.mailboxes[p.MailboxDigest] = true, true
 	s.st.Audit = append(s.st.Audit, domain.NewAuditEntry(t.ID, uuid.UUID(p.PrincipalID), domain.ActorPrincipal,
 		"tenant.signup", "tenant", t.ID.String(), nil, map[string]any{

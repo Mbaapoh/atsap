@@ -417,3 +417,32 @@ func TestOAuthState_SignUpFieldsRoundTrip(t *testing.T) {
 		VALUES ($1, 'SIGNUP', '/', 'v', 'n', $2)`, digest("state-3"), exp)
 	require.Error(t, err)
 }
+
+func TestListMemberships_CarriesTrialOnlyForTheTrialTenant(t *testing.T) {
+	store, ordinary, _ := newStore(t)
+	ctx := context.Background()
+	p := trialParams(t, "sub-m", "ana@example.cm")
+	require.NoError(t, store.CreateTrialTenant(ctx, p))
+	// The same person is also a member of an ordinary tenant.
+	require.NoError(t, store.CreatePrincipal(ctx, domain.Principal{
+		ID: shareddomain.NewPrincipalID(), TenantID: ordinary, UserID: p.User.ID,
+		Role: "AGENT", Status: domain.PrincipalActive, CreatedAt: time.Now().UTC(),
+	}))
+
+	ms, err := store.ListMemberships(ctx, p.User.ID)
+	require.NoError(t, err)
+	require.Len(t, ms, 2)
+	var trials int
+	for _, m := range ms {
+		if m.TenantID != p.Tenant.ID {
+			require.Nil(t, m.Trial, "an ordinary tenant has no trial")
+			continue
+		}
+		trials++
+		require.NotNil(t, m.Trial)
+		require.Equal(t, domain.TrialActive, m.Trial.State)
+		require.WithinDuration(t, p.Trial.EndsAt, m.Trial.EndsAt, time.Microsecond)
+		require.False(t, m.Trial.OutboundApproved)
+	}
+	require.Equal(t, 1, trials)
+}

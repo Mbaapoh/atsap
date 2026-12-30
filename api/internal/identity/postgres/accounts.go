@@ -166,7 +166,10 @@ func (s *Store) ListMemberships(ctx context.Context, id domain.UserID) ([]domain
 			m.Status = domain.PrincipalStatus(rawStatus)
 			out = append(out, m)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return memberTrials(ctx, tx, out)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list memberships: %w", err)
@@ -189,6 +192,35 @@ func (s *Store) withUser(ctx context.Context, id domain.UserID, fn func(context.
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// memberTrials fills each membership's trial. tenant_trials has only the
+// tenant isolation policy, so the transaction scopes to each of the
+// person's own tenants in turn (they were listed under app.user_id) and
+// reads that tenant's row; it never sees a tenant the person is not in.
+func memberTrials(ctx context.Context, tx pgx.Tx, ms []domain.Membership) error {
+	for i := range ms {
+		if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, ms[i].TenantID.String()); err != nil {
+			return err
+		}
+		var (
+			t     domain.MembershipTrial
+			state string
+		)
+		err := tx.QueryRow(ctx, `
+			SELECT state, ends_at, outbound_approved_at IS NOT NULL
+			  FROM tenant_trials WHERE tenant_id = $1`, ms[i].TenantID.String()).Scan(&state, &t.EndsAt, &t.OutboundApproved)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		t.State, t.EndsAt = domain.TrialState(state), t.EndsAt.UTC()
+		ms[i].Trial = &t
+	}
+	_, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', '', true)`)
+	return err
 }
 
 // --- liveness ------------------------------------------------------------
