@@ -26,7 +26,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `pbx-voicemail` 4.3 (PR #45 review fixes: wire MWI in cmd/, renumber 0047->0051 with backfill, fix test isolation & mwiCall name) | Antigravity | `change/pbx-voicemail-mwi-43` | 2026-12-30T19:18Z | in progress |
+| `pbx-voicemail` 4.2 (PR #43 B2c review fix: align devMediaSigningKeyHex with .env.example literal + merge develop) | Antigravity | `change/pbx-voicemail-media-42` | 2026-12-30T19:22Z | in progress |
 | `fix/integration-timeout` (add -timeout 30m to Go integration CI and HANDOFF) | Antigravity | `fix/integration-timeout` | 2026-12-30T19:18Z | in progress |
 | `fix/signup-migration-number` (0041 renumbered to 0048: skipped on databases at 0045) | Claude Code | `fix/signup-migration-number` | 2026-12-30T18:20Z | in progress |
 | `self-signup-google` 1.3 (application: SignUpService.Begin, OAuthStateSignUp branch of CompleteGoogleSignIn, settings via AuthorizeSystem) | Claude Code | `change/self-signup-google-app-13` | 2026-12-30T17:55Z | PR #52 open |
