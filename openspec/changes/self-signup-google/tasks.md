@@ -44,13 +44,13 @@ gate only the staging UAT step in 5.1, not any code task.
 
 ## 0. Test plan and records
 
-- [ ] 0.1 `coverage.md` and `acceptance.md` reviewed against the final delta specs. Every scenario is mapped to tiers and named tests, and gaps carry reasons (qa-engineer, product-owner). The `docs/WORKBOARD.md` row reserves migrations 0041–0043 and next free 0044.
-- [ ] 0.2 Records:
+- [x] 0.1 `coverage.md` and `acceptance.md` reviewed against the final delta specs. Every scenario is mapped to tiers and named tests, and gaps carry reasons (qa-engineer, product-owner). The `docs/WORKBOARD.md` row reserves migrations 0041–0043 and next free 0044. Done 2026-12-30: all 58 scenarios of the six delta specs appear in both `coverage.md` and `acceptance.md` (checked by script), the gaps section gives reasons, and the identifiers the plan relies on exist (`GoogleAuthenticator`, `SourceResolver`, `AuthorizeSystem`, `OAuthStatePurpose`, `oauth_login_states`, `CreateTenant`, `IdentityActions`, `MaxTenants`). Migrations 0041–0043 are still free (0044–0045 went to `pbx-voicemail`); the next free number is 0047.
+- [x] 0.2 Records:
   - D-111 in `docs/DECISIONS.md`, superseding the "no self-signup" bullet of D-67 and the "never creates a person" bullet of D-83 for the sign-up path, with DT-1 to DT-18;
   - the PRD: the non-goal row "Self-service sign-up by end customers" reworded to "off by default; an installation may open Google trial sign-up (D-111)"; AC-01.8 amended ("…no account or membership is ever created by a Google **sign-in**"); US-01.9 and AC-01.9 to AC-01.12 added (sign-up creates a trial, no duplicates, trial limits and expiry, the platform administrator manages trials);
   - LLD-02 §13 from `design.md`.
 
-  `make docs`. No code.
+  `make docs`. No code. Done 2026-12-30: D-111 (with DT-1 to DT-18), supersession notes on the D-67 and D-83 bullets, PRD non-goal row, US-01.9, AC-01.8 amended and AC-01.9 to AC-01.12, LLD-02 §13.1–13.11; `make docs` green.
 
 ## 1. Slice: a visitor signs up with Google and gets a trial company
 
