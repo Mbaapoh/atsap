@@ -389,10 +389,15 @@ type OAuthState struct {
 	Purpose      OAuthStatePurpose
 	UserID       *domain.UserID
 	InviteDigest string
-	ReturnTo     string
-	Verifier     string
-	Nonce        string
-	ExpiresAt    time.Time
+	// SignUpCompany and SignUpTermsVersion are set only for
+	// OAuthStateSignUp: the company name and accepted terms version
+	// carried through Google (DT-13).
+	SignUpCompany      string
+	SignUpTermsVersion string
+	ReturnTo           string
+	Verifier           string
+	Nonce              string
+	ExpiresAt          time.Time
 }
 
 // OAuthStateStore persists one-time OIDC state.

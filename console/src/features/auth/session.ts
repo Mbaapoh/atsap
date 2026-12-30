@@ -9,6 +9,14 @@ export interface Membership {
   tenantName: string;
   principalId: string;
   roles: string[];
+  // trial is set for a tenant created by self sign-up (D-111).
+  trial?: MembershipTrial;
+}
+
+export interface MembershipTrial {
+  state: "active" | "expired" | "purge-due" | "converted";
+  endsAt: Date | null;
+  outboundApproved: boolean;
 }
 
 export interface AccessGrant {

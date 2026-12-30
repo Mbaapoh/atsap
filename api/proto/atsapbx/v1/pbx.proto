@@ -317,7 +317,7 @@ service PbxService {
   // announce_mode, an empty or over-100-character name, or a destination
   // whose kind is not accepted or whose ref is malformed;
   // FAILED_PRECONDITION naming the destination when it names a missing or
-  // disabled extension, flow or queue; FAILED_PRECONDITION "A queue can't
+  // disabled extension, flow, queue or mailbox; FAILED_PRECONDITION "A queue can't
   // overflow to itself" / "These queues overflow into each other" (a cycle,
   // or a chain deeper than 5); ALREADY_EXISTS "A queue called Support
   // exists", or the number is already used in the tenant; RESOURCE_EXHAUSTED
@@ -471,6 +471,65 @@ service PbxService {
   // (retention_days); INVALID_ARGUMENT "Links last between 1 and 30 days"
   // (email_link_days).
   rpc UpdateVoicemailSettings(UpdateVoicemailSettingsRequest) returns (UpdateVoicemailSettingsResponse);
+
+  // Voicemail messages and greetings (pbx-voicemail slice 4, design D5,
+  // D9, D10; LLD-03 §3.4 item 7). No message carries a storage key, store
+  // ref, bucket, file path or engine identifier. Playback audio streams
+  // only through the short-lived platform route GET /media/rec/{token}.
+
+  // ListVoicemails returns a page of messages in one mailbox, ordered
+  // newest first, optionally filtered by folder. The extension's owner
+  // (pbx.self.voicemail) lists their own mailbox; pbx.voicemail.read_any
+  // lists any mailbox of the tenant (caller, time and length only; audio
+  // still requires GetVoicemailPlaybackURL with a reason).
+  //
+  // Errors: NOT_FOUND "Mailbox not found" (missing, another tenant's, or
+  // not visible to the caller); PERMISSION_DENIED.
+  rpc ListVoicemails(ListVoicemailsRequest) returns (ListVoicemailsResponse);
+
+  // GetVoicemail reads one voicemail message (used by the /voicemail/:id
+  // email deep link). link_expired is true once the tenant's
+  // email_link_days window has passed; the message stays listed in
+  // Voicemail.
+  //
+  // Errors: NOT_FOUND "Voicemail message not found" (missing, another
+  // tenant's, or not visible to the caller); PERMISSION_DENIED.
+  rpc GetVoicemail(GetVoicemailRequest) returns (GetVoicemailResponse);
+
+  // GetVoicemailPlaybackURL mints a short-lived (at most 5 minutes),
+  // single-recording opaque platform URL (/media/rec/<token>) for
+  // streaming decrypted WAV audio. The owner plays freely (access log
+  // line); a non-owner with pbx.voicemail.read_any must supply a non-empty
+  // reason, which writes one BR-04 audit entry (voicemail.listened).
+  //
+  // Errors: NOT_FOUND "Voicemail message not found"; PERMISSION_DENIED;
+  // INVALID_ARGUMENT "Give a reason to listen to someone else's voicemail"
+  // (non-owner without reason).
+  rpc GetVoicemailPlaybackURL(GetVoicemailPlaybackURLRequest) returns (GetVoicemailPlaybackURLResponse);
+
+  // MarkVoicemail moves one or more messages between NEW and SAVED,
+  // emits pbx.voicemail_folder_changed, and updates MWI counts.
+  //
+  // Errors: NOT_FOUND "Voicemail message not found"; PERMISSION_DENIED;
+  // INVALID_ARGUMENT (empty message_ids or UNSPECIFIED folder).
+  rpc MarkVoicemail(MarkVoicemailRequest) returns (MarkVoicemailResponse);
+
+  // DeleteVoicemail deletes one or more messages, queues their encrypted
+  // audio for purge, writes one audit entry per message (reason: user),
+  // emits pbx.voicemail_deleted, and updates MWI counts.
+  //
+  // Errors: NOT_FOUND "Voicemail message not found"; PERMISSION_DENIED;
+  // INVALID_ARGUMENT (empty message_ids).
+  rpc DeleteVoicemail(DeleteVoicemailRequest) returns (DeleteVoicemailResponse);
+
+  // DeleteMailboxGreeting removes one recorded greeting (unavailable,
+  // busy, name or temporary) from a mailbox, queues its encrypted audio
+  // for purge, and writes an audit entry. The owner (pbx.self.voicemail)
+  // or pbx.voicemail.write may delete it.
+  //
+  // Errors: NOT_FOUND "Mailbox not found" / "Greeting not found";
+  // PERMISSION_DENIED; INVALID_ARGUMENT (UNSPECIFIED kind).
+  rpc DeleteMailboxGreeting(DeleteMailboxGreetingRequest) returns (DeleteMailboxGreetingResponse);
 }
 
 // DeviceType is how a device attaches to an extension.
@@ -641,11 +700,14 @@ message FlowConfig {
   string invalid_extension_id = 9;
 }
 
-// FlowDestination is where a goto node hands the call off (design D2).
-// kind is one of: extension, flow, external, hangup. The reserved kinds
-// (queue, ring_group, voicemail, voicemail_main, conference, park_lot,
-// ai_agent) are refused as not yet available. ref is the extension or
-// flow id, or the E.164 number for external; empty for hangup.
+// FlowDestination is where a goto node hands the call off (design D2,
+// pbx-voicemail 3.0c). kind is one of: extension, flow, queue,
+// voicemail, voicemail_main, external, hangup. The reserved kinds
+// (ring_group, conference, park_lot, ai_agent) are refused as not yet
+// available. ref is the extension or flow id, the JSON
+// {"queue_id": "<uuid>", "priority": 0-9} for queue, the JSON
+// {"mailbox_id": "<uuid>"} for voicemail, the E.164 number for
+// external, or empty for voicemail_main and hangup.
 message FlowDestination {
   string kind = 1;
   string ref = 2;
@@ -1490,8 +1552,9 @@ message QueueSettings {
   // default 30.
   int32 leave_grace_seconds = 14;
   // Required: where a caller goes after max_wait_seconds. A flow
-  // destination of kind extension, flow, external, hangup or queue; a
-  // queue ref is the JSON {"queue_id": "<uuid>", "priority": 0-9}.
+  // destination of kind extension, flow, external, hangup, queue or
+  // voicemail; a queue ref is the JSON {"queue_id": "<uuid>", "priority": 0-9}
+  // and a voicemail ref is the JSON {"mailbox_id": "<uuid>"}.
   FlowDestination overflow_destination = 15;
   // Optional: where a refused join or an unstaffed queue sends the caller;
   // unset uses overflow_destination.
@@ -1856,3 +1919,101 @@ message UpdateVoicemailSettingsRequest {
 message UpdateVoicemailSettingsResponse {
   VoicemailSettings settings = 1;
 }
+
+// VoicemailFolder identifies which folder holds a voicemail message
+// (pbx-voicemail slice 4, LLD-03 §3.4 item 4).
+enum VoicemailFolder {
+  VOICEMAIL_FOLDER_UNSPECIFIED = 0;
+  VOICEMAIL_FOLDER_NEW = 1;
+  VOICEMAIL_FOLDER_SAVED = 2;
+}
+
+// VoicemailGreetingKind identifies one of a mailbox's four recorded
+// greetings (pbx-voicemail design D2, D6).
+enum VoicemailGreetingKind {
+  VOICEMAIL_GREETING_KIND_UNSPECIFIED = 0;
+  VOICEMAIL_GREETING_KIND_UNAVAILABLE = 1;
+  VOICEMAIL_GREETING_KIND_BUSY = 2;
+  VOICEMAIL_GREETING_KIND_NAME = 3;
+  VOICEMAIL_GREETING_KIND_TEMPORARY = 4;
+}
+
+// VoicemailMessage is the public view of one stored voicemail message
+// (pbx-voicemail design D10). Never carries a storage key, store ref,
+// bucket, file path or engine identifier.
+message VoicemailMessage {
+  string message_id = 1;
+  string mailbox_id = 2;
+  VoicemailFolder folder = 3;
+  string caller_number = 4;
+  string caller_name = 5;
+  int32 duration_ms = 6;
+  google.protobuf.Timestamp received_at = 7;
+  google.protobuf.Timestamp expires_at = 8;
+  // True once the tenant's email_link_days window has passed; a direct
+  // /voicemail/:id link shows the expired-link notice while the message
+  // remains accessible in Voicemail.
+  bool link_expired = 9;
+}
+
+message ListVoicemailsRequest {
+  string tenant_id = 1;
+  string mailbox_id = 2;
+  // UNSPECIFIED returns both NEW and SAVED messages, newest first.
+  VoicemailFolder folder = 3;
+  // Default 50, at most 200.
+  int32 limit = 4;
+  int32 offset = 5;
+}
+
+message ListVoicemailsResponse {
+  repeated VoicemailMessage messages = 1;
+}
+
+message GetVoicemailRequest {
+  string tenant_id = 1;
+  string message_id = 2;
+}
+
+message GetVoicemailResponse {
+  VoicemailMessage message = 1;
+}
+
+message GetVoicemailPlaybackURLRequest {
+  string tenant_id = 1;
+  string message_id = 2;
+  // Required when a non-owner with pbx.voicemail.read_any listens to
+  // another person's voicemail (BR-04 audit); optional for the owner.
+  optional string reason = 3;
+}
+
+message GetVoicemailPlaybackURLResponse {
+  // Opaque platform-origin playback path (/media/rec/<token>); never a
+  // storage backend or presigned bucket URL.
+  string url = 1;
+  // At most 5 minutes from minting.
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+message MarkVoicemailRequest {
+  string tenant_id = 1;
+  repeated string message_ids = 2;
+  VoicemailFolder folder = 3;
+}
+
+message MarkVoicemailResponse {}
+
+message DeleteVoicemailRequest {
+  string tenant_id = 1;
+  repeated string message_ids = 2;
+}
+
+message DeleteVoicemailResponse {}
+
+message DeleteMailboxGreetingRequest {
+  string tenant_id = 1;
+  string mailbox_id = 2;
+  VoicemailGreetingKind kind = 3;
+}
+
+message DeleteMailboxGreetingResponse {}

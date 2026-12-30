@@ -112,7 +112,7 @@ Stated so they can be declined quickly rather than debated repeatedly. **None of
 | Payment processing | Partners collect from their own customers |
 | Workforce scheduling and forecasting | Out of product scope |
 | High availability across sites | R1.0 supports a single deployment; resilience is a later capability |
-| Self-service sign-up by end customers | Partners onboard their own customers |
+| Self-service sign-up by end customers, beyond trials | Off by default; an installation may open Google trial sign-up (D-111). Partners onboard their paying customers |
 | Custom reporting builder | Fixed reports plus data export in R1.0 |
 | White-label branding beyond name, logo and colours | Deferred |
 | Fax delivery (T.38 / G.711) | Dropped (D-107). Legacy telephony; partners with vertical fax mandates can connect external fax providers via API/webhooks. |
@@ -161,6 +161,7 @@ These hold in every release, every configuration and every failure mode. A featu
 | US-01.6 | As a partner engineer, I set concurrent-call and spend limits per tenant. |
 | US-01.7 | As a partner engineer, I suspend one tenant without affecting any other. |
 | US-01.8 | As an invited person or an existing user, I sign in with Google, or link it after proving I am who I say. |
+| US-01.9 | As a prospect, I sign up with Google and get a trial company I administer (D-111). |
 
 **Acceptance criteria**
 - AC-01.1 A user of one tenant cannot see, reach or infer the existence of another tenant's data — through any interface, including search results and error messages.
@@ -170,7 +171,11 @@ These hold in every release, every configuration and every failure mode. A featu
 - AC-01.5 Disabling a user ends their sessions and their ability to place calls within 10 seconds.
 - AC-01.6 A configuration change applies to the next call within 5 seconds, with no interruption to calls in progress.
 - AC-01.7 Suspending a tenant takes effect within 10 seconds, blocks new calls, leaves active calls running, and is fully reversible.
-- AC-01.8 When Google is configured, a linked person signs in with it; an unlinked Google account is refused like a wrong password, and no account or membership is ever created by a Google sign-in.
+- AC-01.8 When Google is configured, a linked person signs in with it; an unlinked Google account is refused like a wrong password, and no account or membership is ever created by a Google **sign-in** (sign-up is AC-01.9, D-111).
+- AC-01.9 When an installation has sign-up switched on, a person with a verified Google account that belongs to no one creates a trial company and is its administrator in one step. A person or email that already exists never gets a second account or a second trial.
+- AC-01.10 A trial has a visible end (14 days by default) and limits (5 extensions and 2 concurrent calls by default, within the licence). It cannot reach paid or international destinations or add trunks until a platform administrator approves. Emergency calls always connect.
+- AC-01.11 When a trial ends, the company is suspended without losing data or cutting calls in progress. Its administrator is told why when signing in, and is reminded 3 days before.
+- AC-01.12 Sign-up is off until a platform administrator turns it on. It is rate limited, honours domain lists, and every sign-up and trial action is audited.
 
 ---
 

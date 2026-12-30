@@ -2,7 +2,14 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { server } from "../../test/msw";
 import { createApiClients } from "../clients";
-import type { Mailbox, MailboxGreetings, VoicemailSettings } from "../gen/atsapbx/v1/pbx_pb";
+import {
+  VoicemailFolder,
+  VoicemailGreetingKind,
+  type Mailbox,
+  type MailboxGreetings,
+  type VoicemailMessage,
+  type VoicemailSettings,
+} from "../gen/atsapbx/v1/pbx_pb";
 import { createApiTransport } from "../transport";
 import {
   defaultVoicemailSettings,
@@ -10,8 +17,12 @@ import {
   mailboxExtensionIds,
   mailboxFixtures,
   mailboxIds,
+  voicemailAudioFixture,
   voicemailCallerPrincipalId,
   voicemailHandlersAs,
+  voicemailMediaTokens,
+  voicemailMessageFixtures,
+  voicemailMessageIds,
   voicemailRefusalTexts as t,
 } from "./voicemail";
 
@@ -131,5 +142,105 @@ describe("voicemail contract mocks", () => {
     asOwner();
     expect(codeOf(await fail(c.getVoicemailSettings({})))).toBe(Code.PermissionDenied);
     expect(codeOf(await fail(c.updateVoicemailSettings({ settings: defaultVoicemailSettings })))).toBe(Code.PermissionDenied);
+  });
+
+  it("answer slice-4 voicemail message and greeting RPCs with typed messages and no storage or engine fields", async () => {
+    expectTypeOf(voicemailMessageFixtures.anaNew).toEqualTypeOf<VoicemailMessage>();
+    for (const msg of Object.values(voicemailMessageFixtures)) {
+      for (const key of Object.keys(msg)) {
+        expect(key).not.toMatch(/storage|store|key|path|bucket|url|endpoint|channel|hash|pin/i);
+      }
+    }
+
+    const c = pbx();
+    const allAna = (await c.listVoicemails({ mailboxId: mailboxIds.ana })).messages;
+    expect(allAna.map((x) => x.messageId)).toEqual([
+      voicemailMessageIds.anaNew,
+      voicemailMessageIds.anaSaved,
+      voicemailMessageIds.anaExpiredLink,
+    ]);
+    const onlyNew = (await c.listVoicemails({ mailboxId: mailboxIds.ana, folder: VoicemailFolder.NEW, limit: 1 })).messages;
+    expect(onlyNew.map((x) => x.messageId)).toEqual([voicemailMessageIds.anaNew]);
+    expect(codeOf(await fail(c.listVoicemails({ mailboxId: "00000000-0000-4000-8000-00000000dead" })))).toBe(Code.NotFound);
+
+    const deepLink = (await c.getVoicemail({ messageId: voicemailMessageIds.anaExpiredLink })).message;
+    expect(deepLink?.linkExpired).toBe(true);
+    expect(codeOf(await fail(c.getVoicemail({ messageId: "00000000-0000-4000-8000-00000000dead" })))).toBe(Code.NotFound);
+
+    // Owner plays without a reason; admin listening to Ben's mailbox needs a reason.
+    const ownUrl = await c.getVoicemailPlaybackURL({ messageId: voicemailMessageIds.anaNew });
+    expect(ownUrl.url).toMatch(/^\/media\/rec\//);
+    expect(ownUrl.expiresAt).toBeDefined();
+    expect(codeOf(await fail(c.getVoicemailPlaybackURL({ messageId: "00000000-0000-4000-8000-00000000dead" })))).toBe(Code.NotFound);
+
+    const noReason = await fail(c.getVoicemailPlaybackURL({ messageId: voicemailMessageIds.benNew }));
+    expect(codeOf(noReason)).toBe(Code.InvalidArgument);
+    expect(messageOf(noReason)).toBe(t.listenReasonRequired);
+
+    const withReason = await c.getVoicemailPlaybackURL({ messageId: voicemailMessageIds.benNew, reason: "QA review" });
+    expect(withReason.url).toBe(`/media/rec/tok-${voicemailMessageIds.benNew}`);
+
+    await c.markVoicemail({ messageIds: [voicemailMessageIds.anaNew], folder: VoicemailFolder.SAVED });
+    expect(codeOf(await fail(c.markVoicemail({ messageIds: [], folder: VoicemailFolder.SAVED })))).toBe(Code.InvalidArgument);
+    expect(codeOf(await fail(c.markVoicemail({ messageIds: ["00000000-0000-4000-8000-00000000dead"], folder: VoicemailFolder.SAVED })))).toBe(Code.NotFound);
+
+    await c.deleteVoicemail({ messageIds: [voicemailMessageIds.anaSaved] });
+    expect(codeOf(await fail(c.deleteVoicemail({ messageIds: [] })))).toBe(Code.InvalidArgument);
+    expect(codeOf(await fail(c.deleteVoicemail({ messageIds: ["00000000-0000-4000-8000-00000000dead"] })))).toBe(Code.NotFound);
+
+    await c.deleteMailboxGreeting({ mailboxId: mailboxIds.ben, kind: VoicemailGreetingKind.TEMPORARY });
+    await c.deleteMailboxGreeting({ mailboxId: mailboxIds.ana, kind: VoicemailGreetingKind.UNAVAILABLE });
+    expect(codeOf(await fail(c.deleteMailboxGreeting({ mailboxId: mailboxIds.ana, kind: VoicemailGreetingKind.TEMPORARY })))).toBe(Code.NotFound);
+    expect(codeOf(await fail(c.deleteMailboxGreeting({ mailboxId: "00000000-0000-4000-8000-00000000dead", kind: VoicemailGreetingKind.BUSY })))).toBe(Code.NotFound);
+    expect(codeOf(await fail(c.deleteMailboxGreeting({ mailboxId: mailboxIds.ana, kind: VoicemailGreetingKind.UNSPECIFIED })))).toBe(Code.InvalidArgument);
+
+    asOwner();
+    expect(codeOf(await fail(c.getVoicemail({ messageId: voicemailMessageIds.benNew })))).toBe(Code.NotFound);
+  });
+
+  it("stream the WAV audio fixture over /media/rec/:token with Range support, no-store, 404, and 500 corrupt", async () => {
+    const full = await fetch(`http://localhost:3000/media/rec/${voicemailMediaTokens.valid}`);
+    expect(full.status).toBe(200);
+    expect(full.headers.get("content-type")).toBe("audio/wav");
+    expect(full.headers.get("cache-control")).toBe("private, no-store");
+    const fullBytes = new Uint8Array(await full.arrayBuffer());
+    expect(fullBytes).toEqual(voicemailAudioFixture);
+    expect(String.fromCharCode(...fullBytes.slice(0, 4))).toBe("RIFF");
+
+    const ranged = await fetch(`http://localhost:3000/media/rec/${voicemailMediaTokens.valid}`, {
+      headers: { Range: "bytes=0-11" },
+    });
+    expect(ranged.status).toBe(206);
+    expect(ranged.headers.get("content-range")).toBe(`bytes 0-11/${String(voicemailAudioFixture.byteLength)}`);
+    expect(ranged.headers.get("cache-control")).toBe("private, no-store");
+    expect(new Uint8Array(await ranged.arrayBuffer())).toEqual(voicemailAudioFixture.slice(0, 12));
+
+    const openEnd = await fetch(`http://localhost:3000/media/rec/${voicemailMediaTokens.valid}`, {
+      headers: { Range: "bytes=44-" },
+    });
+    expect(openEnd.status).toBe(206);
+    expect(new Uint8Array(await openEnd.arrayBuffer())).toEqual(voicemailAudioFixture.slice(44));
+
+    const suffix = await fetch(`http://localhost:3000/media/rec/${voicemailMediaTokens.valid}`, {
+      headers: { Range: "bytes=-16" },
+    });
+    expect(suffix.status).toBe(206);
+    expect(new Uint8Array(await suffix.arrayBuffer())).toEqual(voicemailAudioFixture.slice(-16));
+
+    for (const bad of ["bytes=99999-100000", "bytes=-0", "items=0-5"]) {
+      const badRange = await fetch(`http://localhost:3000/media/rec/${voicemailMediaTokens.valid}`, {
+        headers: { Range: bad },
+      });
+      expect(badRange.status).toBe(416);
+    }
+
+    for (const tok of [voicemailMediaTokens.expired, voicemailMediaTokens.deleted, "tampered"]) {
+      const missing = await fetch(`http://localhost:3000/media/rec/${tok}`);
+      expect(missing.status).toBe(404);
+    }
+
+    const corrupt = await fetch(`http://localhost:3000/media/rec/${voicemailMediaTokens.corrupt}`);
+    expect(corrupt.status).toBe(500);
+    expect(await corrupt.text()).toBe(t.corruptAudio);
   });
 });

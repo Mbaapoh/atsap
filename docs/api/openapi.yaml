@@ -460,6 +460,56 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/atsapbx.v1.CompleteGoogleLinkResponse'
+  /atsapbx.v1.AuthService/BeginGoogleSignUp:
+    post:
+      tags:
+        - atsapbx.v1.AuthService
+      summary: BeginGoogleSignUp
+      description: |-
+        BeginGoogleSignUp starts a self sign-up (D-111): it checks the company
+         name, the accepted terms version, the throttles and the licence, then
+         returns the Google redirect URL. CompleteGoogleSignIn finishes it; the
+         state's purpose decides that, so a sign-in never becomes a sign-up.
+         Public: no token.
+
+         Errors, each with a SignUpRefusal detail for the console's text:
+         FAILED_PRECONDITION UNAVAILABLE "Sign-up is not available" (off, or
+         Google not configured); INVALID_ARGUMENT COMPANY_NAME "Enter your
+         company name (up to 100 characters)"; INVALID_ARGUMENT TERMS "Accept
+         the terms to continue" (also when the terms changed while the page was
+         open); RESOURCE_EXHAUSTED THROTTLED "Too many sign-up attempts. Try
+         again later" with retry_after_seconds; FAILED_PRECONDITION CLOSED
+         "Sign-up is closed right now" (tenant cap, or no licence).
+      operationId: atsapbx.v1.AuthService.BeginGoogleSignUp
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.BeginGoogleSignUpRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.BeginGoogleSignUpResponse'
   /atsapbx.v1.IdentityService/AuthenticateUser:
     post:
       tags:
@@ -1035,6 +1085,91 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/atsapbx.v1.SetTenantTimeZoneResponse'
+  /atsapbx.v1.IdentityService/GetSignUpSettings:
+    post:
+      tags:
+        - atsapbx.v1.IdentityService
+      summary: GetSignUpSettings
+      description: |-
+        GetSignUpSettings reads the installation's self sign-up settings
+         (D-111) with their etag. Platform administrators only (system scope);
+         anyone else is PERMISSION_DENIED.
+      operationId: atsapbx.v1.IdentityService.GetSignUpSettings
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.GetSignUpSettingsRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.GetSignUpSettingsResponse'
+  /atsapbx.v1.IdentityService/UpdateSignUpSettings:
+    post:
+      tags:
+        - atsapbx.v1.IdentityService
+      summary: UpdateSignUpSettings
+      description: |-
+        UpdateSignUpSettings replaces the settings whole, only when etag is
+         still current, and returns them with the new etag. Audited. A change
+         does not alter trials that already exist.
+
+         Errors: PERMISSION_DENIED for anyone but a platform administrator;
+         INVALID_ARGUMENT for an empty etag, a value out of range (naming the
+         field and its range: trial_days 1-90, trial_max_extensions 1-50,
+         trial_max_concurrent_calls 1-20, each limit at least 1), a malformed
+         domain, or enabled with an empty terms_url or terms_version; ABORTED
+         "Someone else changed these settings; reload" when etag is stale.
+      operationId: atsapbx.v1.IdentityService.UpdateSignUpSettings
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.UpdateSignUpSettingsRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.UpdateSignUpSettingsResponse'
   /atsapbx.v1.LicensingService/GetLicenseStatus:
     post:
       tags:
@@ -3248,7 +3383,7 @@ paths:
          announce_mode, an empty or over-100-character name, or a destination
          whose kind is not accepted or whose ref is malformed;
          FAILED_PRECONDITION naming the destination when it names a missing or
-         disabled extension, flow or queue; FAILED_PRECONDITION "A queue can't
+         disabled extension, flow, queue or mailbox; FAILED_PRECONDITION "A queue can't
          overflow to itself" / "These queues overflow into each other" (a cycle,
          or a chain deeper than 5); ALREADY_EXISTS "A queue called Support
          exists", or the number is already used in the tenant; RESOURCE_EXHAUSTED
@@ -3887,6 +4022,264 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/atsapbx.v1.UpdateVoicemailSettingsResponse'
+  /atsapbx.v1.PbxService/ListVoicemails:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: ListVoicemails
+      description: |-
+        ListVoicemails returns a page of messages in one mailbox, ordered
+         newest first, optionally filtered by folder. The extension's owner
+         (pbx.self.voicemail) lists their own mailbox; pbx.voicemail.read_any
+         lists any mailbox of the tenant (caller, time and length only; audio
+         still requires GetVoicemailPlaybackURL with a reason).
+
+         Errors: NOT_FOUND "Mailbox not found" (missing, another tenant's, or
+         not visible to the caller); PERMISSION_DENIED.
+      operationId: atsapbx.v1.PbxService.ListVoicemails
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.ListVoicemailsRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.ListVoicemailsResponse'
+  /atsapbx.v1.PbxService/GetVoicemail:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: GetVoicemail
+      description: |-
+        GetVoicemail reads one voicemail message (used by the /voicemail/:id
+         email deep link). link_expired is true once the tenant's
+         email_link_days window has passed; the message stays listed in
+         Voicemail.
+
+         Errors: NOT_FOUND "Voicemail message not found" (missing, another
+         tenant's, or not visible to the caller); PERMISSION_DENIED.
+      operationId: atsapbx.v1.PbxService.GetVoicemail
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.GetVoicemailRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.GetVoicemailResponse'
+  /atsapbx.v1.PbxService/GetVoicemailPlaybackURL:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: GetVoicemailPlaybackURL
+      description: |-
+        GetVoicemailPlaybackURL mints a short-lived (at most 5 minutes),
+         single-recording opaque platform URL (/media/rec/<token>) for
+         streaming decrypted WAV audio. The owner plays freely (access log
+         line); a non-owner with pbx.voicemail.read_any must supply a non-empty
+         reason, which writes one BR-04 audit entry (voicemail.listened).
+
+         Errors: NOT_FOUND "Voicemail message not found"; PERMISSION_DENIED;
+         INVALID_ARGUMENT "Give a reason to listen to someone else's voicemail"
+         (non-owner without reason).
+      operationId: atsapbx.v1.PbxService.GetVoicemailPlaybackURL
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.GetVoicemailPlaybackURLRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.GetVoicemailPlaybackURLResponse'
+  /atsapbx.v1.PbxService/MarkVoicemail:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: MarkVoicemail
+      description: |-
+        MarkVoicemail moves one or more messages between NEW and SAVED,
+         emits pbx.voicemail_folder_changed, and updates MWI counts.
+
+         Errors: NOT_FOUND "Voicemail message not found"; PERMISSION_DENIED;
+         INVALID_ARGUMENT (empty message_ids or UNSPECIFIED folder).
+      operationId: atsapbx.v1.PbxService.MarkVoicemail
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.MarkVoicemailRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.MarkVoicemailResponse'
+  /atsapbx.v1.PbxService/DeleteVoicemail:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: DeleteVoicemail
+      description: |-
+        DeleteVoicemail deletes one or more messages, queues their encrypted
+         audio for purge, writes one audit entry per message (reason: user),
+         emits pbx.voicemail_deleted, and updates MWI counts.
+
+         Errors: NOT_FOUND "Voicemail message not found"; PERMISSION_DENIED;
+         INVALID_ARGUMENT (empty message_ids).
+      operationId: atsapbx.v1.PbxService.DeleteVoicemail
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.DeleteVoicemailRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.DeleteVoicemailResponse'
+  /atsapbx.v1.PbxService/DeleteMailboxGreeting:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: DeleteMailboxGreeting
+      description: |-
+        DeleteMailboxGreeting removes one recorded greeting (unavailable,
+         busy, name or temporary) from a mailbox, queues its encrypted audio
+         for purge, and writes an audit entry. The owner (pbx.self.voicemail)
+         or pbx.voicemail.write may delete it.
+
+         Errors: NOT_FOUND "Mailbox not found" / "Greeting not found";
+         PERMISSION_DENIED; INVALID_ARGUMENT (UNSPECIFIED kind).
+      operationId: atsapbx.v1.PbxService.DeleteMailboxGreeting
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.DeleteMailboxGreetingRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.DeleteMailboxGreetingResponse'
   /atsapbx.v1.ReportingService/ListCallRecords:
     post:
       tags:
@@ -4042,6 +4435,40 @@ components:
         - SIGN_IN_METHOD_UNSPECIFIED
         - SIGN_IN_METHOD_PASSWORD
         - SIGN_IN_METHOD_SSO
+    atsapbx.v1.SignUpOutcome:
+      type: string
+      title: SignUpOutcome
+      enum:
+        - SIGN_UP_OUTCOME_UNSPECIFIED
+        - SIGN_UP_OUTCOME_TENANT_CREATED
+        - SIGN_UP_OUTCOME_EXISTING_ACCOUNT_SIGNED_IN
+      description: SignUpOutcome is what a completed sign-up state did.
+    atsapbx.v1.SignUpRefusalReason:
+      type: string
+      title: SignUpRefusalReason
+      enum:
+        - SIGN_UP_REFUSAL_REASON_UNSPECIFIED
+        - SIGN_UP_REFUSAL_REASON_UNAVAILABLE
+        - SIGN_UP_REFUSAL_REASON_COMPANY_NAME
+        - SIGN_UP_REFUSAL_REASON_TERMS
+        - SIGN_UP_REFUSAL_REASON_THROTTLED
+        - SIGN_UP_REFUSAL_REASON_CLOSED
+        - SIGN_UP_REFUSAL_REASON_EMAIL_EXISTS
+        - SIGN_UP_REFUSAL_REASON_DOMAIN_BLOCKED
+        - SIGN_UP_REFUSAL_REASON_DOMAIN_NOT_ALLOWED
+        - SIGN_UP_REFUSAL_REASON_ALREADY_TRIALLED
+        - SIGN_UP_REFUSAL_REASON_TRIAL_ENDED
+      description: SignUpRefusalReason maps to the console's fixed texts.
+    atsapbx.v1.TrialState:
+      type: string
+      title: TrialState
+      enum:
+        - TRIAL_STATE_UNSPECIFIED
+        - TRIAL_STATE_ACTIVE
+        - TRIAL_STATE_EXPIRED
+        - TRIAL_STATE_PURGE_DUE
+        - TRIAL_STATE_CONVERTED
+      description: TrialState is where a signed-up tenant's trial stands.
     atsapbx.v1.AccessToken:
       type: object
       properties:
@@ -4099,6 +4526,31 @@ components:
           type: string
           title: redirect_url
       title: BeginGoogleSignInResponse
+      additionalProperties: false
+    atsapbx.v1.BeginGoogleSignUpRequest:
+      type: object
+      properties:
+        companyName:
+          type: string
+          title: company_name
+          description: 1 to 100 characters after trimming.
+        termsVersion:
+          type: string
+          title: terms_version
+          description: GetSignInOptionsResponse.signup_terms_version the visitor accepted.
+        returnTo:
+          type: string
+          title: return_to
+          description: A local console path; an absolute URL is refused.
+      title: BeginGoogleSignUpRequest
+      additionalProperties: false
+    atsapbx.v1.BeginGoogleSignUpResponse:
+      type: object
+      properties:
+        redirectUrl:
+          type: string
+          title: redirect_url
+      title: BeginGoogleSignUpResponse
       additionalProperties: false
     atsapbx.v1.ChangePasswordRequest:
       type: object
@@ -4200,6 +4652,21 @@ components:
         googleEnabled:
           type: boolean
           title: google_enabled
+        signupEnabled:
+          type: boolean
+          title: signup_enabled
+          description: |-
+            Self sign-up is on (and Google is configured). The console then
+             offers "Sign up with Google" with a required link to the terms.
+        signupTermsUrl:
+          type: string
+          title: signup_terms_url
+        signupTermsVersion:
+          type: string
+          title: signup_terms_version
+          description: |-
+            Sent back in BeginGoogleSignUpRequest to prove the visitor accepted
+             these terms.
       title: GetSignInOptionsResponse
       additionalProperties: false
     atsapbx.v1.Membership:
@@ -4219,6 +4686,22 @@ components:
           items:
             type: string
           title: roles
+        trial:
+          type: boolean
+          title: trial
+          description: |-
+            Set for a tenant created by self sign-up (D-111). trial_ends_at and
+             trial_state are meaningful only when trial is true.
+        trialEndsAt:
+          title: trial_ends_at
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        trialState:
+          title: trial_state
+          $ref: '#/components/schemas/atsapbx.v1.TrialState'
+        trialOutboundApproved:
+          type: boolean
+          title: trial_outbound_approved
+          description: False while an unapproved trial may not call trunk-bound numbers.
       title: Membership
       additionalProperties: false
       description: |-
@@ -4296,6 +4779,10 @@ components:
         sessionExpiresAt:
           title: session_expires_at
           $ref: '#/components/schemas/google.protobuf.Timestamp'
+        signupOutcome:
+          title: signup_outcome
+          description: Set only when CompleteGoogleSignIn finished a sign-up state.
+          $ref: '#/components/schemas/atsapbx.v1.SignUpOutcome'
       title: SignInResponse
       additionalProperties: false
     atsapbx.v1.SignOutRequest:
@@ -4306,6 +4793,30 @@ components:
       type: object
       title: SignOutResponse
       additionalProperties: false
+    atsapbx.v1.SignUpRefusal:
+      type: object
+      properties:
+        reason:
+          title: reason
+          $ref: '#/components/schemas/atsapbx.v1.SignUpRefusalReason'
+        retryAfterSeconds:
+          type: integer
+          title: retry_after_seconds
+          format: int32
+          description: THROTTLED only.
+        operatorContact:
+          type: string
+          title: operator_contact
+          description: 'TRIAL_ENDED only: whom to contact (the installation''s setting).'
+      title: SignUpRefusal
+      additionalProperties: false
+      description: |-
+        SignUpRefusal is the Connect error detail on every refused sign-up,
+         from BeginGoogleSignUp, from CompleteGoogleSignIn finishing a sign-up
+         state, and (TRIAL_ENDED) from any sign-in into an ended trial. It never
+         carries an email, token, code, state, verifier or nonce. An unverified
+         Google email carries none: it is answered exactly as a refused Google
+         sign-in.
     google.protobuf.Timestamp:
       type: string
       examples:
@@ -4562,6 +5073,24 @@ components:
           type: string
           title: principal_id
       title: AuthenticateUserResponse
+      additionalProperties: false
+    atsapbx.v1.GetSignUpSettingsRequest:
+      type: object
+      title: GetSignUpSettingsRequest
+      additionalProperties: false
+    atsapbx.v1.GetSignUpSettingsResponse:
+      type: object
+      properties:
+        settings:
+          title: settings
+          $ref: '#/components/schemas/atsapbx.v1.SignUpSettings'
+        etag:
+          type: string
+          title: etag
+        updatedAt:
+          title: updated_at
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+      title: GetSignUpSettingsResponse
       additionalProperties: false
     atsapbx.v1.GetTenantTimeZoneRequest:
       type: object
@@ -4947,6 +5476,76 @@ components:
       type: object
       title: SetUserStatusResponse
       additionalProperties: false
+    atsapbx.v1.SignUpSettings:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          title: enabled
+        residencyZone:
+          type: string
+          title: residency_zone
+          description: The residency zone every signed-up tenant is created in.
+        trialDays:
+          type: integer
+          title: trial_days
+          format: int32
+        trialMaxExtensions:
+          type: integer
+          title: trial_max_extensions
+          format: int32
+        trialMaxConcurrentCalls:
+          type: integer
+          title: trial_max_concurrent_calls
+          format: int32
+        allowedDomains:
+          type: array
+          items:
+            type: string
+          title: allowed_domains
+          description: When not empty, only these domains (and their subdomains) may sign up.
+        blockedDomains:
+          type: array
+          items:
+            type: string
+          title: blocked_domains
+        unblockedDomains:
+          type: array
+          items:
+            type: string
+          title: unblocked_domains
+        perAddressBeginsPerHour:
+          type: integer
+          title: per_address_begins_per_hour
+          format: int32
+        perAddressTrialsPerDay:
+          type: integer
+          title: per_address_trials_per_day
+          format: int32
+        globalTrialsPerHour:
+          type: integer
+          title: global_trials_per_hour
+          format: int32
+        globalTrialsPerDay:
+          type: integer
+          title: global_trials_per_day
+          format: int32
+        termsUrl:
+          type: string
+          title: terms_url
+        termsVersion:
+          type: string
+          title: terms_version
+        operatorContact:
+          type: string
+          title: operator_contact
+          description: Shown to the administrator of an ended trial.
+      title: SignUpSettings
+      additionalProperties: false
+      description: |-
+        SignUpSettings is the installation's self sign-up configuration. The
+         built-in list of disposable-mail domains is not here: blocked_domains
+         adds to it and unblocked_domains removes from it.
     atsapbx.v1.Tenant:
       type: object
       properties:
@@ -4968,6 +5567,31 @@ components:
       title: Tenant
       additionalProperties: false
       description: Tenant is a partner organisation.
+    atsapbx.v1.UpdateSignUpSettingsRequest:
+      type: object
+      properties:
+        settings:
+          title: settings
+          $ref: '#/components/schemas/atsapbx.v1.SignUpSettings'
+        etag:
+          type: string
+          title: etag
+      title: UpdateSignUpSettingsRequest
+      additionalProperties: false
+    atsapbx.v1.UpdateSignUpSettingsResponse:
+      type: object
+      properties:
+        settings:
+          title: settings
+          $ref: '#/components/schemas/atsapbx.v1.SignUpSettings'
+        etag:
+          type: string
+          title: etag
+        updatedAt:
+          title: updated_at
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+      title: UpdateSignUpSettingsResponse
+      additionalProperties: false
     atsapbx.v1.CapacityLevel:
       type: string
       title: CapacityLevel
@@ -5245,6 +5869,28 @@ components:
         - TRUNK_HEALTH_REASON_ADDRESS_NOT_ALLOWED
         - TRUNK_HEALTH_REASON_CALL_SETUP_FAILURES
       description: TrunkHealthReason says why a trunk has its health.
+    atsapbx.v1.VoicemailFolder:
+      type: string
+      title: VoicemailFolder
+      enum:
+        - VOICEMAIL_FOLDER_UNSPECIFIED
+        - VOICEMAIL_FOLDER_NEW
+        - VOICEMAIL_FOLDER_SAVED
+      description: |-
+        VoicemailFolder identifies which folder holds a voicemail message
+         (pbx-voicemail slice 4, LLD-03 §3.4 item 4).
+    atsapbx.v1.VoicemailGreetingKind:
+      type: string
+      title: VoicemailGreetingKind
+      enum:
+        - VOICEMAIL_GREETING_KIND_UNSPECIFIED
+        - VOICEMAIL_GREETING_KIND_UNAVAILABLE
+        - VOICEMAIL_GREETING_KIND_BUSY
+        - VOICEMAIL_GREETING_KIND_NAME
+        - VOICEMAIL_GREETING_KIND_TEMPORARY
+      description: |-
+        VoicemailGreetingKind identifies one of a mailbox's four recorded
+         greetings (pbx-voicemail design D2, D6).
     atsapbx.v1.AddHolidayRequest:
       type: object
       properties:
@@ -5719,6 +6365,24 @@ components:
       type: object
       title: DeleteInboundNumberResponse
       additionalProperties: false
+    atsapbx.v1.DeleteMailboxGreetingRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        mailboxId:
+          type: string
+          title: mailbox_id
+        kind:
+          title: kind
+          $ref: '#/components/schemas/atsapbx.v1.VoicemailGreetingKind'
+      title: DeleteMailboxGreetingRequest
+      additionalProperties: false
+    atsapbx.v1.DeleteMailboxGreetingResponse:
+      type: object
+      title: DeleteMailboxGreetingResponse
+      additionalProperties: false
     atsapbx.v1.DeleteQueueRequest:
       type: object
       properties:
@@ -5778,6 +6442,23 @@ components:
     atsapbx.v1.DeleteTrunkResponse:
       type: object
       title: DeleteTrunkResponse
+      additionalProperties: false
+    atsapbx.v1.DeleteVoicemailRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        messageIds:
+          type: array
+          items:
+            type: string
+          title: message_ids
+      title: DeleteVoicemailRequest
+      additionalProperties: false
+    atsapbx.v1.DeleteVoicemailResponse:
+      type: object
+      title: DeleteVoicemailResponse
       additionalProperties: false
     atsapbx.v1.DisableReasonCodeRequest:
       type: object
@@ -5999,11 +6680,14 @@ components:
       title: FlowDestination
       additionalProperties: false
       description: |-
-        FlowDestination is where a goto node hands the call off (design D2).
-         kind is one of: extension, flow, external, hangup. The reserved kinds
-         (queue, ring_group, voicemail, voicemail_main, conference, park_lot,
-         ai_agent) are refused as not yet available. ref is the extension or
-         flow id, or the E.164 number for external; empty for hangup.
+        FlowDestination is where a goto node hands the call off (design D2,
+         pbx-voicemail 3.0c). kind is one of: extension, flow, queue,
+         voicemail, voicemail_main, external, hangup. The reserved kinds
+         (ring_group, conference, park_lot, ai_agent) are refused as not yet
+         available. ref is the extension or flow id, the JSON
+         {"queue_id": "<uuid>", "priority": 0-9} for queue, the JSON
+         {"mailbox_id": "<uuid>"} for voicemail, the E.164 number for
+         external, or empty for voicemail_main and hangup.
     atsapbx.v1.FlowGotoNode:
       type: object
       properties:
@@ -6481,6 +7165,58 @@ components:
              credential is readable by signed-in tenants on purpose.
       title: GetSipRegistrarResponse
       additionalProperties: false
+    atsapbx.v1.GetVoicemailPlaybackURLRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        messageId:
+          type: string
+          title: message_id
+        reason:
+          type: string
+          title: reason
+          description: |-
+            Required when a non-owner with pbx.voicemail.read_any listens to
+             another person's voicemail (BR-04 audit); optional for the owner.
+          nullable: true
+      title: GetVoicemailPlaybackURLRequest
+      additionalProperties: false
+    atsapbx.v1.GetVoicemailPlaybackURLResponse:
+      type: object
+      properties:
+        url:
+          type: string
+          title: url
+          description: |-
+            Opaque platform-origin playback path (/media/rec/<token>); never a
+             storage backend or presigned bucket URL.
+        expiresAt:
+          title: expires_at
+          description: At most 5 minutes from minting.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+      title: GetVoicemailPlaybackURLResponse
+      additionalProperties: false
+    atsapbx.v1.GetVoicemailRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        messageId:
+          type: string
+          title: message_id
+      title: GetVoicemailRequest
+      additionalProperties: false
+    atsapbx.v1.GetVoicemailResponse:
+      type: object
+      properties:
+        message:
+          title: message
+          $ref: '#/components/schemas/atsapbx.v1.VoicemailMessage'
+      title: GetVoicemailResponse
+      additionalProperties: false
     atsapbx.v1.GetVoicemailSettingsRequest:
       type: object
       properties:
@@ -6817,6 +7553,40 @@ components:
           title: trunks
       title: ListTrunksResponse
       additionalProperties: false
+    atsapbx.v1.ListVoicemailsRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        mailboxId:
+          type: string
+          title: mailbox_id
+        folder:
+          title: folder
+          description: UNSPECIFIED returns both NEW and SAVED messages, newest first.
+          $ref: '#/components/schemas/atsapbx.v1.VoicemailFolder'
+        limit:
+          type: integer
+          title: limit
+          format: int32
+          description: Default 50, at most 200.
+        offset:
+          type: integer
+          title: offset
+          format: int32
+      title: ListVoicemailsRequest
+      additionalProperties: false
+    atsapbx.v1.ListVoicemailsResponse:
+      type: object
+      properties:
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/atsapbx.v1.VoicemailMessage'
+          title: messages
+      title: ListVoicemailsResponse
+      additionalProperties: false
     atsapbx.v1.LoginAgentRequest:
       type: object
       properties:
@@ -6957,6 +7727,26 @@ components:
       description: |-
         MailboxGreetings says which of a mailbox's greetings are recorded. A
          temporary greeting, while recorded, is played instead of the others.
+    atsapbx.v1.MarkVoicemailRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        messageIds:
+          type: array
+          items:
+            type: string
+          title: message_ids
+        folder:
+          title: folder
+          $ref: '#/components/schemas/atsapbx.v1.VoicemailFolder'
+      title: MarkVoicemailRequest
+      additionalProperties: false
+    atsapbx.v1.MarkVoicemailResponse:
+      type: object
+      title: MarkVoicemailResponse
+      additionalProperties: false
     atsapbx.v1.NumberTaken:
       type: object
       properties:
@@ -7264,8 +8054,9 @@ components:
           title: overflow_destination
           description: |-
             Required: where a caller goes after max_wait_seconds. A flow
-             destination of kind extension, flow, external, hangup or queue; a
-             queue ref is the JSON {"queue_id": "<uuid>", "priority": 0-9}.
+             destination of kind extension, flow, external, hangup, queue or
+             voicemail; a queue ref is the JSON {"queue_id": "<uuid>", "priority": 0-9}
+             and a voicemail ref is the JSON {"mailbox_id": "<uuid>"}.
           $ref: '#/components/schemas/atsapbx.v1.FlowDestination'
         noAgentsDestination:
           title: no_agents_destination
@@ -8206,6 +8997,47 @@ components:
           $ref: '#/components/schemas/atsapbx.v1.ReasonCode'
       title: UpsertReasonCodeResponse
       additionalProperties: false
+    atsapbx.v1.VoicemailMessage:
+      type: object
+      properties:
+        messageId:
+          type: string
+          title: message_id
+        mailboxId:
+          type: string
+          title: mailbox_id
+        folder:
+          title: folder
+          $ref: '#/components/schemas/atsapbx.v1.VoicemailFolder'
+        callerNumber:
+          type: string
+          title: caller_number
+        callerName:
+          type: string
+          title: caller_name
+        durationMs:
+          type: integer
+          title: duration_ms
+          format: int32
+        receivedAt:
+          title: received_at
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        expiresAt:
+          title: expires_at
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        linkExpired:
+          type: boolean
+          title: link_expired
+          description: |-
+            True once the tenant's email_link_days window has passed; a direct
+             /voicemail/:id link shows the expired-link notice while the message
+             remains accessible in Voicemail.
+      title: VoicemailMessage
+      additionalProperties: false
+      description: |-
+        VoicemailMessage is the public view of one stored voicemail message
+         (pbx-voicemail design D10). Never carries a storage key, store ref,
+         bucket, file path or engine identifier.
     atsapbx.v1.VoicemailSettings:
       type: object
       properties:

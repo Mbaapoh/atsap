@@ -8,6 +8,9 @@ import { ResetPasswordPage } from "../features/auth/ResetPasswordPage";
 import { SelectTenantPage } from "../features/auth/SelectTenantPage";
 import { SessionExpiryNotice } from "../features/auth/SessionExpiryNotice";
 import { SignInPage } from "../features/auth/SignInPage";
+import { SignUpPage } from "../features/signup/SignUpPage";
+import { SignUpSettingsPage } from "../features/signup/SignUpSettingsPage";
+import { SignUpNotice, TrialBanner } from "../features/signup/TrialBanner";
 import { TenantIndicator } from "../features/auth/TenantIndicator";
 import { LicenceIndicator } from "../features/licence/LicenceIndicator";
 import { LicencePage } from "../features/licence/LicencePage";
@@ -43,6 +46,7 @@ import { NotFound } from "./NotFound";
 // (console-review-fixes design 7). SIP.js still loads only on Connect.
 const appRoutes: RouteObject[] = [
   { path: "/sign-in", element: <SignInPage /> },
+  { path: "/signup", element: <SignUpPage /> },
   { path: "/select-tenant", element: <SelectTenantPage /> },
   { path: "/forgot-password", element: <ForgotPasswordPage /> },
   { path: "/auth/google", element: <GoogleCallbackPage /> },
@@ -55,7 +59,13 @@ const appRoutes: RouteObject[] = [
           <AppShell
             tenant={<TenantIndicator />}
             licence={<LicenceIndicator />}
-            notice={<SessionExpiryNotice />}
+            notice={
+              <>
+                <SessionExpiryNotice />
+                <TrialBanner />
+                <SignUpNotice />
+              </>
+            }
             callAction={<NewCallAction />}
             callBar={<CallSessionBar />}
             phoneAction={<PhoneIndicator />}
@@ -67,6 +77,7 @@ const appRoutes: RouteObject[] = [
     children: [
       { index: true, element: <OverviewPage /> },
       { path: "licence", element: <LicencePage /> },
+      { path: "settings/signup", element: <SignUpSettingsPage /> },
       { path: "agent", element: <AgentPage /> },
       { path: "users", element: <UsersPage /> },
       {
