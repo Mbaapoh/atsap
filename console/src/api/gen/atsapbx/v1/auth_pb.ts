@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file atsapbx/v1/auth.proto.
  */
 export const file_atsapbx_v1_auth: GenFile = /*@__PURE__*/
-  fileDesc("ChVhdHNhcGJ4L3YxL2F1dGgucHJvdG8SCmF0c2FwYngudjEiJgoVRGlzY292ZXJTaWduSW5SZXF1ZXN0Eg0KBWVtYWlsGAEgASgJIo4BChZEaXNjb3ZlclNpZ25JblJlc3BvbnNlEigKBm1ldGhvZBgBIAEoDjIYLmF0c2FwYngudjEuU2lnbkluTWV0aG9kEhMKC3Byb3ZpZGVyX2lkGAIgASgJEh0KFXByb3ZpZGVyX2Rpc3BsYXlfbmFtZRgDIAEoCRIWCg5nb29nbGVfZW5hYmxlZBgEIAEoCCIwCg1TaWduSW5SZXF1ZXN0Eg0KBWVtYWlsGAEgASgJEhAKCHBhc3N3b3JkGAIgASgJIlkKCk1lbWJlcnNoaXASEQoJdGVuYW50X2lkGAEgASgJEhMKC3RlbmFudF9uYW1lGAIgASgJEhQKDHByaW5jaXBhbF9pZBgDIAEoCRINCgVyb2xlcxgEIAMoCSJ1CgtBY2Nlc3NUb2tlbhINCgV0b2tlbhgBIAEoCRIuCgpleHBpcmVzX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIRCgl0ZW5hbnRfaWQYAyABKAkSFAoMcHJpbmNpcGFsX2lkGAQgASgJIsABCg5TaWduSW5SZXNwb25zZRInCgZhY2Nlc3MYASABKAsyFy5hdHNhcGJ4LnYxLkFjY2Vzc1Rva2VuEisKC21lbWJlcnNoaXBzGAIgAygLMhYuYXRzYXBieC52MS5NZW1iZXJzaGlwEiAKGHBhc3N3b3JkX2NoYW5nZV9yZXF1aXJlZBgDIAEoCBI2ChJzZXNzaW9uX2V4cGlyZXNfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIioKFVJlZnJlc2hTZXNzaW9uUmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkiyAEKFlJlZnJlc2hTZXNzaW9uUmVzcG9uc2USJwoGYWNjZXNzGAEgASgLMhcuYXRzYXBieC52MS5BY2Nlc3NUb2tlbhIrCgttZW1iZXJzaGlwcxgCIAMoCzIWLmF0c2FwYngudjEuTWVtYmVyc2hpcBIgChhwYXNzd29yZF9jaGFuZ2VfcmVxdWlyZWQYAyABKAgSNgoSc2Vzc2lvbl9leHBpcmVzX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIQCg5TaWduT3V0UmVxdWVzdCIRCg9TaWduT3V0UmVzcG9uc2UiRwoVQ2hhbmdlUGFzc3dvcmRSZXF1ZXN0EhgKEGN1cnJlbnRfcGFzc3dvcmQYASABKAkSFAoMbmV3X3Bhc3N3b3JkGAIgASgJIhgKFkNoYW5nZVBhc3N3b3JkUmVzcG9uc2UiLAobUmVxdWVzdFBhc3N3b3JkUmVzZXRSZXF1ZXN0Eg0KBWVtYWlsGAEgASgJIh4KHFJlcXVlc3RQYXNzd29yZFJlc2V0UmVzcG9uc2UiRAocQ29tcGxldGVQYXNzd29yZFJlc2V0UmVxdWVzdBIOCgZzZWNyZXQYASABKAkSFAoMbmV3X3Bhc3N3b3JkGAIgASgJIh8KHUNvbXBsZXRlUGFzc3dvcmRSZXNldFJlc3BvbnNlIhkKF0dldFNpZ25Jbk9wdGlvbnNSZXF1ZXN0IjIKGEdldFNpZ25Jbk9wdGlvbnNSZXNwb25zZRIWCg5nb29nbGVfZW5hYmxlZBgBIAEoCCJEChhCZWdpbkdvb2dsZVNpZ25JblJlcXVlc3QSEQoJcmV0dXJuX3RvGAEgASgJEhUKDWludml0ZV9zZWNyZXQYAiABKAkiMQoZQmVnaW5Hb29nbGVTaWduSW5SZXNwb25zZRIUCgxyZWRpcmVjdF91cmwYASABKAkiOgobQ29tcGxldGVHb29nbGVTaWduSW5SZXF1ZXN0EgwKBGNvZGUYASABKAkSDQoFc3RhdGUYAiABKAkiRQoWQmVnaW5Hb29nbGVMaW5rUmVxdWVzdBIYChBjdXJyZW50X3Bhc3N3b3JkGAEgASgJEhEKCXJldHVybl90bxgCIAEoCSIvChdCZWdpbkdvb2dsZUxpbmtSZXNwb25zZRIUCgxyZWRpcmVjdF91cmwYASABKAkiOAoZQ29tcGxldGVHb29nbGVMaW5rUmVxdWVzdBIMCgRjb2RlGAEgASgJEg0KBXN0YXRlGAIgASgJIisKGkNvbXBsZXRlR29vZ2xlTGlua1Jlc3BvbnNlEg0KBWVtYWlsGAEgASgJKmMKDFNpZ25Jbk1ldGhvZBIeChpTSUdOX0lOX01FVEhPRF9VTlNQRUNJRklFRBAAEhsKF1NJR05fSU5fTUVUSE9EX1BBU1NXT1JEEAESFgoSU0lHTl9JTl9NRVRIT0RfU1NPEAIy1QgKC0F1dGhTZXJ2aWNlElcKDkRpc2NvdmVyU2lnbkluEiEuYXRzYXBieC52MS5EaXNjb3ZlclNpZ25JblJlcXVlc3QaIi5hdHNhcGJ4LnYxLkRpc2NvdmVyU2lnbkluUmVzcG9uc2USPwoGU2lnbkluEhkuYXRzYXBieC52MS5TaWduSW5SZXF1ZXN0GhouYXRzYXBieC52MS5TaWduSW5SZXNwb25zZRJXCg5SZWZyZXNoU2Vzc2lvbhIhLmF0c2FwYngudjEuUmVmcmVzaFNlc3Npb25SZXF1ZXN0GiIuYXRzYXBieC52MS5SZWZyZXNoU2Vzc2lvblJlc3BvbnNlEkIKB1NpZ25PdXQSGi5hdHNhcGJ4LnYxLlNpZ25PdXRSZXF1ZXN0GhsuYXRzYXBieC52MS5TaWduT3V0UmVzcG9uc2USVwoOQ2hhbmdlUGFzc3dvcmQSIS5hdHNhcGJ4LnYxLkNoYW5nZVBhc3N3b3JkUmVxdWVzdBoiLmF0c2FwYngudjEuQ2hhbmdlUGFzc3dvcmRSZXNwb25zZRJpChRSZXF1ZXN0UGFzc3dvcmRSZXNldBInLmF0c2FwYngudjEuUmVxdWVzdFBhc3N3b3JkUmVzZXRSZXF1ZXN0GiguYXRzYXBieC52MS5SZXF1ZXN0UGFzc3dvcmRSZXNldFJlc3BvbnNlEmwKFUNvbXBsZXRlUGFzc3dvcmRSZXNldBIoLmF0c2FwYngudjEuQ29tcGxldGVQYXNzd29yZFJlc2V0UmVxdWVzdBopLmF0c2FwYngudjEuQ29tcGxldGVQYXNzd29yZFJlc2V0UmVzcG9uc2USXQoQR2V0U2lnbkluT3B0aW9ucxIjLmF0c2FwYngudjEuR2V0U2lnbkluT3B0aW9uc1JlcXVlc3QaJC5hdHNhcGJ4LnYxLkdldFNpZ25Jbk9wdGlvbnNSZXNwb25zZRJgChFCZWdpbkdvb2dsZVNpZ25JbhIkLmF0c2FwYngudjEuQmVnaW5Hb29nbGVTaWduSW5SZXF1ZXN0GiUuYXRzYXBieC52MS5CZWdpbkdvb2dsZVNpZ25JblJlc3BvbnNlElsKFENvbXBsZXRlR29vZ2xlU2lnbkluEicuYXRzYXBieC52MS5Db21wbGV0ZUdvb2dsZVNpZ25JblJlcXVlc3QaGi5hdHNhcGJ4LnYxLlNpZ25JblJlc3BvbnNlEloKD0JlZ2luR29vZ2xlTGluaxIiLmF0c2FwYngudjEuQmVnaW5Hb29nbGVMaW5rUmVxdWVzdBojLmF0c2FwYngudjEuQmVnaW5Hb29nbGVMaW5rUmVzcG9uc2USYwoSQ29tcGxldGVHb29nbGVMaW5rEiUuYXRzYXBieC52MS5Db21wbGV0ZUdvb2dsZUxpbmtSZXF1ZXN0GiYuYXRzYXBieC52MS5Db21wbGV0ZUdvb2dsZUxpbmtSZXNwb25zZUIyWjBhdHNhcC1hcGkvaW50ZXJuYWwvZ2VucHJvdG8vYXRzYXBieC92MTthdHNhcGJ4djFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("ChVhdHNhcGJ4L3YxL2F1dGgucHJvdG8SCmF0c2FwYngudjEiJgoVRGlzY292ZXJTaWduSW5SZXF1ZXN0Eg0KBWVtYWlsGAEgASgJIo4BChZEaXNjb3ZlclNpZ25JblJlc3BvbnNlEigKBm1ldGhvZBgBIAEoDjIYLmF0c2FwYngudjEuU2lnbkluTWV0aG9kEhMKC3Byb3ZpZGVyX2lkGAIgASgJEh0KFXByb3ZpZGVyX2Rpc3BsYXlfbmFtZRgDIAEoCRIWCg5nb29nbGVfZW5hYmxlZBgEIAEoCCIwCg1TaWduSW5SZXF1ZXN0Eg0KBWVtYWlsGAEgASgJEhAKCHBhc3N3b3JkGAIgASgJIukBCgpNZW1iZXJzaGlwEhEKCXRlbmFudF9pZBgBIAEoCRITCgt0ZW5hbnRfbmFtZRgCIAEoCRIUCgxwcmluY2lwYWxfaWQYAyABKAkSDQoFcm9sZXMYBCADKAkSDQoFdHJpYWwYBSABKAgSMQoNdHJpYWxfZW5kc19hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKwoLdHJpYWxfc3RhdGUYByABKA4yFi5hdHNhcGJ4LnYxLlRyaWFsU3RhdGUSHwoXdHJpYWxfb3V0Ym91bmRfYXBwcm92ZWQYCCABKAgidQoLQWNjZXNzVG9rZW4SDQoFdG9rZW4YASABKAkSLgoKZXhwaXJlc19hdBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEQoJdGVuYW50X2lkGAMgASgJEhQKDHByaW5jaXBhbF9pZBgEIAEoCSLzAQoOU2lnbkluUmVzcG9uc2USJwoGYWNjZXNzGAEgASgLMhcuYXRzYXBieC52MS5BY2Nlc3NUb2tlbhIrCgttZW1iZXJzaGlwcxgCIAMoCzIWLmF0c2FwYngudjEuTWVtYmVyc2hpcBIgChhwYXNzd29yZF9jaGFuZ2VfcmVxdWlyZWQYAyABKAgSNgoSc2Vzc2lvbl9leHBpcmVzX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIxCg5zaWdudXBfb3V0Y29tZRgFIAEoDjIZLmF0c2FwYngudjEuU2lnblVwT3V0Y29tZSIqChVSZWZyZXNoU2Vzc2lvblJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJIsgBChZSZWZyZXNoU2Vzc2lvblJlc3BvbnNlEicKBmFjY2VzcxgBIAEoCzIXLmF0c2FwYngudjEuQWNjZXNzVG9rZW4SKwoLbWVtYmVyc2hpcHMYAiADKAsyFi5hdHNhcGJ4LnYxLk1lbWJlcnNoaXASIAoYcGFzc3dvcmRfY2hhbmdlX3JlcXVpcmVkGAMgASgIEjYKEnNlc3Npb25fZXhwaXJlc19hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiEAoOU2lnbk91dFJlcXVlc3QiEQoPU2lnbk91dFJlc3BvbnNlIkcKFUNoYW5nZVBhc3N3b3JkUmVxdWVzdBIYChBjdXJyZW50X3Bhc3N3b3JkGAEgASgJEhQKDG5ld19wYXNzd29yZBgCIAEoCSIYChZDaGFuZ2VQYXNzd29yZFJlc3BvbnNlIiwKG1JlcXVlc3RQYXNzd29yZFJlc2V0UmVxdWVzdBINCgVlbWFpbBgBIAEoCSIeChxSZXF1ZXN0UGFzc3dvcmRSZXNldFJlc3BvbnNlIkQKHENvbXBsZXRlUGFzc3dvcmRSZXNldFJlcXVlc3QSDgoGc2VjcmV0GAEgASgJEhQKDG5ld19wYXNzd29yZBgCIAEoCSIfCh1Db21wbGV0ZVBhc3N3b3JkUmVzZXRSZXNwb25zZSIZChdHZXRTaWduSW5PcHRpb25zUmVxdWVzdCKCAQoYR2V0U2lnbkluT3B0aW9uc1Jlc3BvbnNlEhYKDmdvb2dsZV9lbmFibGVkGAEgASgIEhYKDnNpZ251cF9lbmFibGVkGAIgASgIEhgKEHNpZ251cF90ZXJtc191cmwYAyABKAkSHAoUc2lnbnVwX3Rlcm1zX3ZlcnNpb24YBCABKAkiRAoYQmVnaW5Hb29nbGVTaWduSW5SZXF1ZXN0EhEKCXJldHVybl90bxgBIAEoCRIVCg1pbnZpdGVfc2VjcmV0GAIgASgJIjEKGUJlZ2luR29vZ2xlU2lnbkluUmVzcG9uc2USFAoMcmVkaXJlY3RfdXJsGAEgASgJIjoKG0NvbXBsZXRlR29vZ2xlU2lnbkluUmVxdWVzdBIMCgRjb2RlGAEgASgJEg0KBXN0YXRlGAIgASgJIkUKFkJlZ2luR29vZ2xlTGlua1JlcXVlc3QSGAoQY3VycmVudF9wYXNzd29yZBgBIAEoCRIRCglyZXR1cm5fdG8YAiABKAkiLwoXQmVnaW5Hb29nbGVMaW5rUmVzcG9uc2USFAoMcmVkaXJlY3RfdXJsGAEgASgJIjgKGUNvbXBsZXRlR29vZ2xlTGlua1JlcXVlc3QSDAoEY29kZRgBIAEoCRINCgVzdGF0ZRgCIAEoCSIrChpDb21wbGV0ZUdvb2dsZUxpbmtSZXNwb25zZRINCgVlbWFpbBgBIAEoCSJaChhCZWdpbkdvb2dsZVNpZ25VcFJlcXVlc3QSFAoMY29tcGFueV9uYW1lGAEgASgJEhUKDXRlcm1zX3ZlcnNpb24YAiABKAkSEQoJcmV0dXJuX3RvGAMgASgJIjEKGUJlZ2luR29vZ2xlU2lnblVwUmVzcG9uc2USFAoMcmVkaXJlY3RfdXJsGAEgASgJIncKDVNpZ25VcFJlZnVzYWwSLwoGcmVhc29uGAEgASgOMh8uYXRzYXBieC52MS5TaWduVXBSZWZ1c2FsUmVhc29uEhsKE3JldHJ5X2FmdGVyX3NlY29uZHMYAiABKAUSGAoQb3BlcmF0b3JfY29udGFjdBgDIAEoCSpjCgxTaWduSW5NZXRob2QSHgoaU0lHTl9JTl9NRVRIT0RfVU5TUEVDSUZJRUQQABIbChdTSUdOX0lOX01FVEhPRF9QQVNTV09SRBABEhYKElNJR05fSU5fTUVUSE9EX1NTTxACKpABCgpUcmlhbFN0YXRlEhsKF1RSSUFMX1NUQVRFX1VOU1BFQ0lGSUVEEAASFgoSVFJJQUxfU1RBVEVfQUNUSVZFEAESFwoTVFJJQUxfU1RBVEVfRVhQSVJFRBACEhkKFVRSSUFMX1NUQVRFX1BVUkdFX0RVRRADEhkKFVRSSUFMX1NUQVRFX0NPTlZFUlRFRBAEKoQBCg1TaWduVXBPdXRjb21lEh8KG1NJR05fVVBfT1VUQ09NRV9VTlNQRUNJRklFRBAAEiIKHlNJR05fVVBfT1VUQ09NRV9URU5BTlRfQ1JFQVRFRBABEi4KKlNJR05fVVBfT1VUQ09NRV9FWElTVElOR19BQ0NPVU5UX1NJR05FRF9JThACKtEDChNTaWduVXBSZWZ1c2FsUmVhc29uEiYKIlNJR05fVVBfUkVGVVNBTF9SRUFTT05fVU5TUEVDSUZJRUQQABImCiJTSUdOX1VQX1JFRlVTQUxfUkVBU09OX1VOQVZBSUxBQkxFEAESJwojU0lHTl9VUF9SRUZVU0FMX1JFQVNPTl9DT01QQU5ZX05BTUUQAhIgChxTSUdOX1VQX1JFRlVTQUxfUkVBU09OX1RFUk1TEAMSJAogU0lHTl9VUF9SRUZVU0FMX1JFQVNPTl9USFJPVFRMRUQQBBIhCh1TSUdOX1VQX1JFRlVTQUxfUkVBU09OX0NMT1NFRBAFEicKI1NJR05fVVBfUkVGVVNBTF9SRUFTT05fRU1BSUxfRVhJU1RTEAYSKQolU0lHTl9VUF9SRUZVU0FMX1JFQVNPTl9ET01BSU5fQkxPQ0tFRBAHEi0KKVNJR05fVVBfUkVGVVNBTF9SRUFTT05fRE9NQUlOX05PVF9BTExPV0VEEAgSKwonU0lHTl9VUF9SRUZVU0FMX1JFQVNPTl9BTFJFQURZX1RSSUFMTEVEEAkSJgoiU0lHTl9VUF9SRUZVU0FMX1JFQVNPTl9UUklBTF9FTkRFRBAKMrcJCgtBdXRoU2VydmljZRJXCg5EaXNjb3ZlclNpZ25JbhIhLmF0c2FwYngudjEuRGlzY292ZXJTaWduSW5SZXF1ZXN0GiIuYXRzYXBieC52MS5EaXNjb3ZlclNpZ25JblJlc3BvbnNlEj8KBlNpZ25JbhIZLmF0c2FwYngudjEuU2lnbkluUmVxdWVzdBoaLmF0c2FwYngudjEuU2lnbkluUmVzcG9uc2USVwoOUmVmcmVzaFNlc3Npb24SIS5hdHNhcGJ4LnYxLlJlZnJlc2hTZXNzaW9uUmVxdWVzdBoiLmF0c2FwYngudjEuUmVmcmVzaFNlc3Npb25SZXNwb25zZRJCCgdTaWduT3V0EhouYXRzYXBieC52MS5TaWduT3V0UmVxdWVzdBobLmF0c2FwYngudjEuU2lnbk91dFJlc3BvbnNlElcKDkNoYW5nZVBhc3N3b3JkEiEuYXRzYXBieC52MS5DaGFuZ2VQYXNzd29yZFJlcXVlc3QaIi5hdHNhcGJ4LnYxLkNoYW5nZVBhc3N3b3JkUmVzcG9uc2USaQoUUmVxdWVzdFBhc3N3b3JkUmVzZXQSJy5hdHNhcGJ4LnYxLlJlcXVlc3RQYXNzd29yZFJlc2V0UmVxdWVzdBooLmF0c2FwYngudjEuUmVxdWVzdFBhc3N3b3JkUmVzZXRSZXNwb25zZRJsChVDb21wbGV0ZVBhc3N3b3JkUmVzZXQSKC5hdHNhcGJ4LnYxLkNvbXBsZXRlUGFzc3dvcmRSZXNldFJlcXVlc3QaKS5hdHNhcGJ4LnYxLkNvbXBsZXRlUGFzc3dvcmRSZXNldFJlc3BvbnNlEl0KEEdldFNpZ25Jbk9wdGlvbnMSIy5hdHNhcGJ4LnYxLkdldFNpZ25Jbk9wdGlvbnNSZXF1ZXN0GiQuYXRzYXBieC52MS5HZXRTaWduSW5PcHRpb25zUmVzcG9uc2USYAoRQmVnaW5Hb29nbGVTaWduSW4SJC5hdHNhcGJ4LnYxLkJlZ2luR29vZ2xlU2lnbkluUmVxdWVzdBolLmF0c2FwYngudjEuQmVnaW5Hb29nbGVTaWduSW5SZXNwb25zZRJbChRDb21wbGV0ZUdvb2dsZVNpZ25JbhInLmF0c2FwYngudjEuQ29tcGxldGVHb29nbGVTaWduSW5SZXF1ZXN0GhouYXRzYXBieC52MS5TaWduSW5SZXNwb25zZRJaCg9CZWdpbkdvb2dsZUxpbmsSIi5hdHNhcGJ4LnYxLkJlZ2luR29vZ2xlTGlua1JlcXVlc3QaIy5hdHNhcGJ4LnYxLkJlZ2luR29vZ2xlTGlua1Jlc3BvbnNlEmMKEkNvbXBsZXRlR29vZ2xlTGluaxIlLmF0c2FwYngudjEuQ29tcGxldGVHb29nbGVMaW5rUmVxdWVzdBomLmF0c2FwYngudjEuQ29tcGxldGVHb29nbGVMaW5rUmVzcG9uc2USYAoRQmVnaW5Hb29nbGVTaWduVXASJC5hdHNhcGJ4LnYxLkJlZ2luR29vZ2xlU2lnblVwUmVxdWVzdBolLmF0c2FwYngudjEuQmVnaW5Hb29nbGVTaWduVXBSZXNwb25zZUIyWjBhdHNhcC1hcGkvaW50ZXJuYWwvZ2VucHJvdG8vYXRzYXBieC92MTthdHNhcGJ4djFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message atsapbx.v1.DiscoverSignInRequest
@@ -116,6 +116,31 @@ export type Membership = Message<"atsapbx.v1.Membership"> & {
    * @generated from field: repeated string roles = 4;
    */
   roles: string[];
+
+  /**
+   * Set for a tenant created by self sign-up (D-111). trial_ends_at and
+   * trial_state are meaningful only when trial is true.
+   *
+   * @generated from field: bool trial = 5;
+   */
+  trial: boolean;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp trial_ends_at = 6;
+   */
+  trialEndsAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: atsapbx.v1.TrialState trial_state = 7;
+   */
+  trialState: TrialState;
+
+  /**
+   * False while an unapproved trial may not call trunk-bound numbers.
+   *
+   * @generated from field: bool trial_outbound_approved = 8;
+   */
+  trialOutboundApproved: boolean;
 };
 
 /**
@@ -187,6 +212,13 @@ export type SignInResponse = Message<"atsapbx.v1.SignInResponse"> & {
    * @generated from field: google.protobuf.Timestamp session_expires_at = 4;
    */
   sessionExpiresAt?: Timestamp | undefined;
+
+  /**
+   * Set only when CompleteGoogleSignIn finished a sign-up state.
+   *
+   * @generated from field: atsapbx.v1.SignUpOutcome signup_outcome = 5;
+   */
+  signupOutcome: SignUpOutcome;
 };
 
 /**
@@ -396,6 +428,27 @@ export type GetSignInOptionsResponse = Message<"atsapbx.v1.GetSignInOptionsRespo
    * @generated from field: bool google_enabled = 1;
    */
   googleEnabled: boolean;
+
+  /**
+   * Self sign-up is on (and Google is configured). The console then
+   * offers "Sign up with Google" with a required link to the terms.
+   *
+   * @generated from field: bool signup_enabled = 2;
+   */
+  signupEnabled: boolean;
+
+  /**
+   * @generated from field: string signup_terms_url = 3;
+   */
+  signupTermsUrl: string;
+
+  /**
+   * Sent back in BeginGoogleSignUpRequest to prove the visitor accepted
+   * these terms.
+   *
+   * @generated from field: string signup_terms_version = 4;
+   */
+  signupTermsVersion: string;
 };
 
 /**
@@ -549,6 +602,94 @@ export const CompleteGoogleLinkResponseSchema: GenMessage<CompleteGoogleLinkResp
   messageDesc(file_atsapbx_v1_auth, 24);
 
 /**
+ * @generated from message atsapbx.v1.BeginGoogleSignUpRequest
+ */
+export type BeginGoogleSignUpRequest = Message<"atsapbx.v1.BeginGoogleSignUpRequest"> & {
+  /**
+   * 1 to 100 characters after trimming.
+   *
+   * @generated from field: string company_name = 1;
+   */
+  companyName: string;
+
+  /**
+   * GetSignInOptionsResponse.signup_terms_version the visitor accepted.
+   *
+   * @generated from field: string terms_version = 2;
+   */
+  termsVersion: string;
+
+  /**
+   * A local console path; an absolute URL is refused.
+   *
+   * @generated from field: string return_to = 3;
+   */
+  returnTo: string;
+};
+
+/**
+ * Describes the message atsapbx.v1.BeginGoogleSignUpRequest.
+ * Use `create(BeginGoogleSignUpRequestSchema)` to create a new message.
+ */
+export const BeginGoogleSignUpRequestSchema: GenMessage<BeginGoogleSignUpRequest> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_auth, 25);
+
+/**
+ * @generated from message atsapbx.v1.BeginGoogleSignUpResponse
+ */
+export type BeginGoogleSignUpResponse = Message<"atsapbx.v1.BeginGoogleSignUpResponse"> & {
+  /**
+   * @generated from field: string redirect_url = 1;
+   */
+  redirectUrl: string;
+};
+
+/**
+ * Describes the message atsapbx.v1.BeginGoogleSignUpResponse.
+ * Use `create(BeginGoogleSignUpResponseSchema)` to create a new message.
+ */
+export const BeginGoogleSignUpResponseSchema: GenMessage<BeginGoogleSignUpResponse> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_auth, 26);
+
+/**
+ * SignUpRefusal is the Connect error detail on every refused sign-up,
+ * from BeginGoogleSignUp, from CompleteGoogleSignIn finishing a sign-up
+ * state, and (TRIAL_ENDED) from any sign-in into an ended trial. It never
+ * carries an email, token, code, state, verifier or nonce. An unverified
+ * Google email carries none: it is answered exactly as a refused Google
+ * sign-in.
+ *
+ * @generated from message atsapbx.v1.SignUpRefusal
+ */
+export type SignUpRefusal = Message<"atsapbx.v1.SignUpRefusal"> & {
+  /**
+   * @generated from field: atsapbx.v1.SignUpRefusalReason reason = 1;
+   */
+  reason: SignUpRefusalReason;
+
+  /**
+   * THROTTLED only.
+   *
+   * @generated from field: int32 retry_after_seconds = 2;
+   */
+  retryAfterSeconds: number;
+
+  /**
+   * TRIAL_ENDED only: whom to contact (the installation's setting).
+   *
+   * @generated from field: string operator_contact = 3;
+   */
+  operatorContact: string;
+};
+
+/**
+ * Describes the message atsapbx.v1.SignUpRefusal.
+ * Use `create(SignUpRefusalSchema)` to create a new message.
+ */
+export const SignUpRefusalSchema: GenMessage<SignUpRefusal> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_auth, 27);
+
+/**
  * @generated from enum atsapbx.v1.SignInMethod
  */
 export enum SignInMethod {
@@ -573,6 +714,166 @@ export enum SignInMethod {
  */
 export const SignInMethodSchema: GenEnum<SignInMethod> = /*@__PURE__*/
   enumDesc(file_atsapbx_v1_auth, 0);
+
+/**
+ * TrialState is where a signed-up tenant's trial stands.
+ *
+ * @generated from enum atsapbx.v1.TrialState
+ */
+export enum TrialState {
+  /**
+   * @generated from enum value: TRIAL_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: TRIAL_STATE_ACTIVE = 1;
+   */
+  ACTIVE = 1,
+
+  /**
+   * @generated from enum value: TRIAL_STATE_EXPIRED = 2;
+   */
+  EXPIRED = 2,
+
+  /**
+   * @generated from enum value: TRIAL_STATE_PURGE_DUE = 3;
+   */
+  PURGE_DUE = 3,
+
+  /**
+   * @generated from enum value: TRIAL_STATE_CONVERTED = 4;
+   */
+  CONVERTED = 4,
+}
+
+/**
+ * Describes the enum atsapbx.v1.TrialState.
+ */
+export const TrialStateSchema: GenEnum<TrialState> = /*@__PURE__*/
+  enumDesc(file_atsapbx_v1_auth, 1);
+
+/**
+ * SignUpOutcome is what a completed sign-up state did.
+ *
+ * @generated from enum atsapbx.v1.SignUpOutcome
+ */
+export enum SignUpOutcome {
+  /**
+   * @generated from enum value: SIGN_UP_OUTCOME_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A new trial tenant was created; the person is its administrator.
+   *
+   * @generated from enum value: SIGN_UP_OUTCOME_TENANT_CREATED = 1;
+   */
+  TENANT_CREATED = 1,
+
+  /**
+   * The Google account was already linked: the person is signed in and
+   * nothing was created.
+   *
+   * @generated from enum value: SIGN_UP_OUTCOME_EXISTING_ACCOUNT_SIGNED_IN = 2;
+   */
+  EXISTING_ACCOUNT_SIGNED_IN = 2,
+}
+
+/**
+ * Describes the enum atsapbx.v1.SignUpOutcome.
+ */
+export const SignUpOutcomeSchema: GenEnum<SignUpOutcome> = /*@__PURE__*/
+  enumDesc(file_atsapbx_v1_auth, 2);
+
+/**
+ * SignUpRefusalReason maps to the console's fixed texts.
+ *
+ * @generated from enum atsapbx.v1.SignUpRefusalReason
+ */
+export enum SignUpRefusalReason {
+  /**
+   * @generated from enum value: SIGN_UP_REFUSAL_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * "Sign-up is not available"
+   *
+   * @generated from enum value: SIGN_UP_REFUSAL_REASON_UNAVAILABLE = 1;
+   */
+  UNAVAILABLE = 1,
+
+  /**
+   * "Enter your company name (up to 100 characters)"
+   *
+   * @generated from enum value: SIGN_UP_REFUSAL_REASON_COMPANY_NAME = 2;
+   */
+  COMPANY_NAME = 2,
+
+  /**
+   * "Accept the terms to continue"
+   *
+   * @generated from enum value: SIGN_UP_REFUSAL_REASON_TERMS = 3;
+   */
+  TERMS = 3,
+
+  /**
+   * "Too many sign-up attempts. Try again later"
+   *
+   * @generated from enum value: SIGN_UP_REFUSAL_REASON_THROTTLED = 4;
+   */
+  THROTTLED = 4,
+
+  /**
+   * "Sign-up is closed right now"
+   *
+   * @generated from enum value: SIGN_UP_REFUSAL_REASON_CLOSED = 5;
+   */
+  CLOSED = 5,
+
+  /**
+   * "An account with this email already exists. Sign in, then link Google
+   * from Account"
+   *
+   * @generated from enum value: SIGN_UP_REFUSAL_REASON_EMAIL_EXISTS = 6;
+   */
+  EMAIL_EXISTS = 6,
+
+  /**
+   * "Use a work or personal email that isn't temporary"
+   *
+   * @generated from enum value: SIGN_UP_REFUSAL_REASON_DOMAIN_BLOCKED = 7;
+   */
+  DOMAIN_BLOCKED = 7,
+
+  /**
+   * "Sign-up isn't open to this email domain"
+   *
+   * @generated from enum value: SIGN_UP_REFUSAL_REASON_DOMAIN_NOT_ALLOWED = 8;
+   */
+  DOMAIN_NOT_ALLOWED = 8,
+
+  /**
+   * "This email has already had a trial"
+   *
+   * @generated from enum value: SIGN_UP_REFUSAL_REASON_ALREADY_TRIALLED = 9;
+   */
+  ALREADY_TRIALLED = 9,
+
+  /**
+   * "Your trial has ended", with operator_contact
+   *
+   * @generated from enum value: SIGN_UP_REFUSAL_REASON_TRIAL_ENDED = 10;
+   */
+  TRIAL_ENDED = 10,
+}
+
+/**
+ * Describes the enum atsapbx.v1.SignUpRefusalReason.
+ */
+export const SignUpRefusalReasonSchema: GenEnum<SignUpRefusalReason> = /*@__PURE__*/
+  enumDesc(file_atsapbx_v1_auth, 3);
 
 /**
  * AuthService is how a person signs in to the console and keeps, ends and
@@ -729,6 +1030,29 @@ export const AuthService: GenService<{
     methodKind: "unary";
     input: typeof CompleteGoogleLinkRequestSchema;
     output: typeof CompleteGoogleLinkResponseSchema;
+  },
+  /**
+   * BeginGoogleSignUp starts a self sign-up (D-111): it checks the company
+   * name, the accepted terms version, the throttles and the licence, then
+   * returns the Google redirect URL. CompleteGoogleSignIn finishes it; the
+   * state's purpose decides that, so a sign-in never becomes a sign-up.
+   * Public: no token.
+   *
+   * Errors, each with a SignUpRefusal detail for the console's text:
+   * FAILED_PRECONDITION UNAVAILABLE "Sign-up is not available" (off, or
+   * Google not configured); INVALID_ARGUMENT COMPANY_NAME "Enter your
+   * company name (up to 100 characters)"; INVALID_ARGUMENT TERMS "Accept
+   * the terms to continue" (also when the terms changed while the page was
+   * open); RESOURCE_EXHAUSTED THROTTLED "Too many sign-up attempts. Try
+   * again later" with retry_after_seconds; FAILED_PRECONDITION CLOSED
+   * "Sign-up is closed right now" (tenant cap, or no licence).
+   *
+   * @generated from rpc atsapbx.v1.AuthService.BeginGoogleSignUp
+   */
+  beginGoogleSignUp: {
+    methodKind: "unary";
+    input: typeof BeginGoogleSignUpRequestSchema;
+    output: typeof BeginGoogleSignUpResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_atsapbx_v1_auth, 0);

@@ -2153,6 +2153,376 @@ func (x *SetTenantTimeZoneResponse) GetTimeZone() string {
 	return ""
 }
 
+// SignUpSettings is the installation's self sign-up configuration. The
+// built-in list of disposable-mail domains is not here: blocked_domains
+// adds to it and unblocked_domains removes from it.
+type SignUpSettings struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Enabled bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	// The residency zone every signed-up tenant is created in.
+	ResidencyZone           string `protobuf:"bytes,2,opt,name=residency_zone,json=residencyZone,proto3" json:"residency_zone,omitempty"`
+	TrialDays               int32  `protobuf:"varint,3,opt,name=trial_days,json=trialDays,proto3" json:"trial_days,omitempty"`
+	TrialMaxExtensions      int32  `protobuf:"varint,4,opt,name=trial_max_extensions,json=trialMaxExtensions,proto3" json:"trial_max_extensions,omitempty"`
+	TrialMaxConcurrentCalls int32  `protobuf:"varint,5,opt,name=trial_max_concurrent_calls,json=trialMaxConcurrentCalls,proto3" json:"trial_max_concurrent_calls,omitempty"`
+	// When not empty, only these domains (and their subdomains) may sign up.
+	AllowedDomains          []string `protobuf:"bytes,6,rep,name=allowed_domains,json=allowedDomains,proto3" json:"allowed_domains,omitempty"`
+	BlockedDomains          []string `protobuf:"bytes,7,rep,name=blocked_domains,json=blockedDomains,proto3" json:"blocked_domains,omitempty"`
+	UnblockedDomains        []string `protobuf:"bytes,8,rep,name=unblocked_domains,json=unblockedDomains,proto3" json:"unblocked_domains,omitempty"`
+	PerAddressBeginsPerHour int32    `protobuf:"varint,9,opt,name=per_address_begins_per_hour,json=perAddressBeginsPerHour,proto3" json:"per_address_begins_per_hour,omitempty"`
+	PerAddressTrialsPerDay  int32    `protobuf:"varint,10,opt,name=per_address_trials_per_day,json=perAddressTrialsPerDay,proto3" json:"per_address_trials_per_day,omitempty"`
+	GlobalTrialsPerHour     int32    `protobuf:"varint,11,opt,name=global_trials_per_hour,json=globalTrialsPerHour,proto3" json:"global_trials_per_hour,omitempty"`
+	GlobalTrialsPerDay      int32    `protobuf:"varint,12,opt,name=global_trials_per_day,json=globalTrialsPerDay,proto3" json:"global_trials_per_day,omitempty"`
+	TermsUrl                string   `protobuf:"bytes,13,opt,name=terms_url,json=termsUrl,proto3" json:"terms_url,omitempty"`
+	TermsVersion            string   `protobuf:"bytes,14,opt,name=terms_version,json=termsVersion,proto3" json:"terms_version,omitempty"`
+	// Shown to the administrator of an ended trial.
+	OperatorContact string `protobuf:"bytes,15,opt,name=operator_contact,json=operatorContact,proto3" json:"operator_contact,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SignUpSettings) Reset() {
+	*x = SignUpSettings{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignUpSettings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignUpSettings) ProtoMessage() {}
+
+func (x *SignUpSettings) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignUpSettings.ProtoReflect.Descriptor instead.
+func (*SignUpSettings) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *SignUpSettings) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *SignUpSettings) GetResidencyZone() string {
+	if x != nil {
+		return x.ResidencyZone
+	}
+	return ""
+}
+
+func (x *SignUpSettings) GetTrialDays() int32 {
+	if x != nil {
+		return x.TrialDays
+	}
+	return 0
+}
+
+func (x *SignUpSettings) GetTrialMaxExtensions() int32 {
+	if x != nil {
+		return x.TrialMaxExtensions
+	}
+	return 0
+}
+
+func (x *SignUpSettings) GetTrialMaxConcurrentCalls() int32 {
+	if x != nil {
+		return x.TrialMaxConcurrentCalls
+	}
+	return 0
+}
+
+func (x *SignUpSettings) GetAllowedDomains() []string {
+	if x != nil {
+		return x.AllowedDomains
+	}
+	return nil
+}
+
+func (x *SignUpSettings) GetBlockedDomains() []string {
+	if x != nil {
+		return x.BlockedDomains
+	}
+	return nil
+}
+
+func (x *SignUpSettings) GetUnblockedDomains() []string {
+	if x != nil {
+		return x.UnblockedDomains
+	}
+	return nil
+}
+
+func (x *SignUpSettings) GetPerAddressBeginsPerHour() int32 {
+	if x != nil {
+		return x.PerAddressBeginsPerHour
+	}
+	return 0
+}
+
+func (x *SignUpSettings) GetPerAddressTrialsPerDay() int32 {
+	if x != nil {
+		return x.PerAddressTrialsPerDay
+	}
+	return 0
+}
+
+func (x *SignUpSettings) GetGlobalTrialsPerHour() int32 {
+	if x != nil {
+		return x.GlobalTrialsPerHour
+	}
+	return 0
+}
+
+func (x *SignUpSettings) GetGlobalTrialsPerDay() int32 {
+	if x != nil {
+		return x.GlobalTrialsPerDay
+	}
+	return 0
+}
+
+func (x *SignUpSettings) GetTermsUrl() string {
+	if x != nil {
+		return x.TermsUrl
+	}
+	return ""
+}
+
+func (x *SignUpSettings) GetTermsVersion() string {
+	if x != nil {
+		return x.TermsVersion
+	}
+	return ""
+}
+
+func (x *SignUpSettings) GetOperatorContact() string {
+	if x != nil {
+		return x.OperatorContact
+	}
+	return ""
+}
+
+type GetSignUpSettingsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSignUpSettingsRequest) Reset() {
+	*x = GetSignUpSettingsRequest{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSignUpSettingsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSignUpSettingsRequest) ProtoMessage() {}
+
+func (x *GetSignUpSettingsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSignUpSettingsRequest.ProtoReflect.Descriptor instead.
+func (*GetSignUpSettingsRequest) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{36}
+}
+
+type GetSignUpSettingsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Settings      *SignUpSettings        `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
+	Etag          string                 `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSignUpSettingsResponse) Reset() {
+	*x = GetSignUpSettingsResponse{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSignUpSettingsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSignUpSettingsResponse) ProtoMessage() {}
+
+func (x *GetSignUpSettingsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSignUpSettingsResponse.ProtoReflect.Descriptor instead.
+func (*GetSignUpSettingsResponse) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *GetSignUpSettingsResponse) GetSettings() *SignUpSettings {
+	if x != nil {
+		return x.Settings
+	}
+	return nil
+}
+
+func (x *GetSignUpSettingsResponse) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
+func (x *GetSignUpSettingsResponse) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+type UpdateSignUpSettingsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Settings      *SignUpSettings        `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
+	Etag          string                 `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateSignUpSettingsRequest) Reset() {
+	*x = UpdateSignUpSettingsRequest{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateSignUpSettingsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateSignUpSettingsRequest) ProtoMessage() {}
+
+func (x *UpdateSignUpSettingsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateSignUpSettingsRequest.ProtoReflect.Descriptor instead.
+func (*UpdateSignUpSettingsRequest) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *UpdateSignUpSettingsRequest) GetSettings() *SignUpSettings {
+	if x != nil {
+		return x.Settings
+	}
+	return nil
+}
+
+func (x *UpdateSignUpSettingsRequest) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
+type UpdateSignUpSettingsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Settings      *SignUpSettings        `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
+	Etag          string                 `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateSignUpSettingsResponse) Reset() {
+	*x = UpdateSignUpSettingsResponse{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateSignUpSettingsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateSignUpSettingsResponse) ProtoMessage() {}
+
+func (x *UpdateSignUpSettingsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateSignUpSettingsResponse.ProtoReflect.Descriptor instead.
+func (*UpdateSignUpSettingsResponse) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *UpdateSignUpSettingsResponse) GetSettings() *SignUpSettings {
+	if x != nil {
+		return x.Settings
+	}
+	return nil
+}
+
+func (x *UpdateSignUpSettingsResponse) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
+func (x *UpdateSignUpSettingsResponse) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
 var File_atsapbx_v1_identity_proto protoreflect.FileDescriptor
 
 const file_atsapbx_v1_identity_proto_rawDesc = "" +
@@ -2291,7 +2661,39 @@ const file_atsapbx_v1_identity_proto_rawDesc = "" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1b\n" +
 	"\ttime_zone\x18\x02 \x01(\tR\btimeZone\"8\n" +
 	"\x19SetTenantTimeZoneResponse\x12\x1b\n" +
-	"\ttime_zone\x18\x01 \x01(\tR\btimeZone*d\n" +
+	"\ttime_zone\x18\x01 \x01(\tR\btimeZone\"\xad\x05\n" +
+	"\x0eSignUpSettings\x12\x18\n" +
+	"\aenabled\x18\x01 \x01(\bR\aenabled\x12%\n" +
+	"\x0eresidency_zone\x18\x02 \x01(\tR\rresidencyZone\x12\x1d\n" +
+	"\n" +
+	"trial_days\x18\x03 \x01(\x05R\ttrialDays\x120\n" +
+	"\x14trial_max_extensions\x18\x04 \x01(\x05R\x12trialMaxExtensions\x12;\n" +
+	"\x1atrial_max_concurrent_calls\x18\x05 \x01(\x05R\x17trialMaxConcurrentCalls\x12'\n" +
+	"\x0fallowed_domains\x18\x06 \x03(\tR\x0eallowedDomains\x12'\n" +
+	"\x0fblocked_domains\x18\a \x03(\tR\x0eblockedDomains\x12+\n" +
+	"\x11unblocked_domains\x18\b \x03(\tR\x10unblockedDomains\x12<\n" +
+	"\x1bper_address_begins_per_hour\x18\t \x01(\x05R\x17perAddressBeginsPerHour\x12:\n" +
+	"\x1aper_address_trials_per_day\x18\n" +
+	" \x01(\x05R\x16perAddressTrialsPerDay\x123\n" +
+	"\x16global_trials_per_hour\x18\v \x01(\x05R\x13globalTrialsPerHour\x121\n" +
+	"\x15global_trials_per_day\x18\f \x01(\x05R\x12globalTrialsPerDay\x12\x1b\n" +
+	"\tterms_url\x18\r \x01(\tR\btermsUrl\x12#\n" +
+	"\rterms_version\x18\x0e \x01(\tR\ftermsVersion\x12)\n" +
+	"\x10operator_contact\x18\x0f \x01(\tR\x0foperatorContact\"\x1a\n" +
+	"\x18GetSignUpSettingsRequest\"\xa2\x01\n" +
+	"\x19GetSignUpSettingsResponse\x126\n" +
+	"\bsettings\x18\x01 \x01(\v2\x1a.atsapbx.v1.SignUpSettingsR\bsettings\x12\x12\n" +
+	"\x04etag\x18\x02 \x01(\tR\x04etag\x129\n" +
+	"\n" +
+	"updated_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"i\n" +
+	"\x1bUpdateSignUpSettingsRequest\x126\n" +
+	"\bsettings\x18\x01 \x01(\v2\x1a.atsapbx.v1.SignUpSettingsR\bsettings\x12\x12\n" +
+	"\x04etag\x18\x02 \x01(\tR\x04etag\"\xa5\x01\n" +
+	"\x1cUpdateSignUpSettingsResponse\x126\n" +
+	"\bsettings\x18\x01 \x01(\v2\x1a.atsapbx.v1.SignUpSettingsR\bsettings\x12\x12\n" +
+	"\x04etag\x18\x02 \x01(\tR\x04etag\x129\n" +
+	"\n" +
+	"updated_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt*d\n" +
 	"\fTenantStatus\x12\x1d\n" +
 	"\x19TENANT_STATUS_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14TENANT_STATUS_ACTIVE\x10\x01\x12\x1b\n" +
@@ -2304,8 +2706,7 @@ const file_atsapbx_v1_identity_proto_rawDesc = "" +
 	"UserStatus\x12\x1b\n" +
 	"\x17USER_STATUS_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12USER_STATUS_ACTIVE\x10\x01\x12\x18\n" +
-	"\x14USER_STATUS_DISABLED\x10\x022\xda\n" +
-	"\n" +
+	"\x14USER_STATUS_DISABLED\x10\x022\xa7\f\n" +
 	"\x0fIdentityService\x12]\n" +
 	"\x10AuthenticateUser\x12#.atsapbx.v1.AuthenticateUserRequest\x1a$.atsapbx.v1.AuthenticateUserResponse\x12Z\n" +
 	"\x0fProvisionTenant\x12\".atsapbx.v1.ProvisionTenantRequest\x1a#.atsapbx.v1.ProvisionTenantResponse\x12c\n" +
@@ -2322,7 +2723,9 @@ const file_atsapbx_v1_identity_proto_rawDesc = "" +
 	"\x16ResetPrincipalPassword\x12).atsapbx.v1.ResetPrincipalPasswordRequest\x1a*.atsapbx.v1.ResetPrincipalPasswordResponse\x12T\n" +
 	"\rSetUserStatus\x12 .atsapbx.v1.SetUserStatusRequest\x1a!.atsapbx.v1.SetUserStatusResponse\x12`\n" +
 	"\x11GetTenantTimeZone\x12$.atsapbx.v1.GetTenantTimeZoneRequest\x1a%.atsapbx.v1.GetTenantTimeZoneResponse\x12`\n" +
-	"\x11SetTenantTimeZone\x12$.atsapbx.v1.SetTenantTimeZoneRequest\x1a%.atsapbx.v1.SetTenantTimeZoneResponseB2Z0atsap-api/internal/genproto/atsapbx/v1;atsapbxv1b\x06proto3"
+	"\x11SetTenantTimeZone\x12$.atsapbx.v1.SetTenantTimeZoneRequest\x1a%.atsapbx.v1.SetTenantTimeZoneResponse\x12`\n" +
+	"\x11GetSignUpSettings\x12$.atsapbx.v1.GetSignUpSettingsRequest\x1a%.atsapbx.v1.GetSignUpSettingsResponse\x12i\n" +
+	"\x14UpdateSignUpSettings\x12'.atsapbx.v1.UpdateSignUpSettingsRequest\x1a(.atsapbx.v1.UpdateSignUpSettingsResponseB2Z0atsap-api/internal/genproto/atsapbx/v1;atsapbxv1b\x06proto3"
 
 var (
 	file_atsapbx_v1_identity_proto_rawDescOnce sync.Once
@@ -2337,7 +2740,7 @@ func file_atsapbx_v1_identity_proto_rawDescGZIP() []byte {
 }
 
 var file_atsapbx_v1_identity_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_atsapbx_v1_identity_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
+var file_atsapbx_v1_identity_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
 var file_atsapbx_v1_identity_proto_goTypes = []any{
 	(TenantStatus)(0),                      // 0: atsapbx.v1.TenantStatus
 	(PrincipalStatus)(0),                   // 1: atsapbx.v1.PrincipalStatus
@@ -2377,63 +2780,77 @@ var file_atsapbx_v1_identity_proto_goTypes = []any{
 	(*GetTenantTimeZoneResponse)(nil),      // 35: atsapbx.v1.GetTenantTimeZoneResponse
 	(*SetTenantTimeZoneRequest)(nil),       // 36: atsapbx.v1.SetTenantTimeZoneRequest
 	(*SetTenantTimeZoneResponse)(nil),      // 37: atsapbx.v1.SetTenantTimeZoneResponse
-	(*timestamppb.Timestamp)(nil),          // 38: google.protobuf.Timestamp
+	(*SignUpSettings)(nil),                 // 38: atsapbx.v1.SignUpSettings
+	(*GetSignUpSettingsRequest)(nil),       // 39: atsapbx.v1.GetSignUpSettingsRequest
+	(*GetSignUpSettingsResponse)(nil),      // 40: atsapbx.v1.GetSignUpSettingsResponse
+	(*UpdateSignUpSettingsRequest)(nil),    // 41: atsapbx.v1.UpdateSignUpSettingsRequest
+	(*UpdateSignUpSettingsResponse)(nil),   // 42: atsapbx.v1.UpdateSignUpSettingsResponse
+	(*timestamppb.Timestamp)(nil),          // 43: google.protobuf.Timestamp
 }
 var file_atsapbx_v1_identity_proto_depIdxs = []int32{
 	0,  // 0: atsapbx.v1.Tenant.status:type_name -> atsapbx.v1.TenantStatus
-	38, // 1: atsapbx.v1.Tenant.created_at:type_name -> google.protobuf.Timestamp
+	43, // 1: atsapbx.v1.Tenant.created_at:type_name -> google.protobuf.Timestamp
 	1,  // 2: atsapbx.v1.Principal.status:type_name -> atsapbx.v1.PrincipalStatus
-	38, // 3: atsapbx.v1.Principal.created_at:type_name -> google.protobuf.Timestamp
-	38, // 4: atsapbx.v1.AuthenticateUserResponse.expires_at:type_name -> google.protobuf.Timestamp
+	43, // 3: atsapbx.v1.Principal.created_at:type_name -> google.protobuf.Timestamp
+	43, // 4: atsapbx.v1.AuthenticateUserResponse.expires_at:type_name -> google.protobuf.Timestamp
 	3,  // 5: atsapbx.v1.ProvisionTenantResponse.tenant:type_name -> atsapbx.v1.Tenant
 	4,  // 6: atsapbx.v1.ProvisionPrincipalResponse.principal:type_name -> atsapbx.v1.Principal
 	0,  // 7: atsapbx.v1.SetTenantStatusRequest.status:type_name -> atsapbx.v1.TenantStatus
 	3,  // 8: atsapbx.v1.SetTenantStatusResponse.tenant:type_name -> atsapbx.v1.Tenant
 	1,  // 9: atsapbx.v1.SetPrincipalStatusRequest.status:type_name -> atsapbx.v1.PrincipalStatus
 	4,  // 10: atsapbx.v1.SetPrincipalStatusResponse.principal:type_name -> atsapbx.v1.Principal
-	38, // 11: atsapbx.v1.IssueApiKeyRequest.expires_at:type_name -> google.protobuf.Timestamp
-	38, // 12: atsapbx.v1.IssueApiKeyResponse.expires_at:type_name -> google.protobuf.Timestamp
-	38, // 13: atsapbx.v1.AuditRecord.created_at:type_name -> google.protobuf.Timestamp
+	43, // 11: atsapbx.v1.IssueApiKeyRequest.expires_at:type_name -> google.protobuf.Timestamp
+	43, // 12: atsapbx.v1.IssueApiKeyResponse.expires_at:type_name -> google.protobuf.Timestamp
+	43, // 13: atsapbx.v1.AuditRecord.created_at:type_name -> google.protobuf.Timestamp
 	21, // 14: atsapbx.v1.ListAuditResponse.records:type_name -> atsapbx.v1.AuditRecord
 	4,  // 15: atsapbx.v1.ListedPrincipal.principal:type_name -> atsapbx.v1.Principal
 	24, // 16: atsapbx.v1.ListedPrincipal.role_bindings:type_name -> atsapbx.v1.RoleBinding
 	25, // 17: atsapbx.v1.ListPrincipalsResponse.principals:type_name -> atsapbx.v1.ListedPrincipal
 	2,  // 18: atsapbx.v1.SetUserStatusRequest.status:type_name -> atsapbx.v1.UserStatus
-	5,  // 19: atsapbx.v1.IdentityService.AuthenticateUser:input_type -> atsapbx.v1.AuthenticateUserRequest
-	7,  // 20: atsapbx.v1.IdentityService.ProvisionTenant:input_type -> atsapbx.v1.ProvisionTenantRequest
-	9,  // 21: atsapbx.v1.IdentityService.ProvisionPrincipal:input_type -> atsapbx.v1.ProvisionPrincipalRequest
-	11, // 22: atsapbx.v1.IdentityService.SetTenantStatus:input_type -> atsapbx.v1.SetTenantStatusRequest
-	13, // 23: atsapbx.v1.IdentityService.SetPrincipalStatus:input_type -> atsapbx.v1.SetPrincipalStatusRequest
-	15, // 24: atsapbx.v1.IdentityService.GrantRole:input_type -> atsapbx.v1.GrantRoleRequest
-	17, // 25: atsapbx.v1.IdentityService.IssueApiKey:input_type -> atsapbx.v1.IssueApiKeyRequest
-	19, // 26: atsapbx.v1.IdentityService.RevokeApiKey:input_type -> atsapbx.v1.RevokeApiKeyRequest
-	22, // 27: atsapbx.v1.IdentityService.ListAudit:input_type -> atsapbx.v1.ListAuditRequest
-	26, // 28: atsapbx.v1.IdentityService.ListPrincipals:input_type -> atsapbx.v1.ListPrincipalsRequest
-	28, // 29: atsapbx.v1.IdentityService.RevokeRole:input_type -> atsapbx.v1.RevokeRoleRequest
-	30, // 30: atsapbx.v1.IdentityService.ResetPrincipalPassword:input_type -> atsapbx.v1.ResetPrincipalPasswordRequest
-	32, // 31: atsapbx.v1.IdentityService.SetUserStatus:input_type -> atsapbx.v1.SetUserStatusRequest
-	34, // 32: atsapbx.v1.IdentityService.GetTenantTimeZone:input_type -> atsapbx.v1.GetTenantTimeZoneRequest
-	36, // 33: atsapbx.v1.IdentityService.SetTenantTimeZone:input_type -> atsapbx.v1.SetTenantTimeZoneRequest
-	6,  // 34: atsapbx.v1.IdentityService.AuthenticateUser:output_type -> atsapbx.v1.AuthenticateUserResponse
-	8,  // 35: atsapbx.v1.IdentityService.ProvisionTenant:output_type -> atsapbx.v1.ProvisionTenantResponse
-	10, // 36: atsapbx.v1.IdentityService.ProvisionPrincipal:output_type -> atsapbx.v1.ProvisionPrincipalResponse
-	12, // 37: atsapbx.v1.IdentityService.SetTenantStatus:output_type -> atsapbx.v1.SetTenantStatusResponse
-	14, // 38: atsapbx.v1.IdentityService.SetPrincipalStatus:output_type -> atsapbx.v1.SetPrincipalStatusResponse
-	16, // 39: atsapbx.v1.IdentityService.GrantRole:output_type -> atsapbx.v1.GrantRoleResponse
-	18, // 40: atsapbx.v1.IdentityService.IssueApiKey:output_type -> atsapbx.v1.IssueApiKeyResponse
-	20, // 41: atsapbx.v1.IdentityService.RevokeApiKey:output_type -> atsapbx.v1.RevokeApiKeyResponse
-	23, // 42: atsapbx.v1.IdentityService.ListAudit:output_type -> atsapbx.v1.ListAuditResponse
-	27, // 43: atsapbx.v1.IdentityService.ListPrincipals:output_type -> atsapbx.v1.ListPrincipalsResponse
-	29, // 44: atsapbx.v1.IdentityService.RevokeRole:output_type -> atsapbx.v1.RevokeRoleResponse
-	31, // 45: atsapbx.v1.IdentityService.ResetPrincipalPassword:output_type -> atsapbx.v1.ResetPrincipalPasswordResponse
-	33, // 46: atsapbx.v1.IdentityService.SetUserStatus:output_type -> atsapbx.v1.SetUserStatusResponse
-	35, // 47: atsapbx.v1.IdentityService.GetTenantTimeZone:output_type -> atsapbx.v1.GetTenantTimeZoneResponse
-	37, // 48: atsapbx.v1.IdentityService.SetTenantTimeZone:output_type -> atsapbx.v1.SetTenantTimeZoneResponse
-	34, // [34:49] is the sub-list for method output_type
-	19, // [19:34] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	38, // 19: atsapbx.v1.GetSignUpSettingsResponse.settings:type_name -> atsapbx.v1.SignUpSettings
+	43, // 20: atsapbx.v1.GetSignUpSettingsResponse.updated_at:type_name -> google.protobuf.Timestamp
+	38, // 21: atsapbx.v1.UpdateSignUpSettingsRequest.settings:type_name -> atsapbx.v1.SignUpSettings
+	38, // 22: atsapbx.v1.UpdateSignUpSettingsResponse.settings:type_name -> atsapbx.v1.SignUpSettings
+	43, // 23: atsapbx.v1.UpdateSignUpSettingsResponse.updated_at:type_name -> google.protobuf.Timestamp
+	5,  // 24: atsapbx.v1.IdentityService.AuthenticateUser:input_type -> atsapbx.v1.AuthenticateUserRequest
+	7,  // 25: atsapbx.v1.IdentityService.ProvisionTenant:input_type -> atsapbx.v1.ProvisionTenantRequest
+	9,  // 26: atsapbx.v1.IdentityService.ProvisionPrincipal:input_type -> atsapbx.v1.ProvisionPrincipalRequest
+	11, // 27: atsapbx.v1.IdentityService.SetTenantStatus:input_type -> atsapbx.v1.SetTenantStatusRequest
+	13, // 28: atsapbx.v1.IdentityService.SetPrincipalStatus:input_type -> atsapbx.v1.SetPrincipalStatusRequest
+	15, // 29: atsapbx.v1.IdentityService.GrantRole:input_type -> atsapbx.v1.GrantRoleRequest
+	17, // 30: atsapbx.v1.IdentityService.IssueApiKey:input_type -> atsapbx.v1.IssueApiKeyRequest
+	19, // 31: atsapbx.v1.IdentityService.RevokeApiKey:input_type -> atsapbx.v1.RevokeApiKeyRequest
+	22, // 32: atsapbx.v1.IdentityService.ListAudit:input_type -> atsapbx.v1.ListAuditRequest
+	26, // 33: atsapbx.v1.IdentityService.ListPrincipals:input_type -> atsapbx.v1.ListPrincipalsRequest
+	28, // 34: atsapbx.v1.IdentityService.RevokeRole:input_type -> atsapbx.v1.RevokeRoleRequest
+	30, // 35: atsapbx.v1.IdentityService.ResetPrincipalPassword:input_type -> atsapbx.v1.ResetPrincipalPasswordRequest
+	32, // 36: atsapbx.v1.IdentityService.SetUserStatus:input_type -> atsapbx.v1.SetUserStatusRequest
+	34, // 37: atsapbx.v1.IdentityService.GetTenantTimeZone:input_type -> atsapbx.v1.GetTenantTimeZoneRequest
+	36, // 38: atsapbx.v1.IdentityService.SetTenantTimeZone:input_type -> atsapbx.v1.SetTenantTimeZoneRequest
+	39, // 39: atsapbx.v1.IdentityService.GetSignUpSettings:input_type -> atsapbx.v1.GetSignUpSettingsRequest
+	41, // 40: atsapbx.v1.IdentityService.UpdateSignUpSettings:input_type -> atsapbx.v1.UpdateSignUpSettingsRequest
+	6,  // 41: atsapbx.v1.IdentityService.AuthenticateUser:output_type -> atsapbx.v1.AuthenticateUserResponse
+	8,  // 42: atsapbx.v1.IdentityService.ProvisionTenant:output_type -> atsapbx.v1.ProvisionTenantResponse
+	10, // 43: atsapbx.v1.IdentityService.ProvisionPrincipal:output_type -> atsapbx.v1.ProvisionPrincipalResponse
+	12, // 44: atsapbx.v1.IdentityService.SetTenantStatus:output_type -> atsapbx.v1.SetTenantStatusResponse
+	14, // 45: atsapbx.v1.IdentityService.SetPrincipalStatus:output_type -> atsapbx.v1.SetPrincipalStatusResponse
+	16, // 46: atsapbx.v1.IdentityService.GrantRole:output_type -> atsapbx.v1.GrantRoleResponse
+	18, // 47: atsapbx.v1.IdentityService.IssueApiKey:output_type -> atsapbx.v1.IssueApiKeyResponse
+	20, // 48: atsapbx.v1.IdentityService.RevokeApiKey:output_type -> atsapbx.v1.RevokeApiKeyResponse
+	23, // 49: atsapbx.v1.IdentityService.ListAudit:output_type -> atsapbx.v1.ListAuditResponse
+	27, // 50: atsapbx.v1.IdentityService.ListPrincipals:output_type -> atsapbx.v1.ListPrincipalsResponse
+	29, // 51: atsapbx.v1.IdentityService.RevokeRole:output_type -> atsapbx.v1.RevokeRoleResponse
+	31, // 52: atsapbx.v1.IdentityService.ResetPrincipalPassword:output_type -> atsapbx.v1.ResetPrincipalPasswordResponse
+	33, // 53: atsapbx.v1.IdentityService.SetUserStatus:output_type -> atsapbx.v1.SetUserStatusResponse
+	35, // 54: atsapbx.v1.IdentityService.GetTenantTimeZone:output_type -> atsapbx.v1.GetTenantTimeZoneResponse
+	37, // 55: atsapbx.v1.IdentityService.SetTenantTimeZone:output_type -> atsapbx.v1.SetTenantTimeZoneResponse
+	40, // 56: atsapbx.v1.IdentityService.GetSignUpSettings:output_type -> atsapbx.v1.GetSignUpSettingsResponse
+	42, // 57: atsapbx.v1.IdentityService.UpdateSignUpSettings:output_type -> atsapbx.v1.UpdateSignUpSettingsResponse
+	41, // [41:58] is the sub-list for method output_type
+	24, // [24:41] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_atsapbx_v1_identity_proto_init() }
@@ -2447,7 +2864,7 @@ func file_atsapbx_v1_identity_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_atsapbx_v1_identity_proto_rawDesc), len(file_atsapbx_v1_identity_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   35,
+			NumMessages:   40,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

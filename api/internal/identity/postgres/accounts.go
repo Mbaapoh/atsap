@@ -166,7 +166,10 @@ func (s *Store) ListMemberships(ctx context.Context, id domain.UserID) ([]domain
 			m.Status = domain.PrincipalStatus(rawStatus)
 			out = append(out, m)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return memberTrials(ctx, tx, out)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list memberships: %w", err)
@@ -189,6 +192,35 @@ func (s *Store) withUser(ctx context.Context, id domain.UserID, fn func(context.
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// memberTrials fills each membership's trial. tenant_trials has only the
+// tenant isolation policy, so the transaction scopes to each of the
+// person's own tenants in turn (they were listed under app.user_id) and
+// reads that tenant's row; it never sees a tenant the person is not in.
+func memberTrials(ctx context.Context, tx pgx.Tx, ms []domain.Membership) error {
+	for i := range ms {
+		if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, ms[i].TenantID.String()); err != nil {
+			return err
+		}
+		var (
+			t     domain.MembershipTrial
+			state string
+		)
+		err := tx.QueryRow(ctx, `
+			SELECT state, ends_at, outbound_approved_at IS NOT NULL
+			  FROM tenant_trials WHERE tenant_id = $1`, ms[i].TenantID.String()).Scan(&state, &t.EndsAt, &t.OutboundApproved)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		t.State, t.EndsAt = domain.TrialState(state), t.EndsAt.UTC()
+		ms[i].Trial = &t
+	}
+	_, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', '', true)`)
+	return err
 }
 
 // --- liveness ------------------------------------------------------------
@@ -754,10 +786,16 @@ func (s *Store) CreateOAuthState(ctx context.Context, st ports.OAuthState) error
 		v := st.InviteDigest
 		invite = &v
 	}
+	var company, terms *string
+	if st.Purpose == ports.OAuthStateSignUp {
+		company, terms = &st.SignUpCompany, &st.SignUpTermsVersion
+	}
 	_, err := s.pool.Unwrap().Exec(ctx, `INSERT INTO oauth_login_states
-		(state_digest, purpose, user_id, invite_digest, return_to, verifier, nonce, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-		st.StateDigest, string(st.Purpose), user, invite, st.ReturnTo, st.Verifier, st.Nonce, st.ExpiresAt)
+		(state_digest, purpose, user_id, invite_digest, return_to, verifier, nonce, expires_at,
+		 signup_company, signup_terms_version)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		st.StateDigest, string(st.Purpose), user, invite, st.ReturnTo, st.Verifier, st.Nonce, st.ExpiresAt,
+		company, terms)
 	if err != nil {
 		return fmt.Errorf("create OAuth state: %w", err)
 	}
@@ -771,12 +809,16 @@ func (s *Store) ConsumeOAuthState(ctx context.Context, stateDigest string, at ti
 		purpose string
 		user    *string
 		invite  *string
+		company *string
+		terms   *string
 	)
 	err := s.pool.Unwrap().QueryRow(ctx, `UPDATE oauth_login_states
 		SET used_at = $2
 		WHERE state_digest = $1 AND used_at IS NULL AND expires_at > $2
-		RETURNING purpose, user_id, invite_digest, return_to, verifier, nonce, expires_at`,
-		stateDigest, at).Scan(&purpose, &user, &invite, &st.ReturnTo, &st.Verifier, &st.Nonce, &st.ExpiresAt)
+		RETURNING purpose, user_id, invite_digest, return_to, verifier, nonce, expires_at,
+		          signup_company, signup_terms_version`,
+		stateDigest, at).Scan(&purpose, &user, &invite, &st.ReturnTo, &st.Verifier, &st.Nonce, &st.ExpiresAt,
+		&company, &terms)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.OAuthState{}, ports.ErrNotFound
 	}
@@ -793,6 +835,9 @@ func (s *Store) ConsumeOAuthState(ctx context.Context, stateDigest string, at ti
 	}
 	if invite != nil {
 		st.InviteDigest = *invite
+	}
+	if company != nil && terms != nil {
+		st.SignUpCompany, st.SignUpTermsVersion = *company, *terms
 	}
 	return st, nil
 }

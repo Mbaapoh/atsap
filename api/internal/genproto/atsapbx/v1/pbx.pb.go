@@ -791,6 +791,114 @@ func (QueueEntryStatus) EnumDescriptor() ([]byte, []int) {
 	return file_atsapbx_v1_pbx_proto_rawDescGZIP(), []int{12}
 }
 
+// VoicemailFolder identifies which folder holds a voicemail message
+// (pbx-voicemail slice 4, LLD-03 §3.4 item 4).
+type VoicemailFolder int32
+
+const (
+	VoicemailFolder_VOICEMAIL_FOLDER_UNSPECIFIED VoicemailFolder = 0
+	VoicemailFolder_VOICEMAIL_FOLDER_NEW         VoicemailFolder = 1
+	VoicemailFolder_VOICEMAIL_FOLDER_SAVED       VoicemailFolder = 2
+)
+
+// Enum value maps for VoicemailFolder.
+var (
+	VoicemailFolder_name = map[int32]string{
+		0: "VOICEMAIL_FOLDER_UNSPECIFIED",
+		1: "VOICEMAIL_FOLDER_NEW",
+		2: "VOICEMAIL_FOLDER_SAVED",
+	}
+	VoicemailFolder_value = map[string]int32{
+		"VOICEMAIL_FOLDER_UNSPECIFIED": 0,
+		"VOICEMAIL_FOLDER_NEW":         1,
+		"VOICEMAIL_FOLDER_SAVED":       2,
+	}
+)
+
+func (x VoicemailFolder) Enum() *VoicemailFolder {
+	p := new(VoicemailFolder)
+	*p = x
+	return p
+}
+
+func (x VoicemailFolder) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (VoicemailFolder) Descriptor() protoreflect.EnumDescriptor {
+	return file_atsapbx_v1_pbx_proto_enumTypes[13].Descriptor()
+}
+
+func (VoicemailFolder) Type() protoreflect.EnumType {
+	return &file_atsapbx_v1_pbx_proto_enumTypes[13]
+}
+
+func (x VoicemailFolder) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use VoicemailFolder.Descriptor instead.
+func (VoicemailFolder) EnumDescriptor() ([]byte, []int) {
+	return file_atsapbx_v1_pbx_proto_rawDescGZIP(), []int{13}
+}
+
+// VoicemailGreetingKind identifies one of a mailbox's four recorded
+// greetings (pbx-voicemail design D2, D6).
+type VoicemailGreetingKind int32
+
+const (
+	VoicemailGreetingKind_VOICEMAIL_GREETING_KIND_UNSPECIFIED VoicemailGreetingKind = 0
+	VoicemailGreetingKind_VOICEMAIL_GREETING_KIND_UNAVAILABLE VoicemailGreetingKind = 1
+	VoicemailGreetingKind_VOICEMAIL_GREETING_KIND_BUSY        VoicemailGreetingKind = 2
+	VoicemailGreetingKind_VOICEMAIL_GREETING_KIND_NAME        VoicemailGreetingKind = 3
+	VoicemailGreetingKind_VOICEMAIL_GREETING_KIND_TEMPORARY   VoicemailGreetingKind = 4
+)
+
+// Enum value maps for VoicemailGreetingKind.
+var (
+	VoicemailGreetingKind_name = map[int32]string{
+		0: "VOICEMAIL_GREETING_KIND_UNSPECIFIED",
+		1: "VOICEMAIL_GREETING_KIND_UNAVAILABLE",
+		2: "VOICEMAIL_GREETING_KIND_BUSY",
+		3: "VOICEMAIL_GREETING_KIND_NAME",
+		4: "VOICEMAIL_GREETING_KIND_TEMPORARY",
+	}
+	VoicemailGreetingKind_value = map[string]int32{
+		"VOICEMAIL_GREETING_KIND_UNSPECIFIED": 0,
+		"VOICEMAIL_GREETING_KIND_UNAVAILABLE": 1,
+		"VOICEMAIL_GREETING_KIND_BUSY":        2,
+		"VOICEMAIL_GREETING_KIND_NAME":        3,
+		"VOICEMAIL_GREETING_KIND_TEMPORARY":   4,
+	}
+)
+
+func (x VoicemailGreetingKind) Enum() *VoicemailGreetingKind {
+	p := new(VoicemailGreetingKind)
+	*p = x
+	return p
+}
+
+func (x VoicemailGreetingKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (VoicemailGreetingKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_atsapbx_v1_pbx_proto_enumTypes[14].Descriptor()
+}
+
+func (VoicemailGreetingKind) Type() protoreflect.EnumType {
+	return &file_atsapbx_v1_pbx_proto_enumTypes[14]
+}
+
+func (x VoicemailGreetingKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use VoicemailGreetingKind.Descriptor instead.
+func (VoicemailGreetingKind) EnumDescriptor() ([]byte, []int) {
+	return file_atsapbx_v1_pbx_proto_rawDescGZIP(), []int{14}
+}
+
 // Extension is what a caller sees. It carries no credential digest and
 // no engine object of any kind.
 type Extension struct {
@@ -1796,11 +1904,14 @@ func (x *FlowConfig) GetInvalidExtensionId() string {
 	return ""
 }
 
-// FlowDestination is where a goto node hands the call off (design D2).
-// kind is one of: extension, flow, external, hangup. The reserved kinds
-// (queue, ring_group, voicemail, voicemail_main, conference, park_lot,
-// ai_agent) are refused as not yet available. ref is the extension or
-// flow id, or the E.164 number for external; empty for hangup.
+// FlowDestination is where a goto node hands the call off (design D2,
+// pbx-voicemail 3.0c). kind is one of: extension, flow, queue,
+// voicemail, voicemail_main, external, hangup. The reserved kinds
+// (ring_group, conference, park_lot, ai_agent) are refused as not yet
+// available. ref is the extension or flow id, the JSON
+// {"queue_id": "<uuid>", "priority": 0-9} for queue, the JSON
+// {"mailbox_id": "<uuid>"} for voicemail, the E.164 number for
+// external, or empty for voicemail_main and hangup.
 type FlowDestination struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
@@ -8636,8 +8747,9 @@ type QueueSettings struct {
 	// default 30.
 	LeaveGraceSeconds int32 `protobuf:"varint,14,opt,name=leave_grace_seconds,json=leaveGraceSeconds,proto3" json:"leave_grace_seconds,omitempty"`
 	// Required: where a caller goes after max_wait_seconds. A flow
-	// destination of kind extension, flow, external, hangup or queue; a
-	// queue ref is the JSON {"queue_id": "<uuid>", "priority": 0-9}.
+	// destination of kind extension, flow, external, hangup, queue or
+	// voicemail; a queue ref is the JSON {"queue_id": "<uuid>", "priority": 0-9}
+	// and a voicemail ref is the JSON {"mailbox_id": "<uuid>"}.
 	OverflowDestination *FlowDestination `protobuf:"bytes,15,opt,name=overflow_destination,json=overflowDestination,proto3" json:"overflow_destination,omitempty"`
 	// Optional: where a refused join or an unstaffed queue sends the caller;
 	// unset uses overflow_destination.
@@ -11388,6 +11500,735 @@ func (x *UpdateVoicemailSettingsResponse) GetSettings() *VoicemailSettings {
 	return nil
 }
 
+// VoicemailMessage is the public view of one stored voicemail message
+// (pbx-voicemail design D10). Never carries a storage key, store ref,
+// bucket, file path or engine identifier.
+type VoicemailMessage struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	MessageId    string                 `protobuf:"bytes,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	MailboxId    string                 `protobuf:"bytes,2,opt,name=mailbox_id,json=mailboxId,proto3" json:"mailbox_id,omitempty"`
+	Folder       VoicemailFolder        `protobuf:"varint,3,opt,name=folder,proto3,enum=atsapbx.v1.VoicemailFolder" json:"folder,omitempty"`
+	CallerNumber string                 `protobuf:"bytes,4,opt,name=caller_number,json=callerNumber,proto3" json:"caller_number,omitempty"`
+	CallerName   string                 `protobuf:"bytes,5,opt,name=caller_name,json=callerName,proto3" json:"caller_name,omitempty"`
+	DurationMs   int32                  `protobuf:"varint,6,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	ReceivedAt   *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=received_at,json=receivedAt,proto3" json:"received_at,omitempty"`
+	ExpiresAt    *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	// True once the tenant's email_link_days window has passed; a direct
+	// /voicemail/:id link shows the expired-link notice while the message
+	// remains accessible in Voicemail.
+	LinkExpired   bool `protobuf:"varint,9,opt,name=link_expired,json=linkExpired,proto3" json:"link_expired,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VoicemailMessage) Reset() {
+	*x = VoicemailMessage{}
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[175]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VoicemailMessage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VoicemailMessage) ProtoMessage() {}
+
+func (x *VoicemailMessage) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[175]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VoicemailMessage.ProtoReflect.Descriptor instead.
+func (*VoicemailMessage) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_pbx_proto_rawDescGZIP(), []int{175}
+}
+
+func (x *VoicemailMessage) GetMessageId() string {
+	if x != nil {
+		return x.MessageId
+	}
+	return ""
+}
+
+func (x *VoicemailMessage) GetMailboxId() string {
+	if x != nil {
+		return x.MailboxId
+	}
+	return ""
+}
+
+func (x *VoicemailMessage) GetFolder() VoicemailFolder {
+	if x != nil {
+		return x.Folder
+	}
+	return VoicemailFolder_VOICEMAIL_FOLDER_UNSPECIFIED
+}
+
+func (x *VoicemailMessage) GetCallerNumber() string {
+	if x != nil {
+		return x.CallerNumber
+	}
+	return ""
+}
+
+func (x *VoicemailMessage) GetCallerName() string {
+	if x != nil {
+		return x.CallerName
+	}
+	return ""
+}
+
+func (x *VoicemailMessage) GetDurationMs() int32 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+func (x *VoicemailMessage) GetReceivedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ReceivedAt
+	}
+	return nil
+}
+
+func (x *VoicemailMessage) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *VoicemailMessage) GetLinkExpired() bool {
+	if x != nil {
+		return x.LinkExpired
+	}
+	return false
+}
+
+type ListVoicemailsRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	TenantId  string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	MailboxId string                 `protobuf:"bytes,2,opt,name=mailbox_id,json=mailboxId,proto3" json:"mailbox_id,omitempty"`
+	// UNSPECIFIED returns both NEW and SAVED messages, newest first.
+	Folder VoicemailFolder `protobuf:"varint,3,opt,name=folder,proto3,enum=atsapbx.v1.VoicemailFolder" json:"folder,omitempty"`
+	// Default 50, at most 200.
+	Limit         int32 `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`
+	Offset        int32 `protobuf:"varint,5,opt,name=offset,proto3" json:"offset,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListVoicemailsRequest) Reset() {
+	*x = ListVoicemailsRequest{}
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[176]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListVoicemailsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListVoicemailsRequest) ProtoMessage() {}
+
+func (x *ListVoicemailsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[176]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListVoicemailsRequest.ProtoReflect.Descriptor instead.
+func (*ListVoicemailsRequest) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_pbx_proto_rawDescGZIP(), []int{176}
+}
+
+func (x *ListVoicemailsRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *ListVoicemailsRequest) GetMailboxId() string {
+	if x != nil {
+		return x.MailboxId
+	}
+	return ""
+}
+
+func (x *ListVoicemailsRequest) GetFolder() VoicemailFolder {
+	if x != nil {
+		return x.Folder
+	}
+	return VoicemailFolder_VOICEMAIL_FOLDER_UNSPECIFIED
+}
+
+func (x *ListVoicemailsRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *ListVoicemailsRequest) GetOffset() int32 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+type ListVoicemailsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Messages      []*VoicemailMessage    `protobuf:"bytes,1,rep,name=messages,proto3" json:"messages,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListVoicemailsResponse) Reset() {
+	*x = ListVoicemailsResponse{}
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[177]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListVoicemailsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListVoicemailsResponse) ProtoMessage() {}
+
+func (x *ListVoicemailsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[177]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListVoicemailsResponse.ProtoReflect.Descriptor instead.
+func (*ListVoicemailsResponse) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_pbx_proto_rawDescGZIP(), []int{177}
+}
+
+func (x *ListVoicemailsResponse) GetMessages() []*VoicemailMessage {
+	if x != nil {
+		return x.Messages
+	}
+	return nil
+}
+
+type GetVoicemailRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	MessageId     string                 `protobuf:"bytes,2,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetVoicemailRequest) Reset() {
+	*x = GetVoicemailRequest{}
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[178]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetVoicemailRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetVoicemailRequest) ProtoMessage() {}
+
+func (x *GetVoicemailRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[178]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetVoicemailRequest.ProtoReflect.Descriptor instead.
+func (*GetVoicemailRequest) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_pbx_proto_rawDescGZIP(), []int{178}
+}
+
+func (x *GetVoicemailRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *GetVoicemailRequest) GetMessageId() string {
+	if x != nil {
+		return x.MessageId
+	}
+	return ""
+}
+
+type GetVoicemailResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Message       *VoicemailMessage      `protobuf:"bytes,1,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetVoicemailResponse) Reset() {
+	*x = GetVoicemailResponse{}
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[179]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetVoicemailResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetVoicemailResponse) ProtoMessage() {}
+
+func (x *GetVoicemailResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[179]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetVoicemailResponse.ProtoReflect.Descriptor instead.
+func (*GetVoicemailResponse) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_pbx_proto_rawDescGZIP(), []int{179}
+}
+
+func (x *GetVoicemailResponse) GetMessage() *VoicemailMessage {
+	if x != nil {
+		return x.Message
+	}
+	return nil
+}
+
+type GetVoicemailPlaybackURLRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	TenantId  string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	MessageId string                 `protobuf:"bytes,2,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	// Required when a non-owner with pbx.voicemail.read_any listens to
+	// another person's voicemail (BR-04 audit); optional for the owner.
+	Reason        *string `protobuf:"bytes,3,opt,name=reason,proto3,oneof" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetVoicemailPlaybackURLRequest) Reset() {
+	*x = GetVoicemailPlaybackURLRequest{}
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[180]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetVoicemailPlaybackURLRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetVoicemailPlaybackURLRequest) ProtoMessage() {}
+
+func (x *GetVoicemailPlaybackURLRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[180]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetVoicemailPlaybackURLRequest.ProtoReflect.Descriptor instead.
+func (*GetVoicemailPlaybackURLRequest) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_pbx_proto_rawDescGZIP(), []int{180}
+}
+
+func (x *GetVoicemailPlaybackURLRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *GetVoicemailPlaybackURLRequest) GetMessageId() string {
+	if x != nil {
+		return x.MessageId
+	}
+	return ""
+}
+
+func (x *GetVoicemailPlaybackURLRequest) GetReason() string {
+	if x != nil && x.Reason != nil {
+		return *x.Reason
+	}
+	return ""
+}
+
+type GetVoicemailPlaybackURLResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Opaque platform-origin playback path (/media/rec/<token>); never a
+	// storage backend or presigned bucket URL.
+	Url string `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	// At most 5 minutes from minting.
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetVoicemailPlaybackURLResponse) Reset() {
+	*x = GetVoicemailPlaybackURLResponse{}
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[181]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetVoicemailPlaybackURLResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetVoicemailPlaybackURLResponse) ProtoMessage() {}
+
+func (x *GetVoicemailPlaybackURLResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[181]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetVoicemailPlaybackURLResponse.ProtoReflect.Descriptor instead.
+func (*GetVoicemailPlaybackURLResponse) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_pbx_proto_rawDescGZIP(), []int{181}
+}
+
+func (x *GetVoicemailPlaybackURLResponse) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *GetVoicemailPlaybackURLResponse) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+type MarkVoicemailRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	MessageIds    []string               `protobuf:"bytes,2,rep,name=message_ids,json=messageIds,proto3" json:"message_ids,omitempty"`
+	Folder        VoicemailFolder        `protobuf:"varint,3,opt,name=folder,proto3,enum=atsapbx.v1.VoicemailFolder" json:"folder,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MarkVoicemailRequest) Reset() {
+	*x = MarkVoicemailRequest{}
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[182]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MarkVoicemailRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MarkVoicemailRequest) ProtoMessage() {}
+
+func (x *MarkVoicemailRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[182]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MarkVoicemailRequest.ProtoReflect.Descriptor instead.
+func (*MarkVoicemailRequest) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_pbx_proto_rawDescGZIP(), []int{182}
+}
+
+func (x *MarkVoicemailRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *MarkVoicemailRequest) GetMessageIds() []string {
+	if x != nil {
+		return x.MessageIds
+	}
+	return nil
+}
+
+func (x *MarkVoicemailRequest) GetFolder() VoicemailFolder {
+	if x != nil {
+		return x.Folder
+	}
+	return VoicemailFolder_VOICEMAIL_FOLDER_UNSPECIFIED
+}
+
+type MarkVoicemailResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MarkVoicemailResponse) Reset() {
+	*x = MarkVoicemailResponse{}
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[183]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MarkVoicemailResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MarkVoicemailResponse) ProtoMessage() {}
+
+func (x *MarkVoicemailResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[183]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MarkVoicemailResponse.ProtoReflect.Descriptor instead.
+func (*MarkVoicemailResponse) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_pbx_proto_rawDescGZIP(), []int{183}
+}
+
+type DeleteVoicemailRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	MessageIds    []string               `protobuf:"bytes,2,rep,name=message_ids,json=messageIds,proto3" json:"message_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteVoicemailRequest) Reset() {
+	*x = DeleteVoicemailRequest{}
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[184]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteVoicemailRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteVoicemailRequest) ProtoMessage() {}
+
+func (x *DeleteVoicemailRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[184]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteVoicemailRequest.ProtoReflect.Descriptor instead.
+func (*DeleteVoicemailRequest) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_pbx_proto_rawDescGZIP(), []int{184}
+}
+
+func (x *DeleteVoicemailRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *DeleteVoicemailRequest) GetMessageIds() []string {
+	if x != nil {
+		return x.MessageIds
+	}
+	return nil
+}
+
+type DeleteVoicemailResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteVoicemailResponse) Reset() {
+	*x = DeleteVoicemailResponse{}
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[185]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteVoicemailResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteVoicemailResponse) ProtoMessage() {}
+
+func (x *DeleteVoicemailResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[185]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteVoicemailResponse.ProtoReflect.Descriptor instead.
+func (*DeleteVoicemailResponse) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_pbx_proto_rawDescGZIP(), []int{185}
+}
+
+type DeleteMailboxGreetingRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	MailboxId     string                 `protobuf:"bytes,2,opt,name=mailbox_id,json=mailboxId,proto3" json:"mailbox_id,omitempty"`
+	Kind          VoicemailGreetingKind  `protobuf:"varint,3,opt,name=kind,proto3,enum=atsapbx.v1.VoicemailGreetingKind" json:"kind,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteMailboxGreetingRequest) Reset() {
+	*x = DeleteMailboxGreetingRequest{}
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[186]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteMailboxGreetingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteMailboxGreetingRequest) ProtoMessage() {}
+
+func (x *DeleteMailboxGreetingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[186]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteMailboxGreetingRequest.ProtoReflect.Descriptor instead.
+func (*DeleteMailboxGreetingRequest) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_pbx_proto_rawDescGZIP(), []int{186}
+}
+
+func (x *DeleteMailboxGreetingRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *DeleteMailboxGreetingRequest) GetMailboxId() string {
+	if x != nil {
+		return x.MailboxId
+	}
+	return ""
+}
+
+func (x *DeleteMailboxGreetingRequest) GetKind() VoicemailGreetingKind {
+	if x != nil {
+		return x.Kind
+	}
+	return VoicemailGreetingKind_VOICEMAIL_GREETING_KIND_UNSPECIFIED
+}
+
+type DeleteMailboxGreetingResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteMailboxGreetingResponse) Reset() {
+	*x = DeleteMailboxGreetingResponse{}
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[187]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteMailboxGreetingResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteMailboxGreetingResponse) ProtoMessage() {}
+
+func (x *DeleteMailboxGreetingResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_pbx_proto_msgTypes[187]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteMailboxGreetingResponse.ProtoReflect.Descriptor instead.
+func (*DeleteMailboxGreetingResponse) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_pbx_proto_rawDescGZIP(), []int{187}
+}
+
 var File_atsapbx_v1_pbx_proto protoreflect.FileDescriptor
 
 const file_atsapbx_v1_pbx_proto_rawDesc = "" +
@@ -12144,7 +12985,65 @@ const file_atsapbx_v1_pbx_proto_rawDesc = "" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x129\n" +
 	"\bsettings\x18\x02 \x01(\v2\x1d.atsapbx.v1.VoicemailSettingsR\bsettings\"\\\n" +
 	"\x1fUpdateVoicemailSettingsResponse\x129\n" +
-	"\bsettings\x18\x01 \x01(\v2\x1d.atsapbx.v1.VoicemailSettingsR\bsettings*V\n" +
+	"\bsettings\x18\x01 \x01(\v2\x1d.atsapbx.v1.VoicemailSettingsR\bsettings\"\x87\x03\n" +
+	"\x10VoicemailMessage\x12\x1d\n" +
+	"\n" +
+	"message_id\x18\x01 \x01(\tR\tmessageId\x12\x1d\n" +
+	"\n" +
+	"mailbox_id\x18\x02 \x01(\tR\tmailboxId\x123\n" +
+	"\x06folder\x18\x03 \x01(\x0e2\x1b.atsapbx.v1.VoicemailFolderR\x06folder\x12#\n" +
+	"\rcaller_number\x18\x04 \x01(\tR\fcallerNumber\x12\x1f\n" +
+	"\vcaller_name\x18\x05 \x01(\tR\n" +
+	"callerName\x12\x1f\n" +
+	"\vduration_ms\x18\x06 \x01(\x05R\n" +
+	"durationMs\x12;\n" +
+	"\vreceived_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"receivedAt\x129\n" +
+	"\n" +
+	"expires_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12!\n" +
+	"\flink_expired\x18\t \x01(\bR\vlinkExpired\"\xb6\x01\n" +
+	"\x15ListVoicemailsRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1d\n" +
+	"\n" +
+	"mailbox_id\x18\x02 \x01(\tR\tmailboxId\x123\n" +
+	"\x06folder\x18\x03 \x01(\x0e2\x1b.atsapbx.v1.VoicemailFolderR\x06folder\x12\x14\n" +
+	"\x05limit\x18\x04 \x01(\x05R\x05limit\x12\x16\n" +
+	"\x06offset\x18\x05 \x01(\x05R\x06offset\"R\n" +
+	"\x16ListVoicemailsResponse\x128\n" +
+	"\bmessages\x18\x01 \x03(\v2\x1c.atsapbx.v1.VoicemailMessageR\bmessages\"Q\n" +
+	"\x13GetVoicemailRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1d\n" +
+	"\n" +
+	"message_id\x18\x02 \x01(\tR\tmessageId\"N\n" +
+	"\x14GetVoicemailResponse\x126\n" +
+	"\amessage\x18\x01 \x01(\v2\x1c.atsapbx.v1.VoicemailMessageR\amessage\"\x84\x01\n" +
+	"\x1eGetVoicemailPlaybackURLRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1d\n" +
+	"\n" +
+	"message_id\x18\x02 \x01(\tR\tmessageId\x12\x1b\n" +
+	"\x06reason\x18\x03 \x01(\tH\x00R\x06reason\x88\x01\x01B\t\n" +
+	"\a_reason\"n\n" +
+	"\x1fGetVoicemailPlaybackURLResponse\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\x129\n" +
+	"\n" +
+	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\x89\x01\n" +
+	"\x14MarkVoicemailRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1f\n" +
+	"\vmessage_ids\x18\x02 \x03(\tR\n" +
+	"messageIds\x123\n" +
+	"\x06folder\x18\x03 \x01(\x0e2\x1b.atsapbx.v1.VoicemailFolderR\x06folder\"\x17\n" +
+	"\x15MarkVoicemailResponse\"V\n" +
+	"\x16DeleteVoicemailRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1f\n" +
+	"\vmessage_ids\x18\x02 \x03(\tR\n" +
+	"messageIds\"\x19\n" +
+	"\x17DeleteVoicemailResponse\"\x91\x01\n" +
+	"\x1cDeleteMailboxGreetingRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1d\n" +
+	"\n" +
+	"mailbox_id\x18\x02 \x01(\tR\tmailboxId\x125\n" +
+	"\x04kind\x18\x03 \x01(\x0e2!.atsapbx.v1.VoicemailGreetingKindR\x04kind\"\x1f\n" +
+	"\x1dDeleteMailboxGreetingResponse*V\n" +
 	"\n" +
 	"DeviceType\x12\x1b\n" +
 	"\x17DEVICE_TYPE_UNSPECIFIED\x10\x00\x12\x16\n" +
@@ -12220,7 +13119,17 @@ const file_atsapbx_v1_pbx_proto_rawDesc = "" +
 	"\x10QueueEntryStatus\x12\"\n" +
 	"\x1eQUEUE_ENTRY_STATUS_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aQUEUE_ENTRY_STATUS_WAITING\x10\x01\x12\x1e\n" +
-	"\x1aQUEUE_ENTRY_STATUS_OFFERED\x10\x022\xa10\n" +
+	"\x1aQUEUE_ENTRY_STATUS_OFFERED\x10\x02*i\n" +
+	"\x0fVoicemailFolder\x12 \n" +
+	"\x1cVOICEMAIL_FOLDER_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14VOICEMAIL_FOLDER_NEW\x10\x01\x12\x1a\n" +
+	"\x16VOICEMAIL_FOLDER_SAVED\x10\x02*\xd4\x01\n" +
+	"\x15VoicemailGreetingKind\x12'\n" +
+	"#VOICEMAIL_GREETING_KIND_UNSPECIFIED\x10\x00\x12'\n" +
+	"#VOICEMAIL_GREETING_KIND_UNAVAILABLE\x10\x01\x12 \n" +
+	"\x1cVOICEMAIL_GREETING_KIND_BUSY\x10\x02\x12 \n" +
+	"\x1cVOICEMAIL_GREETING_KIND_NAME\x10\x03\x12%\n" +
+	"!VOICEMAIL_GREETING_KIND_TEMPORARY\x10\x042\xe14\n" +
 	"\n" +
 	"PbxService\x12Z\n" +
 	"\x0fCreateExtension\x12\".atsapbx.v1.CreateExtensionRequest\x1a#.atsapbx.v1.CreateExtensionResponse\x12Q\n" +
@@ -12302,7 +13211,13 @@ const file_atsapbx_v1_pbx_proto_rawDesc = "" +
 	"\rUpdateMailbox\x12 .atsapbx.v1.UpdateMailboxRequest\x1a!.atsapbx.v1.UpdateMailboxResponse\x12N\n" +
 	"\vSetPhonePin\x12\x1e.atsapbx.v1.SetPhonePinRequest\x1a\x1f.atsapbx.v1.SetPhonePinResponse\x12i\n" +
 	"\x14GetVoicemailSettings\x12'.atsapbx.v1.GetVoicemailSettingsRequest\x1a(.atsapbx.v1.GetVoicemailSettingsResponse\x12r\n" +
-	"\x17UpdateVoicemailSettings\x12*.atsapbx.v1.UpdateVoicemailSettingsRequest\x1a+.atsapbx.v1.UpdateVoicemailSettingsResponseB2Z0atsap-api/internal/genproto/atsapbx/v1;atsapbxv1b\x06proto3"
+	"\x17UpdateVoicemailSettings\x12*.atsapbx.v1.UpdateVoicemailSettingsRequest\x1a+.atsapbx.v1.UpdateVoicemailSettingsResponse\x12W\n" +
+	"\x0eListVoicemails\x12!.atsapbx.v1.ListVoicemailsRequest\x1a\".atsapbx.v1.ListVoicemailsResponse\x12Q\n" +
+	"\fGetVoicemail\x12\x1f.atsapbx.v1.GetVoicemailRequest\x1a .atsapbx.v1.GetVoicemailResponse\x12r\n" +
+	"\x17GetVoicemailPlaybackURL\x12*.atsapbx.v1.GetVoicemailPlaybackURLRequest\x1a+.atsapbx.v1.GetVoicemailPlaybackURLResponse\x12T\n" +
+	"\rMarkVoicemail\x12 .atsapbx.v1.MarkVoicemailRequest\x1a!.atsapbx.v1.MarkVoicemailResponse\x12Z\n" +
+	"\x0fDeleteVoicemail\x12\".atsapbx.v1.DeleteVoicemailRequest\x1a#.atsapbx.v1.DeleteVoicemailResponse\x12l\n" +
+	"\x15DeleteMailboxGreeting\x12(.atsapbx.v1.DeleteMailboxGreetingRequest\x1a).atsapbx.v1.DeleteMailboxGreetingResponseB2Z0atsap-api/internal/genproto/atsapbx/v1;atsapbxv1b\x06proto3"
 
 var (
 	file_atsapbx_v1_pbx_proto_rawDescOnce sync.Once
@@ -12316,8 +13231,8 @@ func file_atsapbx_v1_pbx_proto_rawDescGZIP() []byte {
 	return file_atsapbx_v1_pbx_proto_rawDescData
 }
 
-var file_atsapbx_v1_pbx_proto_enumTypes = make([]protoimpl.EnumInfo, 13)
-var file_atsapbx_v1_pbx_proto_msgTypes = make([]protoimpl.MessageInfo, 178)
+var file_atsapbx_v1_pbx_proto_enumTypes = make([]protoimpl.EnumInfo, 15)
+var file_atsapbx_v1_pbx_proto_msgTypes = make([]protoimpl.MessageInfo, 191)
 var file_atsapbx_v1_pbx_proto_goTypes = []any{
 	(DeviceType)(0),                         // 0: atsapbx.v1.DeviceType
 	(OutboundClass)(0),                      // 1: atsapbx.v1.OutboundClass
@@ -12332,185 +13247,200 @@ var file_atsapbx_v1_pbx_proto_goTypes = []any{
 	(QueueLeaveWhen)(0),                     // 10: atsapbx.v1.QueueLeaveWhen
 	(QueueAnnounceMode)(0),                  // 11: atsapbx.v1.QueueAnnounceMode
 	(QueueEntryStatus)(0),                   // 12: atsapbx.v1.QueueEntryStatus
-	(*Extension)(nil),                       // 13: atsapbx.v1.Extension
-	(*CreateExtensionRequest)(nil),          // 14: atsapbx.v1.CreateExtensionRequest
-	(*CreateExtensionResponse)(nil),         // 15: atsapbx.v1.CreateExtensionResponse
-	(*GetExtensionRequest)(nil),             // 16: atsapbx.v1.GetExtensionRequest
-	(*GetExtensionResponse)(nil),            // 17: atsapbx.v1.GetExtensionResponse
-	(*ListExtensionsRequest)(nil),           // 18: atsapbx.v1.ListExtensionsRequest
-	(*ListExtensionsResponse)(nil),          // 19: atsapbx.v1.ListExtensionsResponse
-	(*UpdateExtensionRequest)(nil),          // 20: atsapbx.v1.UpdateExtensionRequest
-	(*UpdateExtensionResponse)(nil),         // 21: atsapbx.v1.UpdateExtensionResponse
-	(*DeleteExtensionRequest)(nil),          // 22: atsapbx.v1.DeleteExtensionRequest
-	(*DeleteExtensionResponse)(nil),         // 23: atsapbx.v1.DeleteExtensionResponse
-	(*ExtensionInUse)(nil),                  // 24: atsapbx.v1.ExtensionInUse
-	(*FlowInUse)(nil),                       // 25: atsapbx.v1.FlowInUse
-	(*ScheduleInUse)(nil),                   // 26: atsapbx.v1.ScheduleInUse
-	(*NumberTaken)(nil),                     // 27: atsapbx.v1.NumberTaken
-	(*FlowConfig)(nil),                      // 28: atsapbx.v1.FlowConfig
-	(*FlowDestination)(nil),                 // 29: atsapbx.v1.FlowDestination
-	(*FlowScheduleNode)(nil),                // 30: atsapbx.v1.FlowScheduleNode
-	(*FlowMenuNode)(nil),                    // 31: atsapbx.v1.FlowMenuNode
-	(*FlowPlayNode)(nil),                    // 32: atsapbx.v1.FlowPlayNode
-	(*FlowGotoNode)(nil),                    // 33: atsapbx.v1.FlowGotoNode
-	(*FlowHangupNode)(nil),                  // 34: atsapbx.v1.FlowHangupNode
-	(*FlowNode)(nil),                        // 35: atsapbx.v1.FlowNode
-	(*FlowGraph)(nil),                       // 36: atsapbx.v1.FlowGraph
-	(*Flow)(nil),                            // 37: atsapbx.v1.Flow
-	(*FlowResponse)(nil),                    // 38: atsapbx.v1.FlowResponse
-	(*CreateFlowRequest)(nil),               // 39: atsapbx.v1.CreateFlowRequest
-	(*GetFlowRequest)(nil),                  // 40: atsapbx.v1.GetFlowRequest
-	(*ListFlowsRequest)(nil),                // 41: atsapbx.v1.ListFlowsRequest
-	(*ListFlowsResponse)(nil),               // 42: atsapbx.v1.ListFlowsResponse
-	(*PublishFlowRequest)(nil),              // 43: atsapbx.v1.PublishFlowRequest
-	(*RollbackFlowRequest)(nil),             // 44: atsapbx.v1.RollbackFlowRequest
-	(*DeleteFlowRequest)(nil),               // 45: atsapbx.v1.DeleteFlowRequest
-	(*DeleteFlowResponse)(nil),              // 46: atsapbx.v1.DeleteFlowResponse
-	(*FlowVersion)(nil),                     // 47: atsapbx.v1.FlowVersion
-	(*ListFlowVersionsRequest)(nil),         // 48: atsapbx.v1.ListFlowVersionsRequest
-	(*ListFlowVersionsResponse)(nil),        // 49: atsapbx.v1.ListFlowVersionsResponse
-	(*Holiday)(nil),                         // 50: atsapbx.v1.Holiday
-	(*HolidaysResponse)(nil),                // 51: atsapbx.v1.HolidaysResponse
-	(*ListHolidaysRequest)(nil),             // 52: atsapbx.v1.ListHolidaysRequest
-	(*AddHolidayRequest)(nil),               // 53: atsapbx.v1.AddHolidayRequest
-	(*DeleteHolidayRequest)(nil),            // 54: atsapbx.v1.DeleteHolidayRequest
-	(*ScheduleRange)(nil),                   // 55: atsapbx.v1.ScheduleRange
-	(*Schedule)(nil),                        // 56: atsapbx.v1.Schedule
-	(*CreateScheduleRequest)(nil),           // 57: atsapbx.v1.CreateScheduleRequest
-	(*CreateScheduleResponse)(nil),          // 58: atsapbx.v1.CreateScheduleResponse
-	(*GetScheduleRequest)(nil),              // 59: atsapbx.v1.GetScheduleRequest
-	(*GetScheduleResponse)(nil),             // 60: atsapbx.v1.GetScheduleResponse
-	(*ListSchedulesRequest)(nil),            // 61: atsapbx.v1.ListSchedulesRequest
-	(*ListSchedulesResponse)(nil),           // 62: atsapbx.v1.ListSchedulesResponse
-	(*UpdateScheduleRequest)(nil),           // 63: atsapbx.v1.UpdateScheduleRequest
-	(*UpdateScheduleResponse)(nil),          // 64: atsapbx.v1.UpdateScheduleResponse
-	(*DeleteScheduleRequest)(nil),           // 65: atsapbx.v1.DeleteScheduleRequest
-	(*DeleteScheduleResponse)(nil),          // 66: atsapbx.v1.DeleteScheduleResponse
-	(*SetScheduleOverrideRequest)(nil),      // 67: atsapbx.v1.SetScheduleOverrideRequest
-	(*SetScheduleOverrideResponse)(nil),     // 68: atsapbx.v1.SetScheduleOverrideResponse
-	(*AssignExtensionRequest)(nil),          // 69: atsapbx.v1.AssignExtensionRequest
-	(*AssignExtensionResponse)(nil),         // 70: atsapbx.v1.AssignExtensionResponse
-	(*UnassignExtensionRequest)(nil),        // 71: atsapbx.v1.UnassignExtensionRequest
-	(*UnassignExtensionResponse)(nil),       // 72: atsapbx.v1.UnassignExtensionResponse
-	(*RegenerateSecretRequest)(nil),         // 73: atsapbx.v1.RegenerateSecretRequest
-	(*RegenerateSecretResponse)(nil),        // 74: atsapbx.v1.RegenerateSecretResponse
-	(*GetSipRegistrarRequest)(nil),          // 75: atsapbx.v1.GetSipRegistrarRequest
-	(*GetSipRegistrarResponse)(nil),         // 76: atsapbx.v1.GetSipRegistrarResponse
-	(*OutboundPolicy)(nil),                  // 77: atsapbx.v1.OutboundPolicy
-	(*GetOutboundPolicyRequest)(nil),        // 78: atsapbx.v1.GetOutboundPolicyRequest
-	(*GetOutboundPolicyResponse)(nil),       // 79: atsapbx.v1.GetOutboundPolicyResponse
-	(*UpdateOutboundPolicyRequest)(nil),     // 80: atsapbx.v1.UpdateOutboundPolicyRequest
-	(*UpdateOutboundPolicyResponse)(nil),    // 81: atsapbx.v1.UpdateOutboundPolicyResponse
-	(*ResumeOutboundRequest)(nil),           // 82: atsapbx.v1.ResumeOutboundRequest
-	(*ResumeOutboundResponse)(nil),          // 83: atsapbx.v1.ResumeOutboundResponse
-	(*IceServer)(nil),                       // 84: atsapbx.v1.IceServer
-	(*Trunk)(nil),                           // 85: atsapbx.v1.Trunk
-	(*CreateTrunkRequest)(nil),              // 86: atsapbx.v1.CreateTrunkRequest
-	(*CreateTrunkResponse)(nil),             // 87: atsapbx.v1.CreateTrunkResponse
-	(*ListTrunksRequest)(nil),               // 88: atsapbx.v1.ListTrunksRequest
-	(*ListTrunksResponse)(nil),              // 89: atsapbx.v1.ListTrunksResponse
-	(*UpdateTrunkRequest)(nil),              // 90: atsapbx.v1.UpdateTrunkRequest
-	(*UpdateTrunkResponse)(nil),             // 91: atsapbx.v1.UpdateTrunkResponse
-	(*DeleteTrunkRequest)(nil),              // 92: atsapbx.v1.DeleteTrunkRequest
-	(*DeleteTrunkResponse)(nil),             // 93: atsapbx.v1.DeleteTrunkResponse
-	(*Route)(nil),                           // 94: atsapbx.v1.Route
-	(*CreateRouteRequest)(nil),              // 95: atsapbx.v1.CreateRouteRequest
-	(*CreateRouteResponse)(nil),             // 96: atsapbx.v1.CreateRouteResponse
-	(*ListRoutesRequest)(nil),               // 97: atsapbx.v1.ListRoutesRequest
-	(*ListRoutesResponse)(nil),              // 98: atsapbx.v1.ListRoutesResponse
-	(*DeleteRouteRequest)(nil),              // 99: atsapbx.v1.DeleteRouteRequest
-	(*DeleteRouteResponse)(nil),             // 100: atsapbx.v1.DeleteRouteResponse
-	(*PlaceCallRequest)(nil),                // 101: atsapbx.v1.PlaceCallRequest
-	(*PlaceCallResponse)(nil),               // 102: atsapbx.v1.PlaceCallResponse
-	(*HangupCallRequest)(nil),               // 103: atsapbx.v1.HangupCallRequest
-	(*HangupCallResponse)(nil),              // 104: atsapbx.v1.HangupCallResponse
-	(*EmergencyNumber)(nil),                 // 105: atsapbx.v1.EmergencyNumber
-	(*SetEmergencyProfileRequest)(nil),      // 106: atsapbx.v1.SetEmergencyProfileRequest
-	(*SetEmergencyProfileResponse)(nil),     // 107: atsapbx.v1.SetEmergencyProfileResponse
-	(*GetEmergencyProfileRequest)(nil),      // 108: atsapbx.v1.GetEmergencyProfileRequest
-	(*GetEmergencyProfileResponse)(nil),     // 109: atsapbx.v1.GetEmergencyProfileResponse
-	(*CreateEmergencyNumberRequest)(nil),    // 110: atsapbx.v1.CreateEmergencyNumberRequest
-	(*CreateEmergencyNumberResponse)(nil),   // 111: atsapbx.v1.CreateEmergencyNumberResponse
-	(*ListEmergencyNumbersRequest)(nil),     // 112: atsapbx.v1.ListEmergencyNumbersRequest
-	(*ListEmergencyNumbersResponse)(nil),    // 113: atsapbx.v1.ListEmergencyNumbersResponse
-	(*DeleteEmergencyNumberRequest)(nil),    // 114: atsapbx.v1.DeleteEmergencyNumberRequest
-	(*DeleteEmergencyNumberResponse)(nil),   // 115: atsapbx.v1.DeleteEmergencyNumberResponse
-	(*InboundNumber)(nil),                   // 116: atsapbx.v1.InboundNumber
-	(*CreateInboundNumberRequest)(nil),      // 117: atsapbx.v1.CreateInboundNumberRequest
-	(*CreateInboundNumberResponse)(nil),     // 118: atsapbx.v1.CreateInboundNumberResponse
-	(*ListInboundNumbersRequest)(nil),       // 119: atsapbx.v1.ListInboundNumbersRequest
-	(*ListInboundNumbersResponse)(nil),      // 120: atsapbx.v1.ListInboundNumbersResponse
-	(*DeleteInboundNumberRequest)(nil),      // 121: atsapbx.v1.DeleteInboundNumberRequest
-	(*DeleteInboundNumberResponse)(nil),     // 122: atsapbx.v1.DeleteInboundNumberResponse
-	(*Agent)(nil),                           // 123: atsapbx.v1.Agent
-	(*LoginAgentRequest)(nil),               // 124: atsapbx.v1.LoginAgentRequest
-	(*LoginAgentResponse)(nil),              // 125: atsapbx.v1.LoginAgentResponse
-	(*LogoutAgentRequest)(nil),              // 126: atsapbx.v1.LogoutAgentRequest
-	(*LogoutAgentResponse)(nil),             // 127: atsapbx.v1.LogoutAgentResponse
-	(*SetAgentStateRequest)(nil),            // 128: atsapbx.v1.SetAgentStateRequest
-	(*SetAgentStateResponse)(nil),           // 129: atsapbx.v1.SetAgentStateResponse
-	(*FinishWrapUpRequest)(nil),             // 130: atsapbx.v1.FinishWrapUpRequest
-	(*FinishWrapUpResponse)(nil),            // 131: atsapbx.v1.FinishWrapUpResponse
-	(*GetMyAgentRequest)(nil),               // 132: atsapbx.v1.GetMyAgentRequest
-	(*GetMyAgentResponse)(nil),              // 133: atsapbx.v1.GetMyAgentResponse
-	(*AgentQueue)(nil),                      // 134: atsapbx.v1.AgentQueue
-	(*ReasonCode)(nil),                      // 135: atsapbx.v1.ReasonCode
-	(*ListReasonCodesRequest)(nil),          // 136: atsapbx.v1.ListReasonCodesRequest
-	(*ListReasonCodesResponse)(nil),         // 137: atsapbx.v1.ListReasonCodesResponse
-	(*UpsertReasonCodeRequest)(nil),         // 138: atsapbx.v1.UpsertReasonCodeRequest
-	(*UpsertReasonCodeResponse)(nil),        // 139: atsapbx.v1.UpsertReasonCodeResponse
-	(*DisableReasonCodeRequest)(nil),        // 140: atsapbx.v1.DisableReasonCodeRequest
-	(*DisableReasonCodeResponse)(nil),       // 141: atsapbx.v1.DisableReasonCodeResponse
-	(*AgentSettings)(nil),                   // 142: atsapbx.v1.AgentSettings
-	(*UpdateAgentSettingsRequest)(nil),      // 143: atsapbx.v1.UpdateAgentSettingsRequest
-	(*UpdateAgentSettingsResponse)(nil),     // 144: atsapbx.v1.UpdateAgentSettingsResponse
-	(*GetAgentSettingsRequest)(nil),         // 145: atsapbx.v1.GetAgentSettingsRequest
-	(*GetAgentSettingsResponse)(nil),        // 146: atsapbx.v1.GetAgentSettingsResponse
-	(*QueueSettings)(nil),                   // 147: atsapbx.v1.QueueSettings
-	(*Queue)(nil),                           // 148: atsapbx.v1.Queue
-	(*QueueMember)(nil),                     // 149: atsapbx.v1.QueueMember
-	(*QueueInUse)(nil),                      // 150: atsapbx.v1.QueueInUse
-	(*CreateQueueRequest)(nil),              // 151: atsapbx.v1.CreateQueueRequest
-	(*CreateQueueResponse)(nil),             // 152: atsapbx.v1.CreateQueueResponse
-	(*UpdateQueueRequest)(nil),              // 153: atsapbx.v1.UpdateQueueRequest
-	(*UpdateQueueResponse)(nil),             // 154: atsapbx.v1.UpdateQueueResponse
-	(*GetQueueRequest)(nil),                 // 155: atsapbx.v1.GetQueueRequest
-	(*GetQueueResponse)(nil),                // 156: atsapbx.v1.GetQueueResponse
-	(*ListQueuesRequest)(nil),               // 157: atsapbx.v1.ListQueuesRequest
-	(*ListQueuesResponse)(nil),              // 158: atsapbx.v1.ListQueuesResponse
-	(*DeleteQueueRequest)(nil),              // 159: atsapbx.v1.DeleteQueueRequest
-	(*DeleteQueueResponse)(nil),             // 160: atsapbx.v1.DeleteQueueResponse
-	(*AddQueueMemberRequest)(nil),           // 161: atsapbx.v1.AddQueueMemberRequest
-	(*AddQueueMemberResponse)(nil),          // 162: atsapbx.v1.AddQueueMemberResponse
-	(*UpdateQueueMemberRequest)(nil),        // 163: atsapbx.v1.UpdateQueueMemberRequest
-	(*UpdateQueueMemberResponse)(nil),       // 164: atsapbx.v1.UpdateQueueMemberResponse
-	(*RemoveQueueMemberRequest)(nil),        // 165: atsapbx.v1.RemoveQueueMemberRequest
-	(*RemoveQueueMemberResponse)(nil),       // 166: atsapbx.v1.RemoveQueueMemberResponse
-	(*GetQueueLiveRequest)(nil),             // 167: atsapbx.v1.GetQueueLiveRequest
-	(*GetQueueLiveResponse)(nil),            // 168: atsapbx.v1.GetQueueLiveResponse
-	(*QueueSnapshot)(nil),                   // 169: atsapbx.v1.QueueSnapshot
-	(*QueueAgentCounts)(nil),                // 170: atsapbx.v1.QueueAgentCounts
-	(*QueueSnapshotEntry)(nil),              // 171: atsapbx.v1.QueueSnapshotEntry
-	(*QueueSnapshotAgent)(nil),              // 172: atsapbx.v1.QueueSnapshotAgent
-	(*Mailbox)(nil),                         // 173: atsapbx.v1.Mailbox
-	(*MailboxGreetings)(nil),                // 174: atsapbx.v1.MailboxGreetings
-	(*ListMailboxesRequest)(nil),            // 175: atsapbx.v1.ListMailboxesRequest
-	(*ListMailboxesResponse)(nil),           // 176: atsapbx.v1.ListMailboxesResponse
-	(*GetMailboxRequest)(nil),               // 177: atsapbx.v1.GetMailboxRequest
-	(*GetMailboxResponse)(nil),              // 178: atsapbx.v1.GetMailboxResponse
-	(*UpdateMailboxRequest)(nil),            // 179: atsapbx.v1.UpdateMailboxRequest
-	(*UpdateMailboxResponse)(nil),           // 180: atsapbx.v1.UpdateMailboxResponse
-	(*SetPhonePinRequest)(nil),              // 181: atsapbx.v1.SetPhonePinRequest
-	(*SetPhonePinResponse)(nil),             // 182: atsapbx.v1.SetPhonePinResponse
-	(*VoicemailSettings)(nil),               // 183: atsapbx.v1.VoicemailSettings
-	(*GetVoicemailSettingsRequest)(nil),     // 184: atsapbx.v1.GetVoicemailSettingsRequest
-	(*GetVoicemailSettingsResponse)(nil),    // 185: atsapbx.v1.GetVoicemailSettingsResponse
-	(*UpdateVoicemailSettingsRequest)(nil),  // 186: atsapbx.v1.UpdateVoicemailSettingsRequest
-	(*UpdateVoicemailSettingsResponse)(nil), // 187: atsapbx.v1.UpdateVoicemailSettingsResponse
-	nil,                                     // 188: atsapbx.v1.FlowConfig.MenuEntry
-	nil,                                     // 189: atsapbx.v1.FlowMenuNode.OptionsEntry
-	nil,                                     // 190: atsapbx.v1.FlowGraph.NodesEntry
-	(*timestamppb.Timestamp)(nil),           // 191: google.protobuf.Timestamp
+	(VoicemailFolder)(0),                    // 13: atsapbx.v1.VoicemailFolder
+	(VoicemailGreetingKind)(0),              // 14: atsapbx.v1.VoicemailGreetingKind
+	(*Extension)(nil),                       // 15: atsapbx.v1.Extension
+	(*CreateExtensionRequest)(nil),          // 16: atsapbx.v1.CreateExtensionRequest
+	(*CreateExtensionResponse)(nil),         // 17: atsapbx.v1.CreateExtensionResponse
+	(*GetExtensionRequest)(nil),             // 18: atsapbx.v1.GetExtensionRequest
+	(*GetExtensionResponse)(nil),            // 19: atsapbx.v1.GetExtensionResponse
+	(*ListExtensionsRequest)(nil),           // 20: atsapbx.v1.ListExtensionsRequest
+	(*ListExtensionsResponse)(nil),          // 21: atsapbx.v1.ListExtensionsResponse
+	(*UpdateExtensionRequest)(nil),          // 22: atsapbx.v1.UpdateExtensionRequest
+	(*UpdateExtensionResponse)(nil),         // 23: atsapbx.v1.UpdateExtensionResponse
+	(*DeleteExtensionRequest)(nil),          // 24: atsapbx.v1.DeleteExtensionRequest
+	(*DeleteExtensionResponse)(nil),         // 25: atsapbx.v1.DeleteExtensionResponse
+	(*ExtensionInUse)(nil),                  // 26: atsapbx.v1.ExtensionInUse
+	(*FlowInUse)(nil),                       // 27: atsapbx.v1.FlowInUse
+	(*ScheduleInUse)(nil),                   // 28: atsapbx.v1.ScheduleInUse
+	(*NumberTaken)(nil),                     // 29: atsapbx.v1.NumberTaken
+	(*FlowConfig)(nil),                      // 30: atsapbx.v1.FlowConfig
+	(*FlowDestination)(nil),                 // 31: atsapbx.v1.FlowDestination
+	(*FlowScheduleNode)(nil),                // 32: atsapbx.v1.FlowScheduleNode
+	(*FlowMenuNode)(nil),                    // 33: atsapbx.v1.FlowMenuNode
+	(*FlowPlayNode)(nil),                    // 34: atsapbx.v1.FlowPlayNode
+	(*FlowGotoNode)(nil),                    // 35: atsapbx.v1.FlowGotoNode
+	(*FlowHangupNode)(nil),                  // 36: atsapbx.v1.FlowHangupNode
+	(*FlowNode)(nil),                        // 37: atsapbx.v1.FlowNode
+	(*FlowGraph)(nil),                       // 38: atsapbx.v1.FlowGraph
+	(*Flow)(nil),                            // 39: atsapbx.v1.Flow
+	(*FlowResponse)(nil),                    // 40: atsapbx.v1.FlowResponse
+	(*CreateFlowRequest)(nil),               // 41: atsapbx.v1.CreateFlowRequest
+	(*GetFlowRequest)(nil),                  // 42: atsapbx.v1.GetFlowRequest
+	(*ListFlowsRequest)(nil),                // 43: atsapbx.v1.ListFlowsRequest
+	(*ListFlowsResponse)(nil),               // 44: atsapbx.v1.ListFlowsResponse
+	(*PublishFlowRequest)(nil),              // 45: atsapbx.v1.PublishFlowRequest
+	(*RollbackFlowRequest)(nil),             // 46: atsapbx.v1.RollbackFlowRequest
+	(*DeleteFlowRequest)(nil),               // 47: atsapbx.v1.DeleteFlowRequest
+	(*DeleteFlowResponse)(nil),              // 48: atsapbx.v1.DeleteFlowResponse
+	(*FlowVersion)(nil),                     // 49: atsapbx.v1.FlowVersion
+	(*ListFlowVersionsRequest)(nil),         // 50: atsapbx.v1.ListFlowVersionsRequest
+	(*ListFlowVersionsResponse)(nil),        // 51: atsapbx.v1.ListFlowVersionsResponse
+	(*Holiday)(nil),                         // 52: atsapbx.v1.Holiday
+	(*HolidaysResponse)(nil),                // 53: atsapbx.v1.HolidaysResponse
+	(*ListHolidaysRequest)(nil),             // 54: atsapbx.v1.ListHolidaysRequest
+	(*AddHolidayRequest)(nil),               // 55: atsapbx.v1.AddHolidayRequest
+	(*DeleteHolidayRequest)(nil),            // 56: atsapbx.v1.DeleteHolidayRequest
+	(*ScheduleRange)(nil),                   // 57: atsapbx.v1.ScheduleRange
+	(*Schedule)(nil),                        // 58: atsapbx.v1.Schedule
+	(*CreateScheduleRequest)(nil),           // 59: atsapbx.v1.CreateScheduleRequest
+	(*CreateScheduleResponse)(nil),          // 60: atsapbx.v1.CreateScheduleResponse
+	(*GetScheduleRequest)(nil),              // 61: atsapbx.v1.GetScheduleRequest
+	(*GetScheduleResponse)(nil),             // 62: atsapbx.v1.GetScheduleResponse
+	(*ListSchedulesRequest)(nil),            // 63: atsapbx.v1.ListSchedulesRequest
+	(*ListSchedulesResponse)(nil),           // 64: atsapbx.v1.ListSchedulesResponse
+	(*UpdateScheduleRequest)(nil),           // 65: atsapbx.v1.UpdateScheduleRequest
+	(*UpdateScheduleResponse)(nil),          // 66: atsapbx.v1.UpdateScheduleResponse
+	(*DeleteScheduleRequest)(nil),           // 67: atsapbx.v1.DeleteScheduleRequest
+	(*DeleteScheduleResponse)(nil),          // 68: atsapbx.v1.DeleteScheduleResponse
+	(*SetScheduleOverrideRequest)(nil),      // 69: atsapbx.v1.SetScheduleOverrideRequest
+	(*SetScheduleOverrideResponse)(nil),     // 70: atsapbx.v1.SetScheduleOverrideResponse
+	(*AssignExtensionRequest)(nil),          // 71: atsapbx.v1.AssignExtensionRequest
+	(*AssignExtensionResponse)(nil),         // 72: atsapbx.v1.AssignExtensionResponse
+	(*UnassignExtensionRequest)(nil),        // 73: atsapbx.v1.UnassignExtensionRequest
+	(*UnassignExtensionResponse)(nil),       // 74: atsapbx.v1.UnassignExtensionResponse
+	(*RegenerateSecretRequest)(nil),         // 75: atsapbx.v1.RegenerateSecretRequest
+	(*RegenerateSecretResponse)(nil),        // 76: atsapbx.v1.RegenerateSecretResponse
+	(*GetSipRegistrarRequest)(nil),          // 77: atsapbx.v1.GetSipRegistrarRequest
+	(*GetSipRegistrarResponse)(nil),         // 78: atsapbx.v1.GetSipRegistrarResponse
+	(*OutboundPolicy)(nil),                  // 79: atsapbx.v1.OutboundPolicy
+	(*GetOutboundPolicyRequest)(nil),        // 80: atsapbx.v1.GetOutboundPolicyRequest
+	(*GetOutboundPolicyResponse)(nil),       // 81: atsapbx.v1.GetOutboundPolicyResponse
+	(*UpdateOutboundPolicyRequest)(nil),     // 82: atsapbx.v1.UpdateOutboundPolicyRequest
+	(*UpdateOutboundPolicyResponse)(nil),    // 83: atsapbx.v1.UpdateOutboundPolicyResponse
+	(*ResumeOutboundRequest)(nil),           // 84: atsapbx.v1.ResumeOutboundRequest
+	(*ResumeOutboundResponse)(nil),          // 85: atsapbx.v1.ResumeOutboundResponse
+	(*IceServer)(nil),                       // 86: atsapbx.v1.IceServer
+	(*Trunk)(nil),                           // 87: atsapbx.v1.Trunk
+	(*CreateTrunkRequest)(nil),              // 88: atsapbx.v1.CreateTrunkRequest
+	(*CreateTrunkResponse)(nil),             // 89: atsapbx.v1.CreateTrunkResponse
+	(*ListTrunksRequest)(nil),               // 90: atsapbx.v1.ListTrunksRequest
+	(*ListTrunksResponse)(nil),              // 91: atsapbx.v1.ListTrunksResponse
+	(*UpdateTrunkRequest)(nil),              // 92: atsapbx.v1.UpdateTrunkRequest
+	(*UpdateTrunkResponse)(nil),             // 93: atsapbx.v1.UpdateTrunkResponse
+	(*DeleteTrunkRequest)(nil),              // 94: atsapbx.v1.DeleteTrunkRequest
+	(*DeleteTrunkResponse)(nil),             // 95: atsapbx.v1.DeleteTrunkResponse
+	(*Route)(nil),                           // 96: atsapbx.v1.Route
+	(*CreateRouteRequest)(nil),              // 97: atsapbx.v1.CreateRouteRequest
+	(*CreateRouteResponse)(nil),             // 98: atsapbx.v1.CreateRouteResponse
+	(*ListRoutesRequest)(nil),               // 99: atsapbx.v1.ListRoutesRequest
+	(*ListRoutesResponse)(nil),              // 100: atsapbx.v1.ListRoutesResponse
+	(*DeleteRouteRequest)(nil),              // 101: atsapbx.v1.DeleteRouteRequest
+	(*DeleteRouteResponse)(nil),             // 102: atsapbx.v1.DeleteRouteResponse
+	(*PlaceCallRequest)(nil),                // 103: atsapbx.v1.PlaceCallRequest
+	(*PlaceCallResponse)(nil),               // 104: atsapbx.v1.PlaceCallResponse
+	(*HangupCallRequest)(nil),               // 105: atsapbx.v1.HangupCallRequest
+	(*HangupCallResponse)(nil),              // 106: atsapbx.v1.HangupCallResponse
+	(*EmergencyNumber)(nil),                 // 107: atsapbx.v1.EmergencyNumber
+	(*SetEmergencyProfileRequest)(nil),      // 108: atsapbx.v1.SetEmergencyProfileRequest
+	(*SetEmergencyProfileResponse)(nil),     // 109: atsapbx.v1.SetEmergencyProfileResponse
+	(*GetEmergencyProfileRequest)(nil),      // 110: atsapbx.v1.GetEmergencyProfileRequest
+	(*GetEmergencyProfileResponse)(nil),     // 111: atsapbx.v1.GetEmergencyProfileResponse
+	(*CreateEmergencyNumberRequest)(nil),    // 112: atsapbx.v1.CreateEmergencyNumberRequest
+	(*CreateEmergencyNumberResponse)(nil),   // 113: atsapbx.v1.CreateEmergencyNumberResponse
+	(*ListEmergencyNumbersRequest)(nil),     // 114: atsapbx.v1.ListEmergencyNumbersRequest
+	(*ListEmergencyNumbersResponse)(nil),    // 115: atsapbx.v1.ListEmergencyNumbersResponse
+	(*DeleteEmergencyNumberRequest)(nil),    // 116: atsapbx.v1.DeleteEmergencyNumberRequest
+	(*DeleteEmergencyNumberResponse)(nil),   // 117: atsapbx.v1.DeleteEmergencyNumberResponse
+	(*InboundNumber)(nil),                   // 118: atsapbx.v1.InboundNumber
+	(*CreateInboundNumberRequest)(nil),      // 119: atsapbx.v1.CreateInboundNumberRequest
+	(*CreateInboundNumberResponse)(nil),     // 120: atsapbx.v1.CreateInboundNumberResponse
+	(*ListInboundNumbersRequest)(nil),       // 121: atsapbx.v1.ListInboundNumbersRequest
+	(*ListInboundNumbersResponse)(nil),      // 122: atsapbx.v1.ListInboundNumbersResponse
+	(*DeleteInboundNumberRequest)(nil),      // 123: atsapbx.v1.DeleteInboundNumberRequest
+	(*DeleteInboundNumberResponse)(nil),     // 124: atsapbx.v1.DeleteInboundNumberResponse
+	(*Agent)(nil),                           // 125: atsapbx.v1.Agent
+	(*LoginAgentRequest)(nil),               // 126: atsapbx.v1.LoginAgentRequest
+	(*LoginAgentResponse)(nil),              // 127: atsapbx.v1.LoginAgentResponse
+	(*LogoutAgentRequest)(nil),              // 128: atsapbx.v1.LogoutAgentRequest
+	(*LogoutAgentResponse)(nil),             // 129: atsapbx.v1.LogoutAgentResponse
+	(*SetAgentStateRequest)(nil),            // 130: atsapbx.v1.SetAgentStateRequest
+	(*SetAgentStateResponse)(nil),           // 131: atsapbx.v1.SetAgentStateResponse
+	(*FinishWrapUpRequest)(nil),             // 132: atsapbx.v1.FinishWrapUpRequest
+	(*FinishWrapUpResponse)(nil),            // 133: atsapbx.v1.FinishWrapUpResponse
+	(*GetMyAgentRequest)(nil),               // 134: atsapbx.v1.GetMyAgentRequest
+	(*GetMyAgentResponse)(nil),              // 135: atsapbx.v1.GetMyAgentResponse
+	(*AgentQueue)(nil),                      // 136: atsapbx.v1.AgentQueue
+	(*ReasonCode)(nil),                      // 137: atsapbx.v1.ReasonCode
+	(*ListReasonCodesRequest)(nil),          // 138: atsapbx.v1.ListReasonCodesRequest
+	(*ListReasonCodesResponse)(nil),         // 139: atsapbx.v1.ListReasonCodesResponse
+	(*UpsertReasonCodeRequest)(nil),         // 140: atsapbx.v1.UpsertReasonCodeRequest
+	(*UpsertReasonCodeResponse)(nil),        // 141: atsapbx.v1.UpsertReasonCodeResponse
+	(*DisableReasonCodeRequest)(nil),        // 142: atsapbx.v1.DisableReasonCodeRequest
+	(*DisableReasonCodeResponse)(nil),       // 143: atsapbx.v1.DisableReasonCodeResponse
+	(*AgentSettings)(nil),                   // 144: atsapbx.v1.AgentSettings
+	(*UpdateAgentSettingsRequest)(nil),      // 145: atsapbx.v1.UpdateAgentSettingsRequest
+	(*UpdateAgentSettingsResponse)(nil),     // 146: atsapbx.v1.UpdateAgentSettingsResponse
+	(*GetAgentSettingsRequest)(nil),         // 147: atsapbx.v1.GetAgentSettingsRequest
+	(*GetAgentSettingsResponse)(nil),        // 148: atsapbx.v1.GetAgentSettingsResponse
+	(*QueueSettings)(nil),                   // 149: atsapbx.v1.QueueSettings
+	(*Queue)(nil),                           // 150: atsapbx.v1.Queue
+	(*QueueMember)(nil),                     // 151: atsapbx.v1.QueueMember
+	(*QueueInUse)(nil),                      // 152: atsapbx.v1.QueueInUse
+	(*CreateQueueRequest)(nil),              // 153: atsapbx.v1.CreateQueueRequest
+	(*CreateQueueResponse)(nil),             // 154: atsapbx.v1.CreateQueueResponse
+	(*UpdateQueueRequest)(nil),              // 155: atsapbx.v1.UpdateQueueRequest
+	(*UpdateQueueResponse)(nil),             // 156: atsapbx.v1.UpdateQueueResponse
+	(*GetQueueRequest)(nil),                 // 157: atsapbx.v1.GetQueueRequest
+	(*GetQueueResponse)(nil),                // 158: atsapbx.v1.GetQueueResponse
+	(*ListQueuesRequest)(nil),               // 159: atsapbx.v1.ListQueuesRequest
+	(*ListQueuesResponse)(nil),              // 160: atsapbx.v1.ListQueuesResponse
+	(*DeleteQueueRequest)(nil),              // 161: atsapbx.v1.DeleteQueueRequest
+	(*DeleteQueueResponse)(nil),             // 162: atsapbx.v1.DeleteQueueResponse
+	(*AddQueueMemberRequest)(nil),           // 163: atsapbx.v1.AddQueueMemberRequest
+	(*AddQueueMemberResponse)(nil),          // 164: atsapbx.v1.AddQueueMemberResponse
+	(*UpdateQueueMemberRequest)(nil),        // 165: atsapbx.v1.UpdateQueueMemberRequest
+	(*UpdateQueueMemberResponse)(nil),       // 166: atsapbx.v1.UpdateQueueMemberResponse
+	(*RemoveQueueMemberRequest)(nil),        // 167: atsapbx.v1.RemoveQueueMemberRequest
+	(*RemoveQueueMemberResponse)(nil),       // 168: atsapbx.v1.RemoveQueueMemberResponse
+	(*GetQueueLiveRequest)(nil),             // 169: atsapbx.v1.GetQueueLiveRequest
+	(*GetQueueLiveResponse)(nil),            // 170: atsapbx.v1.GetQueueLiveResponse
+	(*QueueSnapshot)(nil),                   // 171: atsapbx.v1.QueueSnapshot
+	(*QueueAgentCounts)(nil),                // 172: atsapbx.v1.QueueAgentCounts
+	(*QueueSnapshotEntry)(nil),              // 173: atsapbx.v1.QueueSnapshotEntry
+	(*QueueSnapshotAgent)(nil),              // 174: atsapbx.v1.QueueSnapshotAgent
+	(*Mailbox)(nil),                         // 175: atsapbx.v1.Mailbox
+	(*MailboxGreetings)(nil),                // 176: atsapbx.v1.MailboxGreetings
+	(*ListMailboxesRequest)(nil),            // 177: atsapbx.v1.ListMailboxesRequest
+	(*ListMailboxesResponse)(nil),           // 178: atsapbx.v1.ListMailboxesResponse
+	(*GetMailboxRequest)(nil),               // 179: atsapbx.v1.GetMailboxRequest
+	(*GetMailboxResponse)(nil),              // 180: atsapbx.v1.GetMailboxResponse
+	(*UpdateMailboxRequest)(nil),            // 181: atsapbx.v1.UpdateMailboxRequest
+	(*UpdateMailboxResponse)(nil),           // 182: atsapbx.v1.UpdateMailboxResponse
+	(*SetPhonePinRequest)(nil),              // 183: atsapbx.v1.SetPhonePinRequest
+	(*SetPhonePinResponse)(nil),             // 184: atsapbx.v1.SetPhonePinResponse
+	(*VoicemailSettings)(nil),               // 185: atsapbx.v1.VoicemailSettings
+	(*GetVoicemailSettingsRequest)(nil),     // 186: atsapbx.v1.GetVoicemailSettingsRequest
+	(*GetVoicemailSettingsResponse)(nil),    // 187: atsapbx.v1.GetVoicemailSettingsResponse
+	(*UpdateVoicemailSettingsRequest)(nil),  // 188: atsapbx.v1.UpdateVoicemailSettingsRequest
+	(*UpdateVoicemailSettingsResponse)(nil), // 189: atsapbx.v1.UpdateVoicemailSettingsResponse
+	(*VoicemailMessage)(nil),                // 190: atsapbx.v1.VoicemailMessage
+	(*ListVoicemailsRequest)(nil),           // 191: atsapbx.v1.ListVoicemailsRequest
+	(*ListVoicemailsResponse)(nil),          // 192: atsapbx.v1.ListVoicemailsResponse
+	(*GetVoicemailRequest)(nil),             // 193: atsapbx.v1.GetVoicemailRequest
+	(*GetVoicemailResponse)(nil),            // 194: atsapbx.v1.GetVoicemailResponse
+	(*GetVoicemailPlaybackURLRequest)(nil),  // 195: atsapbx.v1.GetVoicemailPlaybackURLRequest
+	(*GetVoicemailPlaybackURLResponse)(nil), // 196: atsapbx.v1.GetVoicemailPlaybackURLResponse
+	(*MarkVoicemailRequest)(nil),            // 197: atsapbx.v1.MarkVoicemailRequest
+	(*MarkVoicemailResponse)(nil),           // 198: atsapbx.v1.MarkVoicemailResponse
+	(*DeleteVoicemailRequest)(nil),          // 199: atsapbx.v1.DeleteVoicemailRequest
+	(*DeleteVoicemailResponse)(nil),         // 200: atsapbx.v1.DeleteVoicemailResponse
+	(*DeleteMailboxGreetingRequest)(nil),    // 201: atsapbx.v1.DeleteMailboxGreetingRequest
+	(*DeleteMailboxGreetingResponse)(nil),   // 202: atsapbx.v1.DeleteMailboxGreetingResponse
+	nil,                                     // 203: atsapbx.v1.FlowConfig.MenuEntry
+	nil,                                     // 204: atsapbx.v1.FlowMenuNode.OptionsEntry
+	nil,                                     // 205: atsapbx.v1.FlowGraph.NodesEntry
+	(*timestamppb.Timestamp)(nil),           // 206: google.protobuf.Timestamp
 }
 var file_atsapbx_v1_pbx_proto_depIdxs = []int32{
 	0,   // 0: atsapbx.v1.Extension.device_type:type_name -> atsapbx.v1.DeviceType
@@ -12518,265 +13448,286 @@ var file_atsapbx_v1_pbx_proto_depIdxs = []int32{
 	1,   // 2: atsapbx.v1.Extension.outbound_class:type_name -> atsapbx.v1.OutboundClass
 	0,   // 3: atsapbx.v1.CreateExtensionRequest.device_type:type_name -> atsapbx.v1.DeviceType
 	1,   // 4: atsapbx.v1.CreateExtensionRequest.outbound_class:type_name -> atsapbx.v1.OutboundClass
-	13,  // 5: atsapbx.v1.CreateExtensionResponse.extension:type_name -> atsapbx.v1.Extension
-	13,  // 6: atsapbx.v1.GetExtensionResponse.extension:type_name -> atsapbx.v1.Extension
-	13,  // 7: atsapbx.v1.ListExtensionsResponse.extensions:type_name -> atsapbx.v1.Extension
+	15,  // 5: atsapbx.v1.CreateExtensionResponse.extension:type_name -> atsapbx.v1.Extension
+	15,  // 6: atsapbx.v1.GetExtensionResponse.extension:type_name -> atsapbx.v1.Extension
+	15,  // 7: atsapbx.v1.ListExtensionsResponse.extensions:type_name -> atsapbx.v1.Extension
 	0,   // 8: atsapbx.v1.UpdateExtensionRequest.device_type:type_name -> atsapbx.v1.DeviceType
 	1,   // 9: atsapbx.v1.UpdateExtensionRequest.outbound_class:type_name -> atsapbx.v1.OutboundClass
-	13,  // 10: atsapbx.v1.UpdateExtensionResponse.extension:type_name -> atsapbx.v1.Extension
-	188, // 11: atsapbx.v1.FlowConfig.menu:type_name -> atsapbx.v1.FlowConfig.MenuEntry
-	189, // 12: atsapbx.v1.FlowMenuNode.options:type_name -> atsapbx.v1.FlowMenuNode.OptionsEntry
-	29,  // 13: atsapbx.v1.FlowGotoNode.destination:type_name -> atsapbx.v1.FlowDestination
-	30,  // 14: atsapbx.v1.FlowNode.schedule:type_name -> atsapbx.v1.FlowScheduleNode
-	31,  // 15: atsapbx.v1.FlowNode.menu:type_name -> atsapbx.v1.FlowMenuNode
-	32,  // 16: atsapbx.v1.FlowNode.play:type_name -> atsapbx.v1.FlowPlayNode
-	33,  // 17: atsapbx.v1.FlowNode.goto:type_name -> atsapbx.v1.FlowGotoNode
-	34,  // 18: atsapbx.v1.FlowNode.hangup:type_name -> atsapbx.v1.FlowHangupNode
-	190, // 19: atsapbx.v1.FlowGraph.nodes:type_name -> atsapbx.v1.FlowGraph.NodesEntry
-	28,  // 20: atsapbx.v1.Flow.config:type_name -> atsapbx.v1.FlowConfig
-	36,  // 21: atsapbx.v1.Flow.graph:type_name -> atsapbx.v1.FlowGraph
-	37,  // 22: atsapbx.v1.FlowResponse.flow:type_name -> atsapbx.v1.Flow
-	28,  // 23: atsapbx.v1.CreateFlowRequest.config:type_name -> atsapbx.v1.FlowConfig
-	36,  // 24: atsapbx.v1.CreateFlowRequest.graph:type_name -> atsapbx.v1.FlowGraph
-	37,  // 25: atsapbx.v1.ListFlowsResponse.flows:type_name -> atsapbx.v1.Flow
-	28,  // 26: atsapbx.v1.PublishFlowRequest.config:type_name -> atsapbx.v1.FlowConfig
-	36,  // 27: atsapbx.v1.PublishFlowRequest.graph:type_name -> atsapbx.v1.FlowGraph
-	28,  // 28: atsapbx.v1.FlowVersion.config:type_name -> atsapbx.v1.FlowConfig
-	191, // 29: atsapbx.v1.FlowVersion.published_at:type_name -> google.protobuf.Timestamp
-	36,  // 30: atsapbx.v1.FlowVersion.graph:type_name -> atsapbx.v1.FlowGraph
-	47,  // 31: atsapbx.v1.ListFlowVersionsResponse.versions:type_name -> atsapbx.v1.FlowVersion
-	50,  // 32: atsapbx.v1.HolidaysResponse.holidays:type_name -> atsapbx.v1.Holiday
-	55,  // 33: atsapbx.v1.Schedule.ranges:type_name -> atsapbx.v1.ScheduleRange
+	15,  // 10: atsapbx.v1.UpdateExtensionResponse.extension:type_name -> atsapbx.v1.Extension
+	203, // 11: atsapbx.v1.FlowConfig.menu:type_name -> atsapbx.v1.FlowConfig.MenuEntry
+	204, // 12: atsapbx.v1.FlowMenuNode.options:type_name -> atsapbx.v1.FlowMenuNode.OptionsEntry
+	31,  // 13: atsapbx.v1.FlowGotoNode.destination:type_name -> atsapbx.v1.FlowDestination
+	32,  // 14: atsapbx.v1.FlowNode.schedule:type_name -> atsapbx.v1.FlowScheduleNode
+	33,  // 15: atsapbx.v1.FlowNode.menu:type_name -> atsapbx.v1.FlowMenuNode
+	34,  // 16: atsapbx.v1.FlowNode.play:type_name -> atsapbx.v1.FlowPlayNode
+	35,  // 17: atsapbx.v1.FlowNode.goto:type_name -> atsapbx.v1.FlowGotoNode
+	36,  // 18: atsapbx.v1.FlowNode.hangup:type_name -> atsapbx.v1.FlowHangupNode
+	205, // 19: atsapbx.v1.FlowGraph.nodes:type_name -> atsapbx.v1.FlowGraph.NodesEntry
+	30,  // 20: atsapbx.v1.Flow.config:type_name -> atsapbx.v1.FlowConfig
+	38,  // 21: atsapbx.v1.Flow.graph:type_name -> atsapbx.v1.FlowGraph
+	39,  // 22: atsapbx.v1.FlowResponse.flow:type_name -> atsapbx.v1.Flow
+	30,  // 23: atsapbx.v1.CreateFlowRequest.config:type_name -> atsapbx.v1.FlowConfig
+	38,  // 24: atsapbx.v1.CreateFlowRequest.graph:type_name -> atsapbx.v1.FlowGraph
+	39,  // 25: atsapbx.v1.ListFlowsResponse.flows:type_name -> atsapbx.v1.Flow
+	30,  // 26: atsapbx.v1.PublishFlowRequest.config:type_name -> atsapbx.v1.FlowConfig
+	38,  // 27: atsapbx.v1.PublishFlowRequest.graph:type_name -> atsapbx.v1.FlowGraph
+	30,  // 28: atsapbx.v1.FlowVersion.config:type_name -> atsapbx.v1.FlowConfig
+	206, // 29: atsapbx.v1.FlowVersion.published_at:type_name -> google.protobuf.Timestamp
+	38,  // 30: atsapbx.v1.FlowVersion.graph:type_name -> atsapbx.v1.FlowGraph
+	49,  // 31: atsapbx.v1.ListFlowVersionsResponse.versions:type_name -> atsapbx.v1.FlowVersion
+	52,  // 32: atsapbx.v1.HolidaysResponse.holidays:type_name -> atsapbx.v1.Holiday
+	57,  // 33: atsapbx.v1.Schedule.ranges:type_name -> atsapbx.v1.ScheduleRange
 	3,   // 34: atsapbx.v1.Schedule.override:type_name -> atsapbx.v1.ScheduleOverride
-	191, // 35: atsapbx.v1.Schedule.override_until:type_name -> google.protobuf.Timestamp
-	191, // 36: atsapbx.v1.Schedule.created_at:type_name -> google.protobuf.Timestamp
-	191, // 37: atsapbx.v1.Schedule.updated_at:type_name -> google.protobuf.Timestamp
-	55,  // 38: atsapbx.v1.CreateScheduleRequest.ranges:type_name -> atsapbx.v1.ScheduleRange
-	56,  // 39: atsapbx.v1.CreateScheduleResponse.schedule:type_name -> atsapbx.v1.Schedule
-	56,  // 40: atsapbx.v1.GetScheduleResponse.schedule:type_name -> atsapbx.v1.Schedule
-	56,  // 41: atsapbx.v1.ListSchedulesResponse.schedules:type_name -> atsapbx.v1.Schedule
-	55,  // 42: atsapbx.v1.UpdateScheduleRequest.ranges:type_name -> atsapbx.v1.ScheduleRange
-	56,  // 43: atsapbx.v1.UpdateScheduleResponse.schedule:type_name -> atsapbx.v1.Schedule
+	206, // 35: atsapbx.v1.Schedule.override_until:type_name -> google.protobuf.Timestamp
+	206, // 36: atsapbx.v1.Schedule.created_at:type_name -> google.protobuf.Timestamp
+	206, // 37: atsapbx.v1.Schedule.updated_at:type_name -> google.protobuf.Timestamp
+	57,  // 38: atsapbx.v1.CreateScheduleRequest.ranges:type_name -> atsapbx.v1.ScheduleRange
+	58,  // 39: atsapbx.v1.CreateScheduleResponse.schedule:type_name -> atsapbx.v1.Schedule
+	58,  // 40: atsapbx.v1.GetScheduleResponse.schedule:type_name -> atsapbx.v1.Schedule
+	58,  // 41: atsapbx.v1.ListSchedulesResponse.schedules:type_name -> atsapbx.v1.Schedule
+	57,  // 42: atsapbx.v1.UpdateScheduleRequest.ranges:type_name -> atsapbx.v1.ScheduleRange
+	58,  // 43: atsapbx.v1.UpdateScheduleResponse.schedule:type_name -> atsapbx.v1.Schedule
 	3,   // 44: atsapbx.v1.SetScheduleOverrideRequest.override:type_name -> atsapbx.v1.ScheduleOverride
-	56,  // 45: atsapbx.v1.SetScheduleOverrideResponse.schedule:type_name -> atsapbx.v1.Schedule
-	13,  // 46: atsapbx.v1.AssignExtensionResponse.extension:type_name -> atsapbx.v1.Extension
-	13,  // 47: atsapbx.v1.UnassignExtensionResponse.extension:type_name -> atsapbx.v1.Extension
-	13,  // 48: atsapbx.v1.RegenerateSecretResponse.extension:type_name -> atsapbx.v1.Extension
-	84,  // 49: atsapbx.v1.GetSipRegistrarResponse.ice_servers:type_name -> atsapbx.v1.IceServer
-	191, // 50: atsapbx.v1.OutboundPolicy.suspended_at:type_name -> google.protobuf.Timestamp
-	77,  // 51: atsapbx.v1.GetOutboundPolicyResponse.policy:type_name -> atsapbx.v1.OutboundPolicy
-	77,  // 52: atsapbx.v1.UpdateOutboundPolicyResponse.policy:type_name -> atsapbx.v1.OutboundPolicy
-	77,  // 53: atsapbx.v1.ResumeOutboundResponse.policy:type_name -> atsapbx.v1.OutboundPolicy
+	58,  // 45: atsapbx.v1.SetScheduleOverrideResponse.schedule:type_name -> atsapbx.v1.Schedule
+	15,  // 46: atsapbx.v1.AssignExtensionResponse.extension:type_name -> atsapbx.v1.Extension
+	15,  // 47: atsapbx.v1.UnassignExtensionResponse.extension:type_name -> atsapbx.v1.Extension
+	15,  // 48: atsapbx.v1.RegenerateSecretResponse.extension:type_name -> atsapbx.v1.Extension
+	86,  // 49: atsapbx.v1.GetSipRegistrarResponse.ice_servers:type_name -> atsapbx.v1.IceServer
+	206, // 50: atsapbx.v1.OutboundPolicy.suspended_at:type_name -> google.protobuf.Timestamp
+	79,  // 51: atsapbx.v1.GetOutboundPolicyResponse.policy:type_name -> atsapbx.v1.OutboundPolicy
+	79,  // 52: atsapbx.v1.UpdateOutboundPolicyResponse.policy:type_name -> atsapbx.v1.OutboundPolicy
+	79,  // 53: atsapbx.v1.ResumeOutboundResponse.policy:type_name -> atsapbx.v1.OutboundPolicy
 	4,   // 54: atsapbx.v1.Trunk.health:type_name -> atsapbx.v1.TrunkHealth
 	5,   // 55: atsapbx.v1.Trunk.health_reason:type_name -> atsapbx.v1.TrunkHealthReason
-	191, // 56: atsapbx.v1.Trunk.health_observed_at:type_name -> google.protobuf.Timestamp
-	85,  // 57: atsapbx.v1.CreateTrunkResponse.trunk:type_name -> atsapbx.v1.Trunk
-	85,  // 58: atsapbx.v1.ListTrunksResponse.trunks:type_name -> atsapbx.v1.Trunk
-	85,  // 59: atsapbx.v1.UpdateTrunkResponse.trunk:type_name -> atsapbx.v1.Trunk
-	94,  // 60: atsapbx.v1.CreateRouteResponse.route:type_name -> atsapbx.v1.Route
-	94,  // 61: atsapbx.v1.ListRoutesResponse.routes:type_name -> atsapbx.v1.Route
-	105, // 62: atsapbx.v1.GetEmergencyProfileResponse.numbers:type_name -> atsapbx.v1.EmergencyNumber
-	105, // 63: atsapbx.v1.ListEmergencyNumbersResponse.numbers:type_name -> atsapbx.v1.EmergencyNumber
-	116, // 64: atsapbx.v1.CreateInboundNumberResponse.inbound_number:type_name -> atsapbx.v1.InboundNumber
-	116, // 65: atsapbx.v1.ListInboundNumbersResponse.numbers:type_name -> atsapbx.v1.InboundNumber
+	206, // 56: atsapbx.v1.Trunk.health_observed_at:type_name -> google.protobuf.Timestamp
+	87,  // 57: atsapbx.v1.CreateTrunkResponse.trunk:type_name -> atsapbx.v1.Trunk
+	87,  // 58: atsapbx.v1.ListTrunksResponse.trunks:type_name -> atsapbx.v1.Trunk
+	87,  // 59: atsapbx.v1.UpdateTrunkResponse.trunk:type_name -> atsapbx.v1.Trunk
+	96,  // 60: atsapbx.v1.CreateRouteResponse.route:type_name -> atsapbx.v1.Route
+	96,  // 61: atsapbx.v1.ListRoutesResponse.routes:type_name -> atsapbx.v1.Route
+	107, // 62: atsapbx.v1.GetEmergencyProfileResponse.numbers:type_name -> atsapbx.v1.EmergencyNumber
+	107, // 63: atsapbx.v1.ListEmergencyNumbersResponse.numbers:type_name -> atsapbx.v1.EmergencyNumber
+	118, // 64: atsapbx.v1.CreateInboundNumberResponse.inbound_number:type_name -> atsapbx.v1.InboundNumber
+	118, // 65: atsapbx.v1.ListInboundNumbersResponse.numbers:type_name -> atsapbx.v1.InboundNumber
 	6,   // 66: atsapbx.v1.Agent.state:type_name -> atsapbx.v1.AgentState
 	6,   // 67: atsapbx.v1.Agent.pending_state:type_name -> atsapbx.v1.AgentState
-	191, // 68: atsapbx.v1.Agent.state_since:type_name -> google.protobuf.Timestamp
-	191, // 69: atsapbx.v1.Agent.wrapup_until:type_name -> google.protobuf.Timestamp
-	123, // 70: atsapbx.v1.LoginAgentResponse.agent:type_name -> atsapbx.v1.Agent
-	123, // 71: atsapbx.v1.LogoutAgentResponse.agent:type_name -> atsapbx.v1.Agent
+	206, // 68: atsapbx.v1.Agent.state_since:type_name -> google.protobuf.Timestamp
+	206, // 69: atsapbx.v1.Agent.wrapup_until:type_name -> google.protobuf.Timestamp
+	125, // 70: atsapbx.v1.LoginAgentResponse.agent:type_name -> atsapbx.v1.Agent
+	125, // 71: atsapbx.v1.LogoutAgentResponse.agent:type_name -> atsapbx.v1.Agent
 	6,   // 72: atsapbx.v1.SetAgentStateRequest.state:type_name -> atsapbx.v1.AgentState
-	123, // 73: atsapbx.v1.SetAgentStateResponse.agent:type_name -> atsapbx.v1.Agent
-	123, // 74: atsapbx.v1.FinishWrapUpResponse.agent:type_name -> atsapbx.v1.Agent
-	123, // 75: atsapbx.v1.GetMyAgentResponse.agent:type_name -> atsapbx.v1.Agent
-	134, // 76: atsapbx.v1.GetMyAgentResponse.queues:type_name -> atsapbx.v1.AgentQueue
-	135, // 77: atsapbx.v1.ListReasonCodesResponse.reason_codes:type_name -> atsapbx.v1.ReasonCode
-	135, // 78: atsapbx.v1.UpsertReasonCodeResponse.reason_code:type_name -> atsapbx.v1.ReasonCode
-	135, // 79: atsapbx.v1.DisableReasonCodeResponse.reason_code:type_name -> atsapbx.v1.ReasonCode
+	125, // 73: atsapbx.v1.SetAgentStateResponse.agent:type_name -> atsapbx.v1.Agent
+	125, // 74: atsapbx.v1.FinishWrapUpResponse.agent:type_name -> atsapbx.v1.Agent
+	125, // 75: atsapbx.v1.GetMyAgentResponse.agent:type_name -> atsapbx.v1.Agent
+	136, // 76: atsapbx.v1.GetMyAgentResponse.queues:type_name -> atsapbx.v1.AgentQueue
+	137, // 77: atsapbx.v1.ListReasonCodesResponse.reason_codes:type_name -> atsapbx.v1.ReasonCode
+	137, // 78: atsapbx.v1.UpsertReasonCodeResponse.reason_code:type_name -> atsapbx.v1.ReasonCode
+	137, // 79: atsapbx.v1.DisableReasonCodeResponse.reason_code:type_name -> atsapbx.v1.ReasonCode
 	7,   // 80: atsapbx.v1.AgentSettings.login_state:type_name -> atsapbx.v1.AgentLoginState
 	7,   // 81: atsapbx.v1.UpdateAgentSettingsRequest.login_state:type_name -> atsapbx.v1.AgentLoginState
-	142, // 82: atsapbx.v1.UpdateAgentSettingsResponse.settings:type_name -> atsapbx.v1.AgentSettings
-	142, // 83: atsapbx.v1.GetAgentSettingsResponse.settings:type_name -> atsapbx.v1.AgentSettings
+	144, // 82: atsapbx.v1.UpdateAgentSettingsResponse.settings:type_name -> atsapbx.v1.AgentSettings
+	144, // 83: atsapbx.v1.GetAgentSettingsResponse.settings:type_name -> atsapbx.v1.AgentSettings
 	8,   // 84: atsapbx.v1.QueueSettings.strategy:type_name -> atsapbx.v1.QueueStrategy
 	9,   // 85: atsapbx.v1.QueueSettings.join_when:type_name -> atsapbx.v1.QueueJoinWhen
 	10,  // 86: atsapbx.v1.QueueSettings.leave_when:type_name -> atsapbx.v1.QueueLeaveWhen
-	29,  // 87: atsapbx.v1.QueueSettings.overflow_destination:type_name -> atsapbx.v1.FlowDestination
-	29,  // 88: atsapbx.v1.QueueSettings.no_agents_destination:type_name -> atsapbx.v1.FlowDestination
-	29,  // 89: atsapbx.v1.QueueSettings.full_destination:type_name -> atsapbx.v1.FlowDestination
+	31,  // 87: atsapbx.v1.QueueSettings.overflow_destination:type_name -> atsapbx.v1.FlowDestination
+	31,  // 88: atsapbx.v1.QueueSettings.no_agents_destination:type_name -> atsapbx.v1.FlowDestination
+	31,  // 89: atsapbx.v1.QueueSettings.full_destination:type_name -> atsapbx.v1.FlowDestination
 	11,  // 90: atsapbx.v1.QueueSettings.announce_mode:type_name -> atsapbx.v1.QueueAnnounceMode
-	147, // 91: atsapbx.v1.Queue.settings:type_name -> atsapbx.v1.QueueSettings
-	147, // 92: atsapbx.v1.CreateQueueRequest.settings:type_name -> atsapbx.v1.QueueSettings
-	148, // 93: atsapbx.v1.CreateQueueResponse.queue:type_name -> atsapbx.v1.Queue
-	147, // 94: atsapbx.v1.UpdateQueueRequest.settings:type_name -> atsapbx.v1.QueueSettings
-	148, // 95: atsapbx.v1.UpdateQueueResponse.queue:type_name -> atsapbx.v1.Queue
-	148, // 96: atsapbx.v1.GetQueueResponse.queue:type_name -> atsapbx.v1.Queue
-	149, // 97: atsapbx.v1.GetQueueResponse.members:type_name -> atsapbx.v1.QueueMember
-	148, // 98: atsapbx.v1.ListQueuesResponse.queues:type_name -> atsapbx.v1.Queue
-	149, // 99: atsapbx.v1.AddQueueMemberResponse.member:type_name -> atsapbx.v1.QueueMember
-	149, // 100: atsapbx.v1.UpdateQueueMemberResponse.member:type_name -> atsapbx.v1.QueueMember
-	169, // 101: atsapbx.v1.GetQueueLiveResponse.snapshots:type_name -> atsapbx.v1.QueueSnapshot
-	191, // 102: atsapbx.v1.QueueSnapshot.generated_at:type_name -> google.protobuf.Timestamp
-	170, // 103: atsapbx.v1.QueueSnapshot.agents_by_state:type_name -> atsapbx.v1.QueueAgentCounts
-	171, // 104: atsapbx.v1.QueueSnapshot.entries:type_name -> atsapbx.v1.QueueSnapshotEntry
-	172, // 105: atsapbx.v1.QueueSnapshot.agents:type_name -> atsapbx.v1.QueueSnapshotAgent
+	149, // 91: atsapbx.v1.Queue.settings:type_name -> atsapbx.v1.QueueSettings
+	149, // 92: atsapbx.v1.CreateQueueRequest.settings:type_name -> atsapbx.v1.QueueSettings
+	150, // 93: atsapbx.v1.CreateQueueResponse.queue:type_name -> atsapbx.v1.Queue
+	149, // 94: atsapbx.v1.UpdateQueueRequest.settings:type_name -> atsapbx.v1.QueueSettings
+	150, // 95: atsapbx.v1.UpdateQueueResponse.queue:type_name -> atsapbx.v1.Queue
+	150, // 96: atsapbx.v1.GetQueueResponse.queue:type_name -> atsapbx.v1.Queue
+	151, // 97: atsapbx.v1.GetQueueResponse.members:type_name -> atsapbx.v1.QueueMember
+	150, // 98: atsapbx.v1.ListQueuesResponse.queues:type_name -> atsapbx.v1.Queue
+	151, // 99: atsapbx.v1.AddQueueMemberResponse.member:type_name -> atsapbx.v1.QueueMember
+	151, // 100: atsapbx.v1.UpdateQueueMemberResponse.member:type_name -> atsapbx.v1.QueueMember
+	171, // 101: atsapbx.v1.GetQueueLiveResponse.snapshots:type_name -> atsapbx.v1.QueueSnapshot
+	206, // 102: atsapbx.v1.QueueSnapshot.generated_at:type_name -> google.protobuf.Timestamp
+	172, // 103: atsapbx.v1.QueueSnapshot.agents_by_state:type_name -> atsapbx.v1.QueueAgentCounts
+	173, // 104: atsapbx.v1.QueueSnapshot.entries:type_name -> atsapbx.v1.QueueSnapshotEntry
+	174, // 105: atsapbx.v1.QueueSnapshot.agents:type_name -> atsapbx.v1.QueueSnapshotAgent
 	12,  // 106: atsapbx.v1.QueueSnapshotEntry.status:type_name -> atsapbx.v1.QueueEntryStatus
 	6,   // 107: atsapbx.v1.QueueSnapshotAgent.state:type_name -> atsapbx.v1.AgentState
-	191, // 108: atsapbx.v1.QueueSnapshotAgent.state_since:type_name -> google.protobuf.Timestamp
+	206, // 108: atsapbx.v1.QueueSnapshotAgent.state_since:type_name -> google.protobuf.Timestamp
 	6,   // 109: atsapbx.v1.QueueSnapshotAgent.pending_state:type_name -> atsapbx.v1.AgentState
-	174, // 110: atsapbx.v1.Mailbox.greetings:type_name -> atsapbx.v1.MailboxGreetings
-	173, // 111: atsapbx.v1.ListMailboxesResponse.mailboxes:type_name -> atsapbx.v1.Mailbox
-	173, // 112: atsapbx.v1.GetMailboxResponse.mailbox:type_name -> atsapbx.v1.Mailbox
-	173, // 113: atsapbx.v1.UpdateMailboxResponse.mailbox:type_name -> atsapbx.v1.Mailbox
-	173, // 114: atsapbx.v1.SetPhonePinResponse.mailbox:type_name -> atsapbx.v1.Mailbox
-	183, // 115: atsapbx.v1.GetVoicemailSettingsResponse.settings:type_name -> atsapbx.v1.VoicemailSettings
-	183, // 116: atsapbx.v1.UpdateVoicemailSettingsRequest.settings:type_name -> atsapbx.v1.VoicemailSettings
-	183, // 117: atsapbx.v1.UpdateVoicemailSettingsResponse.settings:type_name -> atsapbx.v1.VoicemailSettings
-	35,  // 118: atsapbx.v1.FlowGraph.NodesEntry.value:type_name -> atsapbx.v1.FlowNode
-	14,  // 119: atsapbx.v1.PbxService.CreateExtension:input_type -> atsapbx.v1.CreateExtensionRequest
-	16,  // 120: atsapbx.v1.PbxService.GetExtension:input_type -> atsapbx.v1.GetExtensionRequest
-	18,  // 121: atsapbx.v1.PbxService.ListExtensions:input_type -> atsapbx.v1.ListExtensionsRequest
-	20,  // 122: atsapbx.v1.PbxService.UpdateExtension:input_type -> atsapbx.v1.UpdateExtensionRequest
-	22,  // 123: atsapbx.v1.PbxService.DeleteExtension:input_type -> atsapbx.v1.DeleteExtensionRequest
-	69,  // 124: atsapbx.v1.PbxService.AssignExtension:input_type -> atsapbx.v1.AssignExtensionRequest
-	39,  // 125: atsapbx.v1.PbxService.CreateFlow:input_type -> atsapbx.v1.CreateFlowRequest
-	40,  // 126: atsapbx.v1.PbxService.GetFlow:input_type -> atsapbx.v1.GetFlowRequest
-	41,  // 127: atsapbx.v1.PbxService.ListFlows:input_type -> atsapbx.v1.ListFlowsRequest
-	43,  // 128: atsapbx.v1.PbxService.PublishFlow:input_type -> atsapbx.v1.PublishFlowRequest
-	44,  // 129: atsapbx.v1.PbxService.RollbackFlow:input_type -> atsapbx.v1.RollbackFlowRequest
-	45,  // 130: atsapbx.v1.PbxService.DeleteFlow:input_type -> atsapbx.v1.DeleteFlowRequest
-	48,  // 131: atsapbx.v1.PbxService.ListFlowVersions:input_type -> atsapbx.v1.ListFlowVersionsRequest
-	52,  // 132: atsapbx.v1.PbxService.ListHolidays:input_type -> atsapbx.v1.ListHolidaysRequest
-	53,  // 133: atsapbx.v1.PbxService.AddHoliday:input_type -> atsapbx.v1.AddHolidayRequest
-	54,  // 134: atsapbx.v1.PbxService.DeleteHoliday:input_type -> atsapbx.v1.DeleteHolidayRequest
-	57,  // 135: atsapbx.v1.PbxService.CreateSchedule:input_type -> atsapbx.v1.CreateScheduleRequest
-	59,  // 136: atsapbx.v1.PbxService.GetSchedule:input_type -> atsapbx.v1.GetScheduleRequest
-	61,  // 137: atsapbx.v1.PbxService.ListSchedules:input_type -> atsapbx.v1.ListSchedulesRequest
-	63,  // 138: atsapbx.v1.PbxService.UpdateSchedule:input_type -> atsapbx.v1.UpdateScheduleRequest
-	65,  // 139: atsapbx.v1.PbxService.DeleteSchedule:input_type -> atsapbx.v1.DeleteScheduleRequest
-	67,  // 140: atsapbx.v1.PbxService.SetScheduleOverride:input_type -> atsapbx.v1.SetScheduleOverrideRequest
-	71,  // 141: atsapbx.v1.PbxService.UnassignExtension:input_type -> atsapbx.v1.UnassignExtensionRequest
-	73,  // 142: atsapbx.v1.PbxService.RegenerateSecret:input_type -> atsapbx.v1.RegenerateSecretRequest
-	75,  // 143: atsapbx.v1.PbxService.GetSipRegistrar:input_type -> atsapbx.v1.GetSipRegistrarRequest
-	78,  // 144: atsapbx.v1.PbxService.GetOutboundPolicy:input_type -> atsapbx.v1.GetOutboundPolicyRequest
-	80,  // 145: atsapbx.v1.PbxService.UpdateOutboundPolicy:input_type -> atsapbx.v1.UpdateOutboundPolicyRequest
-	82,  // 146: atsapbx.v1.PbxService.ResumeOutbound:input_type -> atsapbx.v1.ResumeOutboundRequest
-	86,  // 147: atsapbx.v1.PbxService.CreateTrunk:input_type -> atsapbx.v1.CreateTrunkRequest
-	88,  // 148: atsapbx.v1.PbxService.ListTrunks:input_type -> atsapbx.v1.ListTrunksRequest
-	90,  // 149: atsapbx.v1.PbxService.UpdateTrunk:input_type -> atsapbx.v1.UpdateTrunkRequest
-	92,  // 150: atsapbx.v1.PbxService.DeleteTrunk:input_type -> atsapbx.v1.DeleteTrunkRequest
-	95,  // 151: atsapbx.v1.PbxService.CreateRoute:input_type -> atsapbx.v1.CreateRouteRequest
-	97,  // 152: atsapbx.v1.PbxService.ListRoutes:input_type -> atsapbx.v1.ListRoutesRequest
-	99,  // 153: atsapbx.v1.PbxService.DeleteRoute:input_type -> atsapbx.v1.DeleteRouteRequest
-	101, // 154: atsapbx.v1.PbxService.PlaceCall:input_type -> atsapbx.v1.PlaceCallRequest
-	103, // 155: atsapbx.v1.PbxService.HangupCall:input_type -> atsapbx.v1.HangupCallRequest
-	106, // 156: atsapbx.v1.PbxService.SetEmergencyProfile:input_type -> atsapbx.v1.SetEmergencyProfileRequest
-	108, // 157: atsapbx.v1.PbxService.GetEmergencyProfile:input_type -> atsapbx.v1.GetEmergencyProfileRequest
-	110, // 158: atsapbx.v1.PbxService.CreateEmergencyNumber:input_type -> atsapbx.v1.CreateEmergencyNumberRequest
-	112, // 159: atsapbx.v1.PbxService.ListEmergencyNumbers:input_type -> atsapbx.v1.ListEmergencyNumbersRequest
-	114, // 160: atsapbx.v1.PbxService.DeleteEmergencyNumber:input_type -> atsapbx.v1.DeleteEmergencyNumberRequest
-	117, // 161: atsapbx.v1.PbxService.CreateInboundNumber:input_type -> atsapbx.v1.CreateInboundNumberRequest
-	119, // 162: atsapbx.v1.PbxService.ListInboundNumbers:input_type -> atsapbx.v1.ListInboundNumbersRequest
-	121, // 163: atsapbx.v1.PbxService.DeleteInboundNumber:input_type -> atsapbx.v1.DeleteInboundNumberRequest
-	124, // 164: atsapbx.v1.PbxService.LoginAgent:input_type -> atsapbx.v1.LoginAgentRequest
-	126, // 165: atsapbx.v1.PbxService.LogoutAgent:input_type -> atsapbx.v1.LogoutAgentRequest
-	128, // 166: atsapbx.v1.PbxService.SetAgentState:input_type -> atsapbx.v1.SetAgentStateRequest
-	130, // 167: atsapbx.v1.PbxService.FinishWrapUp:input_type -> atsapbx.v1.FinishWrapUpRequest
-	132, // 168: atsapbx.v1.PbxService.GetMyAgent:input_type -> atsapbx.v1.GetMyAgentRequest
-	136, // 169: atsapbx.v1.PbxService.ListReasonCodes:input_type -> atsapbx.v1.ListReasonCodesRequest
-	138, // 170: atsapbx.v1.PbxService.UpsertReasonCode:input_type -> atsapbx.v1.UpsertReasonCodeRequest
-	140, // 171: atsapbx.v1.PbxService.DisableReasonCode:input_type -> atsapbx.v1.DisableReasonCodeRequest
-	143, // 172: atsapbx.v1.PbxService.UpdateAgentSettings:input_type -> atsapbx.v1.UpdateAgentSettingsRequest
-	145, // 173: atsapbx.v1.PbxService.GetAgentSettings:input_type -> atsapbx.v1.GetAgentSettingsRequest
-	151, // 174: atsapbx.v1.PbxService.CreateQueue:input_type -> atsapbx.v1.CreateQueueRequest
-	153, // 175: atsapbx.v1.PbxService.UpdateQueue:input_type -> atsapbx.v1.UpdateQueueRequest
-	155, // 176: atsapbx.v1.PbxService.GetQueue:input_type -> atsapbx.v1.GetQueueRequest
-	157, // 177: atsapbx.v1.PbxService.ListQueues:input_type -> atsapbx.v1.ListQueuesRequest
-	159, // 178: atsapbx.v1.PbxService.DeleteQueue:input_type -> atsapbx.v1.DeleteQueueRequest
-	161, // 179: atsapbx.v1.PbxService.AddQueueMember:input_type -> atsapbx.v1.AddQueueMemberRequest
-	163, // 180: atsapbx.v1.PbxService.UpdateQueueMember:input_type -> atsapbx.v1.UpdateQueueMemberRequest
-	165, // 181: atsapbx.v1.PbxService.RemoveQueueMember:input_type -> atsapbx.v1.RemoveQueueMemberRequest
-	167, // 182: atsapbx.v1.PbxService.GetQueueLive:input_type -> atsapbx.v1.GetQueueLiveRequest
-	175, // 183: atsapbx.v1.PbxService.ListMailboxes:input_type -> atsapbx.v1.ListMailboxesRequest
-	177, // 184: atsapbx.v1.PbxService.GetMailbox:input_type -> atsapbx.v1.GetMailboxRequest
-	179, // 185: atsapbx.v1.PbxService.UpdateMailbox:input_type -> atsapbx.v1.UpdateMailboxRequest
-	181, // 186: atsapbx.v1.PbxService.SetPhonePin:input_type -> atsapbx.v1.SetPhonePinRequest
-	184, // 187: atsapbx.v1.PbxService.GetVoicemailSettings:input_type -> atsapbx.v1.GetVoicemailSettingsRequest
-	186, // 188: atsapbx.v1.PbxService.UpdateVoicemailSettings:input_type -> atsapbx.v1.UpdateVoicemailSettingsRequest
-	15,  // 189: atsapbx.v1.PbxService.CreateExtension:output_type -> atsapbx.v1.CreateExtensionResponse
-	17,  // 190: atsapbx.v1.PbxService.GetExtension:output_type -> atsapbx.v1.GetExtensionResponse
-	19,  // 191: atsapbx.v1.PbxService.ListExtensions:output_type -> atsapbx.v1.ListExtensionsResponse
-	21,  // 192: atsapbx.v1.PbxService.UpdateExtension:output_type -> atsapbx.v1.UpdateExtensionResponse
-	23,  // 193: atsapbx.v1.PbxService.DeleteExtension:output_type -> atsapbx.v1.DeleteExtensionResponse
-	70,  // 194: atsapbx.v1.PbxService.AssignExtension:output_type -> atsapbx.v1.AssignExtensionResponse
-	38,  // 195: atsapbx.v1.PbxService.CreateFlow:output_type -> atsapbx.v1.FlowResponse
-	38,  // 196: atsapbx.v1.PbxService.GetFlow:output_type -> atsapbx.v1.FlowResponse
-	42,  // 197: atsapbx.v1.PbxService.ListFlows:output_type -> atsapbx.v1.ListFlowsResponse
-	38,  // 198: atsapbx.v1.PbxService.PublishFlow:output_type -> atsapbx.v1.FlowResponse
-	38,  // 199: atsapbx.v1.PbxService.RollbackFlow:output_type -> atsapbx.v1.FlowResponse
-	46,  // 200: atsapbx.v1.PbxService.DeleteFlow:output_type -> atsapbx.v1.DeleteFlowResponse
-	49,  // 201: atsapbx.v1.PbxService.ListFlowVersions:output_type -> atsapbx.v1.ListFlowVersionsResponse
-	51,  // 202: atsapbx.v1.PbxService.ListHolidays:output_type -> atsapbx.v1.HolidaysResponse
-	51,  // 203: atsapbx.v1.PbxService.AddHoliday:output_type -> atsapbx.v1.HolidaysResponse
-	51,  // 204: atsapbx.v1.PbxService.DeleteHoliday:output_type -> atsapbx.v1.HolidaysResponse
-	58,  // 205: atsapbx.v1.PbxService.CreateSchedule:output_type -> atsapbx.v1.CreateScheduleResponse
-	60,  // 206: atsapbx.v1.PbxService.GetSchedule:output_type -> atsapbx.v1.GetScheduleResponse
-	62,  // 207: atsapbx.v1.PbxService.ListSchedules:output_type -> atsapbx.v1.ListSchedulesResponse
-	64,  // 208: atsapbx.v1.PbxService.UpdateSchedule:output_type -> atsapbx.v1.UpdateScheduleResponse
-	66,  // 209: atsapbx.v1.PbxService.DeleteSchedule:output_type -> atsapbx.v1.DeleteScheduleResponse
-	68,  // 210: atsapbx.v1.PbxService.SetScheduleOverride:output_type -> atsapbx.v1.SetScheduleOverrideResponse
-	72,  // 211: atsapbx.v1.PbxService.UnassignExtension:output_type -> atsapbx.v1.UnassignExtensionResponse
-	74,  // 212: atsapbx.v1.PbxService.RegenerateSecret:output_type -> atsapbx.v1.RegenerateSecretResponse
-	76,  // 213: atsapbx.v1.PbxService.GetSipRegistrar:output_type -> atsapbx.v1.GetSipRegistrarResponse
-	79,  // 214: atsapbx.v1.PbxService.GetOutboundPolicy:output_type -> atsapbx.v1.GetOutboundPolicyResponse
-	81,  // 215: atsapbx.v1.PbxService.UpdateOutboundPolicy:output_type -> atsapbx.v1.UpdateOutboundPolicyResponse
-	83,  // 216: atsapbx.v1.PbxService.ResumeOutbound:output_type -> atsapbx.v1.ResumeOutboundResponse
-	87,  // 217: atsapbx.v1.PbxService.CreateTrunk:output_type -> atsapbx.v1.CreateTrunkResponse
-	89,  // 218: atsapbx.v1.PbxService.ListTrunks:output_type -> atsapbx.v1.ListTrunksResponse
-	91,  // 219: atsapbx.v1.PbxService.UpdateTrunk:output_type -> atsapbx.v1.UpdateTrunkResponse
-	93,  // 220: atsapbx.v1.PbxService.DeleteTrunk:output_type -> atsapbx.v1.DeleteTrunkResponse
-	96,  // 221: atsapbx.v1.PbxService.CreateRoute:output_type -> atsapbx.v1.CreateRouteResponse
-	98,  // 222: atsapbx.v1.PbxService.ListRoutes:output_type -> atsapbx.v1.ListRoutesResponse
-	100, // 223: atsapbx.v1.PbxService.DeleteRoute:output_type -> atsapbx.v1.DeleteRouteResponse
-	102, // 224: atsapbx.v1.PbxService.PlaceCall:output_type -> atsapbx.v1.PlaceCallResponse
-	104, // 225: atsapbx.v1.PbxService.HangupCall:output_type -> atsapbx.v1.HangupCallResponse
-	107, // 226: atsapbx.v1.PbxService.SetEmergencyProfile:output_type -> atsapbx.v1.SetEmergencyProfileResponse
-	109, // 227: atsapbx.v1.PbxService.GetEmergencyProfile:output_type -> atsapbx.v1.GetEmergencyProfileResponse
-	111, // 228: atsapbx.v1.PbxService.CreateEmergencyNumber:output_type -> atsapbx.v1.CreateEmergencyNumberResponse
-	113, // 229: atsapbx.v1.PbxService.ListEmergencyNumbers:output_type -> atsapbx.v1.ListEmergencyNumbersResponse
-	115, // 230: atsapbx.v1.PbxService.DeleteEmergencyNumber:output_type -> atsapbx.v1.DeleteEmergencyNumberResponse
-	118, // 231: atsapbx.v1.PbxService.CreateInboundNumber:output_type -> atsapbx.v1.CreateInboundNumberResponse
-	120, // 232: atsapbx.v1.PbxService.ListInboundNumbers:output_type -> atsapbx.v1.ListInboundNumbersResponse
-	122, // 233: atsapbx.v1.PbxService.DeleteInboundNumber:output_type -> atsapbx.v1.DeleteInboundNumberResponse
-	125, // 234: atsapbx.v1.PbxService.LoginAgent:output_type -> atsapbx.v1.LoginAgentResponse
-	127, // 235: atsapbx.v1.PbxService.LogoutAgent:output_type -> atsapbx.v1.LogoutAgentResponse
-	129, // 236: atsapbx.v1.PbxService.SetAgentState:output_type -> atsapbx.v1.SetAgentStateResponse
-	131, // 237: atsapbx.v1.PbxService.FinishWrapUp:output_type -> atsapbx.v1.FinishWrapUpResponse
-	133, // 238: atsapbx.v1.PbxService.GetMyAgent:output_type -> atsapbx.v1.GetMyAgentResponse
-	137, // 239: atsapbx.v1.PbxService.ListReasonCodes:output_type -> atsapbx.v1.ListReasonCodesResponse
-	139, // 240: atsapbx.v1.PbxService.UpsertReasonCode:output_type -> atsapbx.v1.UpsertReasonCodeResponse
-	141, // 241: atsapbx.v1.PbxService.DisableReasonCode:output_type -> atsapbx.v1.DisableReasonCodeResponse
-	144, // 242: atsapbx.v1.PbxService.UpdateAgentSettings:output_type -> atsapbx.v1.UpdateAgentSettingsResponse
-	146, // 243: atsapbx.v1.PbxService.GetAgentSettings:output_type -> atsapbx.v1.GetAgentSettingsResponse
-	152, // 244: atsapbx.v1.PbxService.CreateQueue:output_type -> atsapbx.v1.CreateQueueResponse
-	154, // 245: atsapbx.v1.PbxService.UpdateQueue:output_type -> atsapbx.v1.UpdateQueueResponse
-	156, // 246: atsapbx.v1.PbxService.GetQueue:output_type -> atsapbx.v1.GetQueueResponse
-	158, // 247: atsapbx.v1.PbxService.ListQueues:output_type -> atsapbx.v1.ListQueuesResponse
-	160, // 248: atsapbx.v1.PbxService.DeleteQueue:output_type -> atsapbx.v1.DeleteQueueResponse
-	162, // 249: atsapbx.v1.PbxService.AddQueueMember:output_type -> atsapbx.v1.AddQueueMemberResponse
-	164, // 250: atsapbx.v1.PbxService.UpdateQueueMember:output_type -> atsapbx.v1.UpdateQueueMemberResponse
-	166, // 251: atsapbx.v1.PbxService.RemoveQueueMember:output_type -> atsapbx.v1.RemoveQueueMemberResponse
-	168, // 252: atsapbx.v1.PbxService.GetQueueLive:output_type -> atsapbx.v1.GetQueueLiveResponse
-	176, // 253: atsapbx.v1.PbxService.ListMailboxes:output_type -> atsapbx.v1.ListMailboxesResponse
-	178, // 254: atsapbx.v1.PbxService.GetMailbox:output_type -> atsapbx.v1.GetMailboxResponse
-	180, // 255: atsapbx.v1.PbxService.UpdateMailbox:output_type -> atsapbx.v1.UpdateMailboxResponse
-	182, // 256: atsapbx.v1.PbxService.SetPhonePin:output_type -> atsapbx.v1.SetPhonePinResponse
-	185, // 257: atsapbx.v1.PbxService.GetVoicemailSettings:output_type -> atsapbx.v1.GetVoicemailSettingsResponse
-	187, // 258: atsapbx.v1.PbxService.UpdateVoicemailSettings:output_type -> atsapbx.v1.UpdateVoicemailSettingsResponse
-	189, // [189:259] is the sub-list for method output_type
-	119, // [119:189] is the sub-list for method input_type
-	119, // [119:119] is the sub-list for extension type_name
-	119, // [119:119] is the sub-list for extension extendee
-	0,   // [0:119] is the sub-list for field type_name
+	176, // 110: atsapbx.v1.Mailbox.greetings:type_name -> atsapbx.v1.MailboxGreetings
+	175, // 111: atsapbx.v1.ListMailboxesResponse.mailboxes:type_name -> atsapbx.v1.Mailbox
+	175, // 112: atsapbx.v1.GetMailboxResponse.mailbox:type_name -> atsapbx.v1.Mailbox
+	175, // 113: atsapbx.v1.UpdateMailboxResponse.mailbox:type_name -> atsapbx.v1.Mailbox
+	175, // 114: atsapbx.v1.SetPhonePinResponse.mailbox:type_name -> atsapbx.v1.Mailbox
+	185, // 115: atsapbx.v1.GetVoicemailSettingsResponse.settings:type_name -> atsapbx.v1.VoicemailSettings
+	185, // 116: atsapbx.v1.UpdateVoicemailSettingsRequest.settings:type_name -> atsapbx.v1.VoicemailSettings
+	185, // 117: atsapbx.v1.UpdateVoicemailSettingsResponse.settings:type_name -> atsapbx.v1.VoicemailSettings
+	13,  // 118: atsapbx.v1.VoicemailMessage.folder:type_name -> atsapbx.v1.VoicemailFolder
+	206, // 119: atsapbx.v1.VoicemailMessage.received_at:type_name -> google.protobuf.Timestamp
+	206, // 120: atsapbx.v1.VoicemailMessage.expires_at:type_name -> google.protobuf.Timestamp
+	13,  // 121: atsapbx.v1.ListVoicemailsRequest.folder:type_name -> atsapbx.v1.VoicemailFolder
+	190, // 122: atsapbx.v1.ListVoicemailsResponse.messages:type_name -> atsapbx.v1.VoicemailMessage
+	190, // 123: atsapbx.v1.GetVoicemailResponse.message:type_name -> atsapbx.v1.VoicemailMessage
+	206, // 124: atsapbx.v1.GetVoicemailPlaybackURLResponse.expires_at:type_name -> google.protobuf.Timestamp
+	13,  // 125: atsapbx.v1.MarkVoicemailRequest.folder:type_name -> atsapbx.v1.VoicemailFolder
+	14,  // 126: atsapbx.v1.DeleteMailboxGreetingRequest.kind:type_name -> atsapbx.v1.VoicemailGreetingKind
+	37,  // 127: atsapbx.v1.FlowGraph.NodesEntry.value:type_name -> atsapbx.v1.FlowNode
+	16,  // 128: atsapbx.v1.PbxService.CreateExtension:input_type -> atsapbx.v1.CreateExtensionRequest
+	18,  // 129: atsapbx.v1.PbxService.GetExtension:input_type -> atsapbx.v1.GetExtensionRequest
+	20,  // 130: atsapbx.v1.PbxService.ListExtensions:input_type -> atsapbx.v1.ListExtensionsRequest
+	22,  // 131: atsapbx.v1.PbxService.UpdateExtension:input_type -> atsapbx.v1.UpdateExtensionRequest
+	24,  // 132: atsapbx.v1.PbxService.DeleteExtension:input_type -> atsapbx.v1.DeleteExtensionRequest
+	71,  // 133: atsapbx.v1.PbxService.AssignExtension:input_type -> atsapbx.v1.AssignExtensionRequest
+	41,  // 134: atsapbx.v1.PbxService.CreateFlow:input_type -> atsapbx.v1.CreateFlowRequest
+	42,  // 135: atsapbx.v1.PbxService.GetFlow:input_type -> atsapbx.v1.GetFlowRequest
+	43,  // 136: atsapbx.v1.PbxService.ListFlows:input_type -> atsapbx.v1.ListFlowsRequest
+	45,  // 137: atsapbx.v1.PbxService.PublishFlow:input_type -> atsapbx.v1.PublishFlowRequest
+	46,  // 138: atsapbx.v1.PbxService.RollbackFlow:input_type -> atsapbx.v1.RollbackFlowRequest
+	47,  // 139: atsapbx.v1.PbxService.DeleteFlow:input_type -> atsapbx.v1.DeleteFlowRequest
+	50,  // 140: atsapbx.v1.PbxService.ListFlowVersions:input_type -> atsapbx.v1.ListFlowVersionsRequest
+	54,  // 141: atsapbx.v1.PbxService.ListHolidays:input_type -> atsapbx.v1.ListHolidaysRequest
+	55,  // 142: atsapbx.v1.PbxService.AddHoliday:input_type -> atsapbx.v1.AddHolidayRequest
+	56,  // 143: atsapbx.v1.PbxService.DeleteHoliday:input_type -> atsapbx.v1.DeleteHolidayRequest
+	59,  // 144: atsapbx.v1.PbxService.CreateSchedule:input_type -> atsapbx.v1.CreateScheduleRequest
+	61,  // 145: atsapbx.v1.PbxService.GetSchedule:input_type -> atsapbx.v1.GetScheduleRequest
+	63,  // 146: atsapbx.v1.PbxService.ListSchedules:input_type -> atsapbx.v1.ListSchedulesRequest
+	65,  // 147: atsapbx.v1.PbxService.UpdateSchedule:input_type -> atsapbx.v1.UpdateScheduleRequest
+	67,  // 148: atsapbx.v1.PbxService.DeleteSchedule:input_type -> atsapbx.v1.DeleteScheduleRequest
+	69,  // 149: atsapbx.v1.PbxService.SetScheduleOverride:input_type -> atsapbx.v1.SetScheduleOverrideRequest
+	73,  // 150: atsapbx.v1.PbxService.UnassignExtension:input_type -> atsapbx.v1.UnassignExtensionRequest
+	75,  // 151: atsapbx.v1.PbxService.RegenerateSecret:input_type -> atsapbx.v1.RegenerateSecretRequest
+	77,  // 152: atsapbx.v1.PbxService.GetSipRegistrar:input_type -> atsapbx.v1.GetSipRegistrarRequest
+	80,  // 153: atsapbx.v1.PbxService.GetOutboundPolicy:input_type -> atsapbx.v1.GetOutboundPolicyRequest
+	82,  // 154: atsapbx.v1.PbxService.UpdateOutboundPolicy:input_type -> atsapbx.v1.UpdateOutboundPolicyRequest
+	84,  // 155: atsapbx.v1.PbxService.ResumeOutbound:input_type -> atsapbx.v1.ResumeOutboundRequest
+	88,  // 156: atsapbx.v1.PbxService.CreateTrunk:input_type -> atsapbx.v1.CreateTrunkRequest
+	90,  // 157: atsapbx.v1.PbxService.ListTrunks:input_type -> atsapbx.v1.ListTrunksRequest
+	92,  // 158: atsapbx.v1.PbxService.UpdateTrunk:input_type -> atsapbx.v1.UpdateTrunkRequest
+	94,  // 159: atsapbx.v1.PbxService.DeleteTrunk:input_type -> atsapbx.v1.DeleteTrunkRequest
+	97,  // 160: atsapbx.v1.PbxService.CreateRoute:input_type -> atsapbx.v1.CreateRouteRequest
+	99,  // 161: atsapbx.v1.PbxService.ListRoutes:input_type -> atsapbx.v1.ListRoutesRequest
+	101, // 162: atsapbx.v1.PbxService.DeleteRoute:input_type -> atsapbx.v1.DeleteRouteRequest
+	103, // 163: atsapbx.v1.PbxService.PlaceCall:input_type -> atsapbx.v1.PlaceCallRequest
+	105, // 164: atsapbx.v1.PbxService.HangupCall:input_type -> atsapbx.v1.HangupCallRequest
+	108, // 165: atsapbx.v1.PbxService.SetEmergencyProfile:input_type -> atsapbx.v1.SetEmergencyProfileRequest
+	110, // 166: atsapbx.v1.PbxService.GetEmergencyProfile:input_type -> atsapbx.v1.GetEmergencyProfileRequest
+	112, // 167: atsapbx.v1.PbxService.CreateEmergencyNumber:input_type -> atsapbx.v1.CreateEmergencyNumberRequest
+	114, // 168: atsapbx.v1.PbxService.ListEmergencyNumbers:input_type -> atsapbx.v1.ListEmergencyNumbersRequest
+	116, // 169: atsapbx.v1.PbxService.DeleteEmergencyNumber:input_type -> atsapbx.v1.DeleteEmergencyNumberRequest
+	119, // 170: atsapbx.v1.PbxService.CreateInboundNumber:input_type -> atsapbx.v1.CreateInboundNumberRequest
+	121, // 171: atsapbx.v1.PbxService.ListInboundNumbers:input_type -> atsapbx.v1.ListInboundNumbersRequest
+	123, // 172: atsapbx.v1.PbxService.DeleteInboundNumber:input_type -> atsapbx.v1.DeleteInboundNumberRequest
+	126, // 173: atsapbx.v1.PbxService.LoginAgent:input_type -> atsapbx.v1.LoginAgentRequest
+	128, // 174: atsapbx.v1.PbxService.LogoutAgent:input_type -> atsapbx.v1.LogoutAgentRequest
+	130, // 175: atsapbx.v1.PbxService.SetAgentState:input_type -> atsapbx.v1.SetAgentStateRequest
+	132, // 176: atsapbx.v1.PbxService.FinishWrapUp:input_type -> atsapbx.v1.FinishWrapUpRequest
+	134, // 177: atsapbx.v1.PbxService.GetMyAgent:input_type -> atsapbx.v1.GetMyAgentRequest
+	138, // 178: atsapbx.v1.PbxService.ListReasonCodes:input_type -> atsapbx.v1.ListReasonCodesRequest
+	140, // 179: atsapbx.v1.PbxService.UpsertReasonCode:input_type -> atsapbx.v1.UpsertReasonCodeRequest
+	142, // 180: atsapbx.v1.PbxService.DisableReasonCode:input_type -> atsapbx.v1.DisableReasonCodeRequest
+	145, // 181: atsapbx.v1.PbxService.UpdateAgentSettings:input_type -> atsapbx.v1.UpdateAgentSettingsRequest
+	147, // 182: atsapbx.v1.PbxService.GetAgentSettings:input_type -> atsapbx.v1.GetAgentSettingsRequest
+	153, // 183: atsapbx.v1.PbxService.CreateQueue:input_type -> atsapbx.v1.CreateQueueRequest
+	155, // 184: atsapbx.v1.PbxService.UpdateQueue:input_type -> atsapbx.v1.UpdateQueueRequest
+	157, // 185: atsapbx.v1.PbxService.GetQueue:input_type -> atsapbx.v1.GetQueueRequest
+	159, // 186: atsapbx.v1.PbxService.ListQueues:input_type -> atsapbx.v1.ListQueuesRequest
+	161, // 187: atsapbx.v1.PbxService.DeleteQueue:input_type -> atsapbx.v1.DeleteQueueRequest
+	163, // 188: atsapbx.v1.PbxService.AddQueueMember:input_type -> atsapbx.v1.AddQueueMemberRequest
+	165, // 189: atsapbx.v1.PbxService.UpdateQueueMember:input_type -> atsapbx.v1.UpdateQueueMemberRequest
+	167, // 190: atsapbx.v1.PbxService.RemoveQueueMember:input_type -> atsapbx.v1.RemoveQueueMemberRequest
+	169, // 191: atsapbx.v1.PbxService.GetQueueLive:input_type -> atsapbx.v1.GetQueueLiveRequest
+	177, // 192: atsapbx.v1.PbxService.ListMailboxes:input_type -> atsapbx.v1.ListMailboxesRequest
+	179, // 193: atsapbx.v1.PbxService.GetMailbox:input_type -> atsapbx.v1.GetMailboxRequest
+	181, // 194: atsapbx.v1.PbxService.UpdateMailbox:input_type -> atsapbx.v1.UpdateMailboxRequest
+	183, // 195: atsapbx.v1.PbxService.SetPhonePin:input_type -> atsapbx.v1.SetPhonePinRequest
+	186, // 196: atsapbx.v1.PbxService.GetVoicemailSettings:input_type -> atsapbx.v1.GetVoicemailSettingsRequest
+	188, // 197: atsapbx.v1.PbxService.UpdateVoicemailSettings:input_type -> atsapbx.v1.UpdateVoicemailSettingsRequest
+	191, // 198: atsapbx.v1.PbxService.ListVoicemails:input_type -> atsapbx.v1.ListVoicemailsRequest
+	193, // 199: atsapbx.v1.PbxService.GetVoicemail:input_type -> atsapbx.v1.GetVoicemailRequest
+	195, // 200: atsapbx.v1.PbxService.GetVoicemailPlaybackURL:input_type -> atsapbx.v1.GetVoicemailPlaybackURLRequest
+	197, // 201: atsapbx.v1.PbxService.MarkVoicemail:input_type -> atsapbx.v1.MarkVoicemailRequest
+	199, // 202: atsapbx.v1.PbxService.DeleteVoicemail:input_type -> atsapbx.v1.DeleteVoicemailRequest
+	201, // 203: atsapbx.v1.PbxService.DeleteMailboxGreeting:input_type -> atsapbx.v1.DeleteMailboxGreetingRequest
+	17,  // 204: atsapbx.v1.PbxService.CreateExtension:output_type -> atsapbx.v1.CreateExtensionResponse
+	19,  // 205: atsapbx.v1.PbxService.GetExtension:output_type -> atsapbx.v1.GetExtensionResponse
+	21,  // 206: atsapbx.v1.PbxService.ListExtensions:output_type -> atsapbx.v1.ListExtensionsResponse
+	23,  // 207: atsapbx.v1.PbxService.UpdateExtension:output_type -> atsapbx.v1.UpdateExtensionResponse
+	25,  // 208: atsapbx.v1.PbxService.DeleteExtension:output_type -> atsapbx.v1.DeleteExtensionResponse
+	72,  // 209: atsapbx.v1.PbxService.AssignExtension:output_type -> atsapbx.v1.AssignExtensionResponse
+	40,  // 210: atsapbx.v1.PbxService.CreateFlow:output_type -> atsapbx.v1.FlowResponse
+	40,  // 211: atsapbx.v1.PbxService.GetFlow:output_type -> atsapbx.v1.FlowResponse
+	44,  // 212: atsapbx.v1.PbxService.ListFlows:output_type -> atsapbx.v1.ListFlowsResponse
+	40,  // 213: atsapbx.v1.PbxService.PublishFlow:output_type -> atsapbx.v1.FlowResponse
+	40,  // 214: atsapbx.v1.PbxService.RollbackFlow:output_type -> atsapbx.v1.FlowResponse
+	48,  // 215: atsapbx.v1.PbxService.DeleteFlow:output_type -> atsapbx.v1.DeleteFlowResponse
+	51,  // 216: atsapbx.v1.PbxService.ListFlowVersions:output_type -> atsapbx.v1.ListFlowVersionsResponse
+	53,  // 217: atsapbx.v1.PbxService.ListHolidays:output_type -> atsapbx.v1.HolidaysResponse
+	53,  // 218: atsapbx.v1.PbxService.AddHoliday:output_type -> atsapbx.v1.HolidaysResponse
+	53,  // 219: atsapbx.v1.PbxService.DeleteHoliday:output_type -> atsapbx.v1.HolidaysResponse
+	60,  // 220: atsapbx.v1.PbxService.CreateSchedule:output_type -> atsapbx.v1.CreateScheduleResponse
+	62,  // 221: atsapbx.v1.PbxService.GetSchedule:output_type -> atsapbx.v1.GetScheduleResponse
+	64,  // 222: atsapbx.v1.PbxService.ListSchedules:output_type -> atsapbx.v1.ListSchedulesResponse
+	66,  // 223: atsapbx.v1.PbxService.UpdateSchedule:output_type -> atsapbx.v1.UpdateScheduleResponse
+	68,  // 224: atsapbx.v1.PbxService.DeleteSchedule:output_type -> atsapbx.v1.DeleteScheduleResponse
+	70,  // 225: atsapbx.v1.PbxService.SetScheduleOverride:output_type -> atsapbx.v1.SetScheduleOverrideResponse
+	74,  // 226: atsapbx.v1.PbxService.UnassignExtension:output_type -> atsapbx.v1.UnassignExtensionResponse
+	76,  // 227: atsapbx.v1.PbxService.RegenerateSecret:output_type -> atsapbx.v1.RegenerateSecretResponse
+	78,  // 228: atsapbx.v1.PbxService.GetSipRegistrar:output_type -> atsapbx.v1.GetSipRegistrarResponse
+	81,  // 229: atsapbx.v1.PbxService.GetOutboundPolicy:output_type -> atsapbx.v1.GetOutboundPolicyResponse
+	83,  // 230: atsapbx.v1.PbxService.UpdateOutboundPolicy:output_type -> atsapbx.v1.UpdateOutboundPolicyResponse
+	85,  // 231: atsapbx.v1.PbxService.ResumeOutbound:output_type -> atsapbx.v1.ResumeOutboundResponse
+	89,  // 232: atsapbx.v1.PbxService.CreateTrunk:output_type -> atsapbx.v1.CreateTrunkResponse
+	91,  // 233: atsapbx.v1.PbxService.ListTrunks:output_type -> atsapbx.v1.ListTrunksResponse
+	93,  // 234: atsapbx.v1.PbxService.UpdateTrunk:output_type -> atsapbx.v1.UpdateTrunkResponse
+	95,  // 235: atsapbx.v1.PbxService.DeleteTrunk:output_type -> atsapbx.v1.DeleteTrunkResponse
+	98,  // 236: atsapbx.v1.PbxService.CreateRoute:output_type -> atsapbx.v1.CreateRouteResponse
+	100, // 237: atsapbx.v1.PbxService.ListRoutes:output_type -> atsapbx.v1.ListRoutesResponse
+	102, // 238: atsapbx.v1.PbxService.DeleteRoute:output_type -> atsapbx.v1.DeleteRouteResponse
+	104, // 239: atsapbx.v1.PbxService.PlaceCall:output_type -> atsapbx.v1.PlaceCallResponse
+	106, // 240: atsapbx.v1.PbxService.HangupCall:output_type -> atsapbx.v1.HangupCallResponse
+	109, // 241: atsapbx.v1.PbxService.SetEmergencyProfile:output_type -> atsapbx.v1.SetEmergencyProfileResponse
+	111, // 242: atsapbx.v1.PbxService.GetEmergencyProfile:output_type -> atsapbx.v1.GetEmergencyProfileResponse
+	113, // 243: atsapbx.v1.PbxService.CreateEmergencyNumber:output_type -> atsapbx.v1.CreateEmergencyNumberResponse
+	115, // 244: atsapbx.v1.PbxService.ListEmergencyNumbers:output_type -> atsapbx.v1.ListEmergencyNumbersResponse
+	117, // 245: atsapbx.v1.PbxService.DeleteEmergencyNumber:output_type -> atsapbx.v1.DeleteEmergencyNumberResponse
+	120, // 246: atsapbx.v1.PbxService.CreateInboundNumber:output_type -> atsapbx.v1.CreateInboundNumberResponse
+	122, // 247: atsapbx.v1.PbxService.ListInboundNumbers:output_type -> atsapbx.v1.ListInboundNumbersResponse
+	124, // 248: atsapbx.v1.PbxService.DeleteInboundNumber:output_type -> atsapbx.v1.DeleteInboundNumberResponse
+	127, // 249: atsapbx.v1.PbxService.LoginAgent:output_type -> atsapbx.v1.LoginAgentResponse
+	129, // 250: atsapbx.v1.PbxService.LogoutAgent:output_type -> atsapbx.v1.LogoutAgentResponse
+	131, // 251: atsapbx.v1.PbxService.SetAgentState:output_type -> atsapbx.v1.SetAgentStateResponse
+	133, // 252: atsapbx.v1.PbxService.FinishWrapUp:output_type -> atsapbx.v1.FinishWrapUpResponse
+	135, // 253: atsapbx.v1.PbxService.GetMyAgent:output_type -> atsapbx.v1.GetMyAgentResponse
+	139, // 254: atsapbx.v1.PbxService.ListReasonCodes:output_type -> atsapbx.v1.ListReasonCodesResponse
+	141, // 255: atsapbx.v1.PbxService.UpsertReasonCode:output_type -> atsapbx.v1.UpsertReasonCodeResponse
+	143, // 256: atsapbx.v1.PbxService.DisableReasonCode:output_type -> atsapbx.v1.DisableReasonCodeResponse
+	146, // 257: atsapbx.v1.PbxService.UpdateAgentSettings:output_type -> atsapbx.v1.UpdateAgentSettingsResponse
+	148, // 258: atsapbx.v1.PbxService.GetAgentSettings:output_type -> atsapbx.v1.GetAgentSettingsResponse
+	154, // 259: atsapbx.v1.PbxService.CreateQueue:output_type -> atsapbx.v1.CreateQueueResponse
+	156, // 260: atsapbx.v1.PbxService.UpdateQueue:output_type -> atsapbx.v1.UpdateQueueResponse
+	158, // 261: atsapbx.v1.PbxService.GetQueue:output_type -> atsapbx.v1.GetQueueResponse
+	160, // 262: atsapbx.v1.PbxService.ListQueues:output_type -> atsapbx.v1.ListQueuesResponse
+	162, // 263: atsapbx.v1.PbxService.DeleteQueue:output_type -> atsapbx.v1.DeleteQueueResponse
+	164, // 264: atsapbx.v1.PbxService.AddQueueMember:output_type -> atsapbx.v1.AddQueueMemberResponse
+	166, // 265: atsapbx.v1.PbxService.UpdateQueueMember:output_type -> atsapbx.v1.UpdateQueueMemberResponse
+	168, // 266: atsapbx.v1.PbxService.RemoveQueueMember:output_type -> atsapbx.v1.RemoveQueueMemberResponse
+	170, // 267: atsapbx.v1.PbxService.GetQueueLive:output_type -> atsapbx.v1.GetQueueLiveResponse
+	178, // 268: atsapbx.v1.PbxService.ListMailboxes:output_type -> atsapbx.v1.ListMailboxesResponse
+	180, // 269: atsapbx.v1.PbxService.GetMailbox:output_type -> atsapbx.v1.GetMailboxResponse
+	182, // 270: atsapbx.v1.PbxService.UpdateMailbox:output_type -> atsapbx.v1.UpdateMailboxResponse
+	184, // 271: atsapbx.v1.PbxService.SetPhonePin:output_type -> atsapbx.v1.SetPhonePinResponse
+	187, // 272: atsapbx.v1.PbxService.GetVoicemailSettings:output_type -> atsapbx.v1.GetVoicemailSettingsResponse
+	189, // 273: atsapbx.v1.PbxService.UpdateVoicemailSettings:output_type -> atsapbx.v1.UpdateVoicemailSettingsResponse
+	192, // 274: atsapbx.v1.PbxService.ListVoicemails:output_type -> atsapbx.v1.ListVoicemailsResponse
+	194, // 275: atsapbx.v1.PbxService.GetVoicemail:output_type -> atsapbx.v1.GetVoicemailResponse
+	196, // 276: atsapbx.v1.PbxService.GetVoicemailPlaybackURL:output_type -> atsapbx.v1.GetVoicemailPlaybackURLResponse
+	198, // 277: atsapbx.v1.PbxService.MarkVoicemail:output_type -> atsapbx.v1.MarkVoicemailResponse
+	200, // 278: atsapbx.v1.PbxService.DeleteVoicemail:output_type -> atsapbx.v1.DeleteVoicemailResponse
+	202, // 279: atsapbx.v1.PbxService.DeleteMailboxGreeting:output_type -> atsapbx.v1.DeleteMailboxGreetingResponse
+	204, // [204:280] is the sub-list for method output_type
+	128, // [128:204] is the sub-list for method input_type
+	128, // [128:128] is the sub-list for extension type_name
+	128, // [128:128] is the sub-list for extension extendee
+	0,   // [0:128] is the sub-list for field type_name
 }
 
 func init() { file_atsapbx_v1_pbx_proto_init() }
@@ -12793,13 +13744,14 @@ func file_atsapbx_v1_pbx_proto_init() {
 	}
 	file_atsapbx_v1_pbx_proto_msgTypes[115].OneofWrappers = []any{}
 	file_atsapbx_v1_pbx_proto_msgTypes[166].OneofWrappers = []any{}
+	file_atsapbx_v1_pbx_proto_msgTypes[180].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_atsapbx_v1_pbx_proto_rawDesc), len(file_atsapbx_v1_pbx_proto_rawDesc)),
-			NumEnums:      13,
-			NumMessages:   178,
+			NumEnums:      15,
+			NumMessages:   191,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

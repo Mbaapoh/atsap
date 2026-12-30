@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"strings"
+	"time"
 
 	"atsap-api/internal/telephony/acl/ari"
 )
@@ -41,6 +42,15 @@ type EventSink interface {
 	// so a flow's play node moves on (pbx-ivr-flow-graph D3). The sink
 	// decides whether the playback is the one its session waits for.
 	IVRPlaybackFinished(ctx context.Context, channelID, playbackID string) error
+	// IVRPlaybackFailed reports that playbackID ended in state "failed"
+	// (e.g., an unreadable staged WAV; SPIKE-V1, pbx-voicemail design D14).
+	IVRPlaybackFailed(ctx context.Context, channelID, playbackID string) error
+	// RecordingFinished reports that a live recording completed on the
+	// engine spool (pbx-voicemail design D4, D6). Delivered even after the
+	// caller hung up so the session finishes the hand-off.
+	RecordingFinished(ctx context.Context, name string, duration time.Duration, cause string) error
+	// RecordingFailed reports that a live recording failed on the engine.
+	RecordingFailed(ctx context.Context, name, cause string) error
 }
 
 // ChannelVariableReader reads a variable off a live engine channel. It
@@ -107,6 +117,10 @@ func (l *EventLoop) Handle(ctx context.Context, ev ari.Event) {
 		l.handleIVRDigit(ctx, ev)
 	case "PlaybackFinished":
 		l.handlePlaybackFinished(ctx, ev)
+	case "RecordingFinished":
+		l.handleRecordingFinished(ctx, ev)
+	case "RecordingFailed":
+		l.handleRecordingFailed(ctx, ev)
 	}
 }
 
@@ -238,11 +252,15 @@ type playbackPayload struct {
 	Playback struct {
 		ID        string `json:"id"`
 		TargetURI string `json:"target_uri"`
+		State     string `json:"state"`
 	} `json:"playback"`
 }
 
 // handlePlaybackFinished forwards a prompt that finished on a channel. A
-// playback on a bridge, or one without ids, is not an IVR prompt.
+// playback on a bridge, or one without ids, is not an IVR prompt. When the
+// engine reports state "failed" (SPIKE-V1: unreadable staged audio or
+// hang-up), it dispatches IVRPlaybackFailed so a voicemail session does not
+// mistake an unplayed message for one played to its end.
 func (l *EventLoop) handlePlaybackFinished(ctx context.Context, ev ari.Event) {
 	var payload playbackPayload
 	if err := json.Unmarshal(ev.Raw, &payload); err != nil {
@@ -253,7 +271,54 @@ func (l *EventLoop) handlePlaybackFinished(ctx context.Context, ev ari.Event) {
 	if !ok || channelID == "" || payload.Playback.ID == "" {
 		return
 	}
+	if payload.Playback.State == "failed" {
+		if err := l.sink.IVRPlaybackFailed(ctx, channelID, payload.Playback.ID); err != nil {
+			l.logger.Error("acl: IVR playback-failed handler failed", "channel_id", channelID, "error", err)
+		}
+		return
+	}
 	if err := l.sink.IVRPlaybackFinished(ctx, channelID, payload.Playback.ID); err != nil {
 		l.logger.Error("acl: IVR playback handler failed", "channel_id", channelID, "error", err)
+	}
+}
+
+type recordingPayload struct {
+	Recording struct {
+		Name     string `json:"name"`
+		Duration int    `json:"duration"`
+		Cause    string `json:"cause"`
+	} `json:"recording"`
+}
+
+func (l *EventLoop) handleRecordingFinished(ctx context.Context, ev ari.Event) {
+	var payload recordingPayload
+	if err := json.Unmarshal(ev.Raw, &payload); err != nil {
+		l.logger.Warn("acl: failed to decode RecordingFinished", "error", err)
+		return
+	}
+	if payload.Recording.Name == "" {
+		return
+	}
+	dur := time.Duration(payload.Recording.Duration) * time.Second
+	if err := l.sink.RecordingFinished(ctx, payload.Recording.Name, dur, payload.Recording.Cause); err != nil {
+		// Design D4: never log spool names above Debug.
+		l.logger.Error("acl: recording-finished handler failed", "error", err)
+		l.logger.Debug("acl: recording-finished failure detail", "recording", payload.Recording.Name, "error", err)
+	}
+}
+
+func (l *EventLoop) handleRecordingFailed(ctx context.Context, ev ari.Event) {
+	var payload recordingPayload
+	if err := json.Unmarshal(ev.Raw, &payload); err != nil {
+		l.logger.Warn("acl: failed to decode RecordingFailed", "error", err)
+		return
+	}
+	if payload.Recording.Name == "" {
+		return
+	}
+	if err := l.sink.RecordingFailed(ctx, payload.Recording.Name, payload.Recording.Cause); err != nil {
+		// Design D4: never log spool names above Debug.
+		l.logger.Error("acl: recording-failed handler failed", "error", err)
+		l.logger.Debug("acl: recording-failed failure detail", "recording", payload.Recording.Name, "error", err)
 	}
 }

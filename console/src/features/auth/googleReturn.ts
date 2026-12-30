@@ -34,3 +34,27 @@ export function takeGoogleReturn(): string {
   }
   return stored !== null && isLocalPath(stored) ? stored : "/";
 }
+
+const SIGNUP_KEY = "atsapbx.google.signUp";
+
+// rememberSignUp marks that this tab went to Google to sign up, so the
+// callback can word a failure as one (it carries nothing but "1").
+export function rememberSignUp(): void {
+  try {
+    sessionStorage.setItem(SIGNUP_KEY, "1");
+  } catch {
+    // Storage disabled: a failure reads as a sign-in failure.
+  }
+}
+
+// takeSignUp reads and deletes the mark.
+export function takeSignUp(): boolean {
+  let marked = false;
+  try {
+    marked = sessionStorage.getItem(SIGNUP_KEY) === "1";
+    sessionStorage.removeItem(SIGNUP_KEY);
+  } catch {
+    marked = false;
+  }
+  return marked;
+}

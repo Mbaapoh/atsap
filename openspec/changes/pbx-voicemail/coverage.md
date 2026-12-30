@@ -371,7 +371,7 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 | The browser plays through the platform, never the storage backend | U | `token_test.go` : `TestMediaToken_SignVerifyExpiryScopeAndOpaque` (TTL capped at 5 min) | 4.1 |
 | | W | `TestGetVoicemailPlaybackURL_IsPlatformOriginOpaqueAndExpiring`; `TestVoicemailResponses_HaveNoEngineOrStorageFields` | 4.4 |
 | | R | `voicemail.rig.spec.ts` : `"voicemail: the owner plays a message"` (request host is the console's) | 4.5 |
-| A phone plays a message without leaving a clear copy | U | `voicemail_session_test.go` : `TestVoicemailRunner_StagedFileReleasedOnEveryEnding` (finish, stop, `7`, caller left, deadline) | 3.3 |
+| A phone plays a message without leaving a clear copy | U | `voicemail_session_test.go` : `TestVoicemailRunner_StagedFileReleasedOnEveryEnding` (finish, stop, `7`, caller left, hang-up) and `stager_test.go` : `TestTmpfsMediaStager_DeadlineSweepAndCleanAll` (deadline, sweep, start-up clean-up) | 3.3 |
 | | E | `TestVoicemail_Star97PlaybackLeavesNoPlayFile` | 5.4 |
 
 ## Requirement (recording-storage): The platform key can be rotated by re-wrapping every tenant key
