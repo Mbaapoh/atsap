@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -428,9 +430,29 @@ func TestLoad_MediaSigningKey(t *testing.T) {
 		t.Errorf("Load() short key error = %v, want error naming ATSAPBX_MEDIA_SIGNING_KEY", err)
 	}
 
+	// Pin devMediaSigningKeyHex to the actual value shipped in .env.example so
+	// the guard can never drift from the example file.
+	rawEnv, err := os.ReadFile(filepath.Join("..", "..", "..", ".env.example"))
+	if err != nil {
+		t.Fatalf("read .env.example: %v", err)
+	}
+	var exampleVal string
+	for _, line := range strings.Split(string(rawEnv), "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "ATSAPBX_MEDIA_SIGNING_KEY="); ok {
+			exampleVal = strings.TrimSpace(v)
+			break
+		}
+	}
+	if exampleVal == "" {
+		t.Fatal(".env.example is missing ATSAPBX_MEDIA_SIGNING_KEY")
+	}
+	if exampleVal != devMediaSigningKeyHex {
+		t.Fatalf("devMediaSigningKeyHex = %q, .env.example has %q", devMediaSigningKeyHex, exampleVal)
+	}
+
 	// The public .env.example literal is refused outside dev (CookieInsecure=false)
 	// and permitted on the plain-HTTP dev rig (CookieInsecure=true).
-	t.Setenv("ATSAPBX_MEDIA_SIGNING_KEY", devMediaSigningKeyHex)
+	t.Setenv("ATSAPBX_MEDIA_SIGNING_KEY", exampleVal)
 	t.Setenv("ATSAPBX_COOKIE_INSECURE", "false")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "development example key") {
 		t.Errorf("Load() dev literal outside dev = %v, want refusal", err)

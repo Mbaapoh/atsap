@@ -58,7 +58,7 @@ FAILS=0
 bad() { echo "FAIL $*"; FAILS=$((FAILS + 1)); }
 
 # 1. No dev password or dev media signing literal in rendered files (path only, never value).
-DEV_MEDIA_KEY='ccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddd'
+DEV_MEDIA_KEY='ccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddd'
 check_dev_files() {
   local f
   for f in "$STACK_DIR/.env" "$STACK_DIR/app.env"; do

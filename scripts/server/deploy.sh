@@ -192,7 +192,7 @@ else
   echo "== app credentials"
   # Back-fill ATSAPBX_MEDIA_SIGNING_KEY on stacks deployed before pbx-voicemail
   # 4.2, or replace the public .env.example development literal if present.
-  DEV_MEDIA_KEY="ccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddd"
+  DEV_MEDIA_KEY="ccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddd"
   if ! grep -q '^ATSAPBX_MEDIA_SIGNING_KEY=' .env; then
     printf '\nATSAPBX_MEDIA_SIGNING_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
   elif grep -q "^ATSAPBX_MEDIA_SIGNING_KEY=${DEV_MEDIA_KEY}\$" .env; then

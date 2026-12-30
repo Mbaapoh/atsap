@@ -151,8 +151,8 @@ app_gets_app_env_without_superuser_password() {
   assert_eq "$(grep -c '^POSTGRES_' "$s/app.env" || true)" 0 "POSTGRES_ keys in app.env"
   assert_not_contains "$s/app.env" "$(cat "$s/secrets/postgres_password")"
   assert_contains "$s/.env" "POSTGRES_PASSWORD=$(cat "$s/secrets/postgres_password")"
-  assert_not_contains "$s/.env" "ccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddd"
-  assert_not_contains "$s/app.env" "ccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddd"
+  assert_not_contains "$s/.env" "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddd"
+  assert_not_contains "$s/app.env" "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddd"
   grep -qE '^ATSAPBX_MEDIA_SIGNING_KEY=[0-9a-f]{64}$' "$s/.env" || fail "first deploy did not generate ATSAPBX_MEDIA_SIGNING_KEY"
 }
 
@@ -164,9 +164,9 @@ backfills_missing_or_dev_media_signing_key() {
   deploy "$s" --env staging "$TAG" > "$T/out" 2>&1 || { cat "$T/out" >&2; fail "backfill deploy failed"; }
   grep -qE '^ATSAPBX_MEDIA_SIGNING_KEY=[0-9a-f]{64}$' "$s/.env" || fail "missing ATSAPBX_MEDIA_SIGNING_KEY not back-filled"
   # Existing stack holding the public dev literal gets a fresh random key.
-  sed -i 's/^ATSAPBX_MEDIA_SIGNING_KEY=.*/ATSAPBX_MEDIA_SIGNING_KEY=ccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddd/' "$s/.env"
+  sed -i 's/^ATSAPBX_MEDIA_SIGNING_KEY=.*/ATSAPBX_MEDIA_SIGNING_KEY=ccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddd/' "$s/.env"
   deploy "$s" --env staging "$TAG" > "$T/out" 2>&1 || { cat "$T/out" >&2; fail "replace-dev-key deploy failed"; }
-  assert_not_contains "$s/.env" "ccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddd"
+  assert_not_contains "$s/.env" "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddd"
   grep -qE '^ATSAPBX_MEDIA_SIGNING_KEY=[0-9a-f]{64}$' "$s/.env" || fail "dev literal ATSAPBX_MEDIA_SIGNING_KEY not replaced"
 }
 
