@@ -91,7 +91,7 @@ func copySettings(st ports.SignUpSettings) ports.SignUpSettings {
 
 // Hit counts one attempt in a fixed window unless the limit is reached.
 func (s *SignUp) Hit(_ context.Context, keyDigest, bucket string, windowStart time.Time, limit int) (bool, error) {
-	if len(keyDigest) != 64 || strings.Trim(keyDigest, "0123456789abcdef") != "" {
+	if !isDigest(keyDigest) {
 		return false, ports.ErrInvalidInput
 	}
 	s.st.mu.Lock()
@@ -157,4 +157,18 @@ func (s *SignUp) CreateTrialTenant(_ context.Context, p ports.TrialTenantParams)
 			"source_digest": p.SourceDigest,
 		}, nil, now))
 	return nil
+}
+
+// isDigest reports whether v is a lower-case hex SHA-256, as the
+// signup_throttle CHECK requires.
+func isDigest(v string) bool {
+	if len(v) != 64 {
+		return false
+	}
+	for _, c := range v {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
