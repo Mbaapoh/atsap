@@ -2,6 +2,7 @@ package recordingstore
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -47,6 +48,40 @@ func VoicemailGreetingKey(tenant shareddomain.TenantID, mailboxID uuid.UUID, kin
 		namespace: "voicemail",
 		path:      fmt.Sprintf("%s/voicemail/%s/greeting-%s-%s", tenant.String(), mailboxID.String(), kind, greetingID.String()),
 	}, nil
+}
+
+// ParseKey validates and reconstructs a Key persisted in the hand-off
+// journal or returned by a backend listing. Only canonical UUID-segmented
+// keys owned by tenant are accepted.
+func ParseKey(tenant shareddomain.TenantID, raw string) (Key, error) {
+	parts := strings.Split(raw, "/")
+	if len(parts) != 4 || parts[0] != tenant.String() {
+		return Key{}, fmt.Errorf("invalid recording key %q for tenant: %w", raw, ErrRefused)
+	}
+	if parts[1] != "voicemail" {
+		return Key{}, fmt.Errorf("unknown recording key namespace %q: %w", parts[1], ErrRefused)
+	}
+	mailboxID, err := uuid.Parse(parts[2])
+	if err != nil {
+		return Key{}, fmt.Errorf("invalid mailbox id in recording key: %w", ErrRefused)
+	}
+	if strings.HasPrefix(parts[3], "greeting-") {
+		rest := strings.TrimPrefix(parts[3], "greeting-")
+		kind, idStr, ok := strings.Cut(rest, "-")
+		if !ok {
+			return Key{}, fmt.Errorf("invalid greeting key %q: %w", raw, ErrRefused)
+		}
+		greetingID, err := uuid.Parse(idStr)
+		if err != nil {
+			return Key{}, fmt.Errorf("invalid greeting id in recording key: %w", ErrRefused)
+		}
+		return VoicemailGreetingKey(tenant, mailboxID, kind, greetingID)
+	}
+	messageID, err := uuid.Parse(parts[3])
+	if err != nil {
+		return Key{}, fmt.Errorf("invalid message id in recording key: %w", ErrRefused)
+	}
+	return VoicemailMessageKey(tenant, mailboxID, messageID), nil
 }
 
 // String returns the canonical slash-delimited key path.

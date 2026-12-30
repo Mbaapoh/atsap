@@ -41,4 +41,24 @@ func TestKey_Constructors(t *testing.T) {
 
 	_, err := recordingstore.VoicemailGreetingKey(tenant, mailbox, "../evil", greet)
 	require.ErrorIs(t, err, recordingstore.ErrRefused)
+
+	parsedMsg, err := recordingstore.ParseKey(tenant, mk.String())
+	require.NoError(t, err)
+	assert.Equal(t, mk, parsedMsg)
+
+	gk, err := recordingstore.VoicemailGreetingKey(tenant, mailbox, recordingstore.GreetingTemporary, greet)
+	require.NoError(t, err)
+	parsedGreet, err := recordingstore.ParseKey(tenant, gk.String())
+	require.NoError(t, err)
+	assert.Equal(t, gk, parsedGreet)
+
+	otherTenant := shareddomain.NewTenantID()
+	_, err = recordingstore.ParseKey(otherTenant, mk.String())
+	require.ErrorIs(t, err, recordingstore.ErrRefused)
+	_, err = recordingstore.ParseKey(tenant, tenant.String()+"/voicemail/not-a-uuid/"+msg.String())
+	require.ErrorIs(t, err, recordingstore.ErrRefused)
+	_, err = recordingstore.ParseKey(tenant, tenant.String()+"/other/"+mailbox.String()+"/"+msg.String())
+	require.ErrorIs(t, err, recordingstore.ErrRefused)
+	_, err = recordingstore.ParseKey(tenant, tenant.String()+"/voicemail/"+mailbox.String()+"/greeting-bad")
+	require.ErrorIs(t, err, recordingstore.ErrRefused)
 }
