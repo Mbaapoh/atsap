@@ -112,6 +112,13 @@ gate only the staging UAT step in 5.1, not any code task.
   - Settings → Sign-up for platform administrators only.
 
   Tiers: C, B, R.
+
+  In progress 2026-12-30 (C and B done; R written, not yet run, so not ticked):
+  - `features/signup/`: `SignUpPage` (`/signup`: company name, current terms with link, button disabled until ticked, refusals in the console's fixed texts), `TrialBanner` and `SignUpNotice` (shell notice slot), `SignUpSettingsPage` (`/settings/signup`, platform administrators only; the settings are never requested for anyone else; etag save, reload on ABORTED, client-side range, terms and domain checks), `adapter.ts`, `refusal.ts` (reads the `SignUpRefusal` detail before the generic error mapping), `copy.ts` (the refusal texts, moved from the 1.2c mocks, which now re-export them).
+  - Auth: `SignInPage` shows "Sign up with Google" only when `signup_enabled`; `GoogleCallbackPage` handles `TENANT_CREATED` (opens `/`), `EXISTING_ACCOUNT_SIGNED_IN` (notice), refusal texts, and "We couldn't create your company" for an internal error after a sign-up (a one-use sessionStorage mark); `Membership.trial` in the session; nav gains a platform-only "Sign-up settings".
+  - C: `features/auth/signup.test.tsx` (27, every C name coverage.md gives for 1.5) and `features/signup/signup.test.ts` (13). Full console suite 985 passed; coverage above every floor; lint and typecheck clean.
+  - B: `e2e/signup.spec.ts`, both coverage.md names, pass in Chromium.
+  - R: `e2e/signup.rig.spec.ts` ("platform admin turns sign-up on and the sign-in page offers it", plus the tenant administrator is not offered the page) needs the 1.3–1.4 API on the rig; it runs at the 1.6 gate, with "trial banner shows days left", which needs a real sign-up through the rig's test issuer.
 - [ ] 1.6 **Slice-1 gate.** Full I. E against the rig's local OIDC issuer (the D-83 test issuer):
   - with sign-up off, the RPC is refused;
   - turned on, a new subject creates a tenant whose administrator lists their tenant and gets a token;

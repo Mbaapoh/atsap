@@ -28,11 +28,14 @@ export function SignInPage() {
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [google, setGoogle] = useState(false);
+  const [signUp, setSignUp] = useState(false);
   const throttle = useThrottle();
   useEffect(() => {
     let live = true;
-    void controller.googleEnabled().then((on) => {
-      if (live) setGoogle(on);
+    void controller.signInOptions().then((o) => {
+      if (!live) return;
+      setGoogle(o.googleEnabled);
+      setSignUp(o.signUp.enabled);
     });
     return () => {
       live = false;
@@ -216,6 +219,11 @@ export function SignInPage() {
       <p className="auth-footer">
         <Link to="/forgot-password">Forgot password?</Link>
       </p>
+      {signUp ? (
+        <p className="auth-footer">
+          New to AtsaPBX? <Link to="/signup">Sign up with Google</Link>
+        </p>
+      ) : null}
     </AuthLayout>
   );
 }
