@@ -151,6 +151,23 @@ app_gets_app_env_without_superuser_password() {
   assert_eq "$(grep -c '^POSTGRES_' "$s/app.env" || true)" 0 "POSTGRES_ keys in app.env"
   assert_not_contains "$s/app.env" "$(cat "$s/secrets/postgres_password")"
   assert_contains "$s/.env" "POSTGRES_PASSWORD=$(cat "$s/secrets/postgres_password")"
+  assert_not_contains "$s/.env" "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddd"
+  assert_not_contains "$s/app.env" "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddd"
+  grep -qE '^ATSAPBX_MEDIA_SIGNING_KEY=[0-9a-f]{64}$' "$s/.env" || fail "first deploy did not generate ATSAPBX_MEDIA_SIGNING_KEY"
+}
+
+backfills_missing_or_dev_media_signing_key() {
+  local s; s="$(stack staging)"
+  deploy "$s" --env staging "$TAG" > "$T/out" 2>&1 || { cat "$T/out" >&2; fail "first deploy failed"; }
+  # Existing stack missing ATSAPBX_MEDIA_SIGNING_KEY gets one back-filled.
+  sed -i '/^ATSAPBX_MEDIA_SIGNING_KEY=/d' "$s/.env"
+  deploy "$s" --env staging "$TAG" > "$T/out" 2>&1 || { cat "$T/out" >&2; fail "backfill deploy failed"; }
+  grep -qE '^ATSAPBX_MEDIA_SIGNING_KEY=[0-9a-f]{64}$' "$s/.env" || fail "missing ATSAPBX_MEDIA_SIGNING_KEY not back-filled"
+  # Existing stack holding the public dev literal gets a fresh random key.
+  sed -i 's/^ATSAPBX_MEDIA_SIGNING_KEY=.*/ATSAPBX_MEDIA_SIGNING_KEY=ccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddd/' "$s/.env"
+  deploy "$s" --env staging "$TAG" > "$T/out" 2>&1 || { cat "$T/out" >&2; fail "replace-dev-key deploy failed"; }
+  assert_not_contains "$s/.env" "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccdddddddd"
+  grep -qE '^ATSAPBX_MEDIA_SIGNING_KEY=[0-9a-f]{64}$' "$s/.env" || fail "dev literal ATSAPBX_MEDIA_SIGNING_KEY not replaced"
 }
 
 bootstrap_host_env_outside_stack_dir() {
@@ -220,7 +237,7 @@ openbao_order_and_shred_after_ready() {
   [ ! -e "$s/secrets" ] || fail "secrets/ not shredded"
   [ ! -e "$s/engine-conf" ] || fail "engine-conf/ not shredded"
   local k f
-  for k in ARI_PASSWORD AMI_PASSWORD POSTGRES_PASSWORD ATSAPBX_JWT_KEY; do
+  for k in ARI_PASSWORD AMI_PASSWORD POSTGRES_PASSWORD ATSAPBX_JWT_KEY ATSAPBX_MEDIA_SIGNING_KEY; do
     ! grep -q "^$k=" "$s/.env" || fail ".env still has $k"
     ! grep -q "^$k=" "$s/app.env" || fail "app.env still has $k"
   done
@@ -320,7 +337,7 @@ openbao_scripts_refuse_when_off() {
 
 for t in order_is_render_postgres_roles_up_reconcile_smoke reads_root_host_env_not_stack_copy \
   finds_host_env_without_env_flag legacy_host_env_warns refuses_without_host_env refuses_env_mismatch \
-  app_gets_app_env_without_superuser_password bootstrap_host_env_outside_stack_dir \
+  app_gets_app_env_without_superuser_password backfills_missing_or_dev_media_signing_key bootstrap_host_env_outside_stack_dir \
   refuses_without_openbao_host_side openbao_order_and_shred_after_ready openbao_keeps_plain_files_when_not_ready \
   openbao_second_deploy_needs_no_plain_file openbao_static_roles_left_to_openbao refuses_shredded_stack_without_marker \
   openbao_overlay_per_mode openbao_off_deploys_without_openbao refuses_off_on_a_migrated_stack refuses_bad_openbao_value \
