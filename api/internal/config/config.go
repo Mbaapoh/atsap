@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/url"
@@ -176,6 +177,11 @@ type Config struct {
 	// API-only atsapbx-recordings compose volume (pbx-voicemail design
 	// D11). The engine never mounts it.
 	RecordingLocalDir string
+
+	// MediaSigningKeyHex is the hex-encoded 32+ byte secret sealing and
+	// signing /media/rec/{token} playback URLs: ATSAPBX_MEDIA_SIGNING_KEY
+	// (pbx-voicemail design D5, task 4.2).
+	MediaSigningKeyHex string
 }
 
 // Load reads configuration from environment variables, applying sane
@@ -225,6 +231,7 @@ func Load() (Config, error) {
 		CookieInsecure:         env.get("ATSAPBX_COOKIE_INSECURE", "") == "true",
 		TrustedProxies:         env.get("ATSAPBX_TRUSTED_PROXIES", ""),
 		RecordingLocalDir:      env.get("ATSAPBX_RECORDING_LOCAL_DIR", "/var/lib/atsapbx/recordings"),
+		MediaSigningKeyHex:     env.get("ATSAPBX_MEDIA_SIGNING_KEY", ""),
 	}
 	// A refused *_FILE variable is reported before any "is required", so
 	// an operator sees the real cause (a missing Agent file), not its echo.
@@ -252,6 +259,11 @@ func Load() (Config, error) {
 	}
 	if cfg.JWTPrivateKeyHex == "" {
 		return cfg, fmt.Errorf("ATSAPBX_JWT_KEY is required")
+	}
+	if cfg.MediaSigningKeyHex != "" {
+		if _, err := cfg.MediaSigningKey(); err != nil {
+			return cfg, err
+		}
 	}
 	if err := cfg.loadSIPPublic(env); err != nil {
 		return cfg, err
@@ -441,4 +453,17 @@ func getEnv(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// MediaSigningKey decodes ATSAPBX_MEDIA_SIGNING_KEY (hex, at least 32 bytes)
+// used to seal and authenticate /media/rec/{token} URLs (pbx-voicemail D5).
+func (c Config) MediaSigningKey() ([]byte, error) {
+	if strings.TrimSpace(c.MediaSigningKeyHex) == "" {
+		return nil, fmt.Errorf("ATSAPBX_MEDIA_SIGNING_KEY is required")
+	}
+	raw, err := hex.DecodeString(strings.TrimSpace(c.MediaSigningKeyHex))
+	if err != nil || len(raw) < 32 {
+		return nil, fmt.Errorf("ATSAPBX_MEDIA_SIGNING_KEY must be hex-encoded and at least 32 bytes")
+	}
+	return raw, nil
 }

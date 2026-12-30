@@ -404,3 +404,27 @@ func TestLoad_RecordingLocalDir(t *testing.T) {
 		t.Errorf("RecordingLocalDir = %q, want %q", cfg.RecordingLocalDir, "/srv/recordings")
 	}
 }
+
+func TestLoad_MediaSigningKey(t *testing.T) {
+	setRequired(t)
+	validHex := strings.Repeat("ab", 32)
+	t.Setenv("ATSAPBX_MEDIA_SIGNING_KEY", validHex)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() returned error: %v", err)
+	}
+	key, err := cfg.MediaSigningKey()
+	if err != nil || len(key) != 32 {
+		t.Fatalf("MediaSigningKey() = len %d, %v; want 32 bytes", len(key), err)
+	}
+
+	t.Setenv("ATSAPBX_MEDIA_SIGNING_KEY", "not-valid-hex")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "ATSAPBX_MEDIA_SIGNING_KEY") {
+		t.Errorf("Load() error = %v, want error naming ATSAPBX_MEDIA_SIGNING_KEY", err)
+	}
+
+	t.Setenv("ATSAPBX_MEDIA_SIGNING_KEY", "aabbcc")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "ATSAPBX_MEDIA_SIGNING_KEY") {
+		t.Errorf("Load() short key error = %v, want error naming ATSAPBX_MEDIA_SIGNING_KEY", err)
+	}
+}
