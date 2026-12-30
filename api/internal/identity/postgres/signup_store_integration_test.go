@@ -91,8 +91,9 @@ func TestSignUpSettings_UpdateRoundTripsAndRefusesEnabledWithoutTerms(t *testing
 	st, err := store.GetSignUpSettings(ctx)
 	require.NoError(t, err)
 
+	read := st.UpdatedAt
 	st.Enabled = true
-	err = store.UpdateSignUpSettings(ctx, st)
+	err = store.UpdateSignUpSettings(ctx, st, read)
 	require.ErrorIs(t, err, ports.ErrInvalidInput, "enabled with an empty terms URL (OA-2)")
 
 	by := domain.NewUserID()
@@ -100,7 +101,8 @@ func TestSignUpSettings_UpdateRoundTripsAndRefusesEnabledWithoutTerms(t *testing
 	st.Trial = domain.TrialTerms{Days: 30, MaxExtensions: 10, MaxConcurrentCalls: 4}
 	st.AllowedDomains, st.BlockedDomains = []string{"example.cm"}, []string{"spam.example"}
 	st.UpdatedAt, st.UpdatedBy = time.Now().UTC().Truncate(time.Microsecond), &by
-	require.NoError(t, store.UpdateSignUpSettings(ctx, st))
+	require.NoError(t, store.UpdateSignUpSettings(ctx, st, read))
+	require.ErrorIs(t, store.UpdateSignUpSettings(ctx, st, read), ports.ErrStale, "the old version is no longer current")
 	got, err := store.GetSignUpSettings(ctx)
 	require.NoError(t, err)
 	require.Equal(t, st.Trial, got.Trial)
@@ -110,7 +112,10 @@ func TestSignUpSettings_UpdateRoundTripsAndRefusesEnabledWithoutTerms(t *testing
 	require.Equal(t, by, *got.UpdatedBy)
 
 	st.Trial.Days = 91
-	require.ErrorIs(t, store.UpdateSignUpSettings(ctx, st), ports.ErrInvalidInput)
+	require.ErrorIs(t, store.UpdateSignUpSettings(ctx, st, got.UpdatedAt), ports.ErrInvalidInput)
+	n, err := store.TenantCount(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
 }
 
 func TestCreateTrialTenant_CreatesAllRecords(t *testing.T) {
@@ -361,9 +366,10 @@ func TestTenantTrials_SettingChangeDoesNotRewrite(t *testing.T) {
 
 	st, err := store.GetSignUpSettings(ctx)
 	require.NoError(t, err)
+	read := st.UpdatedAt
 	st.Trial = domain.TrialTerms{Days: 30, MaxExtensions: 20, MaxConcurrentCalls: 10}
 	st.UpdatedAt = time.Now().UTC()
-	require.NoError(t, store.UpdateSignUpSettings(ctx, st))
+	require.NoError(t, store.UpdateSignUpSettings(ctx, st, read))
 
 	require.Equal(t, 1, countFor(t, adminConn(t), p.Tenant.ID,
 		`SELECT COUNT(*) FROM tenant_trials WHERE max_extensions = 5 AND max_concurrent_calls = 2 AND ends_at - started_at = interval '14 days'`))

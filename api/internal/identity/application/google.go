@@ -82,6 +82,15 @@ func (s *Service) BeginGoogleLink(ctx context.Context, tc *ports.TenantContext, 
 }
 
 func (s *Service) beginGoogle(ctx context.Context, purpose ports.OAuthStatePurpose, userID *domain.UserID, inviteDigest, returnTo string) (GoogleRedirect, error) {
+	return s.beginGoogleState(ctx, ports.OAuthState{Purpose: purpose, UserID: userID, InviteDigest: inviteDigest}, returnTo)
+}
+
+// beginGoogleState stores the one-use state (purpose and its fields from
+// st) with fresh secrets, and returns Google's consent URL.
+func (s *Service) beginGoogleState(ctx context.Context, st ports.OAuthState, returnTo string) (GoogleRedirect, error) {
+	if !s.GoogleEnabled() {
+		return GoogleRedirect{}, ports.ErrNotConfigured
+	}
 	state, stateDigest, err := NewSecret()
 	if err != nil {
 		return GoogleRedirect{}, err
@@ -101,11 +110,9 @@ func (s *Service) beginGoogle(ctx context.Context, purpose ports.OAuthStatePurpo
 		return GoogleRedirect{}, fmt.Errorf("%w: return_to must be a local path", ports.ErrInvalidInput)
 	}
 	now := s.now().UTC()
-	if err := s.oauth.CreateOAuthState(ctx, ports.OAuthState{
-		StateDigest: stateDigest, Purpose: purpose, UserID: userID,
-		InviteDigest: inviteDigest, ReturnTo: returnTo,
-		Verifier: verifier, Nonce: nonce, ExpiresAt: now.Add(googleStateLifetime),
-	}); err != nil {
+	st.StateDigest, st.ReturnTo = stateDigest, returnTo
+	st.Verifier, st.Nonce, st.ExpiresAt = verifier, nonce, now.Add(googleStateLifetime)
+	if err := s.oauth.CreateOAuthState(ctx, st); err != nil {
 		return GoogleRedirect{}, err
 	}
 	return GoogleRedirect{URL: s.google.AuthCodeURL(state, nonce, verifier, returnTo), State: state}, nil
@@ -117,6 +124,10 @@ func (s *Service) beginGoogle(ctx context.Context, purpose ports.OAuthStatePurpo
 type GoogleResult struct {
 	Session SessionResult
 	Linked  bool
+	// SignUpOutcome is set only when the callback completed a sign-up
+	// state (D-111): a new trial tenant, or an existing linked person
+	// signed in.
+	SignUpOutcome SignUpOutcome
 }
 
 // CompleteGoogleSignIn validates the provider callback and either signs
@@ -133,7 +144,7 @@ func (s *Service) CompleteGoogleSignIn(ctx context.Context, state, code string) 
 	if err != nil {
 		return GoogleResult{}, err
 	}
-	if st.Purpose != ports.OAuthStateSignIn && st.Purpose != ports.OAuthStateInvite {
+	if st.Purpose != ports.OAuthStateSignIn && st.Purpose != ports.OAuthStateInvite && st.Purpose != ports.OAuthStateSignUp {
 		return GoogleResult{}, ports.ErrInvalidCredentials
 	}
 	assertion, err := s.google.Exchange(ctx, code, st.Verifier, st.Nonce)
@@ -147,6 +158,10 @@ func (s *Service) CompleteGoogleSignIn(ctx context.Context, state, code string) 
 	switch st.Purpose {
 	case ports.OAuthStateInvite:
 		return s.completeGoogleInvite(ctx, st, assertion)
+	case ports.OAuthStateSignUp:
+		// Only a state begun as a sign-up reaches here: a sign-in state
+		// never creates anything, whatever the settings say.
+		return s.completeGoogleSignUp(ctx, st, assertion)
 	default:
 		userID, err := s.federated.UserForFederatedIdentity(ctx, assertion.Issuer, assertion.Subject)
 		if errors.Is(err, ports.ErrNotFound) {
