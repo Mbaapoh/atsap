@@ -111,6 +111,12 @@ t_secrets_mode_plain() {
 t_openbao_secrets_dir_left() { osetup; mkdir "$T/stack/secrets"; oexpect_fail "$T/stack/secrets still exists"; }
 t_openbao_engine_conf_on_disk() { osetup; mkdir "$T/stack/engine-conf"; oexpect_fail "engine-conf still exists"; }
 t_openbao_env_line() { osetup; echo "ATSAPBX_JWT_KEY=$SECRET_VALUE" >> "$T/stack/.env"; oexpect_fail "plain secret(s) in $T/stack/.env: ATSAPBX_JWT_KEY"; }
+t_openbao_media_key_line() { osetup; echo "ATSAPBX_MEDIA_SIGNING_KEY=$SECRET_VALUE" >> "$T/stack/.env"; oexpect_fail "plain secret(s) in $T/stack/.env: ATSAPBX_MEDIA_SIGNING_KEY"; }
+t_dev_media_key_literal() {
+  setup
+  echo "ATSAPBX_MEDIA_SIGNING_KEY=ccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddd" >> "$T/stack/app.env"
+  expect_fail "dev media signing key literal in $T/stack/app.env"
+}
 t_openbao_url_password() {
   osetup; echo "DATABASE_WORKER_URL=postgres://atsap_outbox_worker:$SECRET_VALUE@postgres/atsapbx" >> "$T/stack/app.env"
   oexpect_fail "a database URL with a password in $T/stack/app.env"
@@ -122,7 +128,7 @@ t_openbao_container_env() {
 t_openbao_engine_conf_missing() { osetup; rm -r "$T/run/engine-conf"; oexpect_fail "missing: $T/run/engine-conf"; }
 
 for t in t_clean t_container_env t_env_file t_engine_conf t_secret_mode t_secret_owner t_host_env_owner t_port_published t_port_loopback_ok \
-  t_openbao_clean t_openbao_secrets_dir_left t_openbao_engine_conf_on_disk t_openbao_env_line t_openbao_url_password \
+  t_openbao_clean t_openbao_secrets_dir_left t_openbao_engine_conf_on_disk t_openbao_env_line t_openbao_media_key_line t_dev_media_key_literal t_openbao_url_password \
   t_openbao_container_env t_openbao_engine_conf_missing t_secrets_mode_plain; do
   run_test "$t"
 done

@@ -427,4 +427,20 @@ func TestLoad_MediaSigningKey(t *testing.T) {
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "ATSAPBX_MEDIA_SIGNING_KEY") {
 		t.Errorf("Load() short key error = %v, want error naming ATSAPBX_MEDIA_SIGNING_KEY", err)
 	}
+
+	// The public .env.example literal is refused outside dev (CookieInsecure=false)
+	// and permitted on the plain-HTTP dev rig (CookieInsecure=true).
+	t.Setenv("ATSAPBX_MEDIA_SIGNING_KEY", devMediaSigningKeyHex)
+	t.Setenv("ATSAPBX_COOKIE_INSECURE", "false")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "development example key") {
+		t.Errorf("Load() dev literal outside dev = %v, want refusal", err)
+	}
+	t.Setenv("ATSAPBX_COOKIE_INSECURE", "true")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load() dev literal in dev returned error: %v", err)
+	}
+	if key, err := cfg.MediaSigningKey(); err != nil || len(key) != 32 {
+		t.Fatalf("MediaSigningKey() in dev = len %d, %v; want 32 bytes", len(key), err)
+	}
 }

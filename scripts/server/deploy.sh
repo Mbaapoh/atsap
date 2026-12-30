@@ -145,12 +145,13 @@ for k in $BAO_HOST_KEYS; do
 done
 [ "$BAO_MODE" = off ] || [ -f openbao/openbao.hcl ] || { echo "refused: the bundle has no openbao/openbao.hcl" >&2; exit 1; }
 
-# First deploy only: an .env from the example, with a random JWT signing
-# key. Its development credentials are replaced below (render-app-env.sh).
+# First deploy only: an .env from the example, with random JWT and media
+# signing keys. Its development credentials are replaced below (render-app-env.sh).
 if [ ! -f .env ]; then
   umask 077
   cp env.example .env
   sed -i "s/^ATSAPBX_JWT_KEY=.*/ATSAPBX_JWT_KEY=$(openssl rand -hex 32)/" .env
+  sed -i "s/^ATSAPBX_MEDIA_SIGNING_KEY=.*/ATSAPBX_MEDIA_SIGNING_KEY=$(openssl rand -hex 32)/" .env
   sed -i '/^NATS_URL=/d;/^ARI_URL=/d;/^AMI_ADDR=/d' .env
   echo "first deploy: created .env"
   umask 022
@@ -189,6 +190,14 @@ else
     --env-file .env --env-file "$HOST_ENV"
 
   echo "== app credentials"
+  # Back-fill ATSAPBX_MEDIA_SIGNING_KEY on stacks deployed before pbx-voicemail
+  # 4.2, or replace the public .env.example development literal if present.
+  DEV_MEDIA_KEY="ccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddd"
+  if ! grep -q '^ATSAPBX_MEDIA_SIGNING_KEY=' .env; then
+    printf '\nATSAPBX_MEDIA_SIGNING_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
+  elif grep -q "^ATSAPBX_MEDIA_SIGNING_KEY=${DEV_MEDIA_KEY}\$" .env; then
+    sed -i "s/^ATSAPBX_MEDIA_SIGNING_KEY=.*/ATSAPBX_MEDIA_SIGNING_KEY=$(openssl rand -hex 32)/" .env
+  fi
   # .env's ARI/AMI credentials and database passwords from the same secrets
   # (task 1.3). On a stack deployed before 1.3 this replaces its development
   # values in place; every other line of .env is kept. It also writes app.env

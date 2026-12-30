@@ -34,12 +34,15 @@ type MediaTokenClaims struct {
 	ExpiresAt time.Time
 }
 
+const mediaTokenPurpose = "browser-media"
+
 type tokenPayload struct {
-	Tenant string `json:"t"`
-	Ref    string `json:"r"`
-	Key    string `json:"k"`
-	Exp    int64  `json:"e"`
-	Nonce  []byte `json:"n"`
+	Purpose string `json:"p"`
+	Tenant  string `json:"t"`
+	Ref     string `json:"r"`
+	Key     string `json:"k"`
+	Exp     int64  `json:"e"`
+	Nonce   []byte `json:"n"`
 }
 
 // TokenSigner seals and signs short-lived opaque playback tokens for
@@ -93,11 +96,12 @@ func (s *TokenSigner) Sign(tenant shareddomain.TenantID, ref StoreRef, key Key, 
 		return "", time.Time{}, fmt.Errorf("generate token nonce: %w", err)
 	}
 	raw, err := json.Marshal(tokenPayload{
-		Tenant: tenant.String(),
-		Ref:    ref.String(),
-		Key:    key.String(),
-		Exp:    exp.Unix(),
-		Nonce:  nonce,
+		Purpose: mediaTokenPurpose,
+		Tenant:  tenant.String(),
+		Ref:     ref.String(),
+		Key:     key.String(),
+		Exp:     exp.Unix(),
+		Nonce:   nonce,
 	})
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("encode token payload: %w", err)
@@ -118,23 +122,21 @@ func (s *TokenSigner) Sign(tenant shareddomain.TenantID, ref StoreRef, key Key, 
 	return encoded + "." + sig, exp, nil
 }
 
-// Verify checks the HMAC in constant time, decrypts the opaque payload,
-// checks expiry, and reconstructs the typed MediaTokenClaims.
+// Verify checks the canonical HMAC in constant time (preventing base64
+// padding-bit malleability), decrypts the opaque payload, verifies the
+// purpose claim and expiry, and reconstructs the typed MediaTokenClaims.
 func (s *TokenSigner) Verify(token string) (MediaTokenClaims, error) {
 	encoded, sigB64, ok := strings.Cut(token, ".")
 	if !ok || encoded == "" || sigB64 == "" || strings.Contains(sigB64, ".") {
 		return MediaTokenClaims{}, ErrTokenInvalid
 	}
-	gotSig, err := base64.RawURLEncoding.DecodeString(sigB64)
-	if err != nil {
-		return MediaTokenClaims{}, ErrTokenInvalid
-	}
 	mac := hmac.New(sha256.New, s.macKey[:])
 	_, _ = mac.Write([]byte(encoded))
-	if !hmac.Equal(gotSig, mac.Sum(nil)) {
+	expectedSigB64 := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	if !hmac.Equal([]byte(sigB64), []byte(expectedSigB64)) {
 		return MediaTokenClaims{}, ErrTokenInvalid
 	}
-	sealed, err := base64.RawURLEncoding.DecodeString(encoded)
+	sealed, err := base64.RawURLEncoding.Strict().DecodeString(encoded)
 	if err != nil || len(sealed) < 12+16 {
 		return MediaTokenClaims{}, ErrTokenInvalid
 	}
@@ -152,6 +154,9 @@ func (s *TokenSigner) Verify(token string) (MediaTokenClaims, error) {
 	}
 	var p tokenPayload
 	if err := json.Unmarshal(plain, &p); err != nil {
+		return MediaTokenClaims{}, ErrTokenInvalid
+	}
+	if p.Purpose != mediaTokenPurpose {
 		return MediaTokenClaims{}, ErrTokenInvalid
 	}
 	if s.now().Unix() > p.Exp {

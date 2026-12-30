@@ -446,20 +446,21 @@ func (s *VoicemailMessageService) DeleteVoicemail(ctx context.Context, tenantID 
 }
 
 func (s *VoicemailMessageService) recordUserDeleteEffects(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, actor Actor, rec ports.VoicemailMessageRecord, now time.Time) error {
-	if s.d.Audit != nil {
-		entry := identitydomain.NewAuditEntry(
-			tenantID, uuid.UUID(actor.PrincipalID), identitydomain.ActorPrincipal,
-			auditVoicemailMsgDeleted, "voicemail_message", rec.ID.String(),
-			nil,
-			map[string]any{
-				"mailbox_id": rec.MailboxID.String(),
-				"reason":     deleteReasonUser,
-			},
-			nil, now,
-		)
-		if err := s.d.Audit.AppendAuditTx(ctx, tx, entry); err != nil {
-			return fmt.Errorf("audit voicemail delete: %w", err)
-		}
+	if s.d.Audit == nil {
+		return errors.New("voicemail audit is not configured")
+	}
+	entry := identitydomain.NewAuditEntry(
+		tenantID, uuid.UUID(actor.PrincipalID), identitydomain.ActorPrincipal,
+		auditVoicemailMsgDeleted, "voicemail_message", rec.ID.String(),
+		nil,
+		map[string]any{
+			"mailbox_id": rec.MailboxID.String(),
+			"reason":     deleteReasonUser,
+		},
+		nil, now,
+	)
+	if err := s.d.Audit.AppendAuditTx(ctx, tx, entry); err != nil {
+		return fmt.Errorf("audit voicemail delete: %w", err)
 	}
 	if s.d.Outbox != nil {
 		if err := s.d.Outbox.AppendOutbox(ctx, tx, tenantID, OutboxVoicemailMsgDeleted, rec.ID.String(), voicemailDeletedByUserFact{
@@ -512,20 +513,21 @@ func (s *VoicemailMessageService) DeleteMailboxGreeting(ctx context.Context, ten
 		if !removed {
 			return ports.ErrNotFound
 		}
-		if s.d.Audit != nil {
-			entry := identitydomain.NewAuditEntry(
-				tenantID, uuid.UUID(actor.PrincipalID), identitydomain.ActorPrincipal,
-				auditVoicemailGreetingDel, "voicemail_greeting", mailboxID.String()+":"+kind,
-				nil,
-				map[string]any{
-					"mailbox_id": mailboxID.String(),
-					"kind":       kind,
-				},
-				nil, now,
-			)
-			if err := s.d.Audit.AppendAuditTx(ctx, tx, entry); err != nil {
-				return fmt.Errorf("audit greeting delete: %w", err)
-			}
+		if s.d.Audit == nil {
+			return errors.New("voicemail audit is not configured")
+		}
+		entry := identitydomain.NewAuditEntry(
+			tenantID, uuid.UUID(actor.PrincipalID), identitydomain.ActorPrincipal,
+			auditVoicemailGreetingDel, "voicemail_greeting", mailboxID.String()+":"+kind,
+			nil,
+			map[string]any{
+				"mailbox_id": mailboxID.String(),
+				"kind":       kind,
+			},
+			nil, now,
+		)
+		if err := s.d.Audit.AppendAuditTx(ctx, tx, entry); err != nil {
+			return fmt.Errorf("audit greeting delete: %w", err)
 		}
 		return nil
 	})
@@ -547,13 +549,13 @@ func NewVoicemailNamespaceAuthorizer(pool *corepostgres.Pool, messages ports.Voi
 	return &VoicemailNamespaceAuthorizer{pool: pool, messages: messages}
 }
 
-// AuthorizeRead returns nil iff key exists in voicemail_messages or
+// AuthorizeRead returns nil iff (key, ref) exists in voicemail_messages or
 // voicemail_greetings for tenant under RLS.
-func (a *VoicemailNamespaceAuthorizer) AuthorizeRead(ctx context.Context, tenant shareddomain.TenantID, key recordingstore.Key, _ recordingstore.StoreRef) error {
+func (a *VoicemailNamespaceAuthorizer) AuthorizeRead(ctx context.Context, tenant shareddomain.TenantID, key recordingstore.Key, ref recordingstore.StoreRef) error {
 	var ok bool
 	err := a.pool.WithTenant(ctx, tenant, func(ctx context.Context, tx pgx.Tx) error {
 		var cerr error
-		ok, cerr = a.messages.HasStorageKey(ctx, tx, tenant, key.String())
+		ok, cerr = a.messages.HasStorageKey(ctx, tx, tenant, key.String(), ref.String())
 		return cerr
 	})
 	if err != nil {

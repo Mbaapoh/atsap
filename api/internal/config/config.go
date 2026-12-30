@@ -455,13 +455,22 @@ func getEnv(key, fallback string) string {
 	return fallback
 }
 
+// devMediaSigningKeyHex is the public development literal in .env.example.
+// Refused outside dev (CookieInsecure=false) so staging/production can never
+// accept tokens forged with the repository's example key (design D5).
+const devMediaSigningKeyHex = "ccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddd"
+
 // MediaSigningKey decodes ATSAPBX_MEDIA_SIGNING_KEY (hex, at least 32 bytes)
 // used to seal and authenticate /media/rec/{token} URLs (pbx-voicemail D5).
 func (c Config) MediaSigningKey() ([]byte, error) {
-	if strings.TrimSpace(c.MediaSigningKeyHex) == "" {
+	trimmed := strings.TrimSpace(c.MediaSigningKeyHex)
+	if trimmed == "" {
 		return nil, fmt.Errorf("ATSAPBX_MEDIA_SIGNING_KEY is required")
 	}
-	raw, err := hex.DecodeString(strings.TrimSpace(c.MediaSigningKeyHex))
+	if strings.EqualFold(trimmed, devMediaSigningKeyHex) && !c.CookieInsecure {
+		return nil, fmt.Errorf("ATSAPBX_MEDIA_SIGNING_KEY must not use the development example key outside dev")
+	}
+	raw, err := hex.DecodeString(trimmed)
 	if err != nil || len(raw) < 32 {
 		return nil, fmt.Errorf("ATSAPBX_MEDIA_SIGNING_KEY must be hex-encoded and at least 32 bytes")
 	}

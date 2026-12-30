@@ -436,3 +436,14 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 ## Gate results
 
 *(Filled at each slice gate and at 7.1, verbatim, as in `pbx-queues`.)*
+
+### Task 4.2 (VoicemailMessageService, `/media/rec/{token}` handler, `ATSAPBX_MEDIA_SIGNING_KEY` — I, W, K)
+
+*(Task 4.1 domain + `TokenSigner` landed in PR #39; its non-malleable signature fix and purpose claim are verified below.)*
+
+- `golangci-lint run --build-tags=integration,e2e ./internal/recordingstore/... ./internal/config/... ./internal/pbx/...` — `0 issues.`
+- `go test -count=1 ./internal/recordingstore/... ./internal/config/... ./internal/pbx/...` — `ok atsap-api/internal/recordingstore 0.028s`, `ok atsap-api/internal/config 0.033s`, `ok atsap-api/internal/pbx/domain 1.602s`, `ok atsap-api/internal/pbx/rpc 0.130s`
+- `go test -count=100 -run 'TestTokenSigner_SignVerifyExpiryAndTamper|TestMediaRoute_' ./internal/recordingstore/...` — `ok atsap-api/internal/recordingstore 0.420s` (100/100 pass, deterministic payload + signature tampering and all 63 last-char padding-bit variants refused)
+- `DATABASE_URL=.../atsapbx_test_antigravity ENGINE_DATABASE_URL=.../atsapbx_test_antigravity go test -tags=integration -p 1 -count=1 -v -run 'TestListVoicemails_|TestMarkVoicemail_|TestDeleteVoicemail_|TestGetVoicemailPlaybackURL_|TestDeleteMailboxGreeting_|TestVoicemailMessages_' ./internal/pbx/application/...` — `ok atsap-api/internal/pbx/application 45.560s` (7/7 pass; note full `pbx/application` package takes >10 min on a shared loaded host so pass `-timeout 20m` for full-package runs)
+- Container `-race` (`golang:1.26.12-bookworm`): `go test -race -count=1 ./internal/recordingstore/... ./internal/config/... ./internal/pbx/...` — `ok atsap-api/internal/recordingstore 1.162s`, `ok atsap-api/internal/config 1.053s`, `ok atsap-api/internal/pbx/domain 10.153s`, `ok atsap-api/internal/pbx/rpc 1.392s`
+- Server K tests: `scripts/server/test/deploy_test.sh` (`20 passed, 0 failed`), `scripts/server/test/app_env_test.sh` (`13 passed, 0 failed`), `scripts/server/test/audit_test.sh` (`19 passed, 0 failed`)

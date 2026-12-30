@@ -57,12 +57,14 @@ PROJECT="$(hostenv COMPOSE_PROJECT_NAME)"
 FAILS=0
 bad() { echo "FAIL $*"; FAILS=$((FAILS + 1)); }
 
-# 1. No dev password in rendered files (path only, -l / -q: never the line).
+# 1. No dev password or dev media signing literal in rendered files (path only, never value).
+DEV_MEDIA_KEY='ccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddd'
 check_dev_files() {
   local f
   for f in "$STACK_DIR/.env" "$STACK_DIR/app.env"; do
     [ -f "$f" ] || { bad "missing: $f"; continue; }
     ! grep -q devpassword "$f" || bad "devpassword in $f"
+    ! grep -qi "$DEV_MEDIA_KEY" "$f" || bad "dev media signing key literal in $f"
   done
   local conf="$STACK_DIR/engine-conf"
   [ "$OPENBAO" -eq 0 ] || conf="$RUN_DIR/engine-conf"
@@ -77,7 +79,7 @@ check_dev_files() {
 
 # Secret keys a stack on OpenBao must not carry anywhere but the Agents'
 # tmpfs files (a non-empty value is a finding; the name alone is not).
-PLAIN_RE='^(ARI_PASSWORD|AMI_PASSWORD|POSTGRES_PASSWORD|ATSAPBX_JWT_KEY|ATSAPBX_JWT_PREVIOUS_KEYS|ATSAPBX_SMTP_PASSWORD|GOOGLE_OIDC_CLIENT_SECRET|ATSAPBX_LICENSE_TOKEN)=.+'
+PLAIN_RE='^(ARI_PASSWORD|AMI_PASSWORD|POSTGRES_PASSWORD|ATSAPBX_JWT_KEY|ATSAPBX_JWT_PREVIOUS_KEYS|ATSAPBX_MEDIA_SIGNING_KEY|ATSAPBX_SMTP_PASSWORD|GOOGLE_OIDC_CLIENT_SECRET|ATSAPBX_LICENSE_TOKEN)=.+'
 URL_RE='postgres(ql)?://[^:/@]+:[^@]+@'
 # plain_in <label> <file>: names each offending key, never a value.
 plain_in() {
@@ -126,6 +128,7 @@ check_containers() {
     name="$(docker inspect --format '{{.Name}}' "$cid")"; name="${name#/}"
     envs="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$cid")"
     case "$envs" in *devpassword*) bad "devpassword in the environment of container ${name}" ;; esac
+    case "$envs" in *"$DEV_MEDIA_KEY"*) bad "dev media signing key literal in the environment of container ${name}" ;; esac
     if [ "$OPENBAO" -eq 1 ]; then
       printf '%s\n' "$envs" > "$TMPOUT"
       plain_in "the environment of container ${name}" "$TMPOUT"

@@ -74,7 +74,7 @@ type VoicemailMessageQueryStore interface {
 	UpdateMessageFolder(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID, folder domain.MessageFolder) error
 	DeleteMessageByID(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (bool, error)
 	CountByMailbox(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, mailboxID uuid.UUID) (newCount, savedCount int, err error)
-	HasStorageKey(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, storageKey string) (bool, error)
+	HasStorageKey(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, storageKey, storeRef string) (bool, error)
 	DeleteGreeting(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, mailboxID uuid.UUID, kind string) (bool, error)
 }
 

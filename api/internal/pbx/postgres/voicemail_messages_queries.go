@@ -115,17 +115,17 @@ func (s *VoicemailMessageStore) DeleteMessageByID(ctx context.Context, tx pgx.Tx
 	return tag.RowsAffected() > 0, nil
 }
 
-// HasStorageKey reports whether storageKey belongs to a live voicemail
-// message or greeting under the caller's tenant RLS transaction.
-func (s *VoicemailMessageStore) HasStorageKey(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, storageKey string) (bool, error) {
+// HasStorageKey reports whether (storageKey, storeRef) belongs to a live
+// voicemail message or greeting under the caller's tenant RLS transaction.
+func (s *VoicemailMessageStore) HasStorageKey(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, storageKey, storeRef string) (bool, error) {
 	var exists bool
 	err := tx.QueryRow(ctx, `
 		SELECT EXISTS (
-			SELECT 1 FROM voicemail_messages WHERE tenant_id = $1 AND storage_key = $2
+			SELECT 1 FROM voicemail_messages WHERE tenant_id = $1 AND storage_key = $2 AND store_ref = $3
 			UNION ALL
-			SELECT 1 FROM voicemail_greetings WHERE tenant_id = $1 AND storage_key = $2
+			SELECT 1 FROM voicemail_greetings WHERE tenant_id = $1 AND storage_key = $2 AND store_ref = $3
 		)`,
-		tenantID.String(), storageKey).Scan(&exists)
+		tenantID.String(), storageKey, storeRef).Scan(&exists)
 	if err != nil {
 		return false, fmt.Errorf("check voicemail storage key: %w", err)
 	}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -195,19 +196,36 @@ func TestMediaRoute_TamperedExpiredOrDeletedIsNotFound(t *testing.T) {
 	mediaURL, _, err := urlFn(context.Background(), tenant, recordingstore.PlatformLocal, key, 2*time.Minute)
 	require.NoError(t, err)
 
-	// Tampered token -> 404.
-	tampered := mediaURL[:len(mediaURL)-1] + "X"
-	if tampered == mediaURL {
-		tampered = mediaURL[:len(mediaURL)-1] + "Y"
+	// Tampered payload segment (middle byte) and tampered signature segment
+	// (middle byte) are both deterministically refused with 404.
+	tok, ok := strings.CutPrefix(mediaURL, recordingstore.MediaRoutePrefix)
+	require.True(t, ok)
+	payloadSeg, sigSeg, ok := strings.Cut(tok, ".")
+	require.True(t, ok)
+
+	flipMid := func(s string) string {
+		b := []byte(s)
+		idx := len(b) / 2
+		if b[idx] == 'A' {
+			b[idx] = 'B'
+		} else {
+			b[idx] = 'A'
+		}
+		return string(b)
 	}
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tampered, nil))
-	assert.Equal(t, http.StatusNotFound, rec.Code)
-	assert.NotContains(t, rec.Body.String(), key.String())
+	for _, tampered := range []string{
+		recordingstore.MediaRoutePrefix + flipMid(payloadSeg) + "." + sigSeg,
+		recordingstore.MediaRoutePrefix + payloadSeg + "." + flipMid(sigSeg),
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tampered, nil))
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+		assert.NotContains(t, rec.Body.String(), key.String())
+	}
 
 	// Deleted message (authorizer denies) -> 404 immediately.
 	authz.allowed[key.String()] = false
-	rec = httptest.NewRecorder()
+	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, mediaURL, nil))
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 	assert.NotContains(t, rec.Body.String(), key.String())
@@ -247,4 +265,77 @@ func TestMediaRoute_CorruptObjectStopsWithText(t *testing.T) {
 	assert.NotContains(t, rec.Body.String(), "sensitive-voicemail-plaintext")
 	assert.NotContains(t, rec.Body.String(), key.String())
 	assert.NotContains(t, rec.Body.String(), "platform:local")
+}
+
+// streamingCorruptStore streams chunk 1 cleanly through envelope.Decrypt and
+// corrupts a ciphertext byte inside chunk 2, exercising the post-header
+// io.Copy abort path of MediaHandler.ServeHTTP.
+type streamingCorruptStore struct {
+	memEncryptedStore
+	corruptOffset int
+}
+
+func (s *streamingCorruptStore) Get(_ context.Context, tenant shareddomain.TenantID, _ recordingstore.StoreRef, key recordingstore.Key, _ *recordingstore.ByteRange) (io.ReadCloser, recordingstore.Info, error) {
+	raw, ok := s.blobs[key.String()]
+	if !ok {
+		return nil, recordingstore.Info{}, recordingstore.ErrNotFound
+	}
+	data := append([]byte(nil), raw...)
+	if s.corruptOffset > 0 && s.corruptOffset < len(data) {
+		data[s.corruptOffset] ^= 0xff
+	}
+	hdr, err := envelope.ParseHeader(data[:envelope.HeaderSize])
+	if err != nil {
+		return nil, recordingstore.Info{}, err
+	}
+	plainSize, err := envelope.PlaintextSize(int64(len(data)), hdr.ChunkSize)
+	if err != nil {
+		return nil, recordingstore.Info{}, err
+	}
+	pr, pw := io.Pipe()
+	dek := s.deks[key.String()]
+	go func() {
+		_, _, derr := envelope.Decrypt(pw, bytes.NewReader(data), dek, tenant.String(), key.String())
+		_ = pw.CloseWithError(derr)
+	}()
+	return pr, recordingstore.Info{Size: plainSize}, nil
+}
+
+func TestMediaRoute_MidStreamCorruptChunkStopsStream(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	signer, err := recordingstore.NewTokenSigner(bytes.Repeat([]byte{0x7d}, 32), func() time.Time { return now })
+	require.NoError(t, err)
+
+	// Two full chunks + tail (140 KiB total): chunk 1 passes the 64 KiB
+	// probe, chunk 2 carries a distinct marker and has a flipped byte.
+	chunkSize := int(envelope.DefaultChunkSize)
+	chunk1 := bytes.Repeat([]byte{'A'}, chunkSize)
+	chunk2Marker := []byte("CHUNK2-CORRUPT-MARKER-MUST-NOT-LEAK")
+	chunk2 := append(append([]byte(nil), chunk2Marker...), bytes.Repeat([]byte{'B'}, chunkSize)...)
+	plain := append(append([]byte(nil), chunk1...), chunk2...)
+
+	store := &streamingCorruptStore{
+		memEncryptedStore: *newMemEncryptedStore(),
+		// Offset well inside chunk 2's ciphertext (after header + chunk 1 + GCM tag).
+		corruptOffset: envelope.HeaderSize + chunkSize + envelope.TagSize + 100,
+	}
+	tenant := shareddomain.NewTenantID()
+	key := recordingstore.VoicemailMessageKey(tenant, uuid.New(), uuid.New())
+	_, err = store.Put(context.Background(), tenant, key, bytes.NewReader(plain), recordingstore.PutOptions{Size: int64(len(plain))})
+	require.NoError(t, err)
+
+	authz := &mapNamespaceAuthz{allowed: map[string]bool{key.String(): true}}
+	handler := recordingstore.NewMediaHandler(store, signer, map[string]recordingstore.NamespaceAuthorizer{"voicemail": authz}, nil)
+
+	urlFn := recordingstore.SignedURLFunc(signer)
+	mediaURL, _, err := urlFn(context.Background(), tenant, recordingstore.PlatformLocal, key, 5*time.Minute)
+	require.NoError(t, err)
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, mediaURL, nil))
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, fmt.Sprintf("%d", len(plain)), rec.Header().Get("Content-Length"))
+	assert.Less(t, rec.Body.Len(), len(plain), "stream must abort before full Content-Length")
+	assert.Equal(t, chunk1, rec.Body.Bytes(), "only verified chunk 1 plaintext may be written")
+	assert.NotContains(t, rec.Body.Bytes(), chunk2Marker, "corrupt chunk 2 plaintext must never be released")
 }

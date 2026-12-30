@@ -153,7 +153,7 @@ func (h *MediaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *MediaHandler) writeStoreError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrNotFound):
-		http.NotFound(w, &http.Request{})
+		w.WriteHeader(http.StatusNotFound)
 	case errors.Is(err, ErrCorrupt):
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusInternalServerError)

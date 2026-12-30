@@ -387,3 +387,32 @@ func TestVoicemailMessages_RLSOtherTenantIsNotFound(t *testing.T) {
 	})
 	require.ErrorIs(t, err, ports.ErrMailboxNotFound)
 }
+
+func TestVoicemailMessages_SameTenantNonOwnerAgentRefused(t *testing.T) {
+	h := newVoicemailMessagesHarness(t)
+	ana, _ := h.member(t, "Ana Owner2", "AGENT")
+	_, bobCtx := h.member(t, "Bob NonOwner", "AGENT")
+	ext := h.owned(t, "1026", ana, false)
+	mbID := h.mailboxID(t, ext)
+	m, _ := h.seedMessage(t, mbID, domain.FolderNew, h.clock.Now(), nil)
+
+	_, err := h.vm.ListVoicemails(bobCtx, ports.ListVoicemailsQuery{
+		TenantID: h.tenant, MailboxID: mbID, Page: ports.Page{Limit: 10},
+	})
+	require.ErrorIs(t, err, ports.ErrMailboxNotFound)
+
+	_, err = h.vm.GetVoicemail(bobCtx, h.tenant, m.ID)
+	require.ErrorIs(t, err, ports.ErrVoicemailNotFound)
+
+	_, err = h.vm.GetVoicemailPlaybackURL(bobCtx, h.tenant, m.ID, "curious")
+	require.ErrorIs(t, err, ports.ErrVoicemailNotFound)
+
+	_, err = h.vm.MarkVoicemail(bobCtx, h.tenant, m.ID, domain.FolderSaved)
+	require.ErrorIs(t, err, ports.ErrVoicemailNotFound)
+
+	err = h.vm.DeleteVoicemail(bobCtx, h.tenant, m.ID)
+	require.ErrorIs(t, err, ports.ErrVoicemailNotFound)
+
+	err = h.vm.DeleteMailboxGreeting(bobCtx, h.tenant, mbID, recordingstore.GreetingUnavailable)
+	require.ErrorIs(t, err, ports.ErrMailboxNotFound)
+}
