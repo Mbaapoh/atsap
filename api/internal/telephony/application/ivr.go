@@ -118,13 +118,24 @@ func (s *Service) IVRPlaybackFinished(ctx context.Context, channelID, playbackID
 	}
 	session, step := s.claimIVRPlayback(channelID, playbackID)
 	if session == nil {
-		if handled, err := s.voicemailPlaybackFinished(ctx, channelID, playbackID); handled {
+		if handled, err := s.voicemailPlaybackEnded(ctx, channelID, playbackID, false); handled {
 			return err
 		}
 		return nil
 	}
 	defer s.lockCall(session.callID)()
 	return s.runIVR(ctx, session, step)
+}
+
+// IVRPlaybackFailed reports that playbackID ended with ARI state "failed"
+// (SPIKE-V1: unreadable staged file or hang-up). Voicemail sessions receive
+// MediaEventPlaybackFailed (never mistaking an unplayed message for one
+// played to its end); IVR and queue playbacks advance as normal.
+func (s *Service) IVRPlaybackFailed(ctx context.Context, channelID, playbackID string) error {
+	if handled, err := s.voicemailPlaybackEnded(ctx, channelID, playbackID, true); handled {
+		return err
+	}
+	return s.IVRPlaybackFinished(ctx, channelID, playbackID)
 }
 
 // claimIVRPlayback steps the session waiting on channelID with

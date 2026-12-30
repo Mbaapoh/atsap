@@ -150,7 +150,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=builder /runtime/root/ /
 RUN ldconfig \
-    && groupadd -r asterisk && useradd -r -g asterisk -d /var/lib/asterisk asterisk \
+    && groupadd -r -g 999 asterisk && useradd -r -u 999 -g asterisk -d /var/lib/asterisk asterisk \
     && mkdir -p /var/run/asterisk \
     && chown -R asterisk:asterisk \
       /etc/asterisk \

@@ -14,6 +14,7 @@ import (
 const (
 	defaultVMCollectInterDigit = 3 * time.Second
 	defaultVMCollectTimeout    = 10 * time.Second
+	vmRecordingOrphanTTL       = 15 * time.Minute
 )
 
 // vmSession tracks one active voicemail Program-runner session on a live
@@ -33,19 +34,24 @@ type vmSession struct {
 	callerLeft    bool
 	ended         bool
 
-	// DTMF collection state (task 5.2).
-	collecting   bool
-	collectBuf   string
-	collectMax   int
-	collectTerm  string
-	collectInter time.Duration
-	collectTimer *time.Timer
-	collectGen   uint64
+	// DTMF collection state (task 5.2; Asterisk Read barge-in semantics).
+	collecting           bool
+	collectWaitingPrompt bool
+	collectBuf           string
+	collectMax           int
+	collectTerm          string
+	collectInter         time.Duration
+	collectTimeout       time.Duration
+	collectDeadline      time.Time
+	collectTimer         *time.Timer
+	collectGen           uint64
 }
 
 func (vs *vmSession) stopCollect() {
 	vs.collecting = false
+	vs.collectWaitingPrompt = false
 	vs.collectBuf = ""
+	vs.collectDeadline = time.Time{}
 	if vs.collectTimer != nil {
 		vs.collectTimer.Stop()
 		vs.collectTimer = nil
@@ -138,12 +144,24 @@ func (s *Service) vmStartCollect(ctx context.Context, vs *vmSession, cmd ports.M
 	vs.collectMax = cmd.MaxDigits
 	vs.collectTerm = term
 	vs.collectInter = inter
+	vs.collectTimeout = overall
+	// Asterisk Read semantics: when a prompt is currently playing, defer
+	// starting the overall collect timeout until the prompt finishes (or the
+	// caller barges in with a digit).
+	if vs.playbackID != "" {
+		vs.collectWaitingPrompt = true
+		return
+	}
+	vs.collectDeadline = time.Now().Add(overall)
 	s.armVMCollectTimer(ctx, vs, overall)
 }
 
 func (s *Service) armVMCollectTimer(ctx context.Context, vs *vmSession, d time.Duration) {
 	if vs.collectTimer != nil {
 		vs.collectTimer.Stop()
+	}
+	if d < 0 {
+		d = 0
 	}
 	vs.collectGen++
 	gen := vs.collectGen
@@ -154,6 +172,15 @@ func (s *Service) armVMCollectTimer(ctx context.Context, vs *vmSession, d time.D
 }
 
 func (s *Service) vmCollectDigit(ctx context.Context, vs *vmSession, digit string) error {
+	// Barge-in: the first digit pressed during a prompt stops the prompt
+	// and releases any staged audio before buffering the digit.
+	if vs.playbackID != "" {
+		s.vmStopPlayback(ctx, vs)
+	}
+	if vs.collectWaitingPrompt {
+		vs.collectWaitingPrompt = false
+		vs.collectDeadline = time.Now().Add(vs.collectTimeout)
+	}
 	if digit == vs.collectTerm {
 		digits := vs.collectBuf
 		vs.stopCollect()
@@ -165,7 +192,13 @@ func (s *Service) vmCollectDigit(ctx context.Context, vs *vmSession, digit strin
 		vs.stopCollect()
 		return s.vmDeliverEvent(ctx, vs, ports.MediaEvent{Kind: ports.MediaEventCollected, Digits: digits})
 	}
-	s.armVMCollectTimer(ctx, vs, vs.collectInter)
+	nextWait := vs.collectInter
+	if !vs.collectDeadline.IsZero() {
+		if rem := time.Until(vs.collectDeadline); rem < nextWait {
+			nextWait = rem
+		}
+	}
+	s.armVMCollectTimer(ctx, vs, nextWait)
 	return nil
 }
 
@@ -201,7 +234,7 @@ func (s *Service) vmDeliverEvent(ctx context.Context, vs *vmSession, ev ports.Me
 	return s.runVoicemailCommands(ctx, vs, cmds)
 }
 
-func (s *Service) voicemailPlaybackFinished(ctx context.Context, channelID, playbackID string) (bool, error) {
+func (s *Service) voicemailPlaybackEnded(ctx context.Context, channelID, playbackID string, failed bool) (bool, error) {
 	s.mu.Lock()
 	vs, ok := s.voicemail[channelID]
 	s.mu.Unlock()
@@ -219,7 +252,19 @@ func (s *Service) voicemailPlaybackFinished(ctx context.Context, channelID, play
 	vs.playbackID = ""
 	vs.releaseStaged()
 
-	cmds, err := vs.session.On(ctx, ports.MediaEvent{Kind: ports.MediaEventPlaybackFinished})
+	// If Collect was armed while this prompt played, start the overall
+	// timeout now that the prompt has finished.
+	if vs.collecting && vs.collectWaitingPrompt {
+		vs.collectWaitingPrompt = false
+		vs.collectDeadline = time.Now().Add(vs.collectTimeout)
+		s.armVMCollectTimer(ctx, vs, vs.collectTimeout)
+	}
+
+	evKind := ports.MediaEventPlaybackFinished
+	if failed {
+		evKind = ports.MediaEventPlaybackFailed
+	}
+	cmds, err := vs.session.On(ctx, ports.MediaEvent{Kind: evKind})
 	if err != nil {
 		s.logger.Warn("voicemail playback-finished step failed; ending call without announcing error",
 			"call_id", vs.callID, "error", err)
@@ -390,7 +435,9 @@ func (s *Service) vmPlayStored(ctx context.Context, vs *vmSession, ref recording
 	}
 	uri, release, err := stager.Stage(ctx, vs.tenantID, ref, key)
 	if err != nil {
-		s.logger.Warn("voicemail MediaStager.Stage failed", "call_id", vs.callID, "error", err)
+		// Design D4: never log staged file paths or storage keys above Debug.
+		s.logger.Warn("voicemail MediaStager.Stage failed", "call_id", vs.callID)
+		s.logger.Debug("voicemail MediaStager.Stage detail", "call_id", vs.callID, "error", err)
 		return s.vmFeedPlaybackFailed(ctx, vs)
 	}
 	vs.releaseStage = release
@@ -503,6 +550,17 @@ func (s *Service) detachVoicemailLocked(callID shareddomain.CallID) (*vmSession,
 		vs.stopCollect()
 		rel := vs.releaseStage
 		vs.releaseStage = nil
+		if name := vs.recordingName; name != "" {
+			// Prune vmRecordings after a bounded grace window so an engine
+			// restart mid-recording cannot leak the map entry forever.
+			time.AfterFunc(vmRecordingOrphanTTL, func() {
+				s.mu.Lock()
+				if cur, exists := s.vmRecordings[name]; exists && cur == vs {
+					delete(s.vmRecordings, name)
+				}
+				s.mu.Unlock()
+			})
+		}
 		return vs, rel
 	}
 	return nil, nil

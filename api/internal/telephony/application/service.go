@@ -1345,7 +1345,9 @@ func (s *Service) finalizeTermination(ctx context.Context, call *domain.Call, re
 		vmRelease()
 	}
 	if vmSess != nil && !vmSess.ended {
-		_, _ = vmSess.session.On(ctx, ports.MediaEvent{Kind: ports.MediaEventCallerLeft})
+		if _, err := vmSess.session.On(ctx, ports.MediaEvent{Kind: ports.MediaEventCallerLeft}); err != nil {
+			s.logger.Warn("voicemail caller-left notification failed", "call_id", call.ID, "error", err)
+		}
 	}
 
 	if hasBridge {

@@ -56,6 +56,8 @@ func (s *domainSink) IVRDigit(context.Context, string, string) error { return ni
 
 func (s *domainSink) IVRPlaybackFinished(context.Context, string, string) error { return nil }
 
+func (s *domainSink) IVRPlaybackFailed(context.Context, string, string) error { return nil }
+
 func (s *domainSink) RecordingFinished(context.Context, string, time.Duration, string) error {
 	return nil
 }
@@ -308,6 +310,7 @@ func TestEventLoop_ChannelHangupRequest(t *testing.T) {
 type recordingSink struct {
 	ivrDigits         []struct{ channelID, digit string }
 	playbacks         []struct{ channelID, playbackID string }
+	playbacksFailed   []struct{ channelID, playbackID string }
 	recordingFinished []struct {
 		name     string
 		duration time.Duration
@@ -357,6 +360,11 @@ func (s *recordingSink) IVRPlaybackFinished(_ context.Context, channelID, playba
 	return s.err
 }
 
+func (s *recordingSink) IVRPlaybackFailed(_ context.Context, channelID, playbackID string) error {
+	s.playbacksFailed = append(s.playbacksFailed, struct{ channelID, playbackID string }{channelID, playbackID})
+	return s.err
+}
+
 func (s *recordingSink) RecordingFinished(_ context.Context, name string, duration time.Duration, cause string) error {
 	s.recordingFinished = append(s.recordingFinished, struct {
 		name     string
@@ -393,6 +401,26 @@ func TestEventLoop_RecordingFinishedAndFailed(t *testing.T) {
 	require.Len(t, sink.recordingFailed, 1)
 	assert.Equal(t, "vm-bad", sink.recordingFailed[0].name)
 	assert.Equal(t, "write_error", sink.recordingFailed[0].cause)
+}
+
+func TestEventLoop_PlaybackFinishedStateDispatchesFinishedOrFailed(t *testing.T) {
+	registry := acl.NewCorrelationRegistry()
+	sink := &recordingSink{}
+	loop := acl.NewEventLoop(registry, sink, discardLogger())
+
+	loop.Handle(context.Background(), ari.Event{
+		Type: "PlaybackFinished",
+		Raw:  []byte(`{"type":"PlaybackFinished","playback":{"id":"pb-ok","target_uri":"channel:ch-1","state":"done"}}`),
+	})
+	loop.Handle(context.Background(), ari.Event{
+		Type: "PlaybackFinished",
+		Raw:  []byte(`{"type":"PlaybackFinished","playback":{"id":"pb-bad","target_uri":"channel:ch-1","state":"failed"}}`),
+	})
+
+	require.Len(t, sink.playbacks, 1)
+	assert.Equal(t, "pb-ok", sink.playbacks[0].playbackID)
+	require.Len(t, sink.playbacksFailed, 1)
+	assert.Equal(t, "pb-bad", sink.playbacksFailed[0].playbackID)
 }
 
 // mapVarReader stands in for the ARI client's channel-variable reads.

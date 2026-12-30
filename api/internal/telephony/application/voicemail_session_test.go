@@ -547,3 +547,90 @@ func TestVoicemailRunner_PlayStoredReleasedOnNextHashAndDigitStop(t *testing.T) 
 	assert.Equal(t, 2, staged)
 	assert.Equal(t, 2, released)
 }
+
+func TestVoicemailRunner_PlayStoredFailedDeliversPlaybackFailedAndReleases(t *testing.T) {
+	tenant := shareddomain.NewTenantID()
+	key := recordingstore.VoicemailMessageKey(tenant, uuid.New(), uuid.New())
+
+	vm := &scriptVMSession{
+		start: []ports.MediaCommand{
+			{Kind: ports.MediaCommandAnswer},
+			{Kind: ports.MediaCommandPlayStored, StoreRef: recordingstore.PlatformLocal, Key: key},
+		},
+	}
+	h, stager, tID := newVoicemailTestRig(t, vm)
+	ctx := context.Background()
+	require.NoError(t, h.svc.CallArrived(ctx, tID.String(), "trunk-1", "", "*97", "1001", "ch-fail-pb"))
+
+	// Engine reports PlaybackFinished with state "failed" (SPIKE-V1): must
+	// deliver MediaEventPlaybackFailed (not Finished) and release the staged file.
+	require.NoError(t, h.svc.IVRPlaybackFailed(ctx, "ch-fail-pb", "pb-1"))
+
+	evs := vm.Events()
+	require.Len(t, evs, 1)
+	assert.Equal(t, ports.MediaEventPlaybackFailed, evs[0].Kind)
+	staged, released := stager.Counts()
+	assert.Equal(t, 1, staged)
+	assert.Equal(t, 1, released)
+}
+
+func TestVoicemailRunner_CollectBargeInStopsPromptAndCollects(t *testing.T) {
+	tenant := shareddomain.NewTenantID()
+	key := recordingstore.VoicemailMessageKey(tenant, uuid.New(), uuid.New())
+
+	vm := &scriptVMSession{
+		start: []ports.MediaCommand{
+			{Kind: ports.MediaCommandAnswer},
+			{Kind: ports.MediaCommandPlayStored, StoreRef: recordingstore.PlatformLocal, Key: key},
+			{Kind: ports.MediaCommandCollect, MaxDigits: 4, Terminator: "#", InterDigit: time.Minute, Timeout: time.Minute},
+		},
+	}
+	h, stager, tID := newVoicemailTestRig(t, vm)
+	ctx := context.Background()
+	require.NoError(t, h.svc.CallArrived(ctx, tID.String(), "trunk-1", "", "*97", "1001", "ch-barge-1"))
+
+	// Caller enters first digit while prompt is still playing: prompt stops,
+	// staged audio is released, and all digits are collected.
+	require.NoError(t, h.svc.IVRDigit(ctx, "ch-barge-1", "4"))
+	assert.Equal(t, []string{"pb-1"}, h.mediaGW.stoppedPlaybacks)
+	staged, released := stager.Counts()
+	assert.Equal(t, 1, staged)
+	assert.Equal(t, 1, released)
+
+	for _, d := range []string{"8", "2", "9"} {
+		require.NoError(t, h.svc.IVRDigit(ctx, "ch-barge-1", d))
+	}
+	evs := vm.Events()
+	require.Len(t, evs, 1)
+	assert.Equal(t, ports.MediaEventCollected, evs[0].Kind)
+	assert.Equal(t, "4829", evs[0].Digits)
+}
+
+func TestVoicemailRunner_CollectTimeoutCountsFromPromptEnd(t *testing.T) {
+	vm := &scriptVMSession{
+		start: []ports.MediaCommand{
+			{Kind: ports.MediaCommandAnswer},
+			{Kind: ports.MediaCommandPlay, Media: []string{"sound:vm-password"}},
+			{Kind: ports.MediaCommandCollect, MaxDigits: 10, Terminator: "#", InterDigit: 20 * time.Millisecond, Timeout: 40 * time.Millisecond},
+		},
+	}
+	h, _, tenant := newVoicemailTestRig(t, vm)
+	ctx := context.Background()
+	require.NoError(t, h.svc.CallArrived(ctx, tenant.String(), "trunk-1", "", "*97", "1001", "ch-defer-1"))
+
+	// Wait longer than the 40 ms collect timeout while the prompt is still
+	// playing: must NOT time out before PlaybackFinished arrives.
+	time.Sleep(80 * time.Millisecond)
+	assert.Empty(t, vm.Events(), "collect timeout must not fire while prompt is still playing")
+
+	// Prompt finishes: timeout now counts from here and fires MediaEventTimeout.
+	require.NoError(t, h.svc.IVRPlaybackFinished(ctx, "ch-defer-1", "pb-1"))
+	require.Eventually(t, func() bool {
+		for _, ev := range vm.Events() {
+			if ev.Kind == ports.MediaEventTimeout {
+				return true
+			}
+		}
+		return false
+	}, time.Second, 5*time.Millisecond)
+}
