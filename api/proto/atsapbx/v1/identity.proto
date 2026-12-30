@@ -93,6 +93,23 @@ service IdentityService {
   // "Local" or an empty one is INVALID_ARGUMENT. Audited. A schedule
   // already saved keeps its own zone.
   rpc SetTenantTimeZone(SetTenantTimeZoneRequest) returns (SetTenantTimeZoneResponse);
+
+  // GetSignUpSettings reads the installation's self sign-up settings
+  // (D-111) with their etag. Platform administrators only (system scope);
+  // anyone else is PERMISSION_DENIED.
+  rpc GetSignUpSettings(GetSignUpSettingsRequest) returns (GetSignUpSettingsResponse);
+
+  // UpdateSignUpSettings replaces the settings whole, only when etag is
+  // still current, and returns them with the new etag. Audited. A change
+  // does not alter trials that already exist.
+  //
+  // Errors: PERMISSION_DENIED for anyone but a platform administrator;
+  // INVALID_ARGUMENT for an empty etag, a value out of range (naming the
+  // field and its range: trial_days 1-90, trial_max_extensions 1-50,
+  // trial_max_concurrent_calls 1-20, each limit at least 1), a malformed
+  // domain, or enabled with an empty terms_url or terms_version; ABORTED
+  // "Someone else changed these settings; reload" when etag is stale.
+  rpc UpdateSignUpSettings(UpdateSignUpSettingsRequest) returns (UpdateSignUpSettingsResponse);
 }
 
 // TenantStatus mirrors the domain's tenant lifecycle.
@@ -334,4 +351,47 @@ message SetTenantTimeZoneRequest {
 
 message SetTenantTimeZoneResponse {
   string time_zone = 1;
+}
+
+// SignUpSettings is the installation's self sign-up configuration. The
+// built-in list of disposable-mail domains is not here: blocked_domains
+// adds to it and unblocked_domains removes from it.
+message SignUpSettings {
+  bool enabled = 1;
+  // The residency zone every signed-up tenant is created in.
+  string residency_zone = 2;
+  int32 trial_days = 3;
+  int32 trial_max_extensions = 4;
+  int32 trial_max_concurrent_calls = 5;
+  // When not empty, only these domains (and their subdomains) may sign up.
+  repeated string allowed_domains = 6;
+  repeated string blocked_domains = 7;
+  repeated string unblocked_domains = 8;
+  int32 per_address_begins_per_hour = 9;
+  int32 per_address_trials_per_day = 10;
+  int32 global_trials_per_hour = 11;
+  int32 global_trials_per_day = 12;
+  string terms_url = 13;
+  string terms_version = 14;
+  // Shown to the administrator of an ended trial.
+  string operator_contact = 15;
+}
+
+message GetSignUpSettingsRequest {}
+
+message GetSignUpSettingsResponse {
+  SignUpSettings settings = 1;
+  string etag = 2;
+  google.protobuf.Timestamp updated_at = 3;
+}
+
+message UpdateSignUpSettingsRequest {
+  SignUpSettings settings = 1;
+  string etag = 2;
+}
+
+message UpdateSignUpSettingsResponse {
+  SignUpSettings settings = 1;
+  string etag = 2;
+  google.protobuf.Timestamp updated_at = 3;
 }
