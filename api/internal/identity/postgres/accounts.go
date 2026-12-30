@@ -754,10 +754,16 @@ func (s *Store) CreateOAuthState(ctx context.Context, st ports.OAuthState) error
 		v := st.InviteDigest
 		invite = &v
 	}
+	var company, terms *string
+	if st.Purpose == ports.OAuthStateSignUp {
+		company, terms = &st.SignUpCompany, &st.SignUpTermsVersion
+	}
 	_, err := s.pool.Unwrap().Exec(ctx, `INSERT INTO oauth_login_states
-		(state_digest, purpose, user_id, invite_digest, return_to, verifier, nonce, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-		st.StateDigest, string(st.Purpose), user, invite, st.ReturnTo, st.Verifier, st.Nonce, st.ExpiresAt)
+		(state_digest, purpose, user_id, invite_digest, return_to, verifier, nonce, expires_at,
+		 signup_company, signup_terms_version)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		st.StateDigest, string(st.Purpose), user, invite, st.ReturnTo, st.Verifier, st.Nonce, st.ExpiresAt,
+		company, terms)
 	if err != nil {
 		return fmt.Errorf("create OAuth state: %w", err)
 	}
@@ -771,12 +777,16 @@ func (s *Store) ConsumeOAuthState(ctx context.Context, stateDigest string, at ti
 		purpose string
 		user    *string
 		invite  *string
+		company *string
+		terms   *string
 	)
 	err := s.pool.Unwrap().QueryRow(ctx, `UPDATE oauth_login_states
 		SET used_at = $2
 		WHERE state_digest = $1 AND used_at IS NULL AND expires_at > $2
-		RETURNING purpose, user_id, invite_digest, return_to, verifier, nonce, expires_at`,
-		stateDigest, at).Scan(&purpose, &user, &invite, &st.ReturnTo, &st.Verifier, &st.Nonce, &st.ExpiresAt)
+		RETURNING purpose, user_id, invite_digest, return_to, verifier, nonce, expires_at,
+		          signup_company, signup_terms_version`,
+		stateDigest, at).Scan(&purpose, &user, &invite, &st.ReturnTo, &st.Verifier, &st.Nonce, &st.ExpiresAt,
+		&company, &terms)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.OAuthState{}, ports.ErrNotFound
 	}
@@ -793,6 +803,9 @@ func (s *Store) ConsumeOAuthState(ctx context.Context, stateDigest string, at ti
 	}
 	if invite != nil {
 		st.InviteDigest = *invite
+	}
+	if company != nil && terms != nil {
+		st.SignUpCompany, st.SignUpTermsVersion = *company, *terms
 	}
 	return st, nil
 }
