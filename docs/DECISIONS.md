@@ -3896,8 +3896,11 @@ modern PBX.
   call history; Reports stays terminated-only. Reason: agents expect to
   see a live call, and Reports is a record of finished calls (D-88).
 - **IVR F2:** editor shortcuts "Repeat this menu" and "Back to previous
-  menu" that compile to `goto` nodes; no new destination kind. Reason:
-  3CX and FreePBX practice, and no change to the graph model.
+  menu" that compile directly to `menu.options` edges pointing at the
+  current or enclosing parent menu (not `goto` nodes — `GotoNode` ends
+  the flow); no new destination kind. Reason: 3CX and FreePBX practice,
+  and no change to the graph model. *(Clarified by `ivr-menu-shortcuts`
+  design D1, 2026-12-30.)*
 - **IVR F4:** an optional direct-dial allow list per menu (extensions
   and ranges); the default is all tenant extensions. Reason: restricts
   without breaking existing menus.
