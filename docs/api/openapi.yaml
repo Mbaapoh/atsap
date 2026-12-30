@@ -3887,6 +3887,264 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/atsapbx.v1.UpdateVoicemailSettingsResponse'
+  /atsapbx.v1.PbxService/ListVoicemails:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: ListVoicemails
+      description: |-
+        ListVoicemails returns a page of messages in one mailbox, ordered
+         newest first, optionally filtered by folder. The extension's owner
+         (pbx.self.voicemail) lists their own mailbox; pbx.voicemail.read_any
+         lists any mailbox of the tenant (caller, time and length only; audio
+         still requires GetVoicemailPlaybackURL with a reason).
+
+         Errors: NOT_FOUND "Mailbox not found" (missing, another tenant's, or
+         not visible to the caller); PERMISSION_DENIED.
+      operationId: atsapbx.v1.PbxService.ListVoicemails
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.ListVoicemailsRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.ListVoicemailsResponse'
+  /atsapbx.v1.PbxService/GetVoicemail:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: GetVoicemail
+      description: |-
+        GetVoicemail reads one voicemail message (used by the /voicemail/:id
+         email deep link). link_expired is true once the tenant's
+         email_link_days window has passed; the message stays listed in
+         Voicemail.
+
+         Errors: NOT_FOUND "Voicemail message not found" (missing, another
+         tenant's, or not visible to the caller); PERMISSION_DENIED.
+      operationId: atsapbx.v1.PbxService.GetVoicemail
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.GetVoicemailRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.GetVoicemailResponse'
+  /atsapbx.v1.PbxService/GetVoicemailPlaybackURL:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: GetVoicemailPlaybackURL
+      description: |-
+        GetVoicemailPlaybackURL mints a short-lived (at most 5 minutes),
+         single-recording opaque platform URL (/media/rec/<token>) for
+         streaming decrypted WAV audio. The owner plays freely (access log
+         line); a non-owner with pbx.voicemail.read_any must supply a non-empty
+         reason, which writes one BR-04 audit entry (voicemail.listened).
+
+         Errors: NOT_FOUND "Voicemail message not found"; PERMISSION_DENIED;
+         INVALID_ARGUMENT "Give a reason to listen to someone else's voicemail"
+         (non-owner without reason).
+      operationId: atsapbx.v1.PbxService.GetVoicemailPlaybackURL
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.GetVoicemailPlaybackURLRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.GetVoicemailPlaybackURLResponse'
+  /atsapbx.v1.PbxService/MarkVoicemail:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: MarkVoicemail
+      description: |-
+        MarkVoicemail moves one or more messages between NEW and SAVED,
+         emits pbx.voicemail_folder_changed, and updates MWI counts.
+
+         Errors: NOT_FOUND "Voicemail message not found"; PERMISSION_DENIED;
+         INVALID_ARGUMENT (empty message_ids or UNSPECIFIED folder).
+      operationId: atsapbx.v1.PbxService.MarkVoicemail
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.MarkVoicemailRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.MarkVoicemailResponse'
+  /atsapbx.v1.PbxService/DeleteVoicemail:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: DeleteVoicemail
+      description: |-
+        DeleteVoicemail deletes one or more messages, queues their encrypted
+         audio for purge, writes one audit entry per message (reason: user),
+         emits pbx.voicemail_deleted, and updates MWI counts.
+
+         Errors: NOT_FOUND "Voicemail message not found"; PERMISSION_DENIED;
+         INVALID_ARGUMENT (empty message_ids).
+      operationId: atsapbx.v1.PbxService.DeleteVoicemail
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.DeleteVoicemailRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.DeleteVoicemailResponse'
+  /atsapbx.v1.PbxService/DeleteMailboxGreeting:
+    post:
+      tags:
+        - atsapbx.v1.PbxService
+      summary: DeleteMailboxGreeting
+      description: |-
+        DeleteMailboxGreeting removes one recorded greeting (unavailable,
+         busy, name or temporary) from a mailbox, queues its encrypted audio
+         for purge, and writes an audit entry. The owner (pbx.self.voicemail)
+         or pbx.voicemail.write may delete it.
+
+         Errors: NOT_FOUND "Mailbox not found" / "Greeting not found";
+         PERMISSION_DENIED; INVALID_ARGUMENT (UNSPECIFIED kind).
+      operationId: atsapbx.v1.PbxService.DeleteMailboxGreeting
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.DeleteMailboxGreetingRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.DeleteMailboxGreetingResponse'
   /atsapbx.v1.ReportingService/ListCallRecords:
     post:
       tags:
@@ -5245,6 +5503,28 @@ components:
         - TRUNK_HEALTH_REASON_ADDRESS_NOT_ALLOWED
         - TRUNK_HEALTH_REASON_CALL_SETUP_FAILURES
       description: TrunkHealthReason says why a trunk has its health.
+    atsapbx.v1.VoicemailFolder:
+      type: string
+      title: VoicemailFolder
+      enum:
+        - VOICEMAIL_FOLDER_UNSPECIFIED
+        - VOICEMAIL_FOLDER_NEW
+        - VOICEMAIL_FOLDER_SAVED
+      description: |-
+        VoicemailFolder identifies which folder holds a voicemail message
+         (pbx-voicemail slice 4, LLD-03 §3.4 item 4).
+    atsapbx.v1.VoicemailGreetingKind:
+      type: string
+      title: VoicemailGreetingKind
+      enum:
+        - VOICEMAIL_GREETING_KIND_UNSPECIFIED
+        - VOICEMAIL_GREETING_KIND_UNAVAILABLE
+        - VOICEMAIL_GREETING_KIND_BUSY
+        - VOICEMAIL_GREETING_KIND_NAME
+        - VOICEMAIL_GREETING_KIND_TEMPORARY
+      description: |-
+        VoicemailGreetingKind identifies one of a mailbox's four recorded
+         greetings (pbx-voicemail design D2, D6).
     atsapbx.v1.AddHolidayRequest:
       type: object
       properties:
@@ -5719,6 +5999,24 @@ components:
       type: object
       title: DeleteInboundNumberResponse
       additionalProperties: false
+    atsapbx.v1.DeleteMailboxGreetingRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        mailboxId:
+          type: string
+          title: mailbox_id
+        kind:
+          title: kind
+          $ref: '#/components/schemas/atsapbx.v1.VoicemailGreetingKind'
+      title: DeleteMailboxGreetingRequest
+      additionalProperties: false
+    atsapbx.v1.DeleteMailboxGreetingResponse:
+      type: object
+      title: DeleteMailboxGreetingResponse
+      additionalProperties: false
     atsapbx.v1.DeleteQueueRequest:
       type: object
       properties:
@@ -5778,6 +6076,23 @@ components:
     atsapbx.v1.DeleteTrunkResponse:
       type: object
       title: DeleteTrunkResponse
+      additionalProperties: false
+    atsapbx.v1.DeleteVoicemailRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        messageIds:
+          type: array
+          items:
+            type: string
+          title: message_ids
+      title: DeleteVoicemailRequest
+      additionalProperties: false
+    atsapbx.v1.DeleteVoicemailResponse:
+      type: object
+      title: DeleteVoicemailResponse
       additionalProperties: false
     atsapbx.v1.DisableReasonCodeRequest:
       type: object
@@ -6484,6 +6799,58 @@ components:
              credential is readable by signed-in tenants on purpose.
       title: GetSipRegistrarResponse
       additionalProperties: false
+    atsapbx.v1.GetVoicemailPlaybackURLRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        messageId:
+          type: string
+          title: message_id
+        reason:
+          type: string
+          title: reason
+          description: |-
+            Required when a non-owner with pbx.voicemail.read_any listens to
+             another person's voicemail (BR-04 audit); optional for the owner.
+          nullable: true
+      title: GetVoicemailPlaybackURLRequest
+      additionalProperties: false
+    atsapbx.v1.GetVoicemailPlaybackURLResponse:
+      type: object
+      properties:
+        url:
+          type: string
+          title: url
+          description: |-
+            Opaque platform-origin playback path (/media/rec/<token>); never a
+             storage backend or presigned bucket URL.
+        expiresAt:
+          title: expires_at
+          description: At most 5 minutes from minting.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+      title: GetVoicemailPlaybackURLResponse
+      additionalProperties: false
+    atsapbx.v1.GetVoicemailRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        messageId:
+          type: string
+          title: message_id
+      title: GetVoicemailRequest
+      additionalProperties: false
+    atsapbx.v1.GetVoicemailResponse:
+      type: object
+      properties:
+        message:
+          title: message
+          $ref: '#/components/schemas/atsapbx.v1.VoicemailMessage'
+      title: GetVoicemailResponse
+      additionalProperties: false
     atsapbx.v1.GetVoicemailSettingsRequest:
       type: object
       properties:
@@ -6820,6 +7187,40 @@ components:
           title: trunks
       title: ListTrunksResponse
       additionalProperties: false
+    atsapbx.v1.ListVoicemailsRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        mailboxId:
+          type: string
+          title: mailbox_id
+        folder:
+          title: folder
+          description: UNSPECIFIED returns both NEW and SAVED messages, newest first.
+          $ref: '#/components/schemas/atsapbx.v1.VoicemailFolder'
+        limit:
+          type: integer
+          title: limit
+          format: int32
+          description: Default 50, at most 200.
+        offset:
+          type: integer
+          title: offset
+          format: int32
+      title: ListVoicemailsRequest
+      additionalProperties: false
+    atsapbx.v1.ListVoicemailsResponse:
+      type: object
+      properties:
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/atsapbx.v1.VoicemailMessage'
+          title: messages
+      title: ListVoicemailsResponse
+      additionalProperties: false
     atsapbx.v1.LoginAgentRequest:
       type: object
       properties:
@@ -6960,6 +7361,26 @@ components:
       description: |-
         MailboxGreetings says which of a mailbox's greetings are recorded. A
          temporary greeting, while recorded, is played instead of the others.
+    atsapbx.v1.MarkVoicemailRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        messageIds:
+          type: array
+          items:
+            type: string
+          title: message_ids
+        folder:
+          title: folder
+          $ref: '#/components/schemas/atsapbx.v1.VoicemailFolder'
+      title: MarkVoicemailRequest
+      additionalProperties: false
+    atsapbx.v1.MarkVoicemailResponse:
+      type: object
+      title: MarkVoicemailResponse
+      additionalProperties: false
     atsapbx.v1.NumberTaken:
       type: object
       properties:
@@ -8210,6 +8631,47 @@ components:
           $ref: '#/components/schemas/atsapbx.v1.ReasonCode'
       title: UpsertReasonCodeResponse
       additionalProperties: false
+    atsapbx.v1.VoicemailMessage:
+      type: object
+      properties:
+        messageId:
+          type: string
+          title: message_id
+        mailboxId:
+          type: string
+          title: mailbox_id
+        folder:
+          title: folder
+          $ref: '#/components/schemas/atsapbx.v1.VoicemailFolder'
+        callerNumber:
+          type: string
+          title: caller_number
+        callerName:
+          type: string
+          title: caller_name
+        durationMs:
+          type: integer
+          title: duration_ms
+          format: int32
+        receivedAt:
+          title: received_at
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        expiresAt:
+          title: expires_at
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        linkExpired:
+          type: boolean
+          title: link_expired
+          description: |-
+            True once the tenant's email_link_days window has passed; a direct
+             /voicemail/:id link shows the expired-link notice while the message
+             remains accessible in Voicemail.
+      title: VoicemailMessage
+      additionalProperties: false
+      description: |-
+        VoicemailMessage is the public view of one stored voicemail message
+         (pbx-voicemail design D10). Never carries a storage key, store ref,
+         bucket, file path or engine identifier.
     atsapbx.v1.VoicemailSettings:
       type: object
       properties:

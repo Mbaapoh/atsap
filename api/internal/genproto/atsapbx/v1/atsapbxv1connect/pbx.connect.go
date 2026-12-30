@@ -212,6 +212,23 @@ const (
 	// PbxServiceUpdateVoicemailSettingsProcedure is the fully-qualified name of the PbxService's
 	// UpdateVoicemailSettings RPC.
 	PbxServiceUpdateVoicemailSettingsProcedure = "/atsapbx.v1.PbxService/UpdateVoicemailSettings"
+	// PbxServiceListVoicemailsProcedure is the fully-qualified name of the PbxService's ListVoicemails
+	// RPC.
+	PbxServiceListVoicemailsProcedure = "/atsapbx.v1.PbxService/ListVoicemails"
+	// PbxServiceGetVoicemailProcedure is the fully-qualified name of the PbxService's GetVoicemail RPC.
+	PbxServiceGetVoicemailProcedure = "/atsapbx.v1.PbxService/GetVoicemail"
+	// PbxServiceGetVoicemailPlaybackURLProcedure is the fully-qualified name of the PbxService's
+	// GetVoicemailPlaybackURL RPC.
+	PbxServiceGetVoicemailPlaybackURLProcedure = "/atsapbx.v1.PbxService/GetVoicemailPlaybackURL"
+	// PbxServiceMarkVoicemailProcedure is the fully-qualified name of the PbxService's MarkVoicemail
+	// RPC.
+	PbxServiceMarkVoicemailProcedure = "/atsapbx.v1.PbxService/MarkVoicemail"
+	// PbxServiceDeleteVoicemailProcedure is the fully-qualified name of the PbxService's
+	// DeleteVoicemail RPC.
+	PbxServiceDeleteVoicemailProcedure = "/atsapbx.v1.PbxService/DeleteVoicemail"
+	// PbxServiceDeleteMailboxGreetingProcedure is the fully-qualified name of the PbxService's
+	// DeleteMailboxGreeting RPC.
+	PbxServiceDeleteMailboxGreetingProcedure = "/atsapbx.v1.PbxService/DeleteMailboxGreeting"
 )
 
 // PbxServiceClient is a client for the atsapbx.v1.PbxService service.
@@ -559,6 +576,54 @@ type PbxServiceClient interface {
 	// (retention_days); INVALID_ARGUMENT "Links last between 1 and 30 days"
 	// (email_link_days).
 	UpdateVoicemailSettings(context.Context, *connect.Request[v1.UpdateVoicemailSettingsRequest]) (*connect.Response[v1.UpdateVoicemailSettingsResponse], error)
+	// ListVoicemails returns a page of messages in one mailbox, ordered
+	// newest first, optionally filtered by folder. The extension's owner
+	// (pbx.self.voicemail) lists their own mailbox; pbx.voicemail.read_any
+	// lists any mailbox of the tenant (caller, time and length only; audio
+	// still requires GetVoicemailPlaybackURL with a reason).
+	//
+	// Errors: NOT_FOUND "Mailbox not found" (missing, another tenant's, or
+	// not visible to the caller); PERMISSION_DENIED.
+	ListVoicemails(context.Context, *connect.Request[v1.ListVoicemailsRequest]) (*connect.Response[v1.ListVoicemailsResponse], error)
+	// GetVoicemail reads one voicemail message (used by the /voicemail/:id
+	// email deep link). link_expired is true once the tenant's
+	// email_link_days window has passed; the message stays listed in
+	// Voicemail.
+	//
+	// Errors: NOT_FOUND "Voicemail message not found" (missing, another
+	// tenant's, or not visible to the caller); PERMISSION_DENIED.
+	GetVoicemail(context.Context, *connect.Request[v1.GetVoicemailRequest]) (*connect.Response[v1.GetVoicemailResponse], error)
+	// GetVoicemailPlaybackURL mints a short-lived (at most 5 minutes),
+	// single-recording opaque platform URL (/media/rec/<token>) for
+	// streaming decrypted WAV audio. The owner plays freely (access log
+	// line); a non-owner with pbx.voicemail.read_any must supply a non-empty
+	// reason, which writes one BR-04 audit entry (voicemail.listened).
+	//
+	// Errors: NOT_FOUND "Voicemail message not found"; PERMISSION_DENIED;
+	// INVALID_ARGUMENT "Give a reason to listen to someone else's voicemail"
+	// (non-owner without reason).
+	GetVoicemailPlaybackURL(context.Context, *connect.Request[v1.GetVoicemailPlaybackURLRequest]) (*connect.Response[v1.GetVoicemailPlaybackURLResponse], error)
+	// MarkVoicemail moves one or more messages between NEW and SAVED,
+	// emits pbx.voicemail_folder_changed, and updates MWI counts.
+	//
+	// Errors: NOT_FOUND "Voicemail message not found"; PERMISSION_DENIED;
+	// INVALID_ARGUMENT (empty message_ids or UNSPECIFIED folder).
+	MarkVoicemail(context.Context, *connect.Request[v1.MarkVoicemailRequest]) (*connect.Response[v1.MarkVoicemailResponse], error)
+	// DeleteVoicemail deletes one or more messages, queues their encrypted
+	// audio for purge, writes one audit entry per message (reason: user),
+	// emits pbx.voicemail_deleted, and updates MWI counts.
+	//
+	// Errors: NOT_FOUND "Voicemail message not found"; PERMISSION_DENIED;
+	// INVALID_ARGUMENT (empty message_ids).
+	DeleteVoicemail(context.Context, *connect.Request[v1.DeleteVoicemailRequest]) (*connect.Response[v1.DeleteVoicemailResponse], error)
+	// DeleteMailboxGreeting removes one recorded greeting (unavailable,
+	// busy, name or temporary) from a mailbox, queues its encrypted audio
+	// for purge, and writes an audit entry. The owner (pbx.self.voicemail)
+	// or pbx.voicemail.write may delete it.
+	//
+	// Errors: NOT_FOUND "Mailbox not found" / "Greeting not found";
+	// PERMISSION_DENIED; INVALID_ARGUMENT (UNSPECIFIED kind).
+	DeleteMailboxGreeting(context.Context, *connect.Request[v1.DeleteMailboxGreetingRequest]) (*connect.Response[v1.DeleteMailboxGreetingResponse], error)
 }
 
 // NewPbxServiceClient constructs a client for the atsapbx.v1.PbxService service. By default, it
@@ -992,6 +1057,42 @@ func NewPbxServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(pbxServiceMethods.ByName("UpdateVoicemailSettings")),
 			connect.WithClientOptions(opts...),
 		),
+		listVoicemails: connect.NewClient[v1.ListVoicemailsRequest, v1.ListVoicemailsResponse](
+			httpClient,
+			baseURL+PbxServiceListVoicemailsProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("ListVoicemails")),
+			connect.WithClientOptions(opts...),
+		),
+		getVoicemail: connect.NewClient[v1.GetVoicemailRequest, v1.GetVoicemailResponse](
+			httpClient,
+			baseURL+PbxServiceGetVoicemailProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("GetVoicemail")),
+			connect.WithClientOptions(opts...),
+		),
+		getVoicemailPlaybackURL: connect.NewClient[v1.GetVoicemailPlaybackURLRequest, v1.GetVoicemailPlaybackURLResponse](
+			httpClient,
+			baseURL+PbxServiceGetVoicemailPlaybackURLProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("GetVoicemailPlaybackURL")),
+			connect.WithClientOptions(opts...),
+		),
+		markVoicemail: connect.NewClient[v1.MarkVoicemailRequest, v1.MarkVoicemailResponse](
+			httpClient,
+			baseURL+PbxServiceMarkVoicemailProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("MarkVoicemail")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteVoicemail: connect.NewClient[v1.DeleteVoicemailRequest, v1.DeleteVoicemailResponse](
+			httpClient,
+			baseURL+PbxServiceDeleteVoicemailProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("DeleteVoicemail")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteMailboxGreeting: connect.NewClient[v1.DeleteMailboxGreetingRequest, v1.DeleteMailboxGreetingResponse](
+			httpClient,
+			baseURL+PbxServiceDeleteMailboxGreetingProcedure,
+			connect.WithSchema(pbxServiceMethods.ByName("DeleteMailboxGreeting")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -1067,6 +1168,12 @@ type pbxServiceClient struct {
 	setPhonePin             *connect.Client[v1.SetPhonePinRequest, v1.SetPhonePinResponse]
 	getVoicemailSettings    *connect.Client[v1.GetVoicemailSettingsRequest, v1.GetVoicemailSettingsResponse]
 	updateVoicemailSettings *connect.Client[v1.UpdateVoicemailSettingsRequest, v1.UpdateVoicemailSettingsResponse]
+	listVoicemails          *connect.Client[v1.ListVoicemailsRequest, v1.ListVoicemailsResponse]
+	getVoicemail            *connect.Client[v1.GetVoicemailRequest, v1.GetVoicemailResponse]
+	getVoicemailPlaybackURL *connect.Client[v1.GetVoicemailPlaybackURLRequest, v1.GetVoicemailPlaybackURLResponse]
+	markVoicemail           *connect.Client[v1.MarkVoicemailRequest, v1.MarkVoicemailResponse]
+	deleteVoicemail         *connect.Client[v1.DeleteVoicemailRequest, v1.DeleteVoicemailResponse]
+	deleteMailboxGreeting   *connect.Client[v1.DeleteMailboxGreetingRequest, v1.DeleteMailboxGreetingResponse]
 }
 
 // CreateExtension calls atsapbx.v1.PbxService.CreateExtension.
@@ -1419,6 +1526,36 @@ func (c *pbxServiceClient) UpdateVoicemailSettings(ctx context.Context, req *con
 	return c.updateVoicemailSettings.CallUnary(ctx, req)
 }
 
+// ListVoicemails calls atsapbx.v1.PbxService.ListVoicemails.
+func (c *pbxServiceClient) ListVoicemails(ctx context.Context, req *connect.Request[v1.ListVoicemailsRequest]) (*connect.Response[v1.ListVoicemailsResponse], error) {
+	return c.listVoicemails.CallUnary(ctx, req)
+}
+
+// GetVoicemail calls atsapbx.v1.PbxService.GetVoicemail.
+func (c *pbxServiceClient) GetVoicemail(ctx context.Context, req *connect.Request[v1.GetVoicemailRequest]) (*connect.Response[v1.GetVoicemailResponse], error) {
+	return c.getVoicemail.CallUnary(ctx, req)
+}
+
+// GetVoicemailPlaybackURL calls atsapbx.v1.PbxService.GetVoicemailPlaybackURL.
+func (c *pbxServiceClient) GetVoicemailPlaybackURL(ctx context.Context, req *connect.Request[v1.GetVoicemailPlaybackURLRequest]) (*connect.Response[v1.GetVoicemailPlaybackURLResponse], error) {
+	return c.getVoicemailPlaybackURL.CallUnary(ctx, req)
+}
+
+// MarkVoicemail calls atsapbx.v1.PbxService.MarkVoicemail.
+func (c *pbxServiceClient) MarkVoicemail(ctx context.Context, req *connect.Request[v1.MarkVoicemailRequest]) (*connect.Response[v1.MarkVoicemailResponse], error) {
+	return c.markVoicemail.CallUnary(ctx, req)
+}
+
+// DeleteVoicemail calls atsapbx.v1.PbxService.DeleteVoicemail.
+func (c *pbxServiceClient) DeleteVoicemail(ctx context.Context, req *connect.Request[v1.DeleteVoicemailRequest]) (*connect.Response[v1.DeleteVoicemailResponse], error) {
+	return c.deleteVoicemail.CallUnary(ctx, req)
+}
+
+// DeleteMailboxGreeting calls atsapbx.v1.PbxService.DeleteMailboxGreeting.
+func (c *pbxServiceClient) DeleteMailboxGreeting(ctx context.Context, req *connect.Request[v1.DeleteMailboxGreetingRequest]) (*connect.Response[v1.DeleteMailboxGreetingResponse], error) {
+	return c.deleteMailboxGreeting.CallUnary(ctx, req)
+}
+
 // PbxServiceHandler is an implementation of the atsapbx.v1.PbxService service.
 type PbxServiceHandler interface {
 	// CreateExtension provisions an extension and makes it registrable by
@@ -1764,6 +1901,54 @@ type PbxServiceHandler interface {
 	// (retention_days); INVALID_ARGUMENT "Links last between 1 and 30 days"
 	// (email_link_days).
 	UpdateVoicemailSettings(context.Context, *connect.Request[v1.UpdateVoicemailSettingsRequest]) (*connect.Response[v1.UpdateVoicemailSettingsResponse], error)
+	// ListVoicemails returns a page of messages in one mailbox, ordered
+	// newest first, optionally filtered by folder. The extension's owner
+	// (pbx.self.voicemail) lists their own mailbox; pbx.voicemail.read_any
+	// lists any mailbox of the tenant (caller, time and length only; audio
+	// still requires GetVoicemailPlaybackURL with a reason).
+	//
+	// Errors: NOT_FOUND "Mailbox not found" (missing, another tenant's, or
+	// not visible to the caller); PERMISSION_DENIED.
+	ListVoicemails(context.Context, *connect.Request[v1.ListVoicemailsRequest]) (*connect.Response[v1.ListVoicemailsResponse], error)
+	// GetVoicemail reads one voicemail message (used by the /voicemail/:id
+	// email deep link). link_expired is true once the tenant's
+	// email_link_days window has passed; the message stays listed in
+	// Voicemail.
+	//
+	// Errors: NOT_FOUND "Voicemail message not found" (missing, another
+	// tenant's, or not visible to the caller); PERMISSION_DENIED.
+	GetVoicemail(context.Context, *connect.Request[v1.GetVoicemailRequest]) (*connect.Response[v1.GetVoicemailResponse], error)
+	// GetVoicemailPlaybackURL mints a short-lived (at most 5 minutes),
+	// single-recording opaque platform URL (/media/rec/<token>) for
+	// streaming decrypted WAV audio. The owner plays freely (access log
+	// line); a non-owner with pbx.voicemail.read_any must supply a non-empty
+	// reason, which writes one BR-04 audit entry (voicemail.listened).
+	//
+	// Errors: NOT_FOUND "Voicemail message not found"; PERMISSION_DENIED;
+	// INVALID_ARGUMENT "Give a reason to listen to someone else's voicemail"
+	// (non-owner without reason).
+	GetVoicemailPlaybackURL(context.Context, *connect.Request[v1.GetVoicemailPlaybackURLRequest]) (*connect.Response[v1.GetVoicemailPlaybackURLResponse], error)
+	// MarkVoicemail moves one or more messages between NEW and SAVED,
+	// emits pbx.voicemail_folder_changed, and updates MWI counts.
+	//
+	// Errors: NOT_FOUND "Voicemail message not found"; PERMISSION_DENIED;
+	// INVALID_ARGUMENT (empty message_ids or UNSPECIFIED folder).
+	MarkVoicemail(context.Context, *connect.Request[v1.MarkVoicemailRequest]) (*connect.Response[v1.MarkVoicemailResponse], error)
+	// DeleteVoicemail deletes one or more messages, queues their encrypted
+	// audio for purge, writes one audit entry per message (reason: user),
+	// emits pbx.voicemail_deleted, and updates MWI counts.
+	//
+	// Errors: NOT_FOUND "Voicemail message not found"; PERMISSION_DENIED;
+	// INVALID_ARGUMENT (empty message_ids).
+	DeleteVoicemail(context.Context, *connect.Request[v1.DeleteVoicemailRequest]) (*connect.Response[v1.DeleteVoicemailResponse], error)
+	// DeleteMailboxGreeting removes one recorded greeting (unavailable,
+	// busy, name or temporary) from a mailbox, queues its encrypted audio
+	// for purge, and writes an audit entry. The owner (pbx.self.voicemail)
+	// or pbx.voicemail.write may delete it.
+	//
+	// Errors: NOT_FOUND "Mailbox not found" / "Greeting not found";
+	// PERMISSION_DENIED; INVALID_ARGUMENT (UNSPECIFIED kind).
+	DeleteMailboxGreeting(context.Context, *connect.Request[v1.DeleteMailboxGreetingRequest]) (*connect.Response[v1.DeleteMailboxGreetingResponse], error)
 }
 
 // NewPbxServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -2193,6 +2378,42 @@ func NewPbxServiceHandler(svc PbxServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(pbxServiceMethods.ByName("UpdateVoicemailSettings")),
 		connect.WithHandlerOptions(opts...),
 	)
+	pbxServiceListVoicemailsHandler := connect.NewUnaryHandler(
+		PbxServiceListVoicemailsProcedure,
+		svc.ListVoicemails,
+		connect.WithSchema(pbxServiceMethods.ByName("ListVoicemails")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceGetVoicemailHandler := connect.NewUnaryHandler(
+		PbxServiceGetVoicemailProcedure,
+		svc.GetVoicemail,
+		connect.WithSchema(pbxServiceMethods.ByName("GetVoicemail")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceGetVoicemailPlaybackURLHandler := connect.NewUnaryHandler(
+		PbxServiceGetVoicemailPlaybackURLProcedure,
+		svc.GetVoicemailPlaybackURL,
+		connect.WithSchema(pbxServiceMethods.ByName("GetVoicemailPlaybackURL")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceMarkVoicemailHandler := connect.NewUnaryHandler(
+		PbxServiceMarkVoicemailProcedure,
+		svc.MarkVoicemail,
+		connect.WithSchema(pbxServiceMethods.ByName("MarkVoicemail")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceDeleteVoicemailHandler := connect.NewUnaryHandler(
+		PbxServiceDeleteVoicemailProcedure,
+		svc.DeleteVoicemail,
+		connect.WithSchema(pbxServiceMethods.ByName("DeleteVoicemail")),
+		connect.WithHandlerOptions(opts...),
+	)
+	pbxServiceDeleteMailboxGreetingHandler := connect.NewUnaryHandler(
+		PbxServiceDeleteMailboxGreetingProcedure,
+		svc.DeleteMailboxGreeting,
+		connect.WithSchema(pbxServiceMethods.ByName("DeleteMailboxGreeting")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/atsapbx.v1.PbxService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case PbxServiceCreateExtensionProcedure:
@@ -2335,6 +2556,18 @@ func NewPbxServiceHandler(svc PbxServiceHandler, opts ...connect.HandlerOption) 
 			pbxServiceGetVoicemailSettingsHandler.ServeHTTP(w, r)
 		case PbxServiceUpdateVoicemailSettingsProcedure:
 			pbxServiceUpdateVoicemailSettingsHandler.ServeHTTP(w, r)
+		case PbxServiceListVoicemailsProcedure:
+			pbxServiceListVoicemailsHandler.ServeHTTP(w, r)
+		case PbxServiceGetVoicemailProcedure:
+			pbxServiceGetVoicemailHandler.ServeHTTP(w, r)
+		case PbxServiceGetVoicemailPlaybackURLProcedure:
+			pbxServiceGetVoicemailPlaybackURLHandler.ServeHTTP(w, r)
+		case PbxServiceMarkVoicemailProcedure:
+			pbxServiceMarkVoicemailHandler.ServeHTTP(w, r)
+		case PbxServiceDeleteVoicemailProcedure:
+			pbxServiceDeleteVoicemailHandler.ServeHTTP(w, r)
+		case PbxServiceDeleteMailboxGreetingProcedure:
+			pbxServiceDeleteMailboxGreetingHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -2622,4 +2855,28 @@ func (UnimplementedPbxServiceHandler) GetVoicemailSettings(context.Context, *con
 
 func (UnimplementedPbxServiceHandler) UpdateVoicemailSettings(context.Context, *connect.Request[v1.UpdateVoicemailSettingsRequest]) (*connect.Response[v1.UpdateVoicemailSettingsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.UpdateVoicemailSettings is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) ListVoicemails(context.Context, *connect.Request[v1.ListVoicemailsRequest]) (*connect.Response[v1.ListVoicemailsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.ListVoicemails is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) GetVoicemail(context.Context, *connect.Request[v1.GetVoicemailRequest]) (*connect.Response[v1.GetVoicemailResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.GetVoicemail is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) GetVoicemailPlaybackURL(context.Context, *connect.Request[v1.GetVoicemailPlaybackURLRequest]) (*connect.Response[v1.GetVoicemailPlaybackURLResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.GetVoicemailPlaybackURL is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) MarkVoicemail(context.Context, *connect.Request[v1.MarkVoicemailRequest]) (*connect.Response[v1.MarkVoicemailResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.MarkVoicemail is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) DeleteVoicemail(context.Context, *connect.Request[v1.DeleteVoicemailRequest]) (*connect.Response[v1.DeleteVoicemailResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.DeleteVoicemail is not implemented"))
+}
+
+func (UnimplementedPbxServiceHandler) DeleteMailboxGreeting(context.Context, *connect.Request[v1.DeleteMailboxGreetingRequest]) (*connect.Response[v1.DeleteMailboxGreetingResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.PbxService.DeleteMailboxGreeting is not implemented"))
 }
