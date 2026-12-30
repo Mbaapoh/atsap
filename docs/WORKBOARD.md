@@ -26,7 +26,6 @@ This file is the only one any agent may push straight to `develop`.
 |---|---|---|---|---|
 | `pbx-voicemail` 3.0c, 4.0c (slice-3 flow/queue voicemail contract; slice-4 voicemail RPCs, /media/rec/{token}, MSW) | Antigravity | `change/pbx-voicemail-contracts-30c-40c` | 2026-12-30T15:46Z | in progress |
 | `self-signup-google` 1.2 (migration 0041, settings/throttle/trial stores, CreateTrialTenant) | Claude Code | `change/self-signup-google-store-12` | 2026-12-30T17:30Z | in progress |
-| `self-signup-google` 1.1 (domain: SignUpPolicy, CanonicalMailbox, disposable list, TrialTerms) | Claude Code | `change/self-signup-google-domain-11` | 2026-12-30T16:40Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
 ## Next free numbers
