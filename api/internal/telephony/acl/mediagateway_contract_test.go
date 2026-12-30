@@ -57,6 +57,9 @@ func successMux(t *testing.T, capture *wireCapture) http.HandlerFunc {
 			w.WriteHeader(http.StatusNoContent)
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/play"):
 			_, _ = w.Write([]byte(`{"id":"pb-1"}`))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/record"):
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"name":"vm-conformance-0001"}`))
 		case r.Method == http.MethodDelete:
 			w.WriteHeader(http.StatusNoContent)
 		default:

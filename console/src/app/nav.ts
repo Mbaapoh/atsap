@@ -23,6 +23,9 @@ export interface NavItem {
   // voicemail offers the entry to administrators and to members with
   // pbx.self.voicemail who own an extension (pbx-voicemail design D10).
   voicemail?: boolean;
+  // platformOnly shows the entry to platform administrators only
+  // (installation-wide settings such as self sign-up, D-111).
+  platformOnly?: boolean;
 }
 
 export const primaryNav: NavItem[] = [
@@ -37,5 +40,6 @@ export const primaryNav: NavItem[] = [
   { path: "/voicemail", label: "Voicemail", voicemail: true },
   { path: "/calls", label: "Call history" },
   { path: "/reports", label: "Reports" },
+  { path: "/settings/signup", label: "Sign-up settings", platformOnly: true },
 ];
 

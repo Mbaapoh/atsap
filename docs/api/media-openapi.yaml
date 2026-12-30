@@ -1,0 +1,79 @@
+openapi: 3.1.0
+info:
+  title: AtsaPBX API
+  version: 1.0.0
+paths:
+  /media/rec/{token}:
+    get:
+      tags:
+        - Media
+      summary: Stream decrypted recording audio
+      description: |-
+        Streams a decrypted recording (audio/wav) through the platform using a
+        short-lived, single-recording opaque token minted by
+        GetVoicemailPlaybackURL (at most 5 minutes; pbx-voicemail design D5,
+        D14). Supports HTTP Range requests (206 Partial Content / 416 Range Not
+        Satisfiable) and sets Cache-Control: private, no-store. Verifies the
+        sealed token signature, expiry, and namespace ownership under RLS so a
+        deleted message stops playing immediately. Never exposes storage keys,
+        buckets, or filesystem paths.
+      operationId: media.StreamRecording
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: Opaque sealed media playback token minted by GetVoicemailPlaybackURL.
+          schema:
+            type: string
+        - name: Range
+          in: header
+          required: false
+          description: Optional HTTP byte range (e.g. bytes=0-65535).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Full decrypted WAV audio stream.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - private, no-store
+            Accept-Ranges:
+              schema:
+                type: string
+                enum:
+                  - bytes
+          content:
+            audio/wav:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: Partial decrypted WAV audio stream for a valid Range header.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - private, no-store
+            Content-Range:
+              schema:
+                type: string
+          content:
+            audio/wav:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Token is malformed, tampered, expired, or the underlying recording was deleted.
+        "416":
+          description: Requested byte range is not satisfiable.
+        "500":
+          description: Stored object failed authenticated decryption ("This message's audio could not be read").
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: This message's audio could not be read

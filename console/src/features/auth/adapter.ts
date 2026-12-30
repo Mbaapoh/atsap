@@ -2,15 +2,25 @@ import { timestampDate, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import type { ApiClients } from "../../api/ApiProvider";
 import { ApiError, callApi } from "../../api/errors";
+import { asSignUpError } from "../signup/refusal";
 import { codePoints } from "../../components/text";
 import {
   SignInMethod,
+  SignUpOutcome,
+  TrialState,
   type AccessToken,
   type Membership as WireMembership,
   type RefreshSessionResponse,
   type SignInResponse,
 } from "../../api/gen/atsapbx/v1/auth_pb";
-import { statusFor, type AccessGrant, type Membership, type SessionState, type SessionStore } from "./session";
+import {
+  statusFor,
+  type AccessGrant,
+  type Membership,
+  type MembershipTrial,
+  type SessionState,
+  type SessionStore,
+} from "./session";
 
 // The auth feature adapter: the only code that calls AuthService. It keeps
 // the in-memory session current and is the one place a refresh happens
@@ -36,9 +46,34 @@ function dateOrNull(ts: Timestamp | undefined): Date | null {
   return ts ? timestampDate(ts) : null;
 }
 
+const trialStates: Partial<Record<TrialState, MembershipTrial["state"]>> = {
+  [TrialState.ACTIVE]: "active",
+  [TrialState.EXPIRED]: "expired",
+  [TrialState.PURGE_DUE]: "purge-due",
+  [TrialState.CONVERTED]: "converted",
+};
+
 function toMembership(m: WireMembership): Membership {
-  return { tenantId: m.tenantId, tenantName: m.tenantName, principalId: m.principalId, roles: [...m.roles] };
+  const out: Membership = { tenantId: m.tenantId, tenantName: m.tenantName, principalId: m.principalId, roles: [...m.roles] };
+  const state = trialStates[m.trialState];
+  if (m.trial && state) {
+    out.trial = { state, endsAt: dateOrNull(m.trialEndsAt), outboundApproved: m.trialOutboundApproved };
+  }
+  return out;
 }
+
+// SignInOptionsView is what the sign-in page may offer before an email
+// is typed: Google, and self sign-up with its current terms.
+export interface SignInOptionsView {
+  googleEnabled: boolean;
+  signUp: { enabled: boolean; termsUrl: string; termsVersion: string };
+}
+
+const noOptions: SignInOptionsView = { googleEnabled: false, signUp: { enabled: false, termsUrl: "", termsVersion: "" } };
+
+// SignUpOutcomeView is what a Google callback did, when it finished a
+// sign-up: a new company, or an existing account signed in.
+export type SignUpOutcomeView = "tenant-created" | "existing-account" | null;
 
 function toGrant(a: AccessToken | undefined): AccessGrant | null {
   if (!a || !a.token) return null;
@@ -116,10 +151,29 @@ export class SessionController {
   // googleEnabled is installation-wide and independent of an email, so
   // the Google button is shown before one is typed (D-67).
   async googleEnabled(): Promise<boolean> {
+    return (await this.signInOptions()).googleEnabled;
+  }
+
+  // signInOptions never fails: an unreachable server offers neither.
+  async signInOptions(): Promise<SignInOptionsView> {
     try {
-      return (await callApi(() => this.auth.getSignInOptions({}))).googleEnabled;
+      const res = await callApi(() => this.auth.getSignInOptions({}));
+      return {
+        googleEnabled: res.googleEnabled,
+        signUp: { enabled: res.signupEnabled, termsUrl: res.signupTermsUrl, termsVersion: res.signupTermsVersion },
+      };
     } catch {
-      return false;
+      return noOptions;
+    }
+  }
+
+  // googleSignUpURL starts "Sign up with Google". A refusal is a
+  // SignUpRefusedError; anything else an ApiError.
+  async googleSignUpURL(companyName: string, termsVersion: string, returnTo = "/"): Promise<string> {
+    try {
+      return (await this.auth.beginGoogleSignUp({ companyName, termsVersion, returnTo })).redirectUrl;
+    } catch (err) {
+      throw asSignUpError(err);
     }
   }
 
@@ -129,10 +183,25 @@ export class SessionController {
   }
 
   // completeGoogle adopts the session the server started at the callback.
-  async completeGoogle(state: string, code: string): Promise<void> {
-    const res = await callApi(() => this.auth.completeGoogleSignIn({ state, code }));
+  // A sign-up refusal is a SignUpRefusedError; anything else an ApiError.
+  async completeGoogle(state: string, code: string): Promise<SignUpOutcomeView> {
+    let res: SignInResponse;
+    try {
+      res = await this.auth.completeGoogleSignIn({ state, code });
+    } catch (err) {
+      throw asSignUpError(err);
+    }
     this.scopeChanged();
     this.store.set(toState(res));
+    switch (res.signupOutcome) {
+      case SignUpOutcome.TENANT_CREATED:
+        return "tenant-created";
+      case SignUpOutcome.EXISTING_ACCOUNT_SIGNED_IN:
+        return "existing-account";
+      case SignUpOutcome.UNSPECIFIED:
+      default:
+        return null;
+    }
   }
 
   async googleLinkURL(currentPassword: string, returnTo = "/account"): Promise<string> {

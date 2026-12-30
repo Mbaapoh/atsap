@@ -57,6 +57,7 @@ services:
       - asterisk-data:/var/lib/asterisk
       - asterisk-logs:/var/log/asterisk
       - asterisk-spool:/var/spool/asterisk/recording
+      - media-play:/var/lib/atsapbx/media-play:ro
     # NOTE: asterisk-data persists /var/lib/asterisk across image rebuilds.
     # After a major Asterisk version bump, delete it once
     # (docker volume rm deploy_asterisk-data) — stale xmldoc/astdb files
@@ -152,6 +153,7 @@ services:
     # owned by nonroot with 0700, so the new volume starts writable.
     volumes:
       - atsapbx-recordings:/var/lib/atsapbx/recordings
+      - media-play:/var/lib/atsapbx/media-play
     # No healthcheck stanza yet: the image is distroless (no shell/curl),
     # so the probe must be a binary flag (e.g. atsap-api -check-ready
     # hitting /readyz). That flag lands with the main.go wiring in change
@@ -201,3 +203,12 @@ volumes:
   asterisk-spool:
   postgres-data:
   atsapbx-recordings:
+  # Shared RAM-only tmpfs for decrypted phone playback (pbx-voicemail
+  # design D14, SPIKE-V1): API (uid 65532) writes 0640 play-*.wav files,
+  # setgid 2750 inherits engine group (gid 999) so Asterisk reads read-only.
+  media-play:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "uid=65532,gid=999,mode=2750,size=64m"
