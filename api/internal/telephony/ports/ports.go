@@ -155,6 +155,14 @@ type InboundDecision struct {
 	// voicemail session runner (pbx-voicemail design D6: *97/*98 or
 	// direct voicemail target).
 	Voicemail VoicemailSession
+	// NoAnswer, when set, is the fallback target telephony continues to via
+	// InboundRouter.Continue if the destination leg does not answer (timeout,
+	// SIP 486 busy, or 480/unregistered) before the caller hangs up
+	// (pbx-voicemail design D3).
+	NoAnswer *IVRTarget
+	// RingSeconds is the alerting timeout for the destination leg when
+	// positive; zero falls back to telephony's default alerting timeout.
+	RingSeconds int
 	// BypassScreening skips capacity and compliance checks. Assigned only
 	// in pbx-core's application layer from its own emergency matcher,
 	// under the same provenance rule as InitiateCallCommand's field.
@@ -273,6 +281,33 @@ type IVRDestination struct {
 	EndpointURI string
 	ExtensionID *shareddomain.ExtensionID
 	PrincipalID *shareddomain.PrincipalID
+	// NoAnswer and RingSeconds carry an extension's no-answer fallback
+	// through IVR routing (pbx-voicemail design D3).
+	NoAnswer    *IVRTarget
+	RingSeconds int
+}
+
+// ContinueCause explains why a ringing destination leg did not answer
+// before telephony called InboundRouter.Continue (pbx-voicemail design D3).
+type ContinueCause string
+
+// Supported no-answer continuation causes.
+const (
+	ContinueCauseNoAnswer    ContinueCause = "no_answer"
+	ContinueCauseBusy        ContinueCause = "busy"
+	ContinueCauseUnreachable ContinueCause = "unreachable"
+)
+
+// ContinueRequest asks the inbound router what follows an unanswered
+// destination leg (timeout, SIP 486 busy, or 480/unregistered;
+// pbx-voicemail design D3).
+type ContinueRequest struct {
+	TenantID     shareddomain.TenantID
+	CallID       shareddomain.CallID
+	CallerNumber string
+	CallerName   string
+	Target       IVRTarget
+	Cause        ContinueCause
 }
 
 // InboundRouter is telephony-core's outbound port for resolving arriving
@@ -281,6 +316,9 @@ type IVRDestination struct {
 // runs with NoInboundRouter.
 type InboundRouter interface {
 	ResolveInbound(ctx context.Context, req InboundRequest) (InboundDecision, error)
+	// Continue resolves a no-answer fallback target once a ringing leg ends
+	// without answer (pbx-voicemail design D3, narrowed from LLD-03 §3.5.1).
+	Continue(ctx context.Context, req ContinueRequest) (IVRResolution, error)
 }
 
 // InboundAttributor is telephony-core's outbound port for attributing a
@@ -324,6 +362,11 @@ type NoInboundRouter struct{}
 // ResolveInbound refuses every arriving call as not found.
 func (NoInboundRouter) ResolveInbound(_ context.Context, _ InboundRequest) (InboundDecision, error) {
 	return InboundDecision{Refuse: RefusalNotFound}, nil
+}
+
+// Continue refuses every no-answer continuation when no pbx router is wired.
+func (NoInboundRouter) Continue(_ context.Context, _ ContinueRequest) (IVRResolution, error) {
+	return IVRResolution{Refused: "no_answer"}, nil
 }
 
 // BridgeID identifies an Asterisk bridge, ACL-internal only.

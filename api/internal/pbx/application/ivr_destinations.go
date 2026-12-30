@@ -29,11 +29,12 @@ var errIVRExternalUnconfigured = errors.New("external flow destinations need cal
 // the numbers a queue entry records (pbx-queues task 3.4), and the queues
 // the call has passed through (routing_hops, the design D5 loop guard).
 type ivrCall struct {
-	tenantID shareddomain.TenantID
-	callID   shareddomain.CallID
-	caller   string
-	dialled  string
-	hops     int
+	tenantID   shareddomain.TenantID
+	callID     shareddomain.CallID
+	caller     string
+	callerName string
+	dialled    string
+	hops       int
 }
 
 // nextHop is the call once it has passed through one more queue.
@@ -203,7 +204,7 @@ func (s *Service) resolveIVRVoicemail(ctx context.Context, call ivrCall, rawRef 
 	if s.vmDeposit != nil {
 		deps = *s.vmDeposit
 	}
-	session := NewVoicemailDepositSession(s.pool, s.mailboxes, deps, call.tenantID, ref.MailboxID, reason, call.caller, "", s.now)
+	session := NewVoicemailDepositSession(s.pool, s.mailboxes, deps, call.tenantID, ref.MailboxID, reason, call.caller, call.callerName, s.now)
 	return telephonyports.IVRResolution{Voicemail: session}, nil
 }
 

@@ -963,3 +963,48 @@ func TestDeleteExtension_RefusedWhileAFlowNamesItsMailbox(t *testing.T) {
 	})))
 	require.NoError(t, h.svc.DeleteExtension(h.ctx, h.tenant, ext.Extension.ID))
 }
+
+// pbx-voicemail 3.5 (coverage.md, "A flow's extension destination falls back to
+// the mailbox"): resolving an extension destination in an IVR flow populates
+// NoAnswer and RingSeconds=20 when its mailbox is enabled, and omits them when
+// disabled.
+func TestIVRResolve_ExtensionResolutionCarriesNoAnswer(t *testing.T) {
+	h := newFlowHarness(t)
+	f := h.createFlow(t, "4524")
+	ext := h.createExtension(t, "2524")
+	mbStore := pbxpg.NewMailboxStore()
+
+	var mb ports.MailboxRecord
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		mb, err = mbStore.GetMailboxByExtension(ctx, tx, h.tenant, ext.Extension.ID)
+		return err
+	}))
+	require.NoError(t, h.publishCandidate(t, f.ID, graphDoc("ring", map[string]string{
+		"ring": gotoNode("extension", ext.Extension.ID.String()),
+	})))
+
+	flow, target := h.arriveAt(t, f.Number, shareddomain.NewCallID())
+	res, err := flow.Resolve(context.Background(), target)
+	require.NoError(t, err)
+	require.NotNil(t, res.Destination)
+	require.NotNil(t, res.Destination.NoAnswer)
+	assert.Equal(t, domain.VoicemailNoAnswerSeconds, res.Destination.RingSeconds)
+	assert.Equal(t, string(domain.FlowDestVoicemail), res.Destination.NoAnswer.Kind)
+	parsed, err := domain.ParseVoicemailRef(res.Destination.NoAnswer.Ref)
+	require.NoError(t, err)
+	assert.Equal(t, mb.Mailbox.ID, parsed.MailboxID)
+
+	// Disabling the mailbox removes the fallback on subsequent calls.
+	disabledCfg := mb.Mailbox.Config
+	disabledCfg.Enabled = false
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		return mbStore.UpdateMailboxConfig(ctx, tx, h.tenant, mb.Mailbox.ID, disabledCfg, time.Now().UTC())
+	}))
+
+	res2, err := flow.Resolve(context.Background(), target)
+	require.NoError(t, err)
+	require.NotNil(t, res2.Destination)
+	assert.Nil(t, res2.Destination.NoAnswer)
+	assert.Zero(t, res2.Destination.RingSeconds)
+}
