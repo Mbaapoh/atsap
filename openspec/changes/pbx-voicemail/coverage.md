@@ -438,6 +438,13 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 
 *(Filled at each slice gate and at 7.1, verbatim, as in `pbx-queues`.)*
 
+### Task 3.5 (No-answer fallback: `NoAnswer`/`RingSeconds`, narrowed `InboundRouter.Continue`, timeout/486/480 -> voicemail deposit — U, I)
+
+- `golangci-lint run --build-tags=integration,e2e ./internal/telephony/... ./internal/pbx/...` → `0 issues.`
+- `go test -count=1 ./internal/telephony/... ./internal/pbx/domain/... ./internal/pbx/ivrflow/...` → PASS (`TestNoAnswerFallback_TimeoutContinuesToVoicemailUnavailable`, `TestNoAnswerFallback_Busy486UsesBusyGreeting`, `TestNoAnswerFallback_UnreachableGoesStraightToVoicemail`, `TestNoAnswerFallback_IVRExtensionLegFallsBack`, `TestNoAnswerFallback_CallerHangupWhileRingingLeavesNothing`, `TestNoAnswerFallback_AnsweredCallNeverTriggersFallbackOnHangup`, `TestEventLoop_ChannelDestroyedCauseForwarded`)
+- `go test -tags=integration -p 1 -count=1 -v -run 'TestResolveInbound_DIDToExtensionCarriesNoAnswerWhenMailboxEnabled|TestResolveInbound_UnregisteredExtensionWithMailboxResolvesVoicemail|TestResolveInbound_DisabledMailboxCarriesNoFallback|TestIVRResolve_ExtensionResolutionCarriesNoAnswer|TestRouter_TrunkCallToAssignedDIDRingsExtension|TestRouter_DeskPhoneDialPlan' ./internal/pbx/application/...` (scratch DB `atsapbx_test_antigravity`) → PASS
+- Container `-race` (`golang:1.26.12-bookworm`): `go test -race -count=1 ./internal/telephony/... ./internal/pbx/domain/... ./internal/pbx/ivrflow/...` → PASS
+
 ### Task 3.4 (deposit session, media stager wiring, flow/queue mailbox validation & extension delete guard)
 
 - `golangci-lint run --allow-parallel-runners --build-tags=integration,e2e ./internal/pbx/... ./internal/recordingstore/... ./cmd/atsap-api/...` → `0 issues.`

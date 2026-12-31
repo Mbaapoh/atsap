@@ -511,6 +511,8 @@ func (s *Service) routeIVR(ctx context.Context, session *ivrSession, dest ports.
 		Direction:              call.Direction,
 		DestinationExtensionID: dest.ExtensionID,
 		DestinationPrincipalID: dest.PrincipalID,
+		NoAnswer:               dest.NoAnswer,
+		RingSeconds:            dest.RingSeconds,
 	}
 	return s.connectArrived(ctx, call, decision, session.callerRef, time.Now().UTC())
 }

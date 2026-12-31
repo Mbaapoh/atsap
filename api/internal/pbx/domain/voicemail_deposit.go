@@ -10,11 +10,12 @@ import (
 	"github.com/google/uuid"
 )
 
-// Deposit defaults and minimum message length (pbx-voicemail design D6).
+// Deposit defaults and minimum message length (pbx-voicemail design D1, D6).
 const (
 	MinDepositDurationMS     = 2000
 	DefaultDepositMaxSilence = 10
 	DepositTerminateKey      = "#"
+	VoicemailNoAnswerSeconds = 20
 )
 
 // DepositReason explains why a caller reached a mailbox.
