@@ -38,7 +38,7 @@ enters once.
 | `app/smtp` | `user`, `password` | `ATSAPBX_SMTP_USER`, `ATSAPBX_SMTP_PASSWORD` | app | owner |
 | `app/google_oidc` | `client_secret` | `GOOGLE_OIDC_CLIENT_SECRET` | app | owner |
 | `app/licence` | `token` | `ATSAPBX_LICENSE_TOKEN` | app | owner |
-| `app/media_signing` | `key` | `.env` `ATSAPBX_MEDIA_SIGNING_KEY` | app | migration; owner |
+| `app/media_signing` | `key` | `.env` `ATSAPBX_MEDIA_SIGNING_KEY` | app | migration (2.4 / `bao-migrate-secrets.sh --add-missing`); owner |
 | `app/database` | `app_password`, `worker_password`; after the switch only `source` = `static` | `secrets/app_db_password`, `secrets/worker_db_password` | app, deploy | migration (2.4); `bao-db-static.sh --enable` (2.6) replaces the passwords with `source=static`, which points both Agents at `database/static-creds/*` |
 | `engine/ari` | `password` | `secrets/ari_password` (`ARI_PASSWORD`) | app, deploy | rotate |
 | `engine/ami` | `password` | `secrets/ami_password` (`AMI_PASSWORD`) | app, deploy | rotate |

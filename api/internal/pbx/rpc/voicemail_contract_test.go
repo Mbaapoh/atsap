@@ -16,6 +16,10 @@ import (
 
 	atsapbxv1 "atsap-api/internal/genproto/atsapbx/v1"
 	"atsap-api/internal/genproto/atsapbx/v1/atsapbxv1connect"
+	identityapp "atsap-api/internal/identity/application"
+	identityports "atsap-api/internal/identity/ports"
+	"atsap-api/internal/pbx/ports"
+	shareddomain "atsap-api/internal/shared/domain"
 )
 
 // TestVoicemailContract_EveryRPCIsMountedAndUnimplemented is the
@@ -150,75 +154,108 @@ func TestVoicemailResponses_CarryNoPinHashMediaOrEndpoint(t *testing.T) {
 	}
 }
 
-// TestVoicemailSlice4Contract_EveryRPCIsMountedAndUnimplemented is the
-// contract-shape wire test of pbx-voicemail task 4.0c: each slice-4
-// voicemail message and greeting RPC is reachable through the generated
-// client at its public procedure path, over HTTP, and answers
-// UNIMPLEMENTED until task 4.4 implements it.
-func TestVoicemailSlice4Contract_EveryRPCIsMountedAndUnimplemented(t *testing.T) {
+// TestVoicemailSlice4Contract_EveryRPCIsMountedAndImplemented is the
+// contract-shape wire test of pbx-voicemail task 4.0c, updated by task 4.4:
+// with WithVoicemailMessages wired, each of the six slice-4 procedures
+// answers through the generated client over httptest and is never
+// UNIMPLEMENTED. Unconfigured, each stays UNIMPLEMENTED.
+func TestVoicemailSlice4Contract_EveryRPCIsMountedAndImplemented(t *testing.T) {
 	e := newEnv(t)
-	mux := http.NewServeMux()
-	mux.Handle(atsapbxv1connect.NewPbxServiceHandler(e.h))
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	client := atsapbxv1connect.NewPbxServiceClient(srv.Client(), srv.URL)
+	v := sampleMessageView()
+	fake := &fakeVoicemailMessageService{
+		views: []ports.VoicemailMessageView{v},
+		view:  v,
+		playback: ports.VoicemailPlaybackURL{
+			URL:       "/media/rec/contract-token",
+			ExpiresAt: v.ReceivedAt.Add(300_000_000_000),
+		},
+	}
+
+	newClient := func(t *testing.T, handler atsapbxv1connect.PbxServiceHandler) atsapbxv1connect.PbxServiceClient {
+		t.Helper()
+		mux := http.NewServeMux()
+		path, served := atsapbxv1connect.NewPbxServiceHandler(handler)
+		mux.Handle(path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			served.ServeHTTP(w, r.WithContext(identityapp.WithTenantContext(r.Context(),
+				&identityports.TenantContext{TenantID: e.tenant, PrincipalID: shareddomain.NewPrincipalID()})))
+		}))
+		srv := httptest.NewServer(mux)
+		t.Cleanup(srv.Close)
+		return atsapbxv1connect.NewPbxServiceClient(srv.Client(), srv.URL)
+	}
+
 	ctx := context.Background()
 	tenant := e.tenant.String()
 	const mailboxID = "00000000-0000-4000-8000-000000000c01"
 	const messageID = "00000000-0000-4000-8000-000000000d01"
 
-	calls := map[string]struct {
+	makeCalls := func(client atsapbxv1connect.PbxServiceClient) map[string]struct {
 		procedure string
 		call      func() error
-	}{
-		"ListVoicemails": {atsapbxv1connect.PbxServiceListVoicemailsProcedure, func() error {
-			_, err := client.ListVoicemails(ctx, connect.NewRequest(&atsapbxv1.ListVoicemailsRequest{
-				TenantId: tenant, MailboxId: mailboxID, Folder: atsapbxv1.VoicemailFolder_VOICEMAIL_FOLDER_NEW,
-			}))
-			return err
-		}},
-		"GetVoicemail": {atsapbxv1connect.PbxServiceGetVoicemailProcedure, func() error {
-			_, err := client.GetVoicemail(ctx, connect.NewRequest(&atsapbxv1.GetVoicemailRequest{
-				TenantId: tenant, MessageId: messageID,
-			}))
-			return err
-		}},
-		"GetVoicemailPlaybackURL": {atsapbxv1connect.PbxServiceGetVoicemailPlaybackURLProcedure, func() error {
-			_, err := client.GetVoicemailPlaybackURL(ctx, connect.NewRequest(&atsapbxv1.GetVoicemailPlaybackURLRequest{
-				TenantId: tenant, MessageId: messageID, Reason: proto.String("Support escalation #42"),
-			}))
-			return err
-		}},
-		"MarkVoicemail": {atsapbxv1connect.PbxServiceMarkVoicemailProcedure, func() error {
-			_, err := client.MarkVoicemail(ctx, connect.NewRequest(&atsapbxv1.MarkVoicemailRequest{
-				TenantId: tenant, MessageIds: []string{messageID}, Folder: atsapbxv1.VoicemailFolder_VOICEMAIL_FOLDER_SAVED,
-			}))
-			return err
-		}},
-		"DeleteVoicemail": {atsapbxv1connect.PbxServiceDeleteVoicemailProcedure, func() error {
-			_, err := client.DeleteVoicemail(ctx, connect.NewRequest(&atsapbxv1.DeleteVoicemailRequest{
-				TenantId: tenant, MessageIds: []string{messageID},
-			}))
-			return err
-		}},
-		"DeleteMailboxGreeting": {atsapbxv1connect.PbxServiceDeleteMailboxGreetingProcedure, func() error {
-			_, err := client.DeleteMailboxGreeting(ctx, connect.NewRequest(&atsapbxv1.DeleteMailboxGreetingRequest{
-				TenantId: tenant, MailboxId: mailboxID, Kind: atsapbxv1.VoicemailGreetingKind_VOICEMAIL_GREETING_KIND_TEMPORARY,
-			}))
-			return err
-		}},
+	} {
+		return map[string]struct {
+			procedure string
+			call      func() error
+		}{
+			"ListVoicemails": {atsapbxv1connect.PbxServiceListVoicemailsProcedure, func() error {
+				_, err := client.ListVoicemails(ctx, connect.NewRequest(&atsapbxv1.ListVoicemailsRequest{
+					TenantId: tenant, MailboxId: mailboxID, Folder: atsapbxv1.VoicemailFolder_VOICEMAIL_FOLDER_NEW,
+				}))
+				return err
+			}},
+			"GetVoicemail": {atsapbxv1connect.PbxServiceGetVoicemailProcedure, func() error {
+				_, err := client.GetVoicemail(ctx, connect.NewRequest(&atsapbxv1.GetVoicemailRequest{
+					TenantId: tenant, MessageId: messageID,
+				}))
+				return err
+			}},
+			"GetVoicemailPlaybackURL": {atsapbxv1connect.PbxServiceGetVoicemailPlaybackURLProcedure, func() error {
+				_, err := client.GetVoicemailPlaybackURL(ctx, connect.NewRequest(&atsapbxv1.GetVoicemailPlaybackURLRequest{
+					TenantId: tenant, MessageId: messageID, Reason: proto.String("Support escalation #42"),
+				}))
+				return err
+			}},
+			"MarkVoicemail": {atsapbxv1connect.PbxServiceMarkVoicemailProcedure, func() error {
+				_, err := client.MarkVoicemail(ctx, connect.NewRequest(&atsapbxv1.MarkVoicemailRequest{
+					TenantId: tenant, MessageIds: []string{messageID}, Folder: atsapbxv1.VoicemailFolder_VOICEMAIL_FOLDER_SAVED,
+				}))
+				return err
+			}},
+			"DeleteVoicemail": {atsapbxv1connect.PbxServiceDeleteVoicemailProcedure, func() error {
+				_, err := client.DeleteVoicemail(ctx, connect.NewRequest(&atsapbxv1.DeleteVoicemailRequest{
+					TenantId: tenant, MessageIds: []string{messageID},
+				}))
+				return err
+			}},
+			"DeleteMailboxGreeting": {atsapbxv1connect.PbxServiceDeleteMailboxGreetingProcedure, func() error {
+				_, err := client.DeleteMailboxGreeting(ctx, connect.NewRequest(&atsapbxv1.DeleteMailboxGreetingRequest{
+					TenantId: tenant, MailboxId: mailboxID, Kind: atsapbxv1.VoicemailGreetingKind_VOICEMAIL_GREETING_KIND_TEMPORARY,
+				}))
+				return err
+			}},
+		}
 	}
 
-	for name, c := range calls {
+	wiredCalls := makeCalls(newClient(t, e.h.WithVoicemailMessages(fake)))
+	for name, c := range wiredCalls {
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, "/atsapbx.v1.PbxService/"+name, c.procedure, "the public procedure path")
 			err := c.call()
-			require.Error(t, err)
-			assert.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err),
-				"%s must be mounted and answer UNIMPLEMENTED until task 4.4", name)
+			require.NoError(t, err, "%s must be mounted and implemented when wired", name)
+			assert.NotEqual(t, connect.CodeUnimplemented, connect.CodeOf(err))
 		})
 	}
-	assert.Len(t, calls, 6, "the 4.0c contract has six slice-4 voicemail RPCs")
+	assert.Len(t, wiredCalls, 6, "the 4.0c contract has six slice-4 voicemail RPCs")
+
+	t.Run("Unconfigured_IsUnimplemented", func(t *testing.T) {
+		unwiredCalls := makeCalls(newClient(t, e.h))
+		for name, c := range unwiredCalls {
+			err := c.call()
+			require.Error(t, err)
+			assert.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err),
+				"%s without WithVoicemailMessages must answer UNIMPLEMENTED", name)
+		}
+	})
 }
 
 // TestVoicemailSlice4Responses_CarryNoStorageOrEngineFields pins design D5,

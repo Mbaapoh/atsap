@@ -57,6 +57,23 @@ writing `/etc/atsapbx/<env>/openbao-migrated`.
 
 It is safe to run again: equal entries are left alone.
 
+## Adding a new generated secret to an already-migrated stack
+
+When a release adds a new generated KV entry (for example `app/media_signing`
+from `pbx-voicemail` 4.4) to a stack whose `secrets/` directory was already
+shredded, seed the missing entry before deploying so the app's OpenBao Agent
+can render it and become healthy:
+
+```bash
+tar -czf - scripts/server/bao-migrate-secrets.sh scripts/server/bao-root.sh \
+  | ssh root@<host> 'rm -rf /root/atsapbx-bao && mkdir -m 0700 /root/atsapbx-bao &&
+      tar -C /root/atsapbx-bao -xzf - && bash /root/atsapbx-bao/scripts/server/bao-migrate-secrets.sh --env staging --add-missing'
+```
+
+Existing KV entries are never modified; any absent generated entry is written
+once with a fresh `openssl rand` value (nothing printed), and running the
+command again leaves it unchanged.
+
 ## Switch
 
 Run the next deploy as usual (merge to `develop` for staging). Its log

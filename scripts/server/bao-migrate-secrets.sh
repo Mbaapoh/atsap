@@ -5,16 +5,24 @@
 # bao-configure.sh, from the owner's checkout (see bao-configure.sh for the
 # tar | ssh line):
 #
-#   bash scripts/server/bao-migrate-secrets.sh --env staging|production
+#   bash scripts/server/bao-migrate-secrets.sh --env staging|production [--add-missing]
 #
-# Sources (the stack's current values; nothing is generated or rotated):
+# Sources (the stack's current values; nothing is generated or rotated
+# during the initial migration):
 #   <stack>/secrets/{ari,ami,engine_db,app_db,worker_db,postgres}_password
 #   <stack>/.env  ATSAPBX_JWT_KEY, ATSAPBX_JWT_PREVIOUS_KEYS,
 #                 ATSAPBX_SMTP_USER, ATSAPBX_SMTP_PASSWORD,
-#                 GOOGLE_OIDC_CLIENT_SECRET, ATSAPBX_LICENSE_TOKEN
+#                 GOOGLE_OIDC_CLIENT_SECRET, ATSAPBX_LICENSE_TOKEN,
+#                 ATSAPBX_MEDIA_SIGNING_KEY
 # An optional value missing from .env is stored as an empty field, which
 # the app reads as unset (an empty *_FILE), so every field the Agents'
 # templates name exists.
+#
+# Already-migrated stacks (where secrets/ was shredded by a deploy, or
+# when --add-missing is passed): existing KV entries are never touched;
+# any absent generated entry added after the initial migration (such as
+# app/media_signing) is generated with openssl and written once. Running
+# again leaves it unchanged.
 #
 # Per KV entry: absent -> written; equal -> left alone (no new version);
 # different -> refused, naming the entry, never a value: once migrated,
@@ -38,11 +46,12 @@
 # set, is passed into the container.
 set -euo pipefail
 
-USAGE="usage: bao-migrate-secrets.sh --env staging|production [--keep-root-token]"
-ENV_NAME="" KEEP_ROOT=0
+USAGE="usage: bao-migrate-secrets.sh --env staging|production [--add-missing] [--keep-root-token]"
+ENV_NAME="" KEEP_ROOT=0 ADD_MISSING=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --env) ENV_NAME="${2:-}"; shift 2 || { echo "$USAGE" >&2; exit 2; } ;;
+    --add-missing) ADD_MISSING=1; shift ;;
     --keep-root-token) KEEP_ROOT=1; shift ;;
     *) echo "$USAGE" >&2; exit 2 ;;
   esac
@@ -75,10 +84,13 @@ SECRETS="$STACK_DIR/secrets" ENV_FILE="$STACK_DIR/.env" MARKER="${ETC_ENV_DIR}/o
 # --- Sources, checked before any token is made --------------------------
 
 [ ! -d "$SECRETS/.rotation" ] || die "a secret rotation is pending: finish it first (rotate-engine-secrets.sh)"
-[ -f "$ENV_FILE" ] || die "${ENV_FILE} missing"
-if [ ! -d "$SECRETS" ]; then
-  [ -f "$MARKER" ] && { echo "already migrated: ${SECRETS} is gone (shredded by a deploy); nothing to do"; exit 0; }
-  die "${SECRETS} missing and the stack was never migrated"
+MODE="full"
+if [ "$ADD_MISSING" -eq 1 ]; then
+  [ -f "$MARKER" ] || die "--add-missing requires an already-migrated stack (${MARKER} missing)"
+  MODE="add-missing"
+elif [ ! -d "$SECRETS" ]; then
+  [ -f "$MARKER" ] || die "${SECRETS} missing and the stack was never migrated"
+  MODE="add-missing"
 fi
 
 # env_value <key>: the value compose would read: the last line wins, and one
@@ -95,27 +107,31 @@ file_value() {
   printf '%s' "$v"
 }
 
-ARI="$(file_value ari_password)"
-AMI="$(file_value ami_password)"
-ENGINE_DB="$(file_value engine_db_password)"
-APP_DB="$(file_value app_db_password)"
-WORKER_DB="$(file_value worker_db_password)"
-PG="$(file_value postgres_password)"
-JWT="$(env_value ATSAPBX_JWT_KEY)"
-[ -n "$JWT" ] || die ".env has no ATSAPBX_JWT_KEY"
+if [ "$MODE" = full ]; then
+  [ -f "$ENV_FILE" ] || die "${ENV_FILE} missing"
 
-# .env must say what secrets/ says (render-app-env.sh made them equal; a
-# difference means a rotation stopped half-way).
-[ "$(env_value ARI_PASSWORD)" = "$ARI" ] || die ".env ARI_PASSWORD differs from secrets/ari_password: finish the rotation first"
-[ "$(env_value AMI_PASSWORD)" = "$AMI" ] || die ".env AMI_PASSWORD differs from secrets/ami_password: finish the rotation first"
-case "$(env_value DATABASE_URL)" in
-  "postgres://atsapbx_app:${APP_DB}@"*) ;;
-  *) die ".env DATABASE_URL does not carry secrets/app_db_password: finish the rotation first" ;;
-esac
-case "$(env_value DATABASE_WORKER_URL)" in
-  "postgres://atsap_outbox_worker:${WORKER_DB}@"*) ;;
-  *) die ".env DATABASE_WORKER_URL does not carry secrets/worker_db_password: finish the rotation first" ;;
-esac
+  ARI="$(file_value ari_password)"
+  AMI="$(file_value ami_password)"
+  ENGINE_DB="$(file_value engine_db_password)"
+  APP_DB="$(file_value app_db_password)"
+  WORKER_DB="$(file_value worker_db_password)"
+  PG="$(file_value postgres_password)"
+  JWT="$(env_value ATSAPBX_JWT_KEY)"
+  [ -n "$JWT" ] || die ".env has no ATSAPBX_JWT_KEY"
+
+  # .env must say what secrets/ says (render-app-env.sh made them equal; a
+  # difference means a rotation stopped half-way).
+  [ "$(env_value ARI_PASSWORD)" = "$ARI" ] || die ".env ARI_PASSWORD differs from secrets/ari_password: finish the rotation first"
+  [ "$(env_value AMI_PASSWORD)" = "$AMI" ] || die ".env AMI_PASSWORD differs from secrets/ami_password: finish the rotation first"
+  case "$(env_value DATABASE_URL)" in
+    "postgres://atsapbx_app:${APP_DB}@"*) ;;
+    *) die ".env DATABASE_URL does not carry secrets/app_db_password: finish the rotation first" ;;
+  esac
+  case "$(env_value DATABASE_WORKER_URL)" in
+    "postgres://atsap_outbox_worker:${WORKER_DB}@"*) ;;
+    *) die ".env DATABASE_WORKER_URL does not carry secrets/worker_db_password: finish the rotation first" ;;
+  esac
+fi
 
 # --- Token -----------------------------------------------------------------
 
@@ -131,71 +147,100 @@ trap revoke EXIT
 
 # --- Entries ---------------------------------------------------------------
 
-# Each entry: <path> then <field>=<shell variable> pairs. The JSON is built
-# by jq from the environment, so no value is ever an argument.
-SMTP_USER="$(env_value ATSAPBX_SMTP_USER)" SMTP_PASSWORD="$(env_value ATSAPBX_SMTP_PASSWORD)"
-GOOGLE="$(env_value GOOGLE_OIDC_CLIENT_SECRET)" LICENCE="$(env_value ATSAPBX_LICENSE_TOKEN)"
-MEDIA_SIGNING="$(env_value ATSAPBX_MEDIA_SIGNING_KEY)"
-JWT_PREV="$(env_value ATSAPBX_JWT_PREVIOUS_KEYS)"
-export ARI AMI ENGINE_DB APP_DB WORKER_DB PG JWT JWT_PREV SMTP_USER SMTP_PASSWORD GOOGLE LICENCE MEDIA_SIGNING
-ENTRIES=(
-  "app/jwt private_key=JWT previous_keys=JWT_PREV"
-  "app/smtp user=SMTP_USER password=SMTP_PASSWORD"
-  "app/google_oidc client_secret=GOOGLE"
-  "app/licence token=LICENCE"
-  "app/media_signing key=MEDIA_SIGNING"
-  "app/database app_password=APP_DB worker_password=WORKER_DB"
-  "engine/ari password=ARI"
-  "engine/ami password=AMI"
-  "engine/asterisk_engine password=ENGINE_DB"
-  "deploy/postgres password=PG"
-)
-
-want_json() { # <field=VAR>...: the entry's data as compact, key-sorted JSON
-  local filter="{" sep="" pair
-  for pair in "$@"; do filter+="${sep}\"${pair%%=*}\": env.${pair#*=}"; sep=", "; done
-  jq -cnS "${filter}}"
+# seed_generated_entry <path> <field> <value>: writes a generated secret into
+# KV only when <path> is absent. Existing entries are never overwritten.
+seed_generated_entry() {
+  local path="$1" field="$2" val="$3" rc=0 want
+  bao kv get -format=json -mount=atsapbx "$path" >/dev/null 2>"$ERR_FILE" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    echo "atsapbx/${path}: unchanged"
+    return 0
+  fi
+  grep -q '^No value found at ' "$ERR_FILE" \
+    || die "atsapbx/${path}: read failed (exit ${rc}): $(head -n 3 "$ERR_FILE" | tr '\n' ' ')- nothing written"
+  want="$(GEN_VAL="$val" jq -cnS --arg f "$field" '{($f): env.GEN_VAL}')"
+  printf '%s' "$want" | bao kv put -mount=atsapbx "$path" - >/dev/null
+  [ "$(bao kv get -format=json -mount=atsapbx "$path" | jq -cS '.data.data')" = "$want" ] \
+    || die "atsapbx/${path}: read-back differs after the write"
+  echo "atsapbx/${path}: written (generated)"
 }
 
-echo "== KV atsapbx/ (values unchanged; nothing printed)"
-# Pass 1: compare every entry, so a conflict refuses before any write.
-declare -A WANT ACTION
 ERR_FILE="$(mktemp)"
-for e in "${ENTRIES[@]}"; do
-  read -r path pairs <<<"$e"
-  # shellcheck disable=SC2086 # pairs is a list of words
-  WANT[$path]="$(want_json $pairs)"
-  rc=0
-  have="$(bao kv get -format=json -mount=atsapbx "$path" 2>"$ERR_FILE")" || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    # Exit 2 is both "no value" and "permission denied": only the first
-    # means absent. Anything else stops here, before any write.
-    grep -q '^No value found at ' "$ERR_FILE" \
-      || die "atsapbx/${path}: read failed (exit ${rc}): $(head -n 3 "$ERR_FILE" | tr '\n' ' ')- nothing written"
-    ACTION[$path]="write"
-  elif [ "$(jq -cS '.data.data' <<<"$have")" = "${WANT[$path]}" ]; then
-    ACTION[$path]="equal"
-  else
-    die "atsapbx/${path} already holds other values: OpenBao is the source of truth once migrated (not overwritten; nothing written)"
-  fi
-done
-for e in "${ENTRIES[@]}"; do
-  path="${e%% *}"
-  if [ "${ACTION[$path]}" = equal ]; then
-    echo "atsapbx/${path}: unchanged"
-  else
-    printf '%s' "${WANT[$path]}" | bao kv put -mount=atsapbx "$path" - >/dev/null
-    [ "$(bao kv get -format=json -mount=atsapbx "$path" | jq -cS '.data.data')" = "${WANT[$path]}" ] \
-      || die "atsapbx/${path}: read-back differs after the write"
-    echo "atsapbx/${path}: written"
-  fi
-done
-unset WANT
 
-umask 022
-printf 'migrated %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${MARKER}.new"
-mv -f "${MARKER}.new" "$MARKER"
-echo "== ${MARKER} written: the next deploy runs from OpenBao and then shreds secrets/ and .env's secret lines"
+if [ "$MODE" = add-missing ]; then
+  echo "== KV atsapbx/ (already migrated: seeding absent generated entries only; nothing printed)"
+  seed_generated_entry "app/media_signing" "key" "$(openssl rand -hex 32)"
+else
+  # Each entry: <path> then <field>=<shell variable> pairs. The JSON is built
+  # by jq from the environment, so no value is ever an argument.
+  SMTP_USER="$(env_value ATSAPBX_SMTP_USER)" SMTP_PASSWORD="$(env_value ATSAPBX_SMTP_PASSWORD)"
+  GOOGLE="$(env_value GOOGLE_OIDC_CLIENT_SECRET)" LICENCE="$(env_value ATSAPBX_LICENSE_TOKEN)"
+  MEDIA_SIGNING="$(env_value ATSAPBX_MEDIA_SIGNING_KEY)"
+  JWT_PREV="$(env_value ATSAPBX_JWT_PREVIOUS_KEYS)"
+  export ARI AMI ENGINE_DB APP_DB WORKER_DB PG JWT JWT_PREV SMTP_USER SMTP_PASSWORD GOOGLE LICENCE MEDIA_SIGNING
+  ENTRIES=(
+    "app/jwt private_key=JWT previous_keys=JWT_PREV"
+    "app/smtp user=SMTP_USER password=SMTP_PASSWORD"
+    "app/google_oidc client_secret=GOOGLE"
+    "app/licence token=LICENCE"
+    "app/database app_password=APP_DB worker_password=WORKER_DB"
+    "engine/ari password=ARI"
+    "engine/ami password=AMI"
+    "engine/asterisk_engine password=ENGINE_DB"
+    "deploy/postgres password=PG"
+  )
+  if [ -n "$MEDIA_SIGNING" ]; then
+    ENTRIES+=("app/media_signing key=MEDIA_SIGNING")
+  fi
+
+  want_json() { # <field=VAR>...: the entry's data as compact, key-sorted JSON
+    local filter="{" sep="" pair
+    for pair in "$@"; do filter+="${sep}\"${pair%%=*}\": env.${pair#*=}"; sep=", "; done
+    jq -cnS "${filter}}"
+  }
+
+  echo "== KV atsapbx/ (values unchanged; nothing printed)"
+  # Pass 1: compare every entry, so a conflict refuses before any write.
+  declare -A WANT ACTION
+  for e in "${ENTRIES[@]}"; do
+    read -r path pairs <<<"$e"
+    # shellcheck disable=SC2086 # pairs is a list of words
+    WANT[$path]="$(want_json $pairs)"
+    rc=0
+    have="$(bao kv get -format=json -mount=atsapbx "$path" 2>"$ERR_FILE")" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      # Exit 2 is both "no value" and "permission denied": only the first
+      # means absent. Anything else stops here, before any write.
+      grep -q '^No value found at ' "$ERR_FILE" \
+        || die "atsapbx/${path}: read failed (exit ${rc}): $(head -n 3 "$ERR_FILE" | tr '\n' ' ')- nothing written"
+      ACTION[$path]="write"
+    elif [ "$(jq -cS '.data.data' <<<"$have")" = "${WANT[$path]}" ]; then
+      ACTION[$path]="equal"
+    else
+      die "atsapbx/${path} already holds other values: OpenBao is the source of truth once migrated (not overwritten; nothing written)"
+    fi
+  done
+  for e in "${ENTRIES[@]}"; do
+    path="${e%% *}"
+    if [ "${ACTION[$path]}" = equal ]; then
+      echo "atsapbx/${path}: unchanged"
+    else
+      printf '%s' "${WANT[$path]}" | bao kv put -mount=atsapbx "$path" - >/dev/null
+      [ "$(bao kv get -format=json -mount=atsapbx "$path" | jq -cS '.data.data')" = "${WANT[$path]}" ] \
+        || die "atsapbx/${path}: read-back differs after the write"
+      echo "atsapbx/${path}: written"
+    fi
+  done
+  unset WANT
+  if [ -z "$MEDIA_SIGNING" ]; then
+    seed_generated_entry "app/media_signing" "key" "$(openssl rand -hex 32)"
+  fi
+
+  umask 022
+  printf 'migrated %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${MARKER}.new"
+  mv -f "${MARKER}.new" "$MARKER"
+  echo "== ${MARKER} written: the next deploy runs from OpenBao and then shreds secrets/ and .env's secret lines"
+fi
 if [ "$KEEP_ROOT" -eq 0 ]; then
   bao token revoke -self >/dev/null
   if bao token lookup >/dev/null 2>&1; then die "the root token still works after revocation"; fi

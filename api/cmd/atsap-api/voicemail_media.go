@@ -87,7 +87,7 @@ func wireVoicemailMessages(
 		logger,
 	)
 	handlers[recordingstore.MediaRoutePrefix] = mediaHandler
-	return pbxHandler.WithVoicemailMessages(msgSvc), nil
+	return pbxHandler.WithLogger(logger).WithVoicemailMessages(msgSvc), nil
 }
 
 func connectAMI(ctx context.Context, client interface{ Connect(context.Context) error }, logger *slog.Logger) {

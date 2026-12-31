@@ -3,7 +3,6 @@ package rpc
 import (
 	"context"
 	"errors"
-	"log/slog"
 
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
@@ -30,6 +29,7 @@ const (
 	msgListenReasonRequired  = "Give a reason to listen to someone else's voicemail"
 	msgInvalidMessageID      = "invalid message_id"
 	msgMessageIDsRequired    = "message_ids is required"
+	msgTooManyMessageIDs     = "at most 200 message_ids per request"
 	msgFolderRequired        = "folder is required"
 	msgGreetingKindRequired  = "greeting kind is required"
 )
@@ -61,6 +61,9 @@ func parseMessageID(raw string) (uuid.UUID, error) {
 func parseMessageIDs(raw []string) ([]uuid.UUID, error) {
 	if len(raw) == 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(msgMessageIDsRequired))
+	}
+	if len(raw) > maxPageLimit {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(msgTooManyMessageIDs))
 	}
 	out := make([]uuid.UUID, len(raw))
 	for i, s := range raw {
@@ -120,7 +123,7 @@ func toProtoVoicemailMessage(v ports.VoicemailMessageView) *atsapbxv1.VoicemailM
 	}
 }
 
-func mapVoicemailMessageErr(err error, notFoundText string) error {
+func (h *PbxHandler) mapVoicemailMessageErr(err error, notFoundText string) error {
 	switch {
 	case errors.Is(err, ports.ErrVoicemailNotFound):
 		return connect.NewError(connect.CodeNotFound, errors.New(msgVoicemailNotFound)) //nolint:staticcheck // user-facing refusal text
@@ -137,7 +140,7 @@ func mapVoicemailMessageErr(err error, notFoundText string) error {
 	case errors.Is(err, recordingstore.ErrUnavailable):
 		return connect.NewError(connect.CodeUnavailable, errors.New(msgVoicemailPlaybackUnav)) //nolint:staticcheck // user-facing refusal text
 	default:
-		slog.Error("voicemail message rpc failed", "error", err)
+		h.log().Error("voicemail message rpc failed", "error", err)
 		return connect.NewError(connect.CodeInternal, errors.New(msgVoicemailUnavail)) //nolint:staticcheck // user-facing refusal text
 	}
 }
@@ -176,7 +179,7 @@ func (h *PbxHandler) ListVoicemails(ctx context.Context, req *connect.Request[at
 		Page:      ports.Page{Limit: limit, Offset: offset},
 	})
 	if err != nil {
-		return nil, mapVoicemailMessageErr(err, msgMailboxNotFound)
+		return nil, h.mapVoicemailMessageErr(err, msgMailboxNotFound)
 	}
 	out := make([]*atsapbxv1.VoicemailMessage, len(views))
 	for i, v := range views {
@@ -196,7 +199,7 @@ func (h *PbxHandler) GetVoicemail(ctx context.Context, req *connect.Request[atsa
 	}
 	view, err := h.voicemailMessages.GetVoicemail(ctx, tenantID, id)
 	if err != nil {
-		return nil, mapVoicemailMessageErr(err, msgVoicemailNotFound)
+		return nil, h.mapVoicemailMessageErr(err, msgVoicemailNotFound)
 	}
 	return connect.NewResponse(&atsapbxv1.GetVoicemailResponse{Message: toProtoVoicemailMessage(view)}), nil
 }
@@ -212,7 +215,7 @@ func (h *PbxHandler) GetVoicemailPlaybackURL(ctx context.Context, req *connect.R
 	}
 	playback, err := h.voicemailMessages.GetVoicemailPlaybackURL(ctx, tenantID, id, req.Msg.GetReason())
 	if err != nil {
-		return nil, mapVoicemailMessageErr(err, msgVoicemailNotFound)
+		return nil, h.mapVoicemailMessageErr(err, msgVoicemailNotFound)
 	}
 	return connect.NewResponse(&atsapbxv1.GetVoicemailPlaybackURLResponse{
 		Url:       playback.URL,
@@ -220,6 +223,9 @@ func (h *PbxHandler) GetVoicemailPlaybackURL(ctx context.Context, req *connect.R
 	}), nil
 }
 
+// MarkVoicemail moves up to maxPageLimit (200) messages to folder. Each
+// message_id runs in its own service transaction (non-atomic across ids: a
+// failure part-way leaves earlier ids applied and returns the error).
 func (h *PbxHandler) MarkVoicemail(ctx context.Context, req *connect.Request[atsapbxv1.MarkVoicemailRequest]) (*connect.Response[atsapbxv1.MarkVoicemailResponse], error) {
 	tenantID, err := h.voicemailMessagesTenant(ctx, req.Msg.GetTenantId())
 	if err != nil {
@@ -235,12 +241,15 @@ func (h *PbxHandler) MarkVoicemail(ctx context.Context, req *connect.Request[ats
 	}
 	for _, id := range ids {
 		if _, err := h.voicemailMessages.MarkVoicemail(ctx, tenantID, id, folder); err != nil {
-			return nil, mapVoicemailMessageErr(err, msgVoicemailNotFound)
+			return nil, h.mapVoicemailMessageErr(err, msgVoicemailNotFound)
 		}
 	}
 	return connect.NewResponse(&atsapbxv1.MarkVoicemailResponse{}), nil
 }
 
+// DeleteVoicemail deletes up to maxPageLimit (200) messages. Each message_id
+// runs in its own service transaction (non-atomic across ids: a failure
+// part-way leaves earlier ids deleted and returns the error).
 func (h *PbxHandler) DeleteVoicemail(ctx context.Context, req *connect.Request[atsapbxv1.DeleteVoicemailRequest]) (*connect.Response[atsapbxv1.DeleteVoicemailResponse], error) {
 	tenantID, err := h.voicemailMessagesTenant(ctx, req.Msg.GetTenantId())
 	if err != nil {
@@ -252,7 +261,7 @@ func (h *PbxHandler) DeleteVoicemail(ctx context.Context, req *connect.Request[a
 	}
 	for _, id := range ids {
 		if err := h.voicemailMessages.DeleteVoicemail(ctx, tenantID, id); err != nil {
-			return nil, mapVoicemailMessageErr(err, msgVoicemailNotFound)
+			return nil, h.mapVoicemailMessageErr(err, msgVoicemailNotFound)
 		}
 	}
 	return connect.NewResponse(&atsapbxv1.DeleteVoicemailResponse{}), nil
@@ -272,7 +281,7 @@ func (h *PbxHandler) DeleteMailboxGreeting(ctx context.Context, req *connect.Req
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(msgGreetingKindRequired))
 	}
 	if err := h.voicemailMessages.DeleteMailboxGreeting(ctx, tenantID, mailboxID, kind); err != nil {
-		return nil, mapVoicemailMessageErr(err, msgGreetingNotFound)
+		return nil, h.mapVoicemailMessageErr(err, msgGreetingNotFound)
 	}
 	return connect.NewResponse(&atsapbxv1.DeleteMailboxGreetingResponse{}), nil
 }

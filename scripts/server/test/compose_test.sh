@@ -369,13 +369,31 @@ openbao_off_mode() {
   assert_eq "$(json staging | jq -r '[.services | has("openbao"), has("openbao-unsealer")] | join(",")')" true,true "staging openbao + unsealer"
 }
 
+# pbx-voicemail 4.4: deploy/web/Caddyfile must proxy /media/rec/* to app:8080
+# without falling through to the SPA file_server, and exclude /media/rec/*
+# from response compression so WAV Range streaming stays intact.
+web_caddyfile_routes() {
+  local cf="$ROOT/deploy/web/Caddyfile"
+  assert_contains "$cf" 'not path /media/rec/*'
+  assert_contains "$cf" 'encode @compressible zstd gzip'
+  assert_contains "$cf" 'handle /media/rec/*'
+  assert_contains "$cf" 'handle @api'
+  assert_contains "$cf" 'handle /healthz'
+  assert_contains "$cf" 'handle /readyz'
+  assert_contains "$cf" 'handle /ws'
+  # /media/rec/* block must proxy to app:8080.
+  awk '/handle \/media\/rec\/\*/{f=1} f && /reverse_proxy app:8080/{ok=1; exit} f && /^\t}/{exit} END{exit !ok}' "$cf" \
+    || fail "Caddyfile handle /media/rec/* does not reverse_proxy app:8080"
+}
+
 for t in config_valid_per_env host_env_matches_d2_port_plan project_names_and_volumes \
   every_service_has_mem_limit mailpit_only_on_staging published_ports_within_d2_list \
   no_port_shared_between_envs internal_ports_never_published engine_conf_mounted_per_template \
   asterisk_reads_engine_conf_group voip_subnets_pinned_and_distinct traefik_routers_distinct \
   rtp_and_sip_consistent_with_firewall asterisk_logs_on_host_path app_never_receives_superuser_password \
   openbao_on_internal_secrets_network_only openbao_storage_tls_audit_mounts openbao_unsealer_staging_only \
-  openbao_image_pinned openbao_server_config_rules openbao_agent_overlay openbao_off_mode; do
+  openbao_image_pinned openbao_server_config_rules openbao_agent_overlay openbao_off_mode \
+  web_caddyfile_routes; do
   run_test "$t"
 done
 finish
