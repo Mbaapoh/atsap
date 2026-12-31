@@ -76,7 +76,7 @@ test("A2: add a supervisor who signs in read-only, promote them, then disable th
   const later = await laterContext.newPage();
   await later.goto("/sign-in");
   await later.getByLabel("Email").fill(email);
-  await later.getByRole("button", { name: "Continue" }).click();
+  await later.getByRole("button", { name: "Continue", exact: true }).click();
   await later.getByLabel("Password", { exact: true }).fill(password);
   await later.getByRole("button", { name: "Sign in" }).click();
   await expect(later.getByText(/No active access|The email or password is not correct/)).toBeVisible();
