@@ -149,3 +149,136 @@ func TestVoicemailResponses_CarryNoPinHashMediaOrEndpoint(t *testing.T) {
 		assert.True(t, update.ByName(name).HasPresence(), "UpdateMailboxRequest.%s is optional", name)
 	}
 }
+
+// TestVoicemailSlice4Contract_EveryRPCIsMountedAndUnimplemented is the
+// contract-shape wire test of pbx-voicemail task 4.0c: each slice-4
+// voicemail message and greeting RPC is reachable through the generated
+// client at its public procedure path, over HTTP, and answers
+// UNIMPLEMENTED until task 4.4 implements it.
+func TestVoicemailSlice4Contract_EveryRPCIsMountedAndUnimplemented(t *testing.T) {
+	e := newEnv(t)
+	mux := http.NewServeMux()
+	mux.Handle(atsapbxv1connect.NewPbxServiceHandler(e.h))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	client := atsapbxv1connect.NewPbxServiceClient(srv.Client(), srv.URL)
+	ctx := context.Background()
+	tenant := e.tenant.String()
+	const mailboxID = "00000000-0000-4000-8000-000000000c01"
+	const messageID = "00000000-0000-4000-8000-000000000d01"
+
+	calls := map[string]struct {
+		procedure string
+		call      func() error
+	}{
+		"ListVoicemails": {atsapbxv1connect.PbxServiceListVoicemailsProcedure, func() error {
+			_, err := client.ListVoicemails(ctx, connect.NewRequest(&atsapbxv1.ListVoicemailsRequest{
+				TenantId: tenant, MailboxId: mailboxID, Folder: atsapbxv1.VoicemailFolder_VOICEMAIL_FOLDER_NEW,
+			}))
+			return err
+		}},
+		"GetVoicemail": {atsapbxv1connect.PbxServiceGetVoicemailProcedure, func() error {
+			_, err := client.GetVoicemail(ctx, connect.NewRequest(&atsapbxv1.GetVoicemailRequest{
+				TenantId: tenant, MessageId: messageID,
+			}))
+			return err
+		}},
+		"GetVoicemailPlaybackURL": {atsapbxv1connect.PbxServiceGetVoicemailPlaybackURLProcedure, func() error {
+			_, err := client.GetVoicemailPlaybackURL(ctx, connect.NewRequest(&atsapbxv1.GetVoicemailPlaybackURLRequest{
+				TenantId: tenant, MessageId: messageID, Reason: proto.String("Support escalation #42"),
+			}))
+			return err
+		}},
+		"MarkVoicemail": {atsapbxv1connect.PbxServiceMarkVoicemailProcedure, func() error {
+			_, err := client.MarkVoicemail(ctx, connect.NewRequest(&atsapbxv1.MarkVoicemailRequest{
+				TenantId: tenant, MessageIds: []string{messageID}, Folder: atsapbxv1.VoicemailFolder_VOICEMAIL_FOLDER_SAVED,
+			}))
+			return err
+		}},
+		"DeleteVoicemail": {atsapbxv1connect.PbxServiceDeleteVoicemailProcedure, func() error {
+			_, err := client.DeleteVoicemail(ctx, connect.NewRequest(&atsapbxv1.DeleteVoicemailRequest{
+				TenantId: tenant, MessageIds: []string{messageID},
+			}))
+			return err
+		}},
+		"DeleteMailboxGreeting": {atsapbxv1connect.PbxServiceDeleteMailboxGreetingProcedure, func() error {
+			_, err := client.DeleteMailboxGreeting(ctx, connect.NewRequest(&atsapbxv1.DeleteMailboxGreetingRequest{
+				TenantId: tenant, MailboxId: mailboxID, Kind: atsapbxv1.VoicemailGreetingKind_VOICEMAIL_GREETING_KIND_TEMPORARY,
+			}))
+			return err
+		}},
+	}
+
+	for name, c := range calls {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, "/atsapbx.v1.PbxService/"+name, c.procedure, "the public procedure path")
+			err := c.call()
+			require.Error(t, err)
+			assert.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err),
+				"%s must be mounted and answer UNIMPLEMENTED until task 4.4", name)
+		})
+	}
+	assert.Len(t, calls, 6, "the 4.0c contract has six slice-4 voicemail RPCs")
+}
+
+// TestVoicemailSlice4Responses_CarryNoStorageOrEngineFields pins design D5,
+// D9 and D10 for slice 4: no slice-4 response field carries a storage key,
+// store ref, bucket, file path, PIN, hash or engine identifier; only
+// GetVoicemailPlaybackURLResponse carries url alongside expires_at, and
+// GetVoicemailPlaybackURLRequest.reason is optional.
+func TestVoicemailSlice4Responses_CarryNoStorageOrEngineFields(t *testing.T) {
+	banned := []string{
+		"pin", "hash", "secret", "password", "media", "file", "sound", "recording",
+		"storage", "store", "key", "object", "path", "bucket",
+		"endpoint", "channel", "bridge", "asterisk", "sip", "pjsip", "aor", "vm",
+	}
+	seen := map[protoreflect.FullName]bool{}
+	var walk func(md protoreflect.MessageDescriptor)
+	walk = func(md protoreflect.MessageDescriptor) {
+		if seen[md.FullName()] || md.FullName().Parent() != "atsapbx.v1" {
+			return
+		}
+		seen[md.FullName()] = true
+		fields := md.Fields()
+		for i := range fields.Len() {
+			f := fields.Get(i)
+			name := string(f.Name())
+			tokens := strings.Split(name, "_")
+			for _, b := range banned {
+				assert.NotContains(t, tokens, b, "%s.%s names something a response must never carry", md.FullName(), name)
+			}
+			if slices.Contains(tokens, "url") {
+				assert.Equal(t, protoreflect.FullName("atsapbx.v1.GetVoicemailPlaybackURLResponse"), md.FullName(),
+					"only GetVoicemailPlaybackURLResponse may carry a url field")
+			}
+			if f.Message() != nil {
+				walk(f.Message())
+			}
+		}
+	}
+	for _, resp := range []proto.Message{
+		&atsapbxv1.ListVoicemailsResponse{},
+		&atsapbxv1.GetVoicemailResponse{},
+		&atsapbxv1.GetVoicemailPlaybackURLResponse{},
+		&atsapbxv1.MarkVoicemailResponse{},
+		&atsapbxv1.DeleteVoicemailResponse{},
+		&atsapbxv1.DeleteMailboxGreetingResponse{},
+	} {
+		walk(resp.ProtoReflect().Descriptor())
+	}
+	assert.True(t, seen["atsapbx.v1.VoicemailMessage"])
+
+	msgFields := (&atsapbxv1.VoicemailMessage{}).ProtoReflect().Descriptor().Fields()
+	for _, name := range []protoreflect.Name{
+		"message_id", "mailbox_id", "folder", "caller_number", "caller_name",
+		"duration_ms", "received_at", "expires_at", "link_expired",
+	} {
+		assert.NotNil(t, msgFields.ByName(name), "VoicemailMessage carries %s", name)
+	}
+
+	playbackReq := (&atsapbxv1.GetVoicemailPlaybackURLRequest{}).ProtoReflect().Descriptor().Fields()
+	assert.True(t, playbackReq.ByName("reason").HasPresence(), "GetVoicemailPlaybackURLRequest.reason is optional")
+	playbackResp := (&atsapbxv1.GetVoicemailPlaybackURLResponse{}).ProtoReflect().Descriptor().Fields()
+	assert.NotNil(t, playbackResp.ByName("url"))
+	assert.NotNil(t, playbackResp.ByName("expires_at"))
+}

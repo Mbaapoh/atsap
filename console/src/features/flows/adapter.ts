@@ -21,7 +21,18 @@ export { NumberTaken };
 export type GraphInit = MessageInitShape<typeof FlowGraphSchema>;
 
 // RefusalReason is the console's reading of why the server refused a node.
-export type RefusalReason = "dead-end" | "too-deep" | "prompt" | "policy" | "missing" | "disabled" | "timeout" | "retries" | "other";
+export type RefusalReason =
+  | "dead-end"
+  | "too-deep"
+  | "prompt"
+  | "policy"
+  | "missing"
+  | "disabled"
+  | "not-available"
+  | "timeout"
+  | "retries"
+  | "direct-dial-allow"
+  | "other";
 
 // A flow is read as its graph (pbx-ivr-flow-graph task 3.4); a revision
 // written before the graph arrives converted by the server (design D5),
@@ -80,24 +91,29 @@ export class FlowRefusal extends Error {
 const NODE = /node "([^"]+)"/;
 
 // The documented node-refusal format is `invalid input: node "<id>": <cause>`
-// (pbx-ivr-flow-graph 3.4). A queue destination's causes are matched whole,
-// from this table, never by a word in the message.
+// (pbx-ivr-flow-graph 3.4). Queue and mailbox destination causes are matched
+// whole (case-insensitively) from this table, never by a word in the message.
 const NODE_REFUSAL = /^invalid input: node "[^"]+": (.+)$/;
 const causes: Readonly<Record<string, RefusalReason>> = {
   "queue is disabled": "disabled",
   "queue not found": "missing",
+  "mailbox is disabled": "disabled",
+  "mailbox not found": "missing",
 };
 
 function reasonOf(raw: string): RefusalReason {
   const cause = NODE_REFUSAL.exec(raw)?.[1];
-  const known = cause === undefined ? undefined : causes[cause];
+  const lowerCause = cause?.toLowerCase();
+  const known = lowerCause === undefined ? undefined : causes[lowerCause];
   if (known) return known;
+  if (lowerCause?.startsWith("destination kind is not yet available")) return "not-available";
   const m = raw.toLowerCase();
   if (m.includes("dead end")) return "dead-end";
   if (m.includes("too deep")) return "too-deep";
   if (m.includes("prompt")) return "prompt";
   if (m.includes("menu timeout")) return "timeout";
   if (m.includes("menu retries")) return "retries";
+  if (m.includes("direct dial allow")) return "direct-dial-allow";
   if (m.includes("outbound policy")) return "policy";
   if (m.includes("not found") || m.includes("missing") || m.includes("no active")) return "missing";
   return "other";

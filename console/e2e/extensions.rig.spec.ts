@@ -44,7 +44,7 @@ test("A3: the list shows a real extension's observed registration, and no SIP us
 
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(user.email);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Extensions", exact: true }).click();
@@ -69,7 +69,7 @@ test("A3: create an extension and receive its credentials once, with the registr
 
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(user.email);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
@@ -121,7 +121,7 @@ test("A3: edit, rotate (the engine's credential changes) and delete (the engine 
 
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(user.email);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
@@ -181,7 +181,7 @@ test("extensions: deleting an extension a flow uses is refused naming the flow",
 
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(user.email);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();

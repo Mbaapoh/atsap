@@ -91,8 +91,9 @@ func TestSignUpSettings_UpdateRoundTripsAndRefusesEnabledWithoutTerms(t *testing
 	st, err := store.GetSignUpSettings(ctx)
 	require.NoError(t, err)
 
+	read := st.UpdatedAt
 	st.Enabled = true
-	err = store.UpdateSignUpSettings(ctx, st)
+	err = store.UpdateSignUpSettings(ctx, st, read)
 	require.ErrorIs(t, err, ports.ErrInvalidInput, "enabled with an empty terms URL (OA-2)")
 
 	by := domain.NewUserID()
@@ -100,7 +101,8 @@ func TestSignUpSettings_UpdateRoundTripsAndRefusesEnabledWithoutTerms(t *testing
 	st.Trial = domain.TrialTerms{Days: 30, MaxExtensions: 10, MaxConcurrentCalls: 4}
 	st.AllowedDomains, st.BlockedDomains = []string{"example.cm"}, []string{"spam.example"}
 	st.UpdatedAt, st.UpdatedBy = time.Now().UTC().Truncate(time.Microsecond), &by
-	require.NoError(t, store.UpdateSignUpSettings(ctx, st))
+	require.NoError(t, store.UpdateSignUpSettings(ctx, st, read))
+	require.ErrorIs(t, store.UpdateSignUpSettings(ctx, st, read), ports.ErrStale, "the old version is no longer current")
 	got, err := store.GetSignUpSettings(ctx)
 	require.NoError(t, err)
 	require.Equal(t, st.Trial, got.Trial)
@@ -110,7 +112,10 @@ func TestSignUpSettings_UpdateRoundTripsAndRefusesEnabledWithoutTerms(t *testing
 	require.Equal(t, by, *got.UpdatedBy)
 
 	st.Trial.Days = 91
-	require.ErrorIs(t, store.UpdateSignUpSettings(ctx, st), ports.ErrInvalidInput)
+	require.ErrorIs(t, store.UpdateSignUpSettings(ctx, st, got.UpdatedAt), ports.ErrInvalidInput)
+	n, err := store.TenantCount(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
 }
 
 func TestCreateTrialTenant_CreatesAllRecords(t *testing.T) {
@@ -346,8 +351,16 @@ func TestTenantTrials_RLS(t *testing.T) {
 	defer func() { _ = tx.Rollback(ctx) }()
 	_, err = tx.Exec(ctx, "SELECT set_config('app.tenant_id', $1, true)", tenantA.String())
 	require.NoError(t, err)
-	_, err = tx.Exec(ctx, `UPDATE tenant_trials SET max_extensions = 50`)
+	tag, err := tx.Exec(ctx, `UPDATE tenant_trials SET max_extensions = 50`)
 	require.NoError(t, err)
+	require.Zero(t, tag.RowsAffected(), "another tenant's trial is invisible to UPDATE")
+	_, err = tx.Exec(ctx, `SAVEPOINT cross_insert`)
+	require.NoError(t, err)
+	_, err = tx.Exec(ctx, `INSERT INTO tenant_trials (tenant_id, state, started_at, ends_at, max_extensions, max_concurrent_calls,
+		subject_digest, mailbox_digest, admin_user_id, email_domain, source_digest)
+		VALUES ($1, 'TRIAL', NOW(), NOW() + interval '1 day', 5, 2, $2, $3, $4, 'example.cm', $5)`,
+		p.Tenant.ID.String(), digest("x1"), digest("x2"), p.User.ID.String(), digest("x3"))
+	require.Error(t, err, "a tenant cannot write a trial row for another tenant (WITH CHECK)")
 	require.NoError(t, tx.Rollback(ctx))
 	require.Equal(t, 1, countFor(t, conn, p.Tenant.ID, `SELECT COUNT(*) FROM tenant_trials WHERE max_extensions = 5`))
 }
@@ -361,9 +374,10 @@ func TestTenantTrials_SettingChangeDoesNotRewrite(t *testing.T) {
 
 	st, err := store.GetSignUpSettings(ctx)
 	require.NoError(t, err)
+	read := st.UpdatedAt
 	st.Trial = domain.TrialTerms{Days: 30, MaxExtensions: 20, MaxConcurrentCalls: 10}
 	st.UpdatedAt = time.Now().UTC()
-	require.NoError(t, store.UpdateSignUpSettings(ctx, st))
+	require.NoError(t, store.UpdateSignUpSettings(ctx, st, read))
 
 	require.Equal(t, 1, countFor(t, adminConn(t), p.Tenant.ID,
 		`SELECT COUNT(*) FROM tenant_trials WHERE max_extensions = 5 AND max_concurrent_calls = 2 AND ends_at - started_at = interval '14 days'`))
@@ -402,4 +416,33 @@ func TestOAuthState_SignUpFieldsRoundTrip(t *testing.T) {
 	_, err = adminConn(t).Exec(ctx, `INSERT INTO oauth_login_states (state_digest, purpose, return_to, verifier, nonce, expires_at)
 		VALUES ($1, 'SIGNUP', '/', 'v', 'n', $2)`, digest("state-3"), exp)
 	require.Error(t, err)
+}
+
+func TestListMemberships_CarriesTrialOnlyForTheTrialTenant(t *testing.T) {
+	store, ordinary, _ := newStore(t)
+	ctx := context.Background()
+	p := trialParams(t, "sub-m", "ana@example.cm")
+	require.NoError(t, store.CreateTrialTenant(ctx, p))
+	// The same person is also a member of an ordinary tenant.
+	require.NoError(t, store.CreatePrincipal(ctx, domain.Principal{
+		ID: shareddomain.NewPrincipalID(), TenantID: ordinary, UserID: p.User.ID,
+		Role: "AGENT", Status: domain.PrincipalActive, CreatedAt: time.Now().UTC(),
+	}))
+
+	ms, err := store.ListMemberships(ctx, p.User.ID)
+	require.NoError(t, err)
+	require.Len(t, ms, 2)
+	var trials int
+	for _, m := range ms {
+		if m.TenantID != p.Tenant.ID {
+			require.Nil(t, m.Trial, "an ordinary tenant has no trial")
+			continue
+		}
+		trials++
+		require.NotNil(t, m.Trial)
+		require.Equal(t, domain.TrialActive, m.Trial.State)
+		require.WithinDuration(t, p.Trial.EndsAt, m.Trial.EndsAt, time.Microsecond)
+		require.False(t, m.Trial.OutboundApproved)
+	}
+	require.Equal(t, 1, trials)
 }

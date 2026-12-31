@@ -540,6 +540,55 @@ func TestFlowStore_GraphRoundTripsRetriesAndDirectDial(t *testing.T) {
 	}))
 }
 
+// ivr-menu-shortcuts 1.3: direct_dial_allow persists through JSONB across
+// create, publish, FindByNumber, Revision and Rollback; empty lists omit the key.
+func TestFlowStore_GraphRoundTripsDirectDialAllow(t *testing.T) {
+	h := newStore(t)
+	ctx := context.Background()
+	store := pbxpostgres.NewFlowStore()
+	principal := shareddomain.NewPrincipalID()
+	now := time.Now().UTC()
+
+	graphWith := func(allow []string) pbxdomain.FlowGraph {
+		return pbxdomain.FlowGraph{SchemaVersion: 2, Entry: "main", Nodes: map[pbxdomain.NodeID]pbxdomain.Node{
+			"main": {Kind: pbxdomain.NodeMenu, Menu: &pbxdomain.MenuNode{
+				Prompt: "sound:main", TimeoutSeconds: 5, Retries: 1,
+				DirectDial: true, DirectDialAllow: allow,
+				Options: map[string]pbxdomain.NodeID{"1": "bye"},
+			}},
+			"bye": {Kind: pbxdomain.NodeHangup, Hangup: &pbxdomain.HangupNode{Reason: "done"}},
+		}}
+	}
+
+	first := graphWith([]string{"100", "0200-0299"})
+	second := graphWith(nil)
+	flow := pbxdomain.Flow{ID: shareddomain.NewFlowID(), TenantID: h.tenantA, Number: "4439", Name: "Allow", ActiveVersion: 1, CreatedAt: now, UpdatedAt: now}
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		return store.Create(ctx, tx, h.tenantA, flow, pbxdomain.FlowVersion{FlowID: flow.ID, Version: 1, Graph: first, PublishedAt: now, PublishedBy: principal})
+	}))
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := store.Publish(ctx, tx, h.tenantA, flow.ID, second, nil, principal, now)
+		return err
+	}))
+
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		_, active, err := store.FindByNumber(ctx, tx, h.tenantA, "4439")
+		require.NoError(t, err)
+		assert.Nil(t, active.Graph.Nodes["main"].Menu.DirectDialAllow)
+
+		rev1, err := store.Revision(ctx, tx, h.tenantA, flow.ID, 1)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"100", "0200-0299"}, rev1.Graph.Nodes["main"].Menu.DirectDialAllow)
+		return store.Rollback(ctx, tx, h.tenantA, flow.ID, 1)
+	}))
+	require.NoError(t, h.pool.WithTenant(ctx, h.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		_, active, err := store.Get(ctx, tx, h.tenantA, flow.ID)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"100", "0200-0299"}, active.Graph.Nodes["main"].Menu.DirectDialAllow)
+		return nil
+	}))
+}
+
 // flow-number-refusal 1.1 (design D4): a duplicate flow number that gets
 // past the application check (a race) still ends in the unique violation,
 // which the store reports as a NumberTakenError naming a flow; another

@@ -22,6 +22,7 @@ import { AuthService, SignUpRefusalReason, SignUpRefusalSchema } from "../gen/at
 import { IdentityService, SignUpSettingsSchema, type SignUpSettings } from "../gen/atsapbx/v1/identity_pb";
 import { errorDetail } from "../testing";
 import { ConnectRefusal } from "./agent";
+import { signUpRefusalTexts, type RefusalReason } from "../../features/signup/copy";
 
 const base = "http://localhost:3000";
 
@@ -49,22 +50,8 @@ function handler<I extends DescMessage, O extends DescMessage>(
   });
 }
 
-// RefusalReason is every reason a refusal can carry.
-export type RefusalReason = Exclude<SignUpRefusalReason, SignUpRefusalReason.UNSPECIFIED>;
-
-// The console's fixed texts, one per refusal reason (specs/identity/self-signup).
-export const signUpRefusalTexts: Record<RefusalReason, string> = {
-  [SignUpRefusalReason.UNAVAILABLE]: "Sign-up is not available",
-  [SignUpRefusalReason.COMPANY_NAME]: "Enter your company name (up to 100 characters)",
-  [SignUpRefusalReason.TERMS]: "Accept the terms to continue",
-  [SignUpRefusalReason.THROTTLED]: "Too many sign-up attempts. Try again later",
-  [SignUpRefusalReason.CLOSED]: "Sign-up is closed right now",
-  [SignUpRefusalReason.EMAIL_EXISTS]: "An account with this email already exists. Sign in, then link Google from Account",
-  [SignUpRefusalReason.DOMAIN_BLOCKED]: "Use a work or personal email that isn't temporary",
-  [SignUpRefusalReason.DOMAIN_NOT_ALLOWED]: "Sign-up isn't open to this email domain",
-  [SignUpRefusalReason.ALREADY_TRIALLED]: "This email has already had a trial",
-  [SignUpRefusalReason.TRIAL_ENDED]: "Your trial has ended",
-};
+// The texts live with the feature; the mocks answer with them.
+export { signUpRefusalTexts, type RefusalReason } from "../../features/signup/copy";
 
 // refusal answers with a SignUpRefusal detail, as the server will.
 export function signUpRefusal(

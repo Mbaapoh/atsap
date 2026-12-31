@@ -37,6 +37,11 @@ const (
 	reasonVoicemailError           = "voicemail_error"
 )
 
+// errStoredGreetingKeyInvalid is returned when a stored greeting row holds a
+// malformed storage key, without echoing the key string into caller or
+// telephony Warn logs (design D11, PRD principle 4).
+var errStoredGreetingKeyInvalid = errors.New("stored greeting key invalid")
+
 // VoicemailCountReader reads current mailbox message counts inside tx.
 type VoicemailCountReader interface {
 	CountByMailbox(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, mailboxID uuid.UUID) (newCount, savedCount int, err error)
@@ -215,21 +220,13 @@ func (d *VoicemailDepositSession) Start(ctx context.Context) ([]telephonyports.M
 	d.phase = phaseGreetingPrimary
 	cmds := []telephonyports.MediaCommand{{Kind: telephonyports.MediaCommandAnswer}}
 	if d.plan.Greeting.StoredKey != "" {
-		key, kerr := recordingstore.ParseKey(d.tenantID, d.plan.Greeting.StoredKey)
+		cmd, kerr := d.storedGreetingCommand(d.plan.Greeting.StoredKey)
 		if kerr != nil {
 			d.state = domain.DepositFailed
 			d.phase = phaseDone
-			return nil, fmt.Errorf("parse greeting key: %w", kerr)
+			return nil, kerr
 		}
-		ref := recordingstore.StoreRef(d.storeRefs[d.plan.Greeting.StoredKey])
-		if ref == "" {
-			ref = d.deps.DefaultRef
-		}
-		cmds = append(cmds, telephonyports.MediaCommand{
-			Kind:     telephonyports.MediaCommandPlayStored,
-			StoreRef: ref,
-			Key:      key,
-		})
+		cmds = append(cmds, cmd)
 	} else {
 		cmds = append(cmds, telephonyports.MediaCommand{
 			Kind:  telephonyports.MediaCommandPlay,
@@ -237,6 +234,25 @@ func (d *VoicemailDepositSession) Start(ctx context.Context) ([]telephonyports.M
 		})
 	}
 	return cmds, nil
+}
+
+func (d *VoicemailDepositSession) storedGreetingCommand(rawKey string) (telephonyports.MediaCommand, error) {
+	key, kerr := recordingstore.ParseKey(d.tenantID, rawKey)
+	if kerr != nil {
+		// Never return or Warn-log the raw storage key (design D11).
+		d.logger.Debug("pbx: invalid stored greeting key",
+			"tenant_id", d.tenantID.String(), "mailbox_id", d.mailboxID.String(), "error", kerr)
+		return telephonyports.MediaCommand{}, errStoredGreetingKeyInvalid
+	}
+	ref := recordingstore.StoreRef(d.storeRefs[rawKey])
+	if ref == "" {
+		ref = d.deps.DefaultRef
+	}
+	return telephonyports.MediaCommand{
+		Kind:     telephonyports.MediaCommandPlayStored,
+		StoreRef: ref,
+		Key:      key,
+	}, nil
 }
 
 // On handles one MediaEvent from the telephony session runner.
@@ -488,7 +504,11 @@ func (d *VoicemailDepositSession) discardHandoffAndSpool(ctx context.Context) {
 		name := d.spoolName
 		d.spoolName = ""
 		if err := d.deps.Spool.Delete(ctx, name); err != nil {
+			// ARI status errors include /recordings/stored/<spool-name>;
+			// log only fixed text and IDs at Warn and keep the raw error at Debug (design D4/D11).
 			d.logger.Warn("pbx: delete discarded voicemail spool failed",
+				"tenant_id", d.tenantID.String(), "mailbox_id", d.mailboxID.String())
+			d.logger.Debug("pbx: delete discarded voicemail spool error detail",
 				"tenant_id", d.tenantID.String(), "mailbox_id", d.mailboxID.String(), "error", err)
 		}
 	}

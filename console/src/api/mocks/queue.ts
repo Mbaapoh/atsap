@@ -31,6 +31,7 @@ import {
 } from "../gen/atsapbx/v1/pbx_pb";
 import { errorDetail } from "../testing";
 import { ConnectRefusal, pbxHandler } from "./agent";
+import { mailboxFixtures } from "./voicemail";
 
 const m = PbxService.method;
 
@@ -175,6 +176,36 @@ function overflowsTo(s: QueueSettings, queueId: string): boolean {
   }
 }
 
+const mailboxById = new Map(Object.values(mailboxFixtures).map((x) => [x.mailboxId, x]));
+
+// refuseVoicemailDestination checks a voicemail destination's JSON ref
+// ({"mailbox_id": "<uuid>"}) and rejects missing or disabled mailboxes
+// (pbx-voicemail task 3.0c).
+function refuseVoicemailDestination(kind: string, ref: string, field: string): ConnectRefusal | null {
+  if (kind !== "voicemail") return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(ref);
+  } catch {
+    return new ConnectRefusal("invalid_argument", `invalid input: ${field}: voicemail destination ref must be {"mailbox_id": "<uuid>"}`);
+  }
+  const mbId =
+    typeof parsed === "object" && parsed !== null && "mailbox_id" in parsed && typeof parsed.mailbox_id === "string"
+      ? parsed.mailbox_id
+      : "";
+  if (mbId === "") {
+    return new ConnectRefusal("invalid_argument", `invalid input: ${field}: mailbox_id is required`);
+  }
+  const mb = mailboxById.get(mbId);
+  if (!mb) {
+    return new ConnectRefusal("failed_precondition", `${field}: Mailbox not found`);
+  }
+  if (!mb.enabled) {
+    return new ConnectRefusal("failed_precondition", `${field}: Mailbox is disabled`);
+  }
+  return null;
+}
+
 // refuseSettings answers the CreateQueue/UpdateQueue refusals the contract
 // documents, or null for settings the mock accepts.
 function refuseSettings(s: QueueSettings | undefined, selfId: string): ConnectRefusal | null {
@@ -182,6 +213,15 @@ function refuseSettings(s: QueueSettings | undefined, selfId: string): ConnectRe
   if (s.strategy === QueueStrategy.UNSPECIFIED) return new ConnectRefusal("invalid_argument", "invalid input: strategy");
   if (!s.overflowDestination || s.overflowDestination.kind === "") {
     return new ConnectRefusal("invalid_argument", "Choose where calls go after the maximum wait");
+  }
+  for (const [field, dest] of [
+    ["overflow_destination", s.overflowDestination],
+    ["no_agents_destination", s.noAgentsDestination],
+    ["full_destination", s.fullDestination],
+  ] as const) {
+    if (!dest || dest.kind === "") continue;
+    const vmRefusal = refuseVoicemailDestination(dest.kind, dest.ref, field);
+    if (vmRefusal) return vmRefusal;
   }
   if (s.announceEverySeconds !== 0 && (s.announceEverySeconds < 30 || s.announceEverySeconds > 600)) {
     return new ConnectRefusal("invalid_argument", `Announcements every ${String(s.announceEverySeconds)} s are too frequent (30-600)`);

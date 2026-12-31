@@ -56,34 +56,46 @@ func (s *Store) GetSignUpSettings(ctx context.Context) (ports.SignUpSettings, er
 	return st, nil
 }
 
-// UpdateSignUpSettings replaces the settings row. A value the table's
-// CHECKs refuse (out-of-range terms, enabled without terms) is
-// ErrInvalidInput.
-func (s *Store) UpdateSignUpSettings(ctx context.Context, st ports.SignUpSettings) error {
+// UpdateSignUpSettings replaces the settings row while its updated_at is
+// still ifUpdatedAt (ErrStale otherwise). A value the table's CHECKs
+// refuse (out-of-range terms, enabled without terms) is ErrInvalidInput.
+func (s *Store) UpdateSignUpSettings(ctx context.Context, st ports.SignUpSettings, ifUpdatedAt time.Time) error {
 	var by *string
 	if st.UpdatedBy != nil {
 		v := st.UpdatedBy.String()
 		by = &v
 	}
-	_, err := s.pool.Unwrap().Exec(ctx, `
+	tag, err := s.pool.Unwrap().Exec(ctx, `
 		UPDATE installation_signup_settings SET
 		       enabled = $1, residency_zone = $2, trial_days = $3, trial_max_extensions = $4,
 		       trial_max_concurrent_calls = $5, allowed_domains = $6, blocked_domains = $7,
 		       unblocked_domains = $8, per_address_begins_per_hour = $9, per_address_trials_per_day = $10,
 		       global_trials_per_hour = $11, global_trials_per_day = $12, terms_url = $13,
 		       terms_version = $14, operator_contact = $15, updated_at = $16, updated_by = $17
-		 WHERE id`,
+		 WHERE id AND updated_at = $18`,
 		st.Enabled, st.ResidencyZone, st.Trial.Days, st.Trial.MaxExtensions, st.Trial.MaxConcurrentCalls,
 		nonNil(st.AllowedDomains), nonNil(st.BlockedDomains), nonNil(st.UnblockedDomains),
 		st.PerAddressBeginsPerHour, st.PerAddressTrialsPerDay, st.GlobalTrialsPerHour, st.GlobalTrialsPerDay,
-		st.TermsURL, st.TermsVersion, st.OperatorContact, st.UpdatedAt, by)
+		st.TermsURL, st.TermsVersion, st.OperatorContact, st.UpdatedAt, by, ifUpdatedAt)
 	if isCheckViolation(err) {
 		return fmt.Errorf("sign-up settings: %w", ports.ErrInvalidInput)
 	}
 	if err != nil {
 		return fmt.Errorf("update sign-up settings: %w", err)
 	}
+	if tag.RowsAffected() == 0 {
+		return ports.ErrStale
+	}
 	return nil
+}
+
+// TenantCount counts the installation's tenants (no RLS on tenants).
+func (s *Store) TenantCount(ctx context.Context) (int, error) {
+	var n int
+	if err := s.pool.Unwrap().QueryRow(ctx, `SELECT COUNT(*) FROM tenants`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count tenants: %w", err)
+	}
+	return n, nil
 }
 
 func nonNil(v []string) []string {

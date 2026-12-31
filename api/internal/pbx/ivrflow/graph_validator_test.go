@@ -492,3 +492,36 @@ func TestGraphValidator_MailboxMissingOrDisabledRefused(t *testing.T) {
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, ports.ErrInvalidInput)
 }
+
+// ivr-menu-shortcuts 1.3: GraphValidator validates direct_dial_allow even when
+// direct_dial is false, naming the offending menu node.
+func TestGraphValidator_DirectDialAllowValidatedEvenWhenDisabled(t *testing.T) {
+	refs := newFakeRefs()
+	self := shareddomain.NewFlowID()
+	menuGraph := func(direct bool, allow []string) domain.FlowGraph {
+		return vgraph("main", vnodes{
+			"main": {Kind: domain.NodeMenu, Menu: &domain.MenuNode{
+				Prompt: "sound:main", TimeoutSeconds: 5, Retries: 1,
+				DirectDial: direct, DirectDialAllow: allow,
+				Options: map[string]domain.NodeID{"1": "bye"},
+			}},
+			"bye": vhangup(),
+		})
+	}
+
+	require.NoError(t, validator.Validate(context.Background(), refs, self, menuGraph(false, []string{"100", "0200-0299"})))
+	require.NoError(t, validator.Validate(context.Background(), refs, self, menuGraph(true, nil)))
+
+	for _, bad := range [][]string{
+		{" 100"},
+		{"300-200"},
+		{"90-110"},
+		{"abc"},
+	} {
+		err := validator.Validate(context.Background(), refs, self, menuGraph(false, bad))
+		require.ErrorIs(t, err, domain.ErrGraphDirectDialAllow)
+		var ge *domain.GraphError
+		require.ErrorAs(t, err, &ge)
+		assert.Equal(t, domain.NodeID("main"), ge.Node)
+	}
+}

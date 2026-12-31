@@ -16,12 +16,12 @@ import (
 	"atsap-api/internal/identity/rpc"
 )
 
-// TestSignUpContract_EveryRPCIsMountedAndUnimplemented is the contract
-// wire test of self-signup-google task 1.2c: the three new RPCs are
-// reachable through the generated clients at their public procedure
-// paths, over HTTP, and answer UNIMPLEMENTED (not NOT_FOUND for an
-// unknown route) until task 1.4 implements them.
-func TestSignUpContract_EveryRPCIsMountedAndUnimplemented(t *testing.T) {
+// TestSignUpContract_EveryRPCIsMounted is the contract wire test of
+// self-signup-google task 1.2c, updated by 1.4: the three new RPCs are
+// reachable through the generated clients at their public procedure paths,
+// over HTTP, and are implemented: without sign-up stores BeginGoogleSignUp
+// is FAILED_PRECONDITION (unavailable), and the settings RPCs need a token.
+func TestSignUpContract_EveryRPCIsMounted(t *testing.T) {
 	e := newAuthEnv(t)
 	mux := http.NewServeMux()
 	mux.Handle(atsapbxv1connect.NewAuthServiceHandler(e.auth))
@@ -34,19 +34,20 @@ func TestSignUpContract_EveryRPCIsMountedAndUnimplemented(t *testing.T) {
 
 	calls := map[string]struct {
 		procedure, want string
+		code            connect.Code
 		call            func() error
 	}{
-		"BeginGoogleSignUp": {atsapbxv1connect.AuthServiceBeginGoogleSignUpProcedure, "/atsapbx.v1.AuthService/BeginGoogleSignUp", func() error {
+		"BeginGoogleSignUp": {atsapbxv1connect.AuthServiceBeginGoogleSignUpProcedure, "/atsapbx.v1.AuthService/BeginGoogleSignUp", connect.CodeFailedPrecondition, func() error {
 			_, err := auth.BeginGoogleSignUp(ctx, connect.NewRequest(&atsapbxv1.BeginGoogleSignUpRequest{
 				CompanyName: "Acme Dental", TermsVersion: "2026-12", ReturnTo: "/",
 			}))
 			return err
 		}},
-		"GetSignUpSettings": {atsapbxv1connect.IdentityServiceGetSignUpSettingsProcedure, "/atsapbx.v1.IdentityService/GetSignUpSettings", func() error {
+		"GetSignUpSettings": {atsapbxv1connect.IdentityServiceGetSignUpSettingsProcedure, "/atsapbx.v1.IdentityService/GetSignUpSettings", connect.CodeUnauthenticated, func() error {
 			_, err := identity.GetSignUpSettings(ctx, connect.NewRequest(&atsapbxv1.GetSignUpSettingsRequest{}))
 			return err
 		}},
-		"UpdateSignUpSettings": {atsapbxv1connect.IdentityServiceUpdateSignUpSettingsProcedure, "/atsapbx.v1.IdentityService/UpdateSignUpSettings", func() error {
+		"UpdateSignUpSettings": {atsapbxv1connect.IdentityServiceUpdateSignUpSettingsProcedure, "/atsapbx.v1.IdentityService/UpdateSignUpSettings", connect.CodeUnauthenticated, func() error {
 			_, err := identity.UpdateSignUpSettings(ctx, connect.NewRequest(&atsapbxv1.UpdateSignUpSettingsRequest{
 				Settings: &atsapbxv1.SignUpSettings{TrialDays: 14}, Etag: "1",
 			}))
@@ -58,7 +59,7 @@ func TestSignUpContract_EveryRPCIsMountedAndUnimplemented(t *testing.T) {
 			assert.Equal(t, c.want, c.procedure, "the public procedure path")
 			err := c.call()
 			require.Error(t, err)
-			assert.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err), "%s answers UNIMPLEMENTED until task 1.4", name)
+			assert.Equal(t, c.code, connect.CodeOf(err), "%s is implemented (never UNIMPLEMENTED or an unknown route): %v", name, err)
 		})
 	}
 	assert.Len(t, calls, 3)
