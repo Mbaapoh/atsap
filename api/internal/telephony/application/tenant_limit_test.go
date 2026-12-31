@@ -32,6 +32,7 @@ type fakeAdmissions struct {
 	mu       sync.Mutex
 	admitted map[shareddomain.TenantID]int
 	calls    int
+	released []shareddomain.CallID
 }
 
 func newFakeAdmissions() *fakeAdmissions {
@@ -47,6 +48,20 @@ func (f *fakeAdmissions) AdmitUnderLimit(_ context.Context, tenant shareddomain.
 	}
 	f.admitted[tenant]++
 	return true, nil
+}
+
+func (f *fakeAdmissions) ReleaseAdmission(_ context.Context, tenant shareddomain.TenantID, call shareddomain.CallID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.admitted[tenant]--
+	f.released = append(f.released, call)
+	return nil
+}
+
+func (f *fakeAdmissions) releasedCalls() []shareddomain.CallID {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]shareddomain.CallID(nil), f.released...)
 }
 
 func (f *fakeAdmissions) count() int {
@@ -127,17 +142,21 @@ func TestScreen_NoLimitSkipsLock(t *testing.T) {
 	assert.Equal(t, 1, reserved)
 }
 
-// An unreadable limit refuses the setup rather than reading as "no limit".
+// An unreadable limit refuses the setup rather than reading as "no limit",
+// as a refusal (the call ends with a reason), never an error, so placement
+// does not lay it at a trunk's door.
 func TestScreen_TenantLimitReadFailureFailsClosed(t *testing.T) {
 	h := newHarness()
 	h.svc.SetTenantCallLimit(fixedCallLimit{err: errors.New("trial row unreadable")})
 	h.svc.SetCallAdmissions(newFakeAdmissions())
 
-	_, err := h.svc.InitiateCall(context.Background(), ports.InitiateCallCommand{
-		TenantID: shareddomain.NewTenantID(), Direction: domain.Outbound, SourceNumber: "1000", DestNumber: "1001",
-		SourceEndpointURI: "PJSIP/1000", DestEndpointURI: "PJSIP/1001",
-	})
-	require.Error(t, err)
+	callID := initiateFor(t, h, shareddomain.NewTenantID(), false)
+
+	saved := h.callStore.get(callID)
+	assert.Equal(t, domain.CallTerminated, saved.State)
+	assert.Equal(t, ports.ReasonTenantLimitUnchecked, saved.TerminationReason)
+	reserved, _ := h.license.counts(callID.String())
+	assert.Zero(t, reserved)
 	assert.Empty(t, h.mediaGW.originateCalls)
 }
 
@@ -146,12 +165,35 @@ func TestScreen_TenantLimitWithoutAdmissionsFailsClosed(t *testing.T) {
 	h := newHarness()
 	h.svc.SetTenantCallLimit(fixedCallLimit{limit: 2})
 
+	callID := initiateFor(t, h, shareddomain.NewTenantID(), false)
+
+	assert.Equal(t, ports.ReasonTenantLimitUnchecked, h.callStore.get(callID).TerminationReason)
+	assert.Empty(t, h.mediaGW.originateCalls)
+}
+
+// A setup that fails after its call was admitted gives the slot back.
+func TestScreen_TenantLimitFailureAfterAdmissionReleasesTheSlot(t *testing.T) {
+	tenant := shareddomain.NewTenantID()
+	h, adm := limitedHarness(2, tenant, 0)
+	h.mediaGW.failOriginate = errors.New("engine unreachable")
+
 	_, err := h.svc.InitiateCall(context.Background(), ports.InitiateCallCommand{
-		TenantID: shareddomain.NewTenantID(), Direction: domain.Outbound, SourceNumber: "1000", DestNumber: "1001",
+		TenantID: tenant, Direction: domain.Outbound, SourceNumber: "1000", DestNumber: "1001",
 		SourceEndpointURI: "PJSIP/1000", DestEndpointURI: "PJSIP/1001",
 	})
 	require.Error(t, err)
-	assert.Empty(t, h.mediaGW.originateCalls)
+	assert.Len(t, adm.releasedCalls(), 1, "the failed setup's slot is released")
+}
+
+// A setup that succeeds keeps its slot, and a refused one never took one.
+func TestScreen_TenantLimitSuccessKeepsTheSlot(t *testing.T) {
+	tenant := shareddomain.NewTenantID()
+	h, adm := limitedHarness(1, tenant, 0)
+	initiateFor(t, h, tenant, false)
+	refused := initiateFor(t, h, tenant, false)
+
+	assert.Equal(t, ports.ReasonTenantLimit, h.callStore.get(refused).TerminationReason)
+	assert.Empty(t, adm.releasedCalls())
 }
 
 func TestCallArrived_TenantLimitRefusesUnavailable(t *testing.T) {
@@ -172,4 +214,39 @@ func TestCallArrived_TenantLimitRefusesUnavailable(t *testing.T) {
 	assert.Empty(t, h.mediaGW.originateCalls)
 	reserved, _ := h.license.counts(saved.ID.String())
 	assert.Zero(t, reserved)
+}
+
+// A desk phone dialling an emergency number arrives through CallArrived:
+// at the cap, it is still connected and never consults the limit.
+func TestCallArrived_TenantLimitEmergencyExempt(t *testing.T) {
+	tenant := shareddomain.NewTenantID()
+	router := &fakeInboundRouter{decision: ports.InboundDecision{
+		DestinationURI: "PJSIP/112", Direction: domain.Outbound, BypassScreening: true,
+	}}
+	h := arrivedHarness(router)
+	adm := newFakeAdmissions()
+	adm.admitted[tenant] = 2
+	h.svc.SetTenantCallLimit(fixedCallLimit{limit: 2})
+	h.svc.SetCallAdmissions(adm)
+
+	arriveTestCall(t, h, tenant.String())
+
+	assert.Empty(t, h.mediaGW.rejectedChans)
+	assert.Equal(t, domain.CallPresenting, lastSavedCall(t, h).State)
+	assert.Len(t, h.mediaGW.originateCalls, 1)
+	assert.Zero(t, adm.count(), "an emergency call never consults the limit")
+}
+
+// An arriving call whose setup fails after admission gives the slot back.
+func TestCallArrived_TenantLimitFailureAfterAdmissionReleasesTheSlot(t *testing.T) {
+	tenant := shareddomain.NewTenantID()
+	h := arrivedHarness(&fakeInboundRouter{decision: connectDecision()})
+	h.mediaGW.failCreateBridge = errors.New("engine unreachable")
+	adm := newFakeAdmissions()
+	h.svc.SetTenantCallLimit(fixedCallLimit{limit: 2})
+	h.svc.SetCallAdmissions(adm)
+
+	err := h.svc.CallArrived(context.Background(), tenant.String(), "e_caller", "", "2000", "+1555000111", "chan-arriving")
+	require.Error(t, err)
+	assert.Len(t, adm.releasedCalls(), 1)
 }

@@ -203,3 +203,46 @@ func TestAdmitUnderLimit_UnknownCallIsAnError(t *testing.T) {
 	require.Error(t, err)
 	assert.False(t, ok)
 }
+
+// A restart (a new store: a new process run) frees the slots of calls the
+// previous run admitted but never closed, so a deploy with a trial's calls
+// up cannot lock that trial out for good.
+func TestAdmitUnderLimit_RestartFreesUnclosedSlots(t *testing.T) {
+	store, pool := admissionsStore(t)
+	ctx := context.Background()
+	tenant := shareddomain.NewTenantID()
+	seedTenant(t, pool, tenant)
+
+	unclosed := screeningCall(t, store, tenant)
+	ok, err := store.AdmitUnderLimit(ctx, tenant, unclosed.ID, 1)
+	require.NoError(t, err)
+	require.True(t, ok)
+	ok, err = store.AdmitUnderLimit(ctx, tenant, screeningCall(t, store, tenant).ID, 1)
+	require.NoError(t, err)
+	require.False(t, ok, "at the limit in the same run")
+
+	restarted := telephonypostgres.NewCallStore(pool)
+	ok, err = restarted.AdmitUnderLimit(ctx, tenant, screeningCall(t, restarted, tenant).ID, 1)
+	require.NoError(t, err)
+	assert.True(t, ok, "the previous run's unclosed call no longer holds the slot")
+}
+
+// ReleaseAdmission gives the slot back; releasing an unadmitted call is a
+// no-op.
+func TestAdmitUnderLimit_ReleaseGivesTheSlotBack(t *testing.T) {
+	store, pool := admissionsStore(t)
+	ctx := context.Background()
+	tenant := shareddomain.NewTenantID()
+	seedTenant(t, pool, tenant)
+
+	failed := screeningCall(t, store, tenant)
+	ok, err := store.AdmitUnderLimit(ctx, tenant, failed.ID, 1)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NoError(t, store.ReleaseAdmission(ctx, tenant, failed.ID))
+	require.NoError(t, store.ReleaseAdmission(ctx, tenant, screeningCall(t, store, tenant).ID))
+
+	ok, err = store.AdmitUnderLimit(ctx, tenant, screeningCall(t, store, tenant).ID, 1)
+	require.NoError(t, err)
+	assert.True(t, ok)
+}

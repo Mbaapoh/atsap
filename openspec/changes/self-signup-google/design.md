@@ -321,7 +321,23 @@ saved. Only calls of a tenant with a cap are ever stamped. The refusal
 uses the reason `tenant_limit` on both paths: inbound is refused
 `RefusalUnavailable`; placement returns `ErrCallRefused` with that
 reason, mapped to console text in 2.5. An unreadable cap, or a cap with
-no admissions store wired, refuses the setup (fail closed).
+no admissions store wired, refuses the setup (fail closed) with the
+reason `tenant_limit_unchecked`: a refusal, not an error, so placement
+does not count it against a trunk.
+
+*Slots never leak (2.3 review).* A stamped call holds its slot until it
+is saved `Terminated`, and the API does not close the rows of calls it was
+running when it stopped (LLD-01 §22). So each stamp also carries the
+process run that made it (`limit_admitted_boot`, a UUID drawn when the
+store is built), and only the current run's stamps count: a restart or
+deploy frees every slot the previous run left open, with no cross-tenant
+write. This assumes one API process per installation, as the licence's
+in-memory channel counter already does. Within a run, a setup that fails
+after admission releases its stamp (`ReleaseAdmission`). The one residue
+is a call whose final save fails as it ends: its slot is held until the
+next restart. Every non-emergency setup now costs one short tenant
+transaction to read the trial row, even for a tenant without a trial;
+accepted, as it is the price of reading the cap at all.
 
 ## D7. Expiry, retention and purge
 

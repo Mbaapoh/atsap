@@ -1035,9 +1035,11 @@ store counts the tenant's calls with `limit_admitted_at` set and not
 terminated (index `calls_live_by_tenant`, migration 0049) and stamps the
 new call when it is under the limit. The comparison stays
 `count >= limit`, a refused call never holds a slot, and an ended call
-frees its slot. The lock key is
-`hashtextextended('telephony.tenant_calls:' || tenant, 0)`. See the
-change's design D6 note 2.3.
+frees its slot. Only stamps made by the current API process run
+(`limit_admitted_boot`) count, so a restart frees the slots of calls it
+could not close; a setup that fails after admission releases its stamp.
+The lock key is `hashtextextended('telephony.tenant_calls:' || tenant, 0)`.
+See the change's design D6 note 2.3.
 
 ### 13.7 Expiry, retention and purge
 
