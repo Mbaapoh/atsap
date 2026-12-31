@@ -4,6 +4,7 @@ package postgres_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -250,4 +251,124 @@ func TestMigration0036_ConstraintsRLSCascadeAndEngineRole(t *testing.T) {
 	assert.Zero(t, f.count(t, f.tenantA, `SELECT count(*) FROM voicemail_greetings`))
 	assert.Zero(t, f.count(t, f.tenantA, `SELECT count(*) FROM extension_pins`))
 	assert.Equal(t, 1, f.count(t, f.tenantA, `SELECT count(*) FROM voicemail_mailboxes`), "Ben's mailbox stays")
+}
+
+// pbx-voicemail task 4.3 (design D8, SPIKE-V2): migration 0051 lifts
+// voicemail_mailboxes RLS inside its migration transaction so the backfill
+// actually updates pre-existing ps_endpoints and ps_aors rows when run as the
+// NOBYPASSRLS migrator role (atsapbx_app), restores FORCE RLS, cleans up on
+// down, and is idempotent on re-up.
+func TestMigration0051_BackfillsEndpointMailboxes(t *testing.T) {
+	databaseURL := flowGraphDatabaseURL(t)
+	_ = postgres.MigrateDownAll(databaseURL, migrationsDir(t))
+	t.Cleanup(func() { _ = postgres.MigrateDownAll(databaseURL, migrationsDir(t)) })
+
+	// Migrate to the pre-0051 schema (0048_self_signup).
+	require.NoError(t, postgres.MigrateTo(databaseURL, migrationsDir(t), 48))
+
+	ctx := context.Background()
+	pool, err := postgres.Open(ctx, databaseURL)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+
+	tenantA := domain.NewTenantID()
+	tenantB := domain.NewTenantID()
+	extA := uuid.NewString()
+	extB := uuid.NewString()
+	mbA := uuid.NewString()
+	mbB := uuid.NewString()
+	epA := "e_" + strings.ReplaceAll(extA, "-", "")
+	epB := "e_" + strings.ReplaceAll(extB, "-", "")
+	wantMwiA := "vm_" + strings.ReplaceAll(mbA, "-", "")
+	wantMwiB := "vm_" + strings.ReplaceAll(mbB, "-", "")
+
+	for _, pair := range []struct {
+		tenant domain.TenantID
+		extID  string
+		mbID   string
+		epID   string
+		number string
+	}{
+		{tenantA, extA, mbA, epA, "1001"},
+		{tenantB, extB, mbB, epB, "1001"},
+	} {
+		_, err := pool.Unwrap().Exec(ctx, `INSERT INTO tenants (id, name) VALUES ($1, $2)`, pair.tenant.String(), "mwi-"+pair.tenant.String())
+		require.NoError(t, err)
+		require.NoError(t, pool.WithTenant(ctx, pair.tenant, func(ctx context.Context, tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `INSERT INTO extensions (id, tenant_id, extension_number, display_name, auth_username, secret_digest)
+				VALUES ($1, $2, $3, 'User', $4, 'd')`, pair.extID, pair.tenant.String(), pair.number, pair.epID); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `INSERT INTO voicemail_mailboxes (id, tenant_id, extension_id, number, name)
+				VALUES ($1, $2, $3, $4, 'User')`, pair.mbID, pair.tenant.String(), pair.extID, pair.number)
+			return err
+		}))
+		// Pre-0051 projection: ps_endpoints and ps_aors exist with NULL mailboxes.
+		_, err = pool.Unwrap().Exec(ctx, `INSERT INTO ps_aors (id, max_contacts) VALUES ($1, 1)`, pair.epID)
+		require.NoError(t, err)
+		_, err = pool.Unwrap().Exec(ctx, `INSERT INTO ps_endpoints (id, aors) VALUES ($1, $1)`, pair.epID)
+		require.NoError(t, err)
+	}
+
+	assertBackfilled := func() {
+		t.Helper()
+		for _, want := range []struct {
+			epID   string
+			mwi    string
+			notMwi string
+		}{
+			{epA, wantMwiA, wantMwiB},
+			{epB, wantMwiB, wantMwiA},
+		} {
+			var epMailboxes, epFlag, aorMailboxes *string
+			require.NoError(t, pool.Unwrap().QueryRow(ctx,
+				`SELECT mailboxes, mwi_subscribe_replaces_unsolicited FROM ps_endpoints WHERE id = $1`, want.epID).
+				Scan(&epMailboxes, &epFlag))
+			require.NotNil(t, epMailboxes, "ps_endpoints.mailboxes must be backfilled for %s", want.epID)
+			require.NotNil(t, epFlag, "ps_endpoints.mwi_subscribe_replaces_unsolicited must be set for %s", want.epID)
+			assert.Equal(t, want.mwi, *epMailboxes)
+			assert.NotEqual(t, want.notMwi, *epMailboxes)
+			assert.Equal(t, "yes", *epFlag)
+
+			require.NoError(t, pool.Unwrap().QueryRow(ctx,
+				`SELECT mailboxes FROM ps_aors WHERE id = $1`, want.epID).
+				Scan(&aorMailboxes))
+			require.NotNil(t, aorMailboxes, "ps_aors.mailboxes must be backfilled for %s", want.epID)
+			assert.Equal(t, want.mwi, *aorMailboxes)
+			assert.NotEqual(t, want.notMwi, *aorMailboxes)
+		}
+
+		// voicemail_mailboxes must still have RLS and FORCE RLS enabled.
+		var rls, forceRLS bool
+		require.NoError(t, pool.Unwrap().QueryRow(ctx,
+			`SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'voicemail_mailboxes'`).
+			Scan(&rls, &forceRLS))
+		assert.True(t, rls, "voicemail_mailboxes must keep ENABLE ROW LEVEL SECURITY")
+		assert.True(t, forceRLS, "voicemail_mailboxes must keep FORCE ROW LEVEL SECURITY")
+	}
+
+	// Up to 51: both tenants' endpoints and AORs are backfilled.
+	require.NoError(t, postgres.MigrateTo(databaseURL, migrationsDir(t), 51))
+	assertBackfilled()
+
+	// Down to 48: mailboxes are cleared to NULL and the column is gone.
+	require.NoError(t, postgres.MigrateTo(databaseURL, migrationsDir(t), 48))
+	for _, epID := range []string{epA, epB} {
+		var epMailboxes, aorMailboxes *string
+		require.NoError(t, pool.Unwrap().QueryRow(ctx, `SELECT mailboxes FROM ps_endpoints WHERE id = $1`, epID).Scan(&epMailboxes))
+		require.NoError(t, pool.Unwrap().QueryRow(ctx, `SELECT mailboxes FROM ps_aors WHERE id = $1`, epID).Scan(&aorMailboxes))
+		assert.Nil(t, epMailboxes, "down must clear ps_endpoints.mailboxes")
+		assert.Nil(t, aorMailboxes, "down must clear ps_aors.mailboxes")
+	}
+	var colExists bool
+	require.NoError(t, pool.Unwrap().QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_name = 'ps_endpoints' AND column_name = 'mwi_subscribe_replaces_unsolicited'
+		)`).Scan(&colExists))
+	assert.False(t, colExists, "down must drop mwi_subscribe_replaces_unsolicited")
+
+	// Up to 51 again: idempotent backfill produces the same state.
+	require.NoError(t, postgres.MigrateTo(databaseURL, migrationsDir(t), 51))
+	assertBackfilled()
 }
