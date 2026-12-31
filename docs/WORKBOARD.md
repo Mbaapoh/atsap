@@ -24,7 +24,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `self-signup-google` 2.1 (identity TenantLimitsReader port, postgres FOR KEY SHARE, wired into pbx and telephony through narrow interfaces) | Claude Code | `change/self-signup-google-limits-21` | 2026-12-31T08:30Z | PR #66 |
+| `self-signup-google` 2.2 (pbx extension cap min(installation, trial) in the creation transaction; carries #66 review notes: SetTenantCallLimit before SetInboundRouter, PURGE_DUE test, stronger fail-closed test) | Claude Code | `change/self-signup-google-extcap-22` | 2026-12-31T10:05Z | in progress |
 | `pbx-voicemail` 5.3 (#60 review fixes) | Antigravity | `change/pbx-voicemail-retrieval-53` | 2026-12-31T02:57Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
