@@ -339,6 +339,30 @@ type TenantCallLimit interface {
 	MaxConcurrentCalls(ctx context.Context, tenantID shareddomain.TenantID) (int, error)
 }
 
+// ReasonTenantLimit is the termination reason of a call refused because
+// its tenant has as many calls in progress as its trial allows
+// (self-signup-google design D6). It is a capacity refusal: no channel is
+// reserved and the engine is never contacted.
+const ReasonTenantLimit = "tenant_limit"
+
+// ReasonTenantLimitUnchecked is the termination reason of a call refused
+// because its tenant's live-call cap could not be checked: the cap fails
+// closed.
+const ReasonTenantLimitUnchecked = "tenant_limit_unchecked"
+
+// CallAdmissions admits a call under its tenant's live-call cap. The call
+// row already exists. In one transaction holding a per-tenant lock, it
+// counts the tenant's calls admitted so far and not yet terminated; under
+// limit, it marks this call admitted and reports true, so the next setup
+// counts it. Only admissions of the current process run count, so a
+// restart frees the slots of calls it could not close. ReleaseAdmission
+// gives a slot back when setup fails after admission. telephony-core's
+// postgres store implements it.
+type CallAdmissions interface {
+	AdmitUnderLimit(ctx context.Context, tenantID shareddomain.TenantID, callID shareddomain.CallID, limit int) (bool, error)
+	ReleaseAdmission(ctx context.Context, tenantID shareddomain.TenantID, callID shareddomain.CallID) error
+}
+
 // NoTenantCallLimit is the default: no tenant has a live-call cap. It is
 // what telephony's own suites run against.
 type NoTenantCallLimit struct{}

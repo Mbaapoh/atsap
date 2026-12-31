@@ -142,6 +142,22 @@ func TestCreateExtension_InstallationCapBelowTrialWins(t *testing.T) {
 	assert.Equal(t, 3, h.countTenantRow(t, `SELECT count(*) FROM extensions`))
 }
 
+// Equal caps: the trial's is the one named, since the trial binds at or
+// below the installation's.
+func TestCreateExtension_EqualCapsNameTheTrial(t *testing.T) {
+	h := newHarness(t)
+	h.extCap.Store(5)
+	h.withTrial(5)
+	for i := range 5 {
+		h.create(t, fmt.Sprintf("35%02d", i))
+	}
+	_, err := h.tryCreate("3505")
+	var te *ports.TrialExtensionLimitError
+	require.ErrorAs(t, err, &te)
+	assert.Equal(t, 5, te.Max)
+	assert.Equal(t, 5, h.countTenantRow(t, `SELECT count(*) FROM extensions`))
+}
+
 // An unreadable trial limit fails closed, like an unreadable licence.
 func TestCreateExtension_TrialLimitReadFailureFailsClosed(t *testing.T) {
 	h := newHarness(t)

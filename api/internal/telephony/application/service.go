@@ -71,6 +71,7 @@ type Service struct {
 	// overrides it via SetInboundRouter where pbx-core is present.
 	inboundRouter ports.InboundRouter
 	callLimit     ports.TenantCallLimit
+	admissions    ports.CallAdmissions
 	attributor    ports.InboundAttributor
 	// timeoutSeconds is the alerting timeout passed to MediaGateway.Originate
 	// (PRD §11.1 Presenting; docs/hld/03-domain-model.md §2.1 default 20s).
@@ -336,6 +337,99 @@ func (s *Service) SetTenantCallLimit(l ports.TenantCallLimit) {
 	s.callLimit = l
 }
 
+// SetCallAdmissions wires the store that admits a call under its tenant's
+// live-call cap (self-signup-google design D6). A tenant with a cap and no
+// admissions wired is refused: the cap fails closed.
+func (s *Service) SetCallAdmissions(a ports.CallAdmissions) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.admissions = a
+}
+
+func (s *Service) tenantLimits() (ports.TenantCallLimit, ports.CallAdmissions) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.callLimit, s.admissions
+}
+
+// admitUnderTenantLimit screens a call against its tenant's live-call cap
+// (self-signup-google design D6). It runs before the licence reservation,
+// so a refused call reserves nothing. A tenant without a cap skips the
+// lock entirely. Callers never pass an emergency call. stamped reports
+// that a slot was taken, which the caller must give back
+// (releaseAdmission) if the setup then fails.
+func (s *Service) admitUnderTenantLimit(ctx context.Context, tenantID shareddomain.TenantID, callID shareddomain.CallID) (admitted, stamped bool, err error) {
+	limits, admissions := s.tenantLimits()
+	limit, err := limits.MaxConcurrentCalls(ctx, tenantID)
+	if err != nil {
+		return false, false, fmt.Errorf("read tenant call limit: %w", err)
+	}
+	if limit <= 0 {
+		return true, false, nil
+	}
+	if admissions == nil {
+		return false, false, errors.New("tenant has a call limit but no admissions store is wired")
+	}
+	ok, err := admissions.AdmitUnderLimit(ctx, tenantID, callID, limit)
+	if err != nil {
+		return false, false, err
+	}
+	return ok, ok, nil
+}
+
+// releaseAdmissionOnError gives back a call's slot when its setup failed
+// after admission (*errp set on return), since such a call may never be
+// closed. Deferred by the screening paths. Best effort: if it fails too,
+// the slot comes back when the process restarts (only the current run's
+// admissions count).
+func (s *Service) releaseAdmissionOnError(ctx context.Context, stamped bool, tenantID shareddomain.TenantID, callID shareddomain.CallID, errp *error) {
+	if !stamped || *errp == nil {
+		return
+	}
+	_, admissions := s.tenantLimits()
+	if admissions == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := admissions.ReleaseAdmission(ctx, tenantID, callID); err != nil {
+		s.logger.Error("release tenant call-limit admission failed; the slot is held until restart",
+			"error", err, "call_id", callID, "tenant_id", tenantID)
+	}
+}
+
+// refuseOverTenantLimit screens an outbound call against its tenant's
+// live-call cap. Over the cap the call is ended with ReasonTenantLimit,
+// and when the cap cannot be checked with ReasonTenantLimitUnchecked,
+// before any reservation or engine contact; refused is then true and the
+// caller reads the reason from the call, as for any screened-out call.
+// A refusal is never an error, so placement does not lay it at a trunk's
+// door. stamped is as for admitUnderTenantLimit.
+func (s *Service) refuseOverTenantLimit(ctx context.Context, call *domain.Call) (refused, stamped bool, err error) {
+	admitted, stamped, err := s.admitUnderTenantLimit(ctx, call.TenantID, call.ID)
+	reason := ports.ReasonTenantLimit
+	switch {
+	case err != nil:
+		s.logger.Error("tenant call limit check failed; refusing",
+			"error", err, "call_id", call.ID, "tenant_id", call.TenantID)
+		reason = ports.ReasonTenantLimitUnchecked
+	case admitted:
+		return false, stamped, nil
+	default:
+		s.logger.Info("call refused at the tenant's concurrent-call limit",
+			"call_id", call.ID, "tenant_id", call.TenantID)
+	}
+	endEvents, err := call.Terminate(reason, time.Now().UTC())
+	if err != nil {
+		return false, false, fmt.Errorf("terminate over tenant limit: %w", err)
+	}
+	if err := s.saveCall(ctx, call, endEvents...); err != nil {
+		return false, false, err
+	}
+	s.removeCall(call.ID)
+	return true, false, nil
+}
+
 // SetInboundAttributor wires the attributor that names the tenant of a
 // call on the shared carrier ingress (D-77). Without one, a channel with
 // no endpoint-configured tenant is refused, as before.
@@ -382,7 +476,7 @@ func (s *Service) markArrivedAnswered(callID shareddomain.CallID) {
 // (originateParticipant), before either channel exists in Asterisk;
 // neither leg's StasisStart needs to teach the ACL anything new (LLD-01
 // §4.4, EventLoop's doc comment).
-func (s *Service) InitiateCall(ctx context.Context, cmd ports.InitiateCallCommand) (shareddomain.CallID, error) {
+func (s *Service) InitiateCall(ctx context.Context, cmd ports.InitiateCallCommand) (_ shareddomain.CallID, retErr error) {
 	now := time.Now().UTC()
 	callID := shareddomain.NewCallID()
 	call := domain.NewCall(callID, cmd.TenantID, cmd.Direction, cmd.SourceNumber, cmd.DestNumber, now)
@@ -442,7 +536,16 @@ func (s *Service) InitiateCall(ctx context.Context, cmd ports.InitiateCallComman
 		s.logger.Info("screening bypassed for emergency call",
 			"call_id", call.ID, "tenant_id", cmd.TenantID)
 	} else {
-		var err error
+		refused, stamped, err := s.refuseOverTenantLimit(ctx, call)
+		if err != nil {
+			return shareddomain.CallID{}, err
+		}
+		if refused {
+			return callID, nil
+		}
+		// Every later failure returns an error: give the slot back, or it
+		// is held until the process restarts.
+		defer s.releaseAdmissionOnError(ctx, stamped, cmd.TenantID, call.ID, &retErr)
 		capVerdict, err = s.license.ValidateCapacity(ctx, cmd.TenantID, call.ID.String(), 1)
 		if err != nil {
 			return shareddomain.CallID{}, fmt.Errorf("validate capacity: %w", err)
@@ -720,7 +823,7 @@ func (s *Service) arrivalTenant(ctx context.Context, tenantIDStr, sourceEndpoint
 // A channel with no tenant variable is rejected NotFound without the
 // router ever being consulted (design D1): without a tenant there is
 // nothing to resolve and no scope to persist a call in.
-func (s *Service) CallArrived(ctx context.Context, tenantIDStr, sourceEndpoint, sourceAddress, dialled, callerNumber, channelID string) error {
+func (s *Service) CallArrived(ctx context.Context, tenantIDStr, sourceEndpoint, sourceAddress, dialled, callerNumber, channelID string) (retErr error) {
 	tenantID, sourceEndpoint, ok, err := s.arrivalTenant(ctx, tenantIDStr, sourceEndpoint, sourceAddress, dialled, channelID)
 	if err != nil || !ok {
 		return err
@@ -778,6 +881,21 @@ func (s *Service) CallArrived(ctx context.Context, tenantIDStr, sourceEndpoint, 
 	}
 
 	if !decision.BypassScreening {
+		admitted, stamped, err := s.admitUnderTenantLimit(ctx, tenantID, call.ID)
+		if err != nil {
+			s.logger.Error("tenant call limit check for arrived call failed; refusing",
+				"error", err, "call_id", callID)
+			return s.refuseArrived(ctx, callID, callerRef,
+				ports.RefusalUnavailable, ports.ReasonTenantLimitUnchecked)
+		}
+		if !admitted {
+			return s.refuseArrived(ctx, callID, callerRef,
+				ports.RefusalUnavailable, ports.ReasonTenantLimit)
+		}
+		// A refusal below ends the call, which frees its slot; a failure
+		// returns an error and may leave the call open, so give the slot
+		// back then.
+		defer s.releaseAdmissionOnError(ctx, stamped, tenantID, call.ID, &retErr)
 		capVerdict, err := s.license.ValidateCapacity(ctx, tenantID, call.ID.String(), 1)
 		if err != nil {
 			s.logger.Error("validate capacity for arrived call failed; refusing",

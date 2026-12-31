@@ -1029,6 +1029,18 @@ today's code inserts the call before screening, the count includes it
 and the comparison becomes `count > limit`. Task 2.3 pins this with the
 concurrent-setup integration test.
 
+*As built (2.3).* The row is saved before Screening, so a call counts once
+it is **admitted**, not once its row exists: under the lock, telephony's
+store counts the tenant's calls with `limit_admitted_at` set and not
+terminated (index `calls_live_by_tenant`, migration 0049) and stamps the
+new call when it is under the limit. The comparison stays
+`count >= limit`, a refused call never holds a slot, and an ended call
+frees its slot. Only stamps made by the current API process run
+(`limit_admitted_boot`) count, so a restart frees the slots of calls it
+could not close; a setup that fails after admission releases its stamp.
+The lock key is `hashtextextended('telephony.tenant_calls:' || tenant, 0)`.
+See the change's design D6 note 2.3.
+
 ### 13.7 Expiry, retention and purge
 
 An expired trial is a suspended tenant with every record intact: calls,

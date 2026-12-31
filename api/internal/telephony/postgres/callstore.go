@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	corepostgres "atsap-api/internal/postgres"
@@ -23,13 +24,18 @@ import (
 // CallStore implements ports.CallStore.
 type CallStore struct {
 	pool *corepostgres.Pool
+	// boot names this process run in the calls it admits under a
+	// tenant's live-call cap (AdmitUnderLimit): only this run's
+	// admissions count, so a restart frees every slot the previous run
+	// could not close.
+	boot uuid.UUID
 }
 
 var _ ports.CallStore = (*CallStore)(nil)
 
 // NewCallStore returns a CallStore backed by pool.
 func NewCallStore(pool *corepostgres.Pool) *CallStore {
-	return &CallStore{pool: pool}
+	return &CallStore{pool: pool, boot: uuid.New()}
 }
 
 // SaveCall upserts call, every one of its participants, and one outbox

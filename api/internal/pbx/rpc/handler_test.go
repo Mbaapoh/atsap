@@ -1639,6 +1639,7 @@ func TestCreateExtension_TrialLimitNamesTheLimit(t *testing.T) {
 		want string
 	}{
 		{"trial", fmt.Errorf("create: %w", &ports.TrialExtensionLimitError{Max: 5}), "Your trial allows 5 extensions"},
+		{"trial of one", fmt.Errorf("create: %w", &ports.TrialExtensionLimitError{Max: 1}), "Your trial allows 1 extension"},
 		{"licence", fmt.Errorf("extension cap 10 reached: %w", ports.ErrEntitlementExceeded), "licence entitlement exceeded: extension limit reached"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
