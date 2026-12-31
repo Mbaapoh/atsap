@@ -511,9 +511,35 @@ func TestDeleteExtensionAndFlow_UsedByQueuesNameThemInTheDetail(t *testing.T) {
 	ext = requireInUseDetail[*atsapbxv1.ExtensionInUse](t, err, "extension is used by a queue")
 	assert.Empty(t, ext.GetFlowNames())
 	assert.Equal(t, []string{"Sales"}, ext.GetQueueNames())
+}
+
+// pbx-voicemail 3.4 (coverage.md, "Deleting an extension whose mailbox a flow uses", W):
+// MailboxInUse is mapped to FAILED_PRECONDITION with the ExtensionInUse detail
+// listing the referring flows and queues.
+func TestDeleteExtension_MailboxInUseDetailNamesFlow(t *testing.T) {
+	e := newEnv(t)
+	e.svc.err = &ports.MailboxInUseError{Flows: []string{"Main menu"}, Queues: []string{"Support"}}
+	_, err := e.h.DeleteExtension(e.ctx, connect.NewRequest(&atsapbxv1.DeleteExtensionRequest{
+		TenantId: e.tenant.String(), ExtensionId: shareddomain.NewExtensionID().String(),
+	}))
+	detail := requireInUseDetail[*atsapbxv1.ExtensionInUse](t, err, "extension's mailbox is used by an active IVR flow")
+	assert.Equal(t, []string{"Main menu"}, detail.GetFlowNames())
+	assert.Equal(t, []string{"Support"}, detail.GetQueueNames())
+
+	e.svc.err = &ports.MailboxInUseError{Queues: []string{"Support"}}
+	_, err = e.h.DeleteExtension(e.ctx, connect.NewRequest(&atsapbxv1.DeleteExtensionRequest{
+		TenantId: e.tenant.String(), ExtensionId: shareddomain.NewExtensionID().String(),
+	}))
+	detail = requireInUseDetail[*atsapbxv1.ExtensionInUse](t, err, "extension's mailbox is used by a queue")
+	assert.Empty(t, detail.GetFlowNames())
+	assert.Equal(t, []string{"Support"}, detail.GetQueueNames())
+}
+
+func TestDeleteFlow_UsedByQueuesNameThemInTheDetail(t *testing.T) {
+	e := newEnv(t)
 
 	e.svc.err = &ports.FlowInUseError{Queues: []string{"Sales"}}
-	_, err = e.h.DeleteFlow(e.ctx, connect.NewRequest(&atsapbxv1.DeleteFlowRequest{
+	_, err := e.h.DeleteFlow(e.ctx, connect.NewRequest(&atsapbxv1.DeleteFlowRequest{
 		TenantId: e.tenant.String(), FlowId: shareddomain.NewFlowID().String(),
 	}))
 	flow := requireInUseDetail[*atsapbxv1.FlowInUse](t, err, "flow is entered by a queue")
@@ -965,8 +991,9 @@ func twoLevelGraph(scheduleID, extID, otherFlowID string) *atsapbxv1.FlowGraph {
 				ScheduleId: scheduleID, Open: "main", Closed: "closed", Holiday: "closed"}}},
 			"main": {Kind: &atsapbxv1.FlowNode_Menu{Menu: &atsapbxv1.FlowMenuNode{
 				Prompt: "sound:welcome", TimeoutSeconds: 7, Retries: 2, DirectDial: true,
-				Options: map[string]string{"1": "sales", "*": "sub", "#": "bye"},
-				NoInput: "bye", Invalid: "sorry"}}},
+				DirectDialAllow: []string{"100", "200-299"},
+				Options:         map[string]string{"1": "sales", "*": "sub", "#": "bye"},
+				NoInput:         "bye", Invalid: "sorry"}}},
 			"sub": {Kind: &atsapbxv1.FlowNode_Menu{Menu: &atsapbxv1.FlowMenuNode{
 				Prompt: "sound:sub", TimeoutSeconds: 5, Retries: 1,
 				Options: map[string]string{"1": "other-flow", "2": "out"}}}},
@@ -1011,6 +1038,8 @@ func TestFlows_GraphWire(t *testing.T) {
 		assert.Equal(t, domain.NodeID("sub"), stored.Nodes["main"].Menu.Options["*"])
 		assert.Equal(t, domain.NodeID("bye"), stored.Nodes["main"].Menu.Options["#"])
 		assert.True(t, stored.Nodes["main"].Menu.DirectDial)
+		assert.Equal(t, []string{"100", "200-299"}, stored.Nodes["main"].Menu.DirectDialAllow)
+		assert.Empty(t, stored.Nodes["sub"].Menu.DirectDialAllow)
 		assert.Equal(t, 2, stored.Nodes["main"].Menu.Retries)
 		assert.Equal(t, domain.FlowDestination{Kind: domain.FlowDestFlow, Ref: otherFlowID.String()},
 			stored.Nodes["other-flow"].Goto.Destination)

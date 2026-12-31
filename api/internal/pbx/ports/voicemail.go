@@ -64,9 +64,16 @@ type MailboxStore interface {
 	// GetMailboxForUpdate reads like GetMailbox and locks the mailbox row
 	// until tx ends.
 	GetMailboxForUpdate(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (MailboxRecord, error)
+	// GetMailboxForKeyShare locks the mailbox FOR KEY SHARE until tx ends so
+	// a concurrent DeleteExtension waits for a flow or queue save to commit
+	// (pbx-voicemail design D3).
+	GetMailboxForKeyShare(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (MailboxRecord, error)
 	GetMailboxByExtension(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID) (MailboxRecord, error)
 	// GetMailboxByNumber reads a mailbox by its extension number (*98 / voicemail_main).
 	GetMailboxByNumber(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, number string) (MailboxRecord, error)
+	// GetMailboxGreetings returns the stored greeting keys and their store
+	// refs (keyed by storage_key) for deposit playback (design D6).
+	GetMailboxGreetings(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (domain.MailboxGreetingRefs, map[string]string, error)
 	// ListMailboxes returns a page ordered by number.
 	ListMailboxes(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, f MailboxFilter) ([]MailboxRecord, error)
 	UpdateMailboxConfig(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID, cfg domain.MailboxConfig, at time.Time) error
@@ -95,6 +102,10 @@ type PhonePinStore interface {
 	SetPinHash(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID, hash string, at time.Time) error
 	// GetPin reads the extension's PIN; ErrNotFound when none is set.
 	GetPin(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID) (PhonePin, error)
+	// GetPinForUpdate reads the extension's PIN holding a row-level FOR UPDATE
+	// lock so concurrent verification attempts on the same extension are
+	// serialized within a single transaction (design D9).
+	GetPinForUpdate(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID) (PhonePin, error)
 	// RecordPinFailure atomically updates the extension's PIN failure window
 	// and lock state in one conditional UPDATE ... RETURNING (design D9, task 5.3).
 	RecordPinFailure(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID, now time.Time, window, lockDuration time.Duration, maxFailures int) (domain.PinLock, error)

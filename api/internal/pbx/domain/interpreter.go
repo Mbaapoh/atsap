@@ -156,6 +156,9 @@ const (
 	// ReasonIVRExternalRefused ends a call whose external destination the
 	// placement path refused at dial time (design D9).
 	ReasonIVRExternalRefused = "ivr_external_refused"
+	// ReasonVoicemailUnavailable ends a call whose mailbox destination is
+	// missing or disabled at call time (pbx-voicemail design D3).
+	ReasonVoicemailUnavailable = "voicemail_unavailable"
 )
 
 // AnnounceInvalidOption is the stock Asterisk core sound a menu plays

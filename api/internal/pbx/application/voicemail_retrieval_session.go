@@ -30,16 +30,29 @@ import (
 // Phone voicemail retrieval session (*97, *98, and flow voicemail_main;
 // pbx-voicemail design D1, D6, D9; task 5.3).
 
+// VoicemailGreetingHandoffPurpose is the recording_handoffs.purpose value for
+// phone-recorded voicemail greetings (design D4, D6, D12; task 5.3).
+const VoicemailGreetingHandoffPurpose = "voicemail_greeting"
+
 const (
-	handoffPurposeVoicemailGreeting = "voicemail_greeting"
-	retrievalSpoolPrefix            = "vm-"
-	retrievalMaxGreetingSeconds     = 60
-	retrievalMaxSilenceSeconds      = 10
-	retrievalCollectInterDigit      = 3 * time.Second
-	retrievalCollectTimeout         = 10 * time.Second
-	retrievalMaxMailboxAttempts     = 3
-	retrievalMessagePageLimit       = 200
-	auditVoicemailPinChanged        = "voicemail.pin_changed"
+	retrievalSpoolPrefix        = "vm-"
+	retrievalMaxGreetingSeconds = 60
+	retrievalMaxSilenceSeconds  = 10
+	retrievalCollectInterDigit  = 3 * time.Second
+	retrievalCollectTimeout     = 10 * time.Second
+	retrievalMaxMailboxAttempts = 3
+	retrievalMessagePageLimit   = 200
+	auditVoicemailPinChanged    = "voicemail.pin_changed"
+)
+
+var (
+	// errGreetingHandoffUnconfigured is returned when phone greeting recording
+	// or acceptance is attempted without a recording hand-off store.
+	errGreetingHandoffUnconfigured = errors.New("voicemail greeting handoff store is not configured")
+	// errStoredMessageKeyInvalid is returned when a stored voicemail message
+	// row holds a malformed storage key, without echoing the raw key into
+	// telephony Warn logs (design D11, PRD principle 4).
+	errStoredMessageKeyInvalid = errors.New("stored voicemail message key invalid")
 )
 
 // RetrievalHandoffStore persists recording_handoffs rows for accepted phone
@@ -65,6 +78,7 @@ type VoicemailRetrievalDeps struct {
 	Hasher      *PinHasher
 	MWI         ports.VoicemailMWISetter
 	Audit       AuditAppender
+	Outbox      ports.OutboxWriter
 	Handoffs    RetrievalHandoffStore
 	Spool       RetrievalSpoolDeleter
 	DefaultRef  recordingstore.StoreRef
@@ -76,9 +90,14 @@ type VoicemailRetrievalDeps struct {
 // for the extension.
 var ErrPinNotSet = errors.New("phone PIN is not set")
 
-// VerifyPhonePin verifies pin against extID's stored Argon2id hash using one
-// atomic conditional UPDATE ... RETURNING on extension_pins for the 15-minute
-// lock window (pbx-voicemail design D9, task 5.3).
+// VerifyPhonePin verifies pin against extID's stored Argon2id hash inside a
+// single tenant transaction holding FOR UPDATE on extension_pins, and updates
+// the 15-minute lock window with one atomic conditional UPDATE ... RETURNING
+// (pbx-voicemail design D9, task 5.3).
+//
+// Holding the row lock across the lock check, Argon2id compare, and
+// clear/failure update serializes concurrent guesses on the same extension so
+// parallel calls cannot exceed 5 guesses per 15 minutes.
 //
 // A locked PIN is indistinguishable from a wrong PIN: it leaves the lock
 // window untouched and returns PinWrong (or PinWrongHangUp on the 3rd attempt
@@ -97,67 +116,71 @@ func VerifyPhonePin(
 	if hasher == nil {
 		hasher = NewPinHasher()
 	}
-	var stored ports.PhonePin
+
+	var result domain.PinAttemptResult
 	err := pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var rerr error
-		stored, rerr = pins.GetPin(ctx, tx, tenantID, extID)
-		return rerr
-	})
-	if errors.Is(err, ports.ErrNotFound) {
-		return domain.PinAttemptResult{}, ErrPinNotSet
-	}
-	if err != nil {
-		return domain.PinAttemptResult{}, err
-	}
-
-	correct, verr := hasher.Verify(pin, stored.Hash)
-	if verr != nil {
-		correct = false
-	}
-
-	if correct && !stored.Lock.Locked(now) {
-		var accepted bool
-		err = pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-			var cerr error
-			accepted, cerr = pins.ClearPinFailures(ctx, tx, tenantID, extID, now)
-			return cerr
-		})
-		if err != nil {
-			return domain.PinAttemptResult{}, err
+		stored, rerr := pins.GetPinForUpdate(ctx, tx, tenantID, extID)
+		if errors.Is(rerr, ports.ErrNotFound) {
+			return ErrPinNotSet
 		}
-		if accepted {
-			return domain.PinAttemptResult{
-				Outcome:      domain.PinAccepted,
-				CallFailures: callFailures,
-			}, nil
+		if rerr != nil {
+			return rerr
 		}
-	}
 
-	// Wrong PIN, already locked, or lost a race to a concurrent lock: record
-	// atomically in one conditional UPDATE ... RETURNING.
-	var lock domain.PinLock
-	err = pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var rerr error
-		lock, rerr = pins.RecordPinFailure(
+		if stored.Lock.Locked(now) {
+			// Already locked: do not evaluate Argon2 or extend the lock window.
+			nextFailures := callFailures + 1
+			outcome := domain.PinWrong
+			if nextFailures >= domain.PinAttemptsPerCall {
+				outcome = domain.PinWrongHangUp
+			}
+			result = domain.PinAttemptResult{
+				Outcome:      outcome,
+				Lock:         stored.Lock,
+				CallFailures: nextFailures,
+			}
+			return nil
+		}
+
+		correct, verr := hasher.Verify(pin, stored.Hash)
+		if verr == nil && correct {
+			accepted, cerr := pins.ClearPinFailures(ctx, tx, tenantID, extID, now)
+			if cerr != nil {
+				return cerr
+			}
+			if accepted {
+				result = domain.PinAttemptResult{
+					Outcome:      domain.PinAccepted,
+					CallFailures: callFailures,
+				}
+				return nil
+			}
+		}
+
+		lock, ferr := pins.RecordPinFailure(
 			ctx, tx, tenantID, extID, now,
 			domain.PinFailureWindow, domain.PinLockDuration, domain.PinLockFailures,
 		)
-		return rerr
+		if ferr != nil {
+			return ferr
+		}
+
+		nextFailures := callFailures + 1
+		outcome := domain.PinWrong
+		if nextFailures >= domain.PinAttemptsPerCall {
+			outcome = domain.PinWrongHangUp
+		}
+		result = domain.PinAttemptResult{
+			Outcome:      outcome,
+			Lock:         lock,
+			CallFailures: nextFailures,
+		}
+		return nil
 	})
 	if err != nil {
 		return domain.PinAttemptResult{}, err
 	}
-
-	nextFailures := callFailures + 1
-	outcome := domain.PinWrong
-	if nextFailures >= domain.PinAttemptsPerCall {
-		outcome = domain.PinWrongHangUp
-	}
-	return domain.PinAttemptResult{
-		Outcome:      outcome,
-		Lock:         lock,
-		CallFailures: nextFailures,
-	}, nil
+	return result, nil
 }
 
 // greetingHandoffMeta is the metadata stored on a voicemail_greeting hand-off
@@ -335,7 +358,7 @@ func (s *Service) deskPhoneVoicemailDecision(
 	callerPrincipal *shareddomain.PrincipalID,
 	vmMatch domain.VoicemailCodeMatch,
 ) telephonyports.InboundDecision {
-	if s.mailboxes == nil {
+	if s.mailboxes == nil || s.vmRetrieval == nil {
 		return telephonyports.InboundDecision{Refuse: telephonyports.RefusalNotFound}
 	}
 	targetNum := vmMatch.Mailbox
@@ -396,6 +419,9 @@ func (r *VoicemailRetrievalSession) On(ctx context.Context, ev telephonyports.Me
 		return nil, nil
 	}
 	if ev.Kind == telephonyports.MediaEventCallerLeft {
+		if r.phase == retPhaseRecordGreeting || r.phase == retPhaseReviewGreeting {
+			r.discardPendingGreeting(ctx)
+		}
 		r.phase = retPhaseDone
 		return nil, nil
 	}
@@ -606,7 +632,7 @@ func (r *VoicemailRetrievalSession) executeActions(ctx context.Context, actions 
 		case domain.ActionSeekMessage:
 			// Re-issue playback of the current message (seek delta recorded in state).
 			if cur, ok := r.currentMessage(); ok {
-				cmd, err := playStoredCmd(cur)
+				cmd, err := r.playStoredCmd(cur)
 				if err != nil {
 					return nil, err
 				}
@@ -679,7 +705,7 @@ func (r *VoicemailRetrievalSession) handlePlayMessage(ctx context.Context, nav s
 		return []telephonyports.MediaCommand{playCmd("vm-nomore")}, nil
 	}
 	r.state.Level = domain.RetrievalPlaying
-	cmd, err := playStoredCmd(cur)
+	cmd, err := r.playStoredCmd(cur)
 	if err != nil {
 		return nil, err
 	}
@@ -716,6 +742,9 @@ func (r *VoicemailRetrievalSession) markCurrentSaved(ctx context.Context) error 
 		if err := r.deps.Messages.UpdateMessageFolder(ctx, tx, r.tenantID, cur.ID, domain.FolderSaved); err != nil {
 			return err
 		}
+		if err := appendVoicemailFolderChangedOutbox(ctx, tx, r.deps.Outbox, r.tenantID, cur.ID, cur.MailboxID, domain.FolderSaved); err != nil {
+			return err
+		}
 		var cerr error
 		newCount, savedCount, cerr = r.deps.Messages.CountByMailbox(ctx, tx, r.tenantID, r.mailbox.Mailbox.ID)
 		return cerr
@@ -733,10 +762,26 @@ func (r *VoicemailRetrievalSession) deleteCurrentMessage(ctx context.Context) er
 	if !ok || r.deps.Messages == nil {
 		return nil
 	}
+	now := r.now()
 	var newCount, savedCount int
 	err := r.pool.WithTenant(ctx, r.tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := r.deps.Messages.DeleteMessageByID(ctx, tx, r.tenantID, cur.ID); err != nil {
+		deleted, err := r.deps.Messages.DeleteMessageByID(ctx, tx, r.tenantID, cur.ID)
+		if err != nil {
 			return err
+		}
+		if deleted {
+			if err := appendVoicemailDeletedEffects(
+				ctx, tx, r.deps.Audit, r.deps.Outbox, r.tenantID,
+				identitydomain.SystemActorID, identitydomain.ActorSystem,
+				cur,
+				map[string]any{
+					"extension_id": r.mailbox.Mailbox.ExtensionID.String(),
+					"channel":      "phone",
+				},
+				now,
+			); err != nil {
+				return err
+			}
 		}
 		var cerr error
 		newCount, savedCount, cerr = r.deps.Messages.CountByMailbox(ctx, tx, r.tenantID, r.mailbox.Mailbox.ID)
@@ -754,6 +799,9 @@ func (r *VoicemailRetrievalSession) deleteCurrentMessage(ctx context.Context) er
 }
 
 func (r *VoicemailRetrievalSession) startGreetingRecord(ctx context.Context, kind string) ([]telephonyports.MediaCommand, error) {
+	if r.deps.Handoffs == nil {
+		return nil, errGreetingHandoffUnconfigured
+	}
 	greetKey, err := recordingstore.VoicemailGreetingKey(r.tenantID, r.mailbox.Mailbox.ID, kind, uuid.New())
 	if err != nil {
 		return nil, fmt.Errorf("build greeting storage key: %w", err)
@@ -763,29 +811,26 @@ func (r *VoicemailRetrievalSession) startGreetingRecord(ctx context.Context, kin
 		return nil, err
 	}
 	handoffID := uuid.New()
-	if r.deps.Handoffs != nil {
-		metaBytes, err := json.Marshal(greetingHandoffMeta{
-			MailboxID:  r.mailbox.Mailbox.ID,
-			Kind:       kind,
-			RecordedAt: r.now(),
+	metaBytes, err := json.Marshal(greetingHandoffMeta{
+		MailboxID:  r.mailbox.Mailbox.ID,
+		Kind:       kind,
+		RecordedAt: r.now(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("marshal greeting handoff metadata: %w", err)
+	}
+	if err := r.pool.WithTenant(ctx, r.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return r.deps.Handoffs.Create(ctx, tx, rspg.Handoff{
+			ID:         handoffID,
+			TenantID:   r.tenantID,
+			SpoolName:  spoolName,
+			StorageKey: greetKey.String(),
+			StoreRef:   r.deps.DefaultRef,
+			Purpose:    VoicemailGreetingHandoffPurpose,
+			Meta:       metaBytes,
 		})
-		if err != nil {
-			return nil, fmt.Errorf("marshal greeting handoff metadata: %w", err)
-		}
-		err = r.pool.WithTenant(ctx, r.tenantID, func(ctx context.Context, tx pgx.Tx) error {
-			return r.deps.Handoffs.Create(ctx, tx, rspg.Handoff{
-				ID:         handoffID,
-				TenantID:   r.tenantID,
-				SpoolName:  spoolName,
-				StorageKey: greetKey.String(),
-				StoreRef:   r.deps.DefaultRef,
-				Purpose:    handoffPurposeVoicemailGreeting,
-				Meta:       metaBytes,
-			})
-		})
-		if err != nil {
-			return nil, fmt.Errorf("create greeting handoff: %w", err)
-		}
+	}); err != nil {
+		return nil, fmt.Errorf("create greeting handoff: %w", err)
 	}
 
 	r.phase = retPhaseRecordGreeting
@@ -862,37 +907,41 @@ func (r *VoicemailRetrievalSession) onReviewGreeting(ctx context.Context, ev tel
 }
 
 func (r *VoicemailRetrievalSession) acceptPendingGreeting(ctx context.Context) error {
+	if r.deps.Handoffs == nil {
+		return errGreetingHandoffUnconfigured
+	}
 	now := r.now()
-	if r.deps.Handoffs != nil {
-		if err := r.pool.WithTenant(ctx, r.tenantID, func(ctx context.Context, tx pgx.Tx) error {
-			return r.deps.Handoffs.MarkFinished(ctx, tx, r.tenantID, r.recHandoffID, r.recDurationMS, now)
-		}); err != nil {
-			return fmt.Errorf("mark greeting handoff finished: %w", err)
-		}
-		if r.deps.WakeHandoff != nil {
-			r.deps.WakeHandoff()
-		}
-		return nil
+	if err := r.pool.WithTenant(ctx, r.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return r.deps.Handoffs.MarkFinished(ctx, tx, r.tenantID, r.recHandoffID, r.recDurationMS, now)
+	}); err != nil {
+		return fmt.Errorf("mark greeting handoff finished: %w", err)
 	}
-	if r.deps.Messages == nil {
-		return nil
+	if r.deps.WakeHandoff != nil {
+		r.deps.WakeHandoff()
 	}
-	return r.pool.WithTenant(ctx, r.tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		return r.deps.Messages.ReplaceGreeting(
-			ctx, tx, r.tenantID, r.mailbox.Mailbox.ID,
-			r.recKind, r.recStorageKey.String(), r.deps.DefaultRef.String(), r.recDurationMS, now,
-		)
-	})
+	return nil
 }
 
 func (r *VoicemailRetrievalSession) discardPendingGreeting(ctx context.Context) {
 	if r.deps.Handoffs != nil && r.recHandoffID != uuid.Nil {
-		_ = r.pool.WithTenant(ctx, r.tenantID, func(ctx context.Context, tx pgx.Tx) error {
-			return r.deps.Handoffs.Delete(ctx, tx, r.tenantID, r.recHandoffID)
-		})
+		id := r.recHandoffID
+		if err := r.pool.WithTenant(ctx, r.tenantID, func(ctx context.Context, tx pgx.Tx) error {
+			return r.deps.Handoffs.Delete(ctx, tx, r.tenantID, id)
+		}); err != nil && !errors.Is(err, recordingstore.ErrNotFound) {
+			r.logger.Warn("pbx: delete discarded greeting handoff failed",
+				"tenant_id", r.tenantID.String(), "mailbox_id", r.mailbox.Mailbox.ID.String(), "error", err)
+		}
 	}
 	if r.deps.Spool != nil && r.recSpoolName != "" {
-		_ = r.deps.Spool.Delete(ctx, r.recSpoolName)
+		name := r.recSpoolName
+		if err := r.deps.Spool.Delete(ctx, name); err != nil {
+			// ARI status errors include /recordings/stored/<spool-name>;
+			// log only fixed text and IDs at Warn and keep the raw error at Debug (design D11).
+			r.logger.Warn("pbx: delete discarded greeting spool failed",
+				"tenant_id", r.tenantID.String(), "mailbox_id", r.mailbox.Mailbox.ID.String())
+			r.logger.Debug("pbx: delete discarded greeting spool error detail",
+				"tenant_id", r.tenantID.String(), "mailbox_id", r.mailbox.Mailbox.ID.String(), "error", err)
+		}
 	}
 	r.clearPendingGreetingFields()
 }
@@ -911,9 +960,22 @@ func (r *VoicemailRetrievalSession) removeTemporaryGreeting(ctx context.Context)
 	if r.deps.Messages == nil {
 		return nil
 	}
+	now := r.now()
 	return r.pool.WithTenant(ctx, r.tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := r.deps.Messages.DeleteGreeting(ctx, tx, r.tenantID, r.mailbox.Mailbox.ID, recordingstore.GreetingTemporary)
-		return err
+		removed, err := r.deps.Messages.DeleteGreeting(ctx, tx, r.tenantID, r.mailbox.Mailbox.ID, recordingstore.GreetingTemporary)
+		if err != nil || !removed {
+			return err
+		}
+		return appendVoicemailGreetingDeletedAudit(
+			ctx, tx, r.deps.Audit, r.tenantID,
+			identitydomain.SystemActorID, identitydomain.ActorSystem,
+			r.mailbox.Mailbox.ID, recordingstore.GreetingTemporary,
+			map[string]any{
+				"extension_id": r.mailbox.Mailbox.ExtensionID.String(),
+				"channel":      "phone",
+			},
+			now,
+		)
 	})
 }
 
@@ -960,15 +1022,17 @@ func (r *VoicemailRetrievalSession) onNewPinConfirm(ctx context.Context, ev tele
 			return err
 		}
 		if r.deps.Audit != nil {
-			actorID := uuid.Nil
-			if !r.mailbox.Owner.IsZero() {
-				actorID = uuid.UUID(r.mailbox.Owner)
-			}
+			// Design D9: no principal is involved for phone actions; record
+			// ActorSystem with channel="phone" and extension_id in after_state.
 			entry := identitydomain.NewAuditEntry(
-				r.tenantID, actorID, identitydomain.ActorPrincipal,
+				r.tenantID, identitydomain.SystemActorID, identitydomain.ActorSystem,
 				auditVoicemailPinChanged, "extension_pin", r.mailbox.Mailbox.ExtensionID.String(),
 				nil,
-				map[string]any{"extension_id": r.mailbox.Mailbox.ExtensionID.String(), "pin": "[redacted]"},
+				map[string]any{
+					"extension_id": r.mailbox.Mailbox.ExtensionID.String(),
+					"channel":      "phone",
+					"pin":          "[redacted]",
+				},
 				nil, now,
 			)
 			if err := r.deps.Audit.AppendAuditTx(ctx, tx, entry); err != nil {
@@ -1038,10 +1102,14 @@ func hangupCmd(reason string) telephonyports.MediaCommand {
 	return telephonyports.MediaCommand{Kind: telephonyports.MediaCommandHangup, Reason: reason}
 }
 
-func playStoredCmd(rec ports.VoicemailMessageRecord) (telephonyports.MediaCommand, error) {
+func (r *VoicemailRetrievalSession) playStoredCmd(rec ports.VoicemailMessageRecord) (telephonyports.MediaCommand, error) {
 	key, err := recordingstore.ParseKey(rec.TenantID, rec.StorageKey)
 	if err != nil {
-		return telephonyports.MediaCommand{}, fmt.Errorf("parse stored message key: %w", err)
+		// Never return or Warn-log the raw storage key (design D11, PRD principle 4).
+		r.logger.Debug("pbx: invalid stored voicemail message key",
+			"tenant_id", r.tenantID.String(), "mailbox_id", r.mailbox.Mailbox.ID.String(),
+			"message_id", rec.ID.String(), "error", err)
+		return telephonyports.MediaCommand{}, errStoredMessageKeyInvalid
 	}
 	return telephonyports.MediaCommand{
 		Kind:     telephonyports.MediaCommandPlayStored,

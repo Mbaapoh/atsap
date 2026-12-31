@@ -437,12 +437,16 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 
 *(Filled at each slice gate and at 7.1, verbatim, as in `pbx-queues`.)*
 
-### Task 5.3 (Phone retrieval session, atomic `VerifyPhonePin` lock window, `*97`/`*98` matcher, and `voicemail_main` — U, I)
+### Task 3.4 (deposit session, media stager wiring, flow/queue mailbox validation & extension delete guard)
 
-- `golangci-lint run --build-tags=integration,e2e ./internal/pbx/...` → `0 issues.`
-- `go test -count=1 ./internal/pbx/domain/... ./internal/pbx/ivrflow/...` → PASS
-- `go test -race -count=1 ./internal/pbx/domain/... ./internal/pbx/ivrflow/...` (container `golang:1.26.12-bookworm`) → PASS
-- `go test -tags=integration -p 1 -count=1 -v -run 'TestVerifyPin_LockWindowIsOneConditionalUpdate|TestRetrievalSession_|TestIVRResolve_VoicemailMainReturnsRetrievalSession' ./internal/pbx/application/...` (scratch DB `atsapbx_test_antigravity`) → PASS
+- `golangci-lint run --allow-parallel-runners --build-tags=integration,e2e ./internal/pbx/... ./internal/recordingstore/... ./cmd/atsap-api/...` → `0 issues.`
+- `go test -race -count=1 ./internal/pbx/... ./internal/recordingstore/... ./cmd/atsap-api/...` (container `golang:1.26.12-bookworm`) → all packages PASS (`domain`, `ivrflow`, `rpc`, `recordingstore/...`, `cmd/atsap-api/internal/wiring`; includes `TestFlowGraph_RoutesToMailbox`, `TestQueueConfig_SendsToMailbox`, `TestGraphValidator_MailboxMissingOrDisabledRefused`, `TestDeleteExtension_MailboxInUseDetailNamesFlow`).
+- `./scripts/coverage-go.sh` → `Go coverage (unit): 85.6% of 11351 statements (floor 85.5%)`.
+- `go test -tags=integration -count=1 -v ./internal/pbx/application -run 'TestDeposit|TestPublish_MissingDisabledOrOtherTenantMailboxRefusedNamingNode|TestIVRResolve_DisabledMailboxIsRefusedVoicemailUnavailable|TestDeleteExtension_RefusedWhileAFlowNamesItsMailbox|TestSaveQueue_MissingOrOtherTenantMailboxRefusedNamingField'` (scratch DB `atsapbx_test_antigravity`, plus `TestDepositSession_RedactsSpoolAndGreetingKeyFromWarnLogs` which needs no DB and passes in ~40ms under `//go:build integration` per F5) → 9/9 PASS.
+
+### Task 5.3 (Phone retrieval session, serialized `VerifyPhonePin` lock window, `*97`/`*98`, `voicemail_main`, audit/outbox, `cmd/` wiring — I)
+
+*(Pending gate run after PR #60 review fixes.)*
 
 ### Task 4.2 (VoicemailMessageService, `/media/rec/{token}` handler, `ATSAPBX_MEDIA_SIGNING_KEY` — I, W, K)
 

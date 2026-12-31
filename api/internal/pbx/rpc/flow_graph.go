@@ -3,6 +3,7 @@ package rpc
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"connectrpc.com/connect"
 
@@ -59,7 +60,8 @@ func flowNodeFromProto(n *atsapbxv1.FlowNode) domain.Node {
 	case *atsapbxv1.FlowNode_Menu:
 		m := k.Menu
 		menu := &domain.MenuNode{Prompt: m.GetPrompt(), TimeoutSeconds: int(m.GetTimeoutSeconds()), Retries: int(m.GetRetries()),
-			DirectDial: m.GetDirectDial(), NoInput: domain.NodeID(m.GetNoInput()), Invalid: domain.NodeID(m.GetInvalid())}
+			DirectDial: m.GetDirectDial(), DirectDialAllow: slices.Clone(m.GetDirectDialAllow()),
+			NoInput: domain.NodeID(m.GetNoInput()), Invalid: domain.NodeID(m.GetInvalid())}
 		if len(m.GetOptions()) > 0 {
 			menu.Options = make(map[string]domain.NodeID, len(m.GetOptions()))
 			for key, to := range m.GetOptions() {
@@ -101,7 +103,8 @@ func flowNodeToProto(n domain.Node) *atsapbxv1.FlowNode {
 	case n.Kind == domain.NodeMenu && n.Menu != nil:
 		m := n.Menu
 		menu := &atsapbxv1.FlowMenuNode{Prompt: m.Prompt, TimeoutSeconds: wire.Int32(m.TimeoutSeconds),
-			Retries: wire.Int32(m.Retries), DirectDial: m.DirectDial, NoInput: string(m.NoInput), Invalid: string(m.Invalid)}
+			Retries: wire.Int32(m.Retries), DirectDial: m.DirectDial, DirectDialAllow: slices.Clone(m.DirectDialAllow),
+			NoInput: string(m.NoInput), Invalid: string(m.Invalid)}
 		if len(m.Options) > 0 {
 			menu.Options = make(map[string]string, len(m.Options))
 			for key, to := range m.Options {
