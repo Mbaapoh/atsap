@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"atsap-api/internal/pbx/domain"
@@ -60,6 +61,12 @@ const (
 	// (softphone-call-presence D3, OQ-1). SIP endpoints keep the default.
 	webRTCRTPTimeout     = 30
 	webRTCRTPTimeoutHold = 300
+
+	// SPIKE-V2 (pbx-voicemail design D8): setting mailboxes on both
+	// ps_endpoints (unsolicited NOTIFY for browsers) and ps_aors (for
+	// subscribing phones such as baresip) requires this flag so Asterisk
+	// accepts SUBSCRIBE instead of returning 500.
+	mwiSubscribeReplacesUnsolicited = "yes"
 )
 
 // Config carries the engine-side values that are deployment choices
@@ -167,6 +174,15 @@ func natSettings() natConfig {
 	return natConfig{rtpSymmetric: "yes", rewriteContact: "yes", forceRport: "yes", directMedia: "no"}
 }
 
+// mailboxNameFor returns the opaque MWI mailbox name ("vm_<hex>") for
+// ext's mailbox, or nil when ext has no mailbox id.
+func mailboxNameFor(ext domain.Extension) any {
+	if ext.MailboxID == uuid.Nil {
+		return nil
+	}
+	return domain.MailboxMWIName(ext.MailboxID)
+}
+
 // transportFor maps a domain device type onto an engine transport name.
 func (p *Projector) transportFor(d domain.DeviceType) string {
 	if d == domain.DeviceWebRTC {
@@ -190,14 +206,16 @@ func (p *Projector) transportFor(d domain.DeviceType) string {
 // is for a human reading the log, not for the database.
 func (p *Projector) ProjectExtension(ctx context.Context, tx pgx.Tx, ext domain.Extension) error {
 	id := domain.EndpointIdentifier(ext.ID)
+	mailboxName := mailboxNameFor(ext)
 
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO ps_aors (id, max_contacts, remove_existing)
-		VALUES ($1, $2, $3)
+		INSERT INTO ps_aors (id, max_contacts, remove_existing, mailboxes)
+		VALUES ($1, $2, $3, $4)
 		ON CONFLICT (id) DO UPDATE SET
-			max_contacts = EXCLUDED.max_contacts,
-			remove_existing = EXCLUDED.remove_existing
-	`, id, maxContacts, removeExisting); err != nil {
+			max_contacts    = EXCLUDED.max_contacts,
+			remove_existing = EXCLUDED.remove_existing,
+			mailboxes       = EXCLUDED.mailboxes
+	`, id, maxContacts, removeExisting, mailboxName); err != nil {
 		return fmt.Errorf("project aor: %w", err)
 	}
 
@@ -231,9 +249,10 @@ func (p *Projector) ProjectExtension(ctx context.Context, tx pgx.Tx, ext domain.
 		INSERT INTO ps_endpoints
 			(id, transport, aors, auth, context, disallow, allow, direct_media, set_var, from_domain,
 			 webrtc, media_encryption, dtls_auto_generate_cert, ice_support, use_avpf, rtcp_mux,
-			 rtp_timeout, rtp_timeout_hold, dtmf_mode, rtp_symmetric, rewrite_contact, force_rport)
+			 rtp_timeout, rtp_timeout_hold, dtmf_mode, rtp_symmetric, rewrite_contact, force_rport,
+			 mailboxes, mwi_subscribe_replaces_unsolicited)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-			$20, $21, $22)
+			$20, $21, $22, $23, $24)
 		ON CONFLICT (id) DO UPDATE SET
 			transport    = EXCLUDED.transport,
 			aors         = EXCLUDED.aors,
@@ -255,12 +274,15 @@ func (p *Projector) ProjectExtension(ctx context.Context, tx pgx.Tx, ext domain.
 			dtmf_mode    = EXCLUDED.dtmf_mode,
 			rtp_symmetric   = EXCLUDED.rtp_symmetric,
 			rewrite_contact = EXCLUDED.rewrite_contact,
-			force_rport     = EXCLUDED.force_rport
+			force_rport     = EXCLUDED.force_rport,
+			mailboxes       = EXCLUDED.mailboxes,
+			mwi_subscribe_replaces_unsolicited = EXCLUDED.mwi_subscribe_replaces_unsolicited
 	`, id, p.transportFor(ext.DeviceType), id, id, stasisContext,
 		disallowedCodecs, media.allow, nat.directMedia, setVarFor(ext.TenantID), fromDomain,
 		media.webrtc, media.mediaEncryption, media.dtlsAutoGenerate, media.ice, media.avpf, media.rtcpMux,
 		media.rtpTimeout, media.rtpTimeoutHold, media.dtmfMode,
-		nat.rtpSymmetric, nat.rewriteContact, nat.forceRport); err != nil {
+		nat.rtpSymmetric, nat.rewriteContact, nat.forceRport,
+		mailboxName, mwiSubscribeReplacesUnsolicited); err != nil {
 		return fmt.Errorf("project endpoint: %w", err)
 	}
 
@@ -406,7 +428,8 @@ func (p *Projector) DiffExtension(ctx context.Context, ext domain.Extension) ([]
 		       e.webrtc, e.media_encryption, e.dtls_auto_generate_cert,
 		       e.ice_support, e.use_avpf, e.rtcp_mux, e.from_domain,
 		       e.rtp_timeout, e.rtp_timeout_hold, e.dtmf_mode,
-		       e.direct_media, e.rtp_symmetric, e.rewrite_contact, e.force_rport
+		       e.direct_media, e.rtp_symmetric, e.rewrite_contact, e.force_rport,
+		       e.mailboxes, e.mwi_subscribe_replaces_unsolicited, r.mailboxes
 		FROM ps_endpoints e
 		JOIN ps_auths a ON a.id = e.id
 		JOIN ps_aors  r ON r.id = e.id
@@ -415,7 +438,8 @@ func (p *Projector) DiffExtension(ctx context.Context, ext domain.Extension) ([]
 		&row.authType, &row.username, &row.digest, &row.realm, &row.maxContacts,
 		&row.webrtc, &row.mediaEncryption, &row.dtlsAuto, &row.ice, &row.avpf, &row.rtcpMux, &row.fromDomain,
 		&row.rtpTimeout, &row.rtpTimeoutHold, &row.dtmfMode,
-		&row.directMedia, &row.rtpSymmetric, &row.rewriteContact, &row.forceRport)
+		&row.directMedia, &row.rtpSymmetric, &row.rewriteContact, &row.forceRport,
+		&row.mailboxes, &row.mwiSubscribeReplacesUnsolicited, &row.aorMailboxes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return []string{"missing"}, nil
 	}
@@ -439,6 +463,8 @@ type projectedRow struct {
 	dtmfMode                                      *string
 	directMedia, rtpSymmetric                     *string
 	rewriteContact, forceRport                    *string
+	mailboxes, mwiSubscribeReplacesUnsolicited    *string
+	aorMailboxes                                  *string
 }
 
 // endpointDrift names every field of row that disagrees with what ext and
@@ -496,6 +522,10 @@ func (p *Projector) endpointDrift(ext domain.Extension, row projectedRow) []stri
 	expect("md5_cred", ext.SecretDigest, row.digest)
 	expect("realm", p.cfg.Realm, row.realm)
 	expect("set_var", setVarFor(ext.TenantID), strOrEmpty(row.setVar))
+	wantMailbox := anyString(mailboxNameFor(ext))
+	expect("mailboxes", wantMailbox, strOrEmpty(row.mailboxes))
+	expect("aor_mailboxes", wantMailbox, strOrEmpty(row.aorMailboxes))
+	expect("mwi_subscribe_replaces_unsolicited", mwiSubscribeReplacesUnsolicited, strOrEmpty(row.mwiSubscribeReplacesUnsolicited))
 	if row.maxContacts != maxContacts {
 		drift = append(drift, "max_contacts")
 	}

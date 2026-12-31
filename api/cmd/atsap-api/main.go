@@ -306,6 +306,10 @@ func run() int {
 	// Every extension has a mailbox, created and renamed with it
 	// (pbx-voicemail design D2).
 	pbxSvc = pbxSvc.WithMailboxes(pbxpostgres.NewMailboxStore())
+	// MWI start-up publish and 60 s reconciler over voicemail_mwi_changed
+	// (pbx-voicemail task 4.3, design D8). Returned instance is handed to
+	// deposit, message RPC, retrieval, and retention callers as they wire.
+	_ = startVoicemailMWI(ctx, appPool, ariClient, logger)
 	var closeStager func()
 	pbxSvc, closeStager, err = wireVoicemailRuntime(ctx, cfg, appPool, identityStore, ariClient, callService, pbxSvc, logger)
 	if err != nil {

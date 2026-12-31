@@ -229,11 +229,11 @@ issuer.
 | Scenario | Tier | Test | Task |
 |---|---|---|---|
 | An international call from an unapproved trial is refused | U | `pbx/domain` : `TestTrialOutbound_InternationalRefused` | 2.4 |
-| | I | `TestPlaceCall_UnapprovedTrialInternationalRefusedBeforeReserve` | 2.4 |
+| | I | `TestPlaceCall_UnapprovedTrialInternationalRefusedBeforeReserve`, `TestPlaceCall_UnapprovedTrialRuleRunsBeforeTheClass`; desk phone `TestRouter_DeskPhoneUnapprovedTrialRefusedBeforeReserve`; flow `TestPlaceCall_FlowExternalUnapprovedTrialRefused` | 2.4 |
 | | E | `TestTrial_InternationalRefusedBeforeEngine` | 2.6 |
 | A paid national route is refused | U | `TestTrialOutbound_PaidRouteRefused`, `TestTrialOutbound_FreeRouteKeptPaidSkipped` | 2.4 |
 | | I | `TestPlaceCall_UnapprovedTrialPaidRouteRefused`, `TestPlaceCall_UnapprovedTrialSkipsPaidForFreeRoute` | 2.4 |
-| Internal and emergency calls still work | U | `TestTrialOutbound_InternalAndEmergencyExempt` | 2.4 |
+| Internal and emergency calls still work | U | `TestTrialOutbound_InternalAndEmergencyExempt`; I `TestPlaceCall_UnapprovedTrialInternalAndEmergencyPlaced`, `TestRouter_DeskPhoneUnapprovedTrialEmergencyPlaced` | 2.4 |
 | | E | `TestTrial_InternalAndEmergencyConnect` | 2.6 |
 | A trial cannot add a carrier trunk | I | `TestCreateTrunk_UnapprovedTrialRefused`; W `TestCreateTrunk_UnapprovedTrialRefusalText` | 2.4 |
 | | C | `features/telephony` : it `"hides Add trunk with the trial reason"` | 2.5 |

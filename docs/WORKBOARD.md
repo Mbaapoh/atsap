@@ -7,7 +7,10 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `self-signup-google` | Claude Code | `change/self-signup-google` | 0048-0050 (0041 renumbered, D-100) | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposal merged (#22, D-111); ready for slice 0/1 |
+| `self-signup-google` | Claude Code | `change/self-signup-google` | 0048, 0049, 0052 (0041 renumbered; 3.2 moved off 0050 because pbx-voicemail's migration landed first, D-100) | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposal merged (#22, D-111); ready for slice 0/1 |
+| `placement-fraud-alerts-race` | Claude Code | `fix/placement-fraud-alerts-race` | none | none (test-only) | PR #70 open |
+| `desk-phone-outbound-screen` | Claude Code | `fix/desk-phone-outbound-screen` | none | none | in progress |
+| `trial-read-skips-emergency` | Claude Code | `fix/trial-read-skips-emergency` | none | none | in progress (#72 review: an unreadable trial row refused 112) |
 | `signin-duplicate-roles` | Claude Code | `fix/signin-duplicate-roles` | none | none | in progress |
 | `prod-readiness` | **Claude Code** (all slices while Antigravity is away until 2027-01-04) | `change/prod-readiness` | 0040 (endpoint NAT, 1.4b) | `pbx.proto` (IceServer.credential_expires_at) | proposal merged (#16, #18, #19); implementing: 0.x and slice 1 |
 | `staging-deploy` (D-108) | Claude Code | `fix/staging-deploy` | none | `.github/workflows/staging-deploy.yml`, `deploy/` staging overlay, `scripts/staging/` | PR #17: live at https://atsap.uat.mbaapoh.com (run 52255717798 green); awaiting review |
@@ -25,13 +28,12 @@ This file is the only one any agent may push straight to `develop`.
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
 | fix: data race in the placement fraud-guard test fake (the TestPlaceCall_FraudGuardBlocksAndSuspends flake) | Claude Code | `fix/placement-fraud-alerts-race` | 2026-12-31T07:02Z | in progress |
-| `pbx-voicemail` 4.4 (#58 round-2 review fixes: Agent reload, preflight, develop merge) | Antigravity | `change/pbx-voicemail-api-44` | 2026-12-31T07:22Z | in progress |
-| `self-signup-google` 2.4 follow-up (PR #69 review note 1: the trial outbound rule on desk-phone and IVR/flow external calls; rule-order test) | Claude Code | `change/self-signup-google-outbound-24b` | 2026-12-31T07:05Z | in progress |
+| desk-phone outbound screened like click-to-call (owner-approved 2026-12-31; split from #71, which merged without it) | Claude Code | `fix/desk-phone-outbound-screen` | 2026-12-31T07:43Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
 ## Next free numbers
 
-- Next free migration number: **0052** (0036 shipped, 0040 shipped, 0044–0045 shipped, 0048–0050 `self-signup-google` (0048 shipped), 0051 `pbx-voicemail` (renumbered from 0047 per D-100), 0046 `recording-store-s3` (needs renumber above 0051 before shipping); 0041–0043, 0047 below develop's 0048 must not be used, D-100)
+- Next free migration number: **0053** (0036 shipped, 0040 shipped, 0044–0045 shipped, 0048, 0049, 0052 `self-signup-google` (0048, 0049 shipped; 0050 left unused), 0051 `pbx-voicemail` (renumbered from 0047 per D-100), 0046 `recording-store-s3` (needs renumber above 0051 before shipping); 0041–0043, 0047 below develop's 0048 must not be used, D-100)
 - Highest migration on `develop`: see `ls api/migrations | tail -1`.
 
 ## Temporary merge exception (owner, 2026-12-28 until 2027-01-04)

@@ -459,6 +459,13 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 - `go test -race -count=1 ./internal/pbx/... ./cmd/atsap-api/...` (container `golang:1.26.12-bookworm`) → all packages PASS (including `TestListVoicemails_Wire`, `TestGetVoicemail_Wire`, `TestGetVoicemailPlaybackURL_NonOwnerWithoutReasonIsInvalidArgument`, `TestGetVoicemailPlaybackURL_IsPlatformOriginOpaqueAndExpiring`, `TestListVoicemails_SupervisorNonOwnerIsPermissionDenied`, `TestGetVoicemail_OtherTenantIsNotFound`, `TestVoicemailResponses_HaveNoEngineOrStorageFields`, `TestVoicemailMessagesRPC_MarkDeleteGreetingAndErrorMapping`).
 - Server K tests: `shellcheck` + `scripts/server/test/bao_agent_test.sh` (12 cases) + `deploy_test.sh` (21 cases) + `compose_test.sh` (23 cases) + `app_env_test.sh` (13 cases) + `audit_test.sh` → all PASS.
 
+### Task 4.3 (MWI publisher, endpoint projection migration 0051, and 60 s reconciler)
+
+- `golangci-lint run --build-tags=integration,e2e ./internal/pbx/... ./internal/telephony/... ./cmd/atsap-api/... ./internal/postgres/...` → `0 issues.`
+- `go test -race -count=1 ./internal/pbx/... ./internal/telephony/... ./cmd/atsap-api/...` (container `golang:1.26.12-bookworm`) → all packages PASS (`ari/mailboxes_test.go`, `acl/mailbox_publisher_test.go`, `pbx/domain/...`).
+- `go test -tags=integration -count=1 -v ./internal/postgres -run TestMigration0051_BackfillsEndpointMailboxes` (scratch DB `atsapbx_test_antigravity`, running as `atsapbx_app` with `NOBYPASSRLS`: seeds 2 tenants pre-0051, migrates up to 51 verifying `ps_endpoints` + `ps_aors` backfilled and `voicemail_mailboxes` keeps `FORCE ROW LEVEL SECURITY`, migrates down to 48 verifying cleanup, migrates up to 51 verifying idempotency) → PASS.
+- `go test -tags=integration -count=1 -v ./internal/pbx/acl/asterisk -run 'TestProjector_WritesEndpointMailboxes|TestReconcile'` and `./internal/pbx/application -run 'TestMWI'` (scratch DB `atsapbx_test_antigravity`) → all PASS.
+
 ### Task 5.3 (Phone retrieval session, serialized `VerifyPhonePin` lock window, `*97`/`*98`, `voicemail_main`, audit/outbox, `cmd/` wiring — I)
 
 - `golangci-lint run --allow-parallel-runners --build-tags=integration,e2e ./internal/pbx/... ./internal/recordingstore/... ./cmd/atsap-api/...` → `0 issues.`
