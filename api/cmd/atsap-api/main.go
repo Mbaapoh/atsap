@@ -310,8 +310,11 @@ func run() int {
 	// (pbx-voicemail task 4.3, design D8). Returned instance is handed to
 	// deposit, message RPC, retrieval, and retention callers as they wire.
 	_ = startVoicemailMWI(ctx, appPool, ariClient, logger)
-	var closeStager func()
-	pbxSvc, closeStager, err = wireVoicemailRuntime(ctx, cfg, appPool, identityStore, ariClient, callService, pbxSvc, logger)
+	var (
+		closeStager    func()
+		voicemailAudio pbxports.VoicemailAudioDeleter
+	)
+	pbxSvc, voicemailAudio, closeStager, err = wireVoicemailRuntime(ctx, cfg, appPool, identityStore, ariClient, callService, pbxSvc, logger)
 	if err != nil {
 		logger.Error("failed to start voicemail runtime", "error", err)
 		return 1
@@ -454,7 +457,7 @@ func run() int {
 		Authz:      identitySvc,
 		Audit:      identityStore,
 	})
-	if err := startVoicemailWorkers(ctx, cfg, appPool, identityStore, logger); err != nil {
+	if err := startVoicemailWorkers(ctx, cfg, appPool, identityStore, voicemailAudio, logger); err != nil {
 		logger.Error("voicemail workers", "error", err)
 		return 1
 	}

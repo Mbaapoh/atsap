@@ -62,9 +62,11 @@ func startVoicemailNotifier(ctx context.Context, cfg config.Config, pool *corepo
 
 // startVoicemailWorkers starts the voicemail background workers: email
 // notices (when SMTP is configured) and retention expiry (task 6.2, 6.3).
-// Audio deletion and MWI publishing plug into the retention sweeper once
-// slices 3–4 wire the recording store and ARI mailbox publisher in cmd/.
-func startVoicemailWorkers(ctx context.Context, cfg config.Config, pool *corepostgres.Pool, identityStore *identitypostgres.Store, logger *slog.Logger) error {
+// audio is the recording store the sweeper deletes purged audio through;
+// it is nil when no storage KEK is set, and the purge step is then
+// skipped. MWI publishing plugs in once the ARI mailbox publisher is wired.
+func startVoicemailWorkers(ctx context.Context, cfg config.Config, pool *corepostgres.Pool, identityStore *identitypostgres.Store,
+	audio pbxports.VoicemailAudioDeleter, logger *slog.Logger) error {
 	if err := startVoicemailNotifier(ctx, cfg, pool, identityStore, logger); err != nil {
 		return err
 	}
@@ -73,6 +75,7 @@ func startVoicemailWorkers(ctx context.Context, cfg config.Config, pool *corepos
 		Store:   pbxpostgres.NewVoicemailMessageStore(),
 		Audit:   identityStore,
 		Outbox:  pbxpostgres.NewOutboxStore(),
+		Audio:   audio,
 		Logger:  logger,
 	})
 	logger.Info("voicemail retention sweeper started", "interval", pbxapp.VoicemailRetentionInterval.String())
