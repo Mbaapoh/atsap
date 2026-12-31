@@ -440,6 +440,21 @@ func (r txGraphRefs) Queue(ctx context.Context, id uuid.UUID) (bool, error) {
 	return q.Config.Enabled, nil
 }
 
+// Mailbox holds a key-share lock on the mailbox until the write commits,
+// so a concurrent DeleteExtension waits and then sees the revision or the
+// queue naming its mailbox (pbx-voicemail design D3). Another tenant's
+// mailbox is not found under RLS.
+func (r txGraphRefs) Mailbox(ctx context.Context, id uuid.UUID) (bool, error) {
+	if r.s.mailboxes == nil {
+		return false, ports.ErrNotFound
+	}
+	mb, err := r.s.mailboxes.GetMailboxForKeyShare(ctx, r.tx, r.tenant, id)
+	if err != nil {
+		return false, err
+	}
+	return mb.Mailbox.Config.Enabled, nil
+}
+
 func flowView(f domain.Flow, v domain.FlowVersion) ports.FlowView {
 	return ports.FlowView{ID: f.ID, Number: f.Number, Name: f.Name, ActiveVersion: f.ActiveVersion, Config: v.Config, Graph: v.Graph}
 }

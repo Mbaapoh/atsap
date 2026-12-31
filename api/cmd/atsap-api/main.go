@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -178,18 +179,7 @@ func run() int {
 	eventLoop := acl.NewEventLoop(registry, callService, logger)
 	eventLoop.SetChannelVariableReader(ariClient)
 
-	go func() {
-		for {
-			if err := amiClient.Connect(ctx); err != nil {
-				if ctx.Err() != nil {
-					return
-				}
-				logger.Warn("ami: connection lost, retrying", "error", err)
-				time.Sleep(5 * time.Second)
-				continue
-			}
-		}
-	}()
+	go connectAMI(ctx, amiClient, logger)
 
 	// The startup sweep (LLD-01 §22 "App restarted, engine alive", no
 	// FL-04 re-adoption): before the app takes any ARI event, and before
@@ -294,7 +284,7 @@ func run() int {
 		identitySvc,
 		identityStore,
 		cfg.SIPRealm,
-	).WithPlacement(pbxapp.Placement{
+	).WithTrialLimits(wiring.PBXTrialLimits{Reader: identityStore}).WithPlacement(pbxapp.Placement{
 		// PlaceCall originates through telephony-core's own CallService —
 		// the same one the event loop drives — so a placed call is an
 		// ordinary call from that point on (LLD-03 §4.1).
@@ -320,6 +310,13 @@ func run() int {
 	// (pbx-voicemail task 4.3, design D8). Returned instance is handed to
 	// deposit, message RPC, retrieval, and retention callers as they wire.
 	_ = startVoicemailMWI(ctx, appPool, ariClient, logger)
+	var closeStager func()
+	pbxSvc, closeStager, err = wireVoicemailRuntime(ctx, cfg, appPool, identityStore, ariClient, callService, pbxSvc, logger)
+	if err != nil {
+		logger.Error("failed to start voicemail runtime", "error", err)
+		return 1
+	}
+	defer closeStager()
 	pbxSvc = pbxSvc.WithFlows(pbxpostgres.NewFlowStore())
 	// Queues and their members (pbx-queues design D3); this also enables
 	// the `queue` flow destination kind.
@@ -376,6 +373,10 @@ func run() int {
 		WithCarrierAlerter(carrierAlerter)
 	pbxSvc = pbxSvc.WithTrunkChecker(trunkProber)
 	go trunkProber.Run(ctx)
+	// A signed-up trial's live-call cap (self-signup-google design D6). Set
+	// before the router, so no routed call is ever screened uncapped.
+	callService.SetTenantCallLimit(wiring.TelephonyCallLimit{Pool: appPool, Reader: identityStore})
+	callService.SetCallAdmissions(callStore)
 	callService.SetInboundRouter(pbxSvc)
 	// Calls on the shared carrier ingress name no tenant: pbx-core
 	// attributes each by its source address and the number dialled (D-77).
@@ -565,4 +566,17 @@ func wireFraudGuard(svc *pbxapp.Service, alerter pbxports.CarrierAlerter) *pbxap
 	}
 	return svc.WithFraudGuard(
 		pbxpostgres.NewOutboundPolicyStore(), pbxpostgres.NewSpendStore(), pbxpostgres.NewAttemptStore(), fraudAlerter)
+}
+
+func connectAMI(ctx context.Context, client interface{ Connect(context.Context) error }, logger *slog.Logger) {
+	for {
+		if err := client.Connect(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			logger.Warn("ami: connection lost, retrying", "error", err)
+			time.Sleep(5 * time.Second)
+			continue
+		}
+	}
 }

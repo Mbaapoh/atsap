@@ -237,6 +237,14 @@ type TenantLimitsReader interface { TenantLimits(ctx, tx pgx.Tx, tenant TenantID
 It reads `tenant_trials` inside the caller's tenant transaction (RLS)
 with `FOR KEY SHARE`, so a concurrent conversion or approval is ordered.
 
+*Implementation note (2.1).* `FOR KEY SHARE` orders only writers that
+lock the row `FOR UPDATE` first, as the lifecycle writers in D7 do; a
+plain `UPDATE` of non-key columns does not wait for it. The port's
+comment says so, and `TestTenantLimits_LifecycleWriterWaitsForReader`
+pins it. The read also refuses a transaction whose `app.tenant_id` is
+not the tenant asked for, because under RLS such a transaction sees no
+row and would read "no limits" (fail open).
+
 - **Extensions (pbx `CreateExtension`).** Inside the existing creation
   transaction and count, `effective = min(installation MaxExtensions,
   trial MaxExtensions)`, where 0 means no cap on either side.
@@ -262,6 +270,22 @@ with `FOR KEY SHARE`, so a concurrent conversion or approval is ordered.
   view and may tighten it. Approval does not loosen the policy by
   itself.
 
+*Implementation note (2.4).* The trial is read in placement's resolution
+transaction (`FOR KEY SHARE`, as for extensions) and applied by the pure
+rule `domain.TrialOutboundCandidates`, after registration and before the
+class check, the fraud guard and any reservation. "The matched route has
+`cost_per_minute > 0`" is applied per candidate: a paid route is skipped
+while a free route to the same number remains, and the call is refused
+only when none is left. Either way the trial spends nothing; the free
+route is the one it is allowed. An international number is refused even
+over a free route. `CreateTrunk` reads the trial in its insert
+transaction, so nothing is written or audited on refusal. An unreadable
+trial refuses both (fail closed). The RPC texts are "Outbound calls need
+approval during your trial" and "Carrier trunks need approval during
+your trial" (`FailedPrecondition`). The fraud-guard row was already
+written at creation by task 1.2 (`TestCreateTrialTenant_CreatesAllRecords`
+asserts cap 0 and 5 calls in 600 s).
+
 ## D6. Concurrent calls in telephony Screening
 
 Telephony's `ScreeningPolicy` gains a `TenantCallLimit` port. It is
@@ -285,10 +309,51 @@ untouched. Tenants with no limit skip the lock entirely, so nothing
 changes for them (the scenario "A tenant without a limit is
 unaffected").
 
+*Implementation note (2.1).* telephony-core's application layer holds no
+database transaction (only its postgres adapter does), so its
+`TenantCallLimit` port carries none: the composition root reads the cap
+in its own short tenant transaction. A conversion only removes the cap,
+so the worst a race does is refuse one setup by a cap just lifted. The
+advisory lock, the count and the insert above stay in one transaction,
+in telephony's postgres adapter (2.3).
+
 **Risk:** the call row must be inserted in the lock's transaction. Where
 today's code inserts the call before screening, the count includes it
 and the comparison becomes `count > limit`. Task 2.3 pins this with the
 concurrent-setup integration test.
+
+*Implementation note (2.3).* The call row is saved before Screening
+(it must exist for the outbox and the correlation registry), so counting
+live rows would count calls still in screening and calls about to be
+refused. Instead a call is counted once it is **admitted**: telephony's
+postgres store (`CallAdmissions.AdmitUnderLimit`) takes
+`pg_advisory_xact_lock(hashtextextended('telephony.tenant_calls:' ||
+tenant, 0))`, counts the tenant's calls with `limit_admitted_at` set and
+not `Terminated` (index `calls_live_by_tenant`, migration 0049), and under
+the limit stamps this call's `limit_admitted_at`, all in one
+transaction. So the comparison stays `count >= limit`, a refused call
+never holds a slot, and an ended call frees its slot when its state is
+saved. Only calls of a tenant with a cap are ever stamped. The refusal
+uses the reason `tenant_limit` on both paths: inbound is refused
+`RefusalUnavailable`; placement returns `ErrCallRefused` with that
+reason, mapped to console text in 2.5. An unreadable cap, or a cap with
+no admissions store wired, refuses the setup (fail closed) with the
+reason `tenant_limit_unchecked`: a refusal, not an error, so placement
+does not count it against a trunk.
+
+*Slots never leak (2.3 review).* A stamped call holds its slot until it
+is saved `Terminated`, and the API does not close the rows of calls it was
+running when it stopped (LLD-01 §22). So each stamp also carries the
+process run that made it (`limit_admitted_boot`, a UUID drawn when the
+store is built), and only the current run's stamps count: a restart or
+deploy frees every slot the previous run left open, with no cross-tenant
+write. This assumes one API process per installation, as the licence's
+in-memory channel counter already does. Within a run, a setup that fails
+after admission releases its stamp (`ReleaseAdmission`). The one residue
+is a call whose final save fails as it ends: its slot is held until the
+next restart. Every non-emergency setup now costs one short tenant
+transaction to read the trial row, even for a tenant without a trial;
+accepted, as it is the price of reading the cap at all.
 
 ## D7. Expiry, retention and purge
 
