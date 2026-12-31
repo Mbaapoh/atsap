@@ -71,10 +71,15 @@ func newInboundHarness(t *testing.T) *inboundHarness {
 	return ih
 }
 
+// createExtension makes an INTERNATIONAL extension, as the placement
+// harness does: a desk phone's outbound class is screened (2.4 follow-up),
+// and these tests dial international numbers to exercise routing. The
+// class refusal itself has its own test.
 func (h *inboundHarness) createExtension(t *testing.T, number string) ports.CreatedExtension {
 	t.Helper()
 	got, err := h.svc.CreateExtension(h.ctx, ports.CreateExtensionCommand{
 		TenantID: h.tenant, Number: number, DisplayName: "Ext " + number, DeviceType: domain.DeviceSIP,
+		Outbound: domain.OutboundInternational,
 	})
 	require.NoError(t, err)
 	return got

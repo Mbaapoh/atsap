@@ -194,6 +194,17 @@ func (s *Service) trialOutbound(ctx context.Context, tx pgx.Tx, tenant shareddom
 	return l, nil
 }
 
+// trialOutboundFor reads the trial limits only where they can matter: a
+// trunk-bound destination that is not emergency. An emergency call or an
+// internal one never reads the trial row, so a failure to read it can
+// never refuse 112 (AC-08.3; self-signup-google design D5).
+func (s *Service) trialOutboundFor(ctx context.Context, tx pgx.Tx, tenant shareddomain.TenantID, res domain.Resolution) (ports.TrialLimits, error) {
+	if res.Emergency || res.Destination.Kind != domain.DestinationTrunk {
+		return ports.TrialLimits{OutboundApproved: true}, nil
+	}
+	return s.trialOutbound(ctx, tx, tenant)
+}
+
 // WithMailboxes wires the voicemail mailbox store: CreateExtension then
 // inserts the extension's mailbox in its own transaction, UpdateExtension
 // keeps its name in step, and the `voicemail` flow destination kind is
@@ -349,9 +360,11 @@ func (s *Service) CreateExtension(ctx context.Context, cmd ports.CreateExtension
 			return err
 		}
 		if s.mailboxes != nil {
-			if err := s.mailboxes.InsertMailbox(ctx, tx, cmd.TenantID, domain.NewMailbox(uuid.New(), ext)); err != nil {
+			mb := domain.NewMailbox(uuid.New(), ext)
+			if err := s.mailboxes.InsertMailbox(ctx, tx, cmd.TenantID, mb); err != nil {
 				return err
 			}
+			ext.MailboxID = mb.ID
 		}
 		if err := s.projector.ProjectExtension(ctx, tx, ext); err != nil {
 			return err

@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	shareddomain "atsap-api/internal/shared/domain"
 )
 
@@ -81,7 +83,12 @@ type Extension struct {
 	// never observed: a compromised extension is confined to it (LLD-03
 	// §10.2). The zero value means the caller did not choose, and the
 	// application supplies the safe NATIONAL default.
-	Outbound  OutboundClass
+	Outbound OutboundClass
+	// MailboxID is the extension's own voicemail mailbox id (pbx-voicemail
+	// design D2, D8), used by the projector to populate ps_endpoints.mailboxes
+	// and ps_aors.mailboxes with the opaque name vm_<hex>. Zero when no
+	// mailbox row exists.
+	MailboxID uuid.UUID
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }

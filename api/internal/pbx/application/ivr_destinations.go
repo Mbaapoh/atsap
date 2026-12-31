@@ -29,11 +29,12 @@ var errIVRExternalUnconfigured = errors.New("external flow destinations need cal
 // the numbers a queue entry records (pbx-queues task 3.4), and the queues
 // the call has passed through (routing_hops, the design D5 loop guard).
 type ivrCall struct {
-	tenantID shareddomain.TenantID
-	callID   shareddomain.CallID
-	caller   string
-	dialled  string
-	hops     int
+	tenantID   shareddomain.TenantID
+	callID     shareddomain.CallID
+	caller     string
+	callerName string
+	dialled    string
+	hops       int
 }
 
 // nextHop is the call once it has passed through one more queue.
@@ -210,7 +211,7 @@ func (s *Service) resolveIVRVoicemail(ctx context.Context, call ivrCall, rawRef 
 	if s.vmDeposit != nil {
 		deps = *s.vmDeposit
 	}
-	session := NewVoicemailDepositSession(s.pool, s.mailboxes, deps, call.tenantID, ref.MailboxID, reason, call.caller, "", s.now)
+	session := NewVoicemailDepositSession(s.pool, s.mailboxes, deps, call.tenantID, ref.MailboxID, reason, call.caller, call.callerName, s.now)
 	return telephonyports.IVRResolution{Voicemail: session}, nil
 }
 
@@ -257,7 +258,10 @@ func (s *Service) placeIVRExternal(ctx context.Context, tenantID shareddomain.Te
 	if s.placement == nil || s.inbound == nil {
 		return telephonyports.IVRResolution{}, errIVRExternalUnconfigured
 	}
-	var res domain.Resolution
+	var (
+		res   domain.Resolution
+		trial ports.TrialLimits
+	)
 	err := s.pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		routes, err := s.routes.List(ctx, tx, ports.Page{Limit: allRoutes})
 		if err != nil {
@@ -269,6 +273,10 @@ func (s *Service) placeIVRExternal(ctx context.Context, tenantID shareddomain.Te
 		}
 		noExtension := func(string) (shareddomain.ExtensionID, bool) { return shareddomain.ExtensionID{}, false }
 		res, err = domain.ResolveDestination(number, nil, noExtension, routes, trunks)
+		if err != nil {
+			return err
+		}
+		trial, err = s.trialOutbound(ctx, tx, tenantID)
 		return err
 	})
 	if err != nil {
@@ -279,6 +287,11 @@ func (s *Service) placeIVRExternal(ctx context.Context, tenantID shareddomain.Te
 		slog.Default().Info("pbx: flow external destination refused at dial time",
 			"tenant_id", tenantID, "call_id", callID, "cause", cause)
 		return telephonyports.IVRResolution{Refused: domain.ReasonIVRExternalRefused}, nil
+	}
+	// An unapproved trial's flow reaches no international number and no
+	// paid route (self-signup-google design D5).
+	if res, err = trialRouting(trial, res, number); err != nil {
+		return refused(err)
 	}
 	if err := s.checkFraudGuard(ctx, tenantID, res, number); err != nil {
 		if errors.Is(err, ports.ErrOutboundBlocked) || errors.Is(err, ports.ErrOutboundSuspended) ||

@@ -38,3 +38,22 @@ export function trialDaysLeft(endsAt: Date, now: Date): number {
 export function trialBannerText(days: number): string {
   return days === 1 ? "Trial: 1 day left" : `Trial: ${days} days left`;
 }
+
+// Trial refusals (self-signup-google 2.5). The server sends these exact
+// texts as failed preconditions (pbx/rpc); the console recognises them in
+// rawMessage and shows its own copy, never the raw message.
+export const TRIAL_OUTBOUND_TEXT = "Outbound calls need approval during your trial";
+export const TRIAL_TRUNK_TEXT = "Carrier trunks need approval during your trial";
+export const TRIAL_OUTBOUND_BANNER = "Outbound calls need approval";
+export const TRIAL_TRUNK_REASON = "Carrier trunks need approval during your trial. Ask your platform administrator to approve outbound calling.";
+
+const TRIAL_EXTENSIONS = /^Your trial allows (\d+) extensions?$/;
+
+// trialExtensionLimitText returns the console's text for a trial's
+// extension limit when raw is that refusal, or null.
+export function trialExtensionLimitText(raw: string): string | null {
+  const m = TRIAL_EXTENSIONS.exec(raw);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return n === 1 ? "Your trial allows 1 extension" : `Your trial allows ${n} extensions`;
+}

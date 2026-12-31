@@ -208,6 +208,20 @@ describe("call session and dialer", () => {
     }
   });
 
+  it("says an unapproved trial's outbound refusal in the dialog (self-signup-google 2.5)", async () => {
+    server.use(
+      tenantCalls([ended]),
+      extensions([registered]),
+      http.post(PLACE_CALL_URL, () => HttpResponse.json({ code: "failed_precondition", message: "Outbound calls need approval during your trial" }, { status: 400 })),
+    );
+    renderApp(routes, "/calls");
+    await screen.findByRole("table", { name: "Calls of this tenant" });
+    const { user, dialog, element } = await openDialer();
+    await user.type(within(dialog).getByLabelText("Number to call"), "+442071234567");
+    await user.click(within(dialog).getByRole("button", { name: "Call" }));
+    expect(await within(element).findByText("Outbound calls need approval during your trial. Internal and emergency calls still work.")).toBeInTheDocument();
+  });
+
   it("does not send a number that is not digits", async () => {
     const placed: unknown[] = [];
     server.use(

@@ -100,6 +100,13 @@ template {
 }
 
 template {
+  destination          = "/run/atsapbx/secrets/media_signing_key"
+  perms                = "0400"
+  error_on_missing_key = true
+  contents             = "{{ with secret \"atsapbx/data/app/media_signing\" }}{{ .Data.data.key }}{{ end }}"
+}
+
+template {
   destination          = "/run/atsapbx/secrets/ari_password"
   perms                = "0400"
   error_on_missing_key = true
@@ -150,6 +157,7 @@ template {
   {{ with secret "atsapbx/data/app/smtp" }}# app/smtp {{ .Data.metadata.version }}{{ end }}
   {{ with secret "atsapbx/data/app/google_oidc" }}# app/google_oidc {{ .Data.metadata.version }}{{ end }}
   {{ with secret "atsapbx/data/app/licence" }}# app/licence {{ .Data.metadata.version }}{{ end }}
+  {{ with secret "atsapbx/data/app/media_signing" }}# app/media_signing {{ .Data.metadata.version }}{{ end }}
   {{ with secret "atsapbx/data/engine/ari" }}# engine/ari {{ .Data.metadata.version }}{{ end }}
   {{ with secret "atsapbx/data/engine/ami" }}# engine/ami {{ .Data.metadata.version }}{{ end }}
   {{ with secret "atsapbx/data/app/database" }}# app/database {{ .Data.metadata.version }}{{ if eq (index .Data.data "source") "static" }}

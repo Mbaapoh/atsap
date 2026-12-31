@@ -1180,10 +1180,14 @@ func TestScreenedOutCallReleasesNothing(t *testing.T) {
 // port, so the fake lives on this side of the seam (the same arrangement
 // as BypassScreening in InitiateCallCommand).
 type fakeInboundRouter struct {
-	mu       sync.Mutex
-	decision ports.InboundDecision
-	err      error
-	calls    []ports.InboundRequest
+	mu           sync.Mutex
+	decision     ports.InboundDecision
+	err          error
+	calls        []ports.InboundRequest
+	continueRes  ports.IVRResolution
+	continueErr  error
+	continueFn   func(ports.ContinueRequest) (ports.IVRResolution, error)
+	continueReqs []ports.ContinueRequest
 }
 
 func (f *fakeInboundRouter) ResolveInbound(_ context.Context, req ports.InboundRequest) (ports.InboundDecision, error) {
@@ -1191,6 +1195,18 @@ func (f *fakeInboundRouter) ResolveInbound(_ context.Context, req ports.InboundR
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, req)
 	return f.decision, f.err
+}
+
+func (f *fakeInboundRouter) Continue(_ context.Context, req ports.ContinueRequest) (ports.IVRResolution, error) {
+	f.mu.Lock()
+	f.continueReqs = append(f.continueReqs, req)
+	fn := f.continueFn
+	res, err := f.continueRes, f.continueErr
+	f.mu.Unlock()
+	if fn != nil {
+		return fn(req)
+	}
+	return res, err
 }
 
 func connectDecision() ports.InboundDecision {

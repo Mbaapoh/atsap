@@ -30,6 +30,7 @@ import (
 	pbxpg "atsap-api/internal/pbx/postgres"
 	corepostgres "atsap-api/internal/postgres"
 	shareddomain "atsap-api/internal/shared/domain"
+	telephonyports "atsap-api/internal/telephony/ports"
 )
 
 const testRealm = "asterisk"
@@ -579,4 +580,146 @@ func TestAuditRows_NeverContainCredentialMaterial(t *testing.T) {
 			"the field must be absent by construction, not merely empty")
 	}
 	assert.GreaterOrEqual(t, n, 4, "create, update, rotate and delete must each be audited")
+}
+
+// --- pbx-voicemail 3.5: no-answer fallback --------------------------------
+
+func (h *inboundHarness) mailboxForExtension(t *testing.T, extID shareddomain.ExtensionID) ports.MailboxRecord {
+	t.Helper()
+	var mb ports.MailboxRecord
+	mbStore := pbxpg.NewMailboxStore()
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		mb, err = mbStore.GetMailboxByExtension(ctx, tx, h.tenant, extID)
+		return err
+	}))
+	return mb
+}
+
+// coverage.md: "No answer reaches the mailbox" (I, 3.5).
+func TestResolveInbound_DIDToExtensionCarriesNoAnswerWhenMailboxEnabled(t *testing.T) {
+	h := newInboundHarness(t)
+	ext := h.createExtension(t, "1001")
+	callerExt := h.createExtension(t, "1002")
+	mb := h.mailboxForExtension(t, ext.Extension.ID)
+
+	_, err := h.svc.CreateInboundNumber(h.ctx, ports.CreateInboundNumberCommand{
+		TenantID: h.tenant, Number: "442071234568", ExtensionID: ext.Extension.ID,
+	})
+	require.NoError(t, err)
+	trunk := h.createTrunk(t, "carrier", "203.0.113.11", 30)
+
+	// Carrier DID -> extension carries NoAnswer + RingSeconds=20.
+	didDecision := h.route(t, trunkSource(trunk.ID), "+442071234568", "+1555000111")
+	assert.Equal(t, telephonyports.RefusalNone, didDecision.Refuse)
+	assert.Equal(t, domain.VoicemailNoAnswerSeconds, didDecision.RingSeconds)
+	require.NotNil(t, didDecision.NoAnswer)
+	assert.Equal(t, string(domain.FlowDestVoicemail), didDecision.NoAnswer.Kind)
+	parsed, err := domain.ParseVoicemailRef(didDecision.NoAnswer.Ref)
+	require.NoError(t, err)
+	assert.Equal(t, mb.Mailbox.ID, parsed.MailboxID)
+
+	// Desk phone -> extension also carries NoAnswer + RingSeconds=20.
+	deskDecision := h.route(t, extSource(callerExt.Extension.ID), "1001", extSource(callerExt.Extension.ID))
+	assert.Equal(t, telephonyports.RefusalNone, deskDecision.Refuse)
+	assert.Equal(t, domain.VoicemailNoAnswerSeconds, deskDecision.RingSeconds)
+	require.NotNil(t, deskDecision.NoAnswer)
+	parsedDesk, err := domain.ParseVoicemailRef(deskDecision.NoAnswer.Ref)
+	require.NoError(t, err)
+	assert.Equal(t, mb.Mailbox.ID, parsedDesk.MailboxID)
+}
+
+// coverage.md: "An extension with no phone registered reaches the mailbox at once" (I, 3.5).
+func TestResolveInbound_UnregisteredExtensionWithMailboxResolvesVoicemail(t *testing.T) {
+	h := newInboundHarness(t)
+	ext := h.createExtension(t, "1003")
+	mb := h.mailboxForExtension(t, ext.Extension.ID)
+	_, err := h.svc.CreateInboundNumber(h.ctx, ports.CreateInboundNumberCommand{
+		TenantID: h.tenant, Number: "442071234569", ExtensionID: ext.Extension.ID,
+	})
+	require.NoError(t, err)
+	trunk := h.createTrunk(t, "carrier", "203.0.113.12", 30)
+
+	// Extension has no registered SIP contact; ResolveInbound still supplies
+	// the NoAnswer fallback so telephony continues straight to voicemail on 480.
+	decision := h.route(t, trunkSource(trunk.ID), "+442071234569", "+1555000222")
+	require.NotNil(t, decision.NoAnswer)
+	assert.Equal(t, domain.VoicemailNoAnswerSeconds, decision.RingSeconds)
+
+	// Continue with unreachable (480) returns a live deposit session playing unavailable.
+	res, err := h.svc.Continue(context.Background(), telephonyports.ContinueRequest{
+		TenantID:     h.tenant,
+		CallID:       shareddomain.NewCallID(),
+		CallerNumber: "+1555000222",
+		Target:       *decision.NoAnswer,
+		Cause:        telephonyports.ContinueCauseUnreachable,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, res.Voicemail)
+	assert.Empty(t, res.Refused)
+
+	unavailCmds, err := res.Voicemail.Start(context.Background())
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(unavailCmds), 2)
+	assert.Equal(t, telephonyports.MediaCommandAnswer, unavailCmds[0].Kind)
+	assert.Equal(t, telephonyports.MediaCommandPlay, unavailCmds[1].Kind)
+	assert.Contains(t, unavailCmds[1].Media, "sound:vm-isunavail")
+
+	// Continue with busy (486) returns a deposit session playing the busy greeting.
+	busyRes, err := h.svc.Continue(context.Background(), telephonyports.ContinueRequest{
+		TenantID:     h.tenant,
+		CallID:       shareddomain.NewCallID(),
+		CallerNumber: "+1555000222",
+		Target:       *decision.NoAnswer,
+		Cause:        telephonyports.ContinueCauseBusy,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, busyRes.Voicemail)
+	busyCmds, err := busyRes.Voicemail.Start(context.Background())
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(busyCmds), 2)
+	assert.Contains(t, busyCmds[1].Media, "sound:vm-isonphone")
+
+	// Disabling the mailbox between ResolveInbound and Continue refuses cleanly.
+	disabled := mb.Mailbox.Config
+	disabled.Enabled = false
+	mbStore := pbxpg.NewMailboxStore()
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		return mbStore.UpdateMailboxConfig(ctx, tx, h.tenant, mb.Mailbox.ID, disabled, time.Now().UTC())
+	}))
+
+	refusedRes, err := h.svc.Continue(context.Background(), telephonyports.ContinueRequest{
+		TenantID:     h.tenant,
+		CallID:       shareddomain.NewCallID(),
+		CallerNumber: "+1555000222",
+		Target:       *decision.NoAnswer,
+		Cause:        telephonyports.ContinueCauseNoAnswer,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, domain.ReasonVoicemailUnavailable, refusedRes.Refused)
+	assert.Nil(t, refusedRes.Voicemail)
+}
+
+// coverage.md: "A disabled mailbox keeps today's behaviour" (I, 3.5).
+func TestResolveInbound_DisabledMailboxCarriesNoFallback(t *testing.T) {
+	h := newInboundHarness(t)
+	ext := h.createExtension(t, "1004")
+	mb := h.mailboxForExtension(t, ext.Extension.ID)
+	disabled := mb.Mailbox.Config
+	disabled.Enabled = false
+	mbStore := pbxpg.NewMailboxStore()
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		return mbStore.UpdateMailboxConfig(ctx, tx, h.tenant, mb.Mailbox.ID, disabled, time.Now().UTC())
+	}))
+
+	_, err := h.svc.CreateInboundNumber(h.ctx, ports.CreateInboundNumberCommand{
+		TenantID: h.tenant, Number: "442071234570", ExtensionID: ext.Extension.ID,
+	})
+	require.NoError(t, err)
+	trunk := h.createTrunk(t, "carrier", "203.0.113.13", 30)
+
+	decision := h.route(t, trunkSource(trunk.ID), "+442071234570", "+1555000333")
+	assert.Equal(t, telephonyports.RefusalNone, decision.Refuse)
+	assert.Nil(t, decision.NoAnswer)
+	assert.Zero(t, decision.RingSeconds)
 }

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -478,4 +479,87 @@ func TestProjectExtension_NATSettingsOnEveryEndpoint(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, drift)
 	assert.Equal(t, "yes", *read(phone).rtpSymmetric)
+}
+
+// pbx-voicemail task 4.3 (design D8, SPIKE-V2): the extension projector
+// writes the opaque vm_<hex> mailbox name to both ps_endpoints.mailboxes
+// (unsolicited NOTIFY for browsers) and ps_aors.mailboxes (for subscribing
+// phones), sets ps_endpoints.mwi_subscribe_replaces_unsolicited = 'yes',
+// and reconcile detects and repairs drift across all three columns.
+func TestProjector_WritesEndpointMailboxes(t *testing.T) {
+	h := newHarness(t)
+	browser := newExtension("1000", domain.DeviceWebRTC)
+	browser.MailboxID = uuid.New()
+	phone := newExtension("1001", domain.DeviceSIP)
+	phone.MailboxID = uuid.New()
+
+	require.NoError(t, h.inTx(t, func(ctx context.Context, tx pgx.Tx) error {
+		if err := h.projector.ProjectExtension(ctx, tx, browser); err != nil {
+			return err
+		}
+		return h.projector.ProjectExtension(ctx, tx, phone)
+	}))
+
+	ctx := context.Background()
+	for _, ext := range []domain.Extension{browser, phone} {
+		want := domain.MailboxMWIName(ext.MailboxID)
+		id := domain.EndpointIdentifier(ext.ID)
+
+		var epMailbox, mwiFlag, aorMailbox *string
+		require.NoError(t, h.pool.Unwrap().QueryRow(ctx, `
+			SELECT e.mailboxes, e.mwi_subscribe_replaces_unsolicited, r.mailboxes
+			FROM ps_endpoints e
+			JOIN ps_aors r ON r.id = e.id
+			WHERE e.id = $1`, id).Scan(&epMailbox, &mwiFlag, &aorMailbox))
+		require.NotNil(t, epMailbox)
+		require.NotNil(t, mwiFlag)
+		require.NotNil(t, aorMailbox)
+		assert.Equal(t, want, *epMailbox)
+		assert.Equal(t, "yes", *mwiFlag)
+		assert.Equal(t, want, *aorMailbox)
+		assert.NotContains(t, *epMailbox, ext.Number, "mailbox name carries no extension number")
+		assert.NotContains(t, *epMailbox, ext.TenantID.String(), "mailbox name carries no tenant id")
+
+		drift, err := h.projector.DiffExtension(ctx, ext)
+		require.NoError(t, err)
+		assert.Empty(t, drift)
+	}
+
+	// Engine role can read the new realtime column alongside mailboxes.
+	if engineURL := os.Getenv("ENGINE_DATABASE_URL"); engineURL != "" {
+		engineConn, err := pgx.Connect(ctx, engineURL)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = engineConn.Close(ctx) })
+		var epMailbox, mwiFlag, aorMailbox *string
+		require.NoError(t, engineConn.QueryRow(ctx, `
+			SELECT e.mailboxes, e.mwi_subscribe_replaces_unsolicited, r.mailboxes
+			FROM ps_endpoints e
+			JOIN ps_aors r ON r.id = e.id
+			WHERE e.id = $1`, domain.EndpointIdentifier(phone.ID)).Scan(&epMailbox, &mwiFlag, &aorMailbox))
+		require.NotNil(t, epMailbox)
+		require.NotNil(t, mwiFlag)
+		require.NotNil(t, aorMailbox)
+		assert.Equal(t, domain.MailboxMWIName(phone.MailboxID), *epMailbox)
+		assert.Equal(t, "yes", *mwiFlag)
+		assert.Equal(t, domain.MailboxMWIName(phone.MailboxID), *aorMailbox)
+	}
+
+	// Drift in any of the three MWI columns is reported and repaired.
+	phoneID := domain.EndpointIdentifier(phone.ID)
+	_, err := h.pool.Unwrap().Exec(ctx, `
+		UPDATE ps_endpoints SET mailboxes = NULL, mwi_subscribe_replaces_unsolicited = NULL WHERE id = $1`, phoneID)
+	require.NoError(t, err)
+	_, err = h.pool.Unwrap().Exec(ctx, `UPDATE ps_aors SET mailboxes = NULL WHERE id = $1`, phoneID)
+	require.NoError(t, err)
+
+	drift, err := h.projector.DiffExtension(ctx, phone)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"mailboxes", "aor_mailboxes", "mwi_subscribe_replaces_unsolicited"}, drift)
+
+	require.NoError(t, h.inTx(t, func(ctx context.Context, tx pgx.Tx) error {
+		return h.projector.ProjectExtension(ctx, tx, phone)
+	}))
+	drift, err = h.projector.DiffExtension(ctx, phone)
+	require.NoError(t, err)
+	assert.Empty(t, drift)
 }

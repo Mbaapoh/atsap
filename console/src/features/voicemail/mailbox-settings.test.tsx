@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { PbxService } from "../../api/gen/atsapbx/v1/pbx_pb";
+import { PbxService, VoicemailGreetingKind } from "../../api/gen/atsapbx/v1/pbx_pb";
 import { ConnectRefusal, pbxHandler } from "../../api/mocks/agent";
 import { mailboxExtensionIds, mailboxFixtures, voicemailHandlersAs, voicemailRefusalTexts as t } from "../../api/mocks/voicemail";
 import { routes } from "../../app/routes";
@@ -212,5 +212,45 @@ describe("the owner's mailbox settings", () => {
     server.use(pbxHandler(m.listMailboxes, () => new ConnectRefusal("failed_precondition", "db down")));
     renderApp(routes, "/voicemail", owner());
     expect(await screen.findByRole("alert")).toHaveTextContent("Your mailbox could not be loaded");
+  });
+
+  it("flags the temporary greeting as overriding and deletes it", async () => {
+    let deleted: { mailboxId: string; kind: VoicemailGreetingKind } | undefined;
+    server.use(...voicemailHandlersAs("owner"));
+    server.use(
+      pbxHandler(m.listMailboxes, () => ({
+        mailboxes: [{ ...mailboxFixtures.ana, greetings: { ...mailboxFixtures.ana.greetings!, unavailable: true, temporary: true } }],
+      })),
+      pbxHandler(m.deleteMailboxGreeting, (req) => {
+        deleted = { mailboxId: req.mailboxId, kind: req.kind };
+        return {};
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(routes, "/voicemail", owner());
+
+    const mine = await screen.findByRole("region", { name: "My mailbox" });
+    expect(await within(mine).findByText(/Temporary greeting is active and overrides all other greetings/)).toBeInTheDocument();
+    expect(within(mine).getByText("Temporary (overrides other greetings)")).toBeInTheDocument();
+
+    await user.click(within(mine).getByRole("button", { name: "Delete Temporary greeting" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Temporary greeting?" });
+    await user.click(within(dialog).getByRole("button", { name: "Delete greeting" }));
+
+    await waitFor(() => expect(deleted).toEqual({ mailboxId: mailboxFixtures.ana.mailboxId, kind: VoicemailGreetingKind.TEMPORARY }));
+    expect(await screen.findByText("Temporary greeting deleted.")).toBeInTheDocument();
+    expect(within(mine).queryByText(/Temporary greeting is active/)).not.toBeInTheDocument();
+
+    // Cancel and error paths on remaining Unavailable greeting.
+    await user.click(within(mine).getByRole("button", { name: "Delete Unavailable greeting" }));
+    const cancelDlg = await screen.findByRole("dialog", { name: "Delete Unavailable greeting?" });
+    await user.click(within(cancelDlg).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    server.use(pbxHandler(m.deleteMailboxGreeting, () => new ConnectRefusal("not_found", t.greetingNotFound)));
+    await user.click(within(mine).getByRole("button", { name: "Delete Unavailable greeting" }));
+    const errDlg = await screen.findByRole("dialog", { name: "Delete Unavailable greeting?" });
+    await user.click(within(errDlg).getByRole("button", { name: "Delete greeting" }));
+    expect(await within(mine).findByRole("alert")).toHaveTextContent(t.greetingNotFound);
   });
 });

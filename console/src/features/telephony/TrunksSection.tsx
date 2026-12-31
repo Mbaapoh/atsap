@@ -5,6 +5,8 @@ import { EmptyState } from "../../components/EmptyState";
 import { Pager } from "../../components/Pager";
 import { RowActions } from "../../components/RowActions";
 import { usePermissions } from "../auth/permissions";
+import { TRIAL_TRUNK_REASON } from "../signup/copy";
+import { useActiveTrial } from "../signup/trial";
 import { useTrunks, type TrunkRow } from "./adapter";
 import { TrunkHealthCell } from "./TrunkHealthCell";
 import { DeleteTrunkDialog, TrunkDialog } from "./TrunkDialogs";
@@ -35,6 +37,8 @@ export function TrunksSection() {
   const [page, setPage] = useState(0);
   const trunks = useTrunks(page);
   const { canAdminister } = usePermissions();
+  const trial = useActiveTrial();
+  const trunksLocked = trial !== null && !trial.outboundApproved;
   const [dialog, setDialog] = useState<{ open: boolean; trunk: TrunkRow | null }>({ open: false, trunk: null });
   const [deleting, setDeleting] = useState<TrunkRow | null>(null);
 
@@ -42,12 +46,13 @@ export function TrunksSection() {
     <section aria-labelledby="trunks-title" className="overview-section">
       <div className="section-header">
         <h2 id="trunks-title">Trunks</h2>
-        {canAdminister ? (
+        {canAdminister && !trunksLocked ? (
           <button type="button" className="button button-primary" onClick={() => setDialog({ open: true, trunk: null })}>
             Add trunk
           </button>
         ) : null}
       </div>
+      {canAdminister && trunksLocked ? <Alert tone="info" title={TRIAL_TRUNK_REASON} /> : null}
       <TrunkDialog open={dialog.open} trunk={dialog.trunk} onClose={() => setDialog({ open: false, trunk: null })} />
       <DeleteTrunkDialog trunk={deleting} onClose={() => setDeleting(null)} />
       {trunks.isPending ? <p role="status">Loading trunks…</p> : null}

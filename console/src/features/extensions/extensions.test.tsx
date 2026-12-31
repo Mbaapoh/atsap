@@ -151,6 +151,17 @@ describe("creating an extension", () => {
     expect(panel.queryByText("SIP server", { selector: "dt" })).not.toBeInTheDocument();
   });
 
+  it("says a trial's extension limit, not the licence text (self-signup-google 2.5)", async () => {
+    const userEvent = (await import("@testing-library/user-event")).default;
+    server.use(http.post(CREATE, () => HttpResponse.json({ code: "failed_precondition", message: "Your trial allows 5 extensions" }, { status: 400 })));
+    const user = userEvent.setup();
+    renderApp(routes, "/extensions");
+    const dialog = await openAndFill(user, "1099");
+    await user.click(dialog.getByRole("button", { name: "Add extension" }));
+    expect(await dialog.findByText("Your trial allows 5 extensions")).toBeInTheDocument();
+    expect(dialog.queryByText(/licence does not allow/)).not.toBeInTheDocument();
+  });
+
   it("tells a taken number from a full licence", async () => {
     const userEvent = (await import("@testing-library/user-event")).default;
     let reply = { code: "already_exists", message: "extension number already exists in this tenant" };

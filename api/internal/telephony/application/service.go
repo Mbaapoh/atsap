@@ -268,6 +268,12 @@ type arrivedCall struct {
 	callerParticipant shareddomain.ParticipantID
 	callerRef         ports.ChannelRef
 	answered          bool
+	callerName        string
+	// No-answer fallback armed for the currently ringing destination leg
+	// (pbx-voicemail design D3, task 3.5). Cleared once the destination
+	// answers, the caller hangs up, or the fallback fires.
+	noAnswerTarget *ports.IVRTarget
+	noAnswerDestID shareddomain.ParticipantID
 }
 
 // NewService wires a Service from its ports. timeoutSeconds is the
@@ -467,6 +473,57 @@ func (s *Service) markArrivedAnswered(callID shareddomain.CallID) {
 	if a, ok := s.arrived[callID.String()]; ok {
 		a.answered = true
 	}
+}
+
+func (s *Service) setNoAnswerFallback(callID shareddomain.CallID, destID shareddomain.ParticipantID, target *ports.IVRTarget, callerName string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.arrived[callID.String()]
+	if !ok {
+		return
+	}
+	if callerName != "" {
+		a.callerName = callerName
+	}
+	if target == nil {
+		a.noAnswerTarget = nil
+		a.noAnswerDestID = shareddomain.ParticipantID{}
+		return
+	}
+	cp := *target
+	a.noAnswerTarget = &cp
+	a.noAnswerDestID = destID
+}
+
+func (s *Service) clearNoAnswerFallback(callID shareddomain.CallID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if a, ok := s.arrived[callID.String()]; ok {
+		a.noAnswerTarget = nil
+		a.noAnswerDestID = shareddomain.ParticipantID{}
+	}
+}
+
+// consumeNoAnswerFallback atomically claims the pending no-answer fallback
+// if and only if participantID is the currently ringing destination leg.
+// When the caller hangs up while ringing, any pending fallback is cleared
+// and ok is false so nothing continues.
+func (s *Service) consumeNoAnswerFallback(callID shareddomain.CallID, participantID shareddomain.ParticipantID) (arrivedCall, ports.IVRTarget, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.arrived[callID.String()]
+	if !ok || a.noAnswerTarget == nil {
+		return arrivedCall{}, ports.IVRTarget{}, false
+	}
+	if a.noAnswerDestID != participantID {
+		a.noAnswerTarget = nil
+		a.noAnswerDestID = shareddomain.ParticipantID{}
+		return arrivedCall{}, ports.IVRTarget{}, false
+	}
+	target := *a.noAnswerTarget
+	a.noAnswerTarget = nil
+	a.noAnswerDestID = shareddomain.ParticipantID{}
+	return *a, target, true
 }
 
 // InitiateCall creates a two-party Call (caller, callee — never fixed
@@ -751,7 +808,20 @@ func (s *Service) connectArrived(ctx context.Context, call *domain.Call, decisio
 	// The destination is shown who is calling: the dialling extension,
 	// or the carrier's caller (phase-a-hardening D2).
 	callerID := presentedCallerID(call.SourceNumber, decision.CallerName)
-	if err := s.originateParticipant(ctx, tenantID, callID, destination, callerID); err != nil {
+	timeoutSec := s.timeoutSeconds
+	if decision.RingSeconds > 0 {
+		timeoutSec = decision.RingSeconds
+	}
+	s.setNoAnswerFallback(callID, destination.ID, decision.NoAnswer, decision.CallerName)
+	if err := s.originateParticipantWithTimeout(ctx, tenantID, callID, destination, callerID, timeoutSec); err != nil {
+		if a, target, ok := s.consumeNoAnswerFallback(callID, destination.ID); ok {
+			s.logger.Info("arriving call's destination unreachable; continuing to no-answer fallback",
+				"error", err, "call_id", callID, "tenant_id", tenantID)
+			if events, derr := call.DisconnectParticipant(destination.ID, time.Now().UTC()); derr == nil {
+				_ = s.saveCall(ctx, call, events...)
+			}
+			return s.continueNoAnswer(ctx, call, a, target, ports.ContinueCauseUnreachable)
+		}
 		// The caller must hear why, never silence (spec inbound-routing:
 		// "No arriving call is left silent"): a destination that cannot be
 		// reached — an extension with no device registered — is 480.
@@ -764,6 +834,63 @@ func (s *Service) connectArrived(ctx context.Context, call *domain.Call, decisio
 	}
 
 	return nil
+}
+
+// continueNoAnswer asks InboundRouter.Continue what follows an unanswered
+// extension leg (timeout, SIP 486 busy, or 480/unregistered) and hands the
+// arriving caller to the returned voicemail session (or refuses with the
+// stated reason, never silence; pbx-voicemail design D3).
+func (s *Service) continueNoAnswer(ctx context.Context, call *domain.Call, a arrivedCall, target ports.IVRTarget, cause ports.ContinueCause) error {
+	res, err := s.router().Continue(ctx, ports.ContinueRequest{
+		TenantID:     call.TenantID,
+		CallID:       call.ID,
+		CallerNumber: call.SourceNumber,
+		CallerName:   a.callerName,
+		Target:       target,
+		Cause:        cause,
+	})
+	if err != nil {
+		s.logger.Warn("no-answer continuation failed; ending call",
+			"error", err, "call_id", call.ID, "cause", cause)
+		return s.endArrivedNoAnswer(ctx, call, a, ports.RefusalUnreachable, "no_answer", false)
+	}
+	switch {
+	case res.Voicemail != nil:
+		return s.enterVoicemail(ctx, call, res.Voicemail, a.callerRef)
+	case res.Flow != nil:
+		return s.enterIVR(ctx, call, res.Flow, a.callerRef)
+	case res.Refused != "":
+		refuseCause := ports.RefusalUnreachable
+		busyTone := res.Busy || res.Refused == "voicemail_unavailable"
+		if res.Busy {
+			refuseCause = ports.RefusalBusy
+		}
+		return s.endArrivedNoAnswer(ctx, call, a, refuseCause, res.Refused, busyTone)
+	default:
+		return s.endArrivedNoAnswer(ctx, call, a, ports.RefusalUnreachable, "no_answer", false)
+	}
+}
+
+func (s *Service) endArrivedNoAnswer(ctx context.Context, call *domain.Call, a arrivedCall, refuseCause ports.RefusalCause, reason string, busyToneAfterAnswer bool) error {
+	if !a.answered {
+		s.dropBridge(ctx, call.ID)
+		return s.refuseArrived(ctx, call.ID, a.callerRef, refuseCause, reason)
+	}
+	if busyToneAfterAnswer {
+		return s.busyThenHangup(ctx, call, a.callerRef, reason)
+	}
+	return s.terminateIVR(ctx, call, a.callerRef, reason)
+}
+
+func continueCauseFromString(cause string) ports.ContinueCause {
+	switch cause {
+	case string(ports.ContinueCauseBusy):
+		return ports.ContinueCauseBusy
+	case string(ports.ContinueCauseUnreachable):
+		return ports.ContinueCauseUnreachable
+	default:
+		return ports.ContinueCauseNoAnswer
+	}
 }
 
 // attribute asks the inbound attributor which tenant and trunk a
@@ -1177,19 +1304,22 @@ func (s *Service) ParticipantAnswered(ctx context.Context, _, callIDStr, partici
 		}
 	}
 
-	if a, ok := s.arrivedOf(callID); ok && !a.answered && a.callerParticipant != participantID {
-		if err := s.mediaGateway.AnswerChannel(ctx, a.callerRef); err != nil {
-			return fmt.Errorf("answer arriving caller: %w", err)
+	if a, ok := s.arrivedOf(callID); ok && a.callerParticipant != participantID {
+		s.clearNoAnswerFallback(callID)
+		if !a.answered {
+			if err := s.mediaGateway.AnswerChannel(ctx, a.callerRef); err != nil {
+				return fmt.Errorf("answer arriving caller: %w", err)
+			}
+			callerEvents, err := call.ConnectParticipant(a.callerParticipant, time.Now().UTC())
+			if err != nil {
+				return fmt.Errorf("connect arriving caller: %w", err)
+			}
+			if err := s.mediaGateway.AddChannelToBridge(ctx, bridgeID, a.callerRef); err != nil {
+				return fmt.Errorf("add arriving caller to bridge: %w", err)
+			}
+			connectEvents = append(connectEvents, callerEvents...)
+			s.markArrivedAnswered(callID)
 		}
-		callerEvents, err := call.ConnectParticipant(a.callerParticipant, time.Now().UTC())
-		if err != nil {
-			return fmt.Errorf("connect arriving caller: %w", err)
-		}
-		if err := s.mediaGateway.AddChannelToBridge(ctx, bridgeID, a.callerRef); err != nil {
-			return fmt.Errorf("add arriving caller to bridge: %w", err)
-		}
-		connectEvents = append(connectEvents, callerEvents...)
-		s.markArrivedAnswered(callID)
 	}
 
 	return s.saveCall(ctx, call, connectEvents...)
@@ -1200,7 +1330,14 @@ func (s *Service) ParticipantAnswered(ctx context.Context, _, callIDStr, partici
 // unanswered leg torn down after the alerting timeout) terminates the
 // whole call directly, matching the domain model's "destination did not
 // answer" path rather than DisconnectParticipant's mid-call path.
-func (s *Service) ParticipantLeft(ctx context.Context, _, callIDStr, participantIDStr string) error {
+func (s *Service) ParticipantLeft(ctx context.Context, tenantID, callIDStr, participantIDStr string) error {
+	return s.ParticipantLeftWithCause(ctx, tenantID, callIDStr, participantIDStr, "")
+}
+
+// ParticipantLeftWithCause is ParticipantLeft with the engine-free hang-up
+// cause ("busy", "no_answer", "unreachable", or "") decoded from ARI
+// ChannelDestroyed / ChannelHangupRequest (pbx-voicemail design D3).
+func (s *Service) ParticipantLeftWithCause(ctx context.Context, _, callIDStr, participantIDStr, cause string) error {
 	callID, err := shareddomain.ParseCallID(callIDStr)
 	if err != nil {
 		return fmt.Errorf("parse call id: %w", err)
@@ -1230,6 +1367,19 @@ func (s *Service) ParticipantLeft(ctx context.Context, _, callIDStr, participant
 	}
 
 	if call.State != domain.CallActive && call.State != domain.CallDegraded {
+		// If the unanswered destination leg ended (timeout, 486 busy, or 480)
+		// while a no-answer fallback is armed, continue to the fallback
+		// instead of tearing down the caller (pbx-voicemail design D3). If
+		// the caller itself hung up, consumeNoAnswerFallback clears the
+		// fallback and returns false so the call ends normally leaving nothing.
+		if a, target, fallback := s.consumeNoAnswerFallback(callID, participantID); fallback {
+			if events, derr := call.DisconnectParticipant(participantID, time.Now().UTC()); derr == nil {
+				if serr := s.saveCall(ctx, call, events...); serr != nil {
+					return serr
+				}
+			}
+			return s.continueNoAnswer(ctx, call, a, target, continueCauseFromString(cause))
+		}
 		// A leg that never reached Active leaves nothing to bill and
 		// no bridge worth keeping. For an arrived call, the other leg
 		// is still ringing on the engine — the caller hanging up while

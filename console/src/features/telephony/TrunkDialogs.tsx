@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from "react";
 import { toApiError } from "../../api/errors";
+import { TrialRefusal } from "../signup/trial";
 import { Alert } from "../../components/Alert";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
@@ -109,7 +110,9 @@ function TrunkForm({ trunk, open, onClose }: TrunkDialogProps) {
     } catch (err) {
       const e = toApiError(err);
       setFailure(
-        e.kind === "invalid"
+        err instanceof TrialRefusal
+          ? err.message
+          : e.kind === "invalid"
           ? "Some details are not valid. Check the host, port, username and inbound signalling addresses."
           : e.kind === "exists"
             ? "A trunk with that name already exists."

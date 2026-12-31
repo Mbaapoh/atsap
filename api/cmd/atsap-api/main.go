@@ -306,6 +306,10 @@ func run() int {
 	// Every extension has a mailbox, created and renamed with it
 	// (pbx-voicemail design D2).
 	pbxSvc = pbxSvc.WithMailboxes(pbxpostgres.NewMailboxStore())
+	// MWI start-up publish and 60 s reconciler over voicemail_mwi_changed
+	// (pbx-voicemail task 4.3, design D8). Returned instance is handed to
+	// deposit, message RPC, retrieval, and retention callers as they wire.
+	_ = startVoicemailMWI(ctx, appPool, ariClient, logger)
 	var closeStager func()
 	pbxSvc, closeStager, err = wireVoicemailRuntime(ctx, cfg, appPool, identityStore, ariClient, callService, pbxSvc, logger)
 	if err != nil {
@@ -454,7 +458,13 @@ func run() int {
 		logger.Error("voicemail workers", "error", err)
 		return 1
 	}
-	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc).WithQueues(pbxSvc).WithMailboxes(mailboxSvc),
+	pbxHandler := pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc).WithQueues(pbxSvc).WithMailboxes(mailboxSvc)
+	pbxHandler, err = wireVoicemailMessages(cfg, appPool, identitySvc, identityStore, pbxHandler, handlers, logger)
+	if err != nil {
+		logger.Error("voicemail media wiring", "error", err)
+		return 1
+	}
+	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxHandler,
 		connectrpc.WithInterceptors(authInterceptor))
 	handlers[pbxPath] = pbxRPC
 

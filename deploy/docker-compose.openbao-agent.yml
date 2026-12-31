@@ -16,6 +16,11 @@ services:
   openbao-agent:
     image: ghcr.io/mbaapoh/atsap-openbao:2.7.4
     restart: unless-stopped
+    # Changing openbao/agent/app.hcl changes this hash (exported by deploy.sh),
+    # forcing Compose to recreate the Agent instead of keeping the old bind-mount
+    # inode.
+    labels:
+      atsapbx.agent-config-sha: "${APP_AGENT_SHA:-}"
     mem_limit: 64m
     read_only: true
     cap_drop: [ALL]
@@ -60,6 +65,7 @@ services:
       ATSAPBX_SMTP_PASSWORD_FILE: /run/atsapbx/secrets/smtp_password
       GOOGLE_OIDC_CLIENT_SECRET_FILE: /run/atsapbx/secrets/google_oidc_client_secret
       ATSAPBX_LICENSE_TOKEN_FILE: /run/atsapbx/secrets/licence_token
+      ATSAPBX_MEDIA_SIGNING_KEY_FILE: /run/atsapbx/secrets/media_signing_key
       ARI_PASSWORD_FILE: /run/atsapbx/secrets/ari_password
       AMI_PASSWORD_FILE: /run/atsapbx/secrets/ami_password
       DATABASE_PASSWORD_FILE: /run/atsapbx/secrets/database_password

@@ -96,6 +96,12 @@ test("trial banner shows days left", async ({ page, browser }) => {
     expect(await refusal.allInnerTexts(), "the callback refused the sign-up").toEqual([]);
     await expect(banner).toBeVisible();
     await expect(visitor.getByText(company).first()).toBeVisible();
+    // A new trial starts unapproved (2.5): the banner says so, and Trunks
+    // says why it offers no Add trunk.
+    await expect(visitor.getByText("Outbound calls need approval", { exact: true })).toBeVisible();
+    await visitor.getByRole("link", { name: "Trunks & routes" }).first().click();
+    await expect(visitor.getByText(/Carrier trunks need approval during your trial/)).toBeVisible();
+    await expect(visitor.getByRole("button", { name: "Add trunk" })).toHaveCount(0);
     await visitor.close();
   } finally {
     await setSignUp(page, false);

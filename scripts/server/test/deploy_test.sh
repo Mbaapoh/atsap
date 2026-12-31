@@ -50,6 +50,18 @@ echo "docker $*" >> "$DEPLOY_LOG"
 case "$*" in
   "network inspect"*) exit 1 ;;
   *" ps -q postgres") echo pgcid ;;
+  *" ps -q openbao-agent") echo agentcid ;;
+  "cp agentcid:/run/atsapbx/secrets/.ready -")
+    tmp="$(mktemp -d)"
+    {
+      echo "# Rendered by the app's OpenBao Agent: every file above is written."
+      for k in app/jwt app/smtp app/google_oidc app/licence app/media_signing engine/ari engine/ami app/database; do
+        [ "$k" = "${AGENT_READY_MISSING:-}" ] || echo "# $k 1"
+      done
+    } > "$tmp/.ready"
+    tar -cf - -C "$tmp" .ready
+    rm -rf "$tmp"
+    ;;
   *" exec -T app "*) echo "Checked 3 extensions"; echo "Repaired 0" ;;
   *" exec -T postgres psql "*) echo "schema 40" ;;
   *" exec -T openbao bao status "*) echo '{"sealed":false}' ;;
@@ -82,6 +94,7 @@ steps() {
     /^set-db-roles$/ { print "set-db-roles"; next }
     /^bao-agent / { print $1 "-" $2; next }
     /^docker compose .* up .* openbao$/ { print "up-openbao"; next }
+    /^docker compose .* up .* openbao-agent$/ { print "up-openbao-agent"; next }
     /^docker compose .* pull/ { print "pull"; next }
     /^docker compose .* up .* postgres$/ { print "up-postgres"; next }
     /^docker compose .* up / { print "up-all"; next }
@@ -226,7 +239,7 @@ openbao_order_and_shred_after_ready() {
   local s; s="$(migrated staging)"
   odeploy "$s" --env staging "$TAG" > "$T/out" 2>&1 || { cat "$T/out" >&2; fail "deploy failed"; }
   assert_eq "$(steps | tr '\n' ' ')" \
-    "up-openbao bao-agent-render-deploy render-engine-conf bao-agent-app-secret-id render-app-env pull up-postgres set-db-roles up-all reconcile smoke render-app-env bao-agent-shred-deploy " "step order"
+    "up-openbao bao-agent-render-deploy render-engine-conf bao-agent-app-secret-id render-app-env up-openbao-agent pull up-postgres set-db-roles up-all reconcile smoke render-app-env bao-agent-shred-deploy " "step order"
   assert_contains "$T/out" "secrets from OpenBao"
   assert_contains "$T/log.txt" "set-db-roles-from $T/run/staging/deploy/secrets"
   # Every compose call carries the Agent overlay.
@@ -335,11 +348,42 @@ openbao_scripts_refuse_when_off() {
   done
 }
 
+openbao_preflight_recreates_agent_and_refuses_missing_entry() {
+  local s; s="$(migrated staging)"
+  local want_sha
+  want_sha="$(sha256sum "$s/openbao/agent/app.hcl" | awk '{print $1}')"
+  # Missing entry in .ready fails BEFORE pull, set-db-roles, or replacing app.
+  if AGENT_READY_MISSING=app/media_signing odeploy "$s" --env staging "$TAG" > "$T/out" 2>&1; then
+    fail "deployed while openbao-agent .ready lacked app/media_signing"
+  fi
+  assert_contains "$T/out" "bao-migrate-secrets.sh --env staging --add-missing"
+  assert_contains "$T/log.txt" "up -d --no-deps --wait --wait-timeout 120 openbao-agent"
+  assert_not_contains "$T/log.txt" "set-db-roles"
+  assert_eq "$(grep -c '^docker compose .* up -d --remove-orphans' "$T/log.txt" || true)" 0 "full up ran despite failed agent preflight"
+  # Compose overlay carries the app.hcl hash label so template changes recreate the Agent.
+  # shellcheck disable=SC2016
+  assert_contains "$s/docker-compose.openbao-agent.yml" 'atsapbx.agent-config-sha: "${APP_AGENT_SHA:-}"'
+  # With all entries present, deploy succeeds and passes the expected sha label value.
+  : > "$T/log.txt"
+  odeploy "$s" --env staging "$TAG" > "$T/out" 2>&1 || { cat "$T/out" >&2; fail "deploy with complete .ready failed"; }
+  grep -q 'openbao-agent$' "$T/log.txt" || fail "openbao-agent was not started/recreated in preflight"
+  # Also verify docker compose config renders the hash label when docker compose is available.
+  if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+    local rendered
+    rendered="$(APP_AGENT_SHA="$want_sha" OPENBAO_RUN_DIR="$T/run/staging" ENGINE_CONF_DIR="$T/run/staging/engine-conf" \
+      ENGINE_CONF_GID=1001 IMAGE_TAG="$TAG" \
+      docker compose -f "$s/docker-compose.server.yml" -f "$s/docker-compose.openbao.yml" -f "$s/docker-compose.openbao-agent.yml" \
+      --env-file "$s/.env" --env-file "$T/etc/staging/host.env" config --format json 2>/dev/null || true)"
+    [ -z "$rendered" ] || assert_contains <(printf '%s' "$rendered") "$want_sha"
+  fi
+}
+
 for t in order_is_render_postgres_roles_up_reconcile_smoke reads_root_host_env_not_stack_copy \
   finds_host_env_without_env_flag legacy_host_env_warns refuses_without_host_env refuses_env_mismatch \
   app_gets_app_env_without_superuser_password backfills_missing_or_dev_media_signing_key bootstrap_host_env_outside_stack_dir \
   refuses_without_openbao_host_side openbao_order_and_shred_after_ready openbao_keeps_plain_files_when_not_ready \
   openbao_second_deploy_needs_no_plain_file openbao_static_roles_left_to_openbao refuses_shredded_stack_without_marker \
+  openbao_preflight_recreates_agent_and_refuses_missing_entry \
   openbao_overlay_per_mode openbao_off_deploys_without_openbao refuses_off_on_a_migrated_stack refuses_bad_openbao_value \
   openbao_scripts_refuse_when_off; do
   run_test "$t"
