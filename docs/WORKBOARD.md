@@ -27,6 +27,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
+| `ivr-menu-shortcuts` 4.3 (archive change and sync living specs) | Antigravity | `change/ivr-menu-shortcuts-archive-43` | 2026-12-31T08:07Z | in progress |
 | fix: data race in the placement fraud-guard test fake (the TestPlaceCall_FraudGuardBlocksAndSuspends flake) | Claude Code | `fix/placement-fraud-alerts-race` | 2026-12-31T07:02Z | in progress |
 | desk-phone outbound screened like click-to-call (owner-approved 2026-12-31; split from #71, which merged without it) | Claude Code | `fix/desk-phone-outbound-screen` | 2026-12-31T07:43Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
