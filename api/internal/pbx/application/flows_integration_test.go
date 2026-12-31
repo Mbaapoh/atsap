@@ -828,3 +828,36 @@ func TestCreateFlowAndInboundNumber_SameNumberSerializeOnTheNumberLock(t *testin
 		requireNumberTaken(t, receive(t, done), number, ports.NumberHeldByInboundNumber)
 	})
 }
+
+// ivr-menu-shortcuts 1.3: PublishFlow validates direct_dial_allow even when
+// direct_dial is false and persists valid entries end-to-end.
+func TestPublishFlow_DirectDialAllowValidatedAndPersisted(t *testing.T) {
+	h := newFlowHarness(t)
+	f := h.createFlow(t, "4540")
+
+	bad := domain.FlowGraph{SchemaVersion: 2, Entry: "main", Nodes: map[domain.NodeID]domain.Node{
+		"main": {Kind: domain.NodeMenu, Menu: &domain.MenuNode{
+			Prompt: "sound:main", TimeoutSeconds: 5, Retries: 1,
+			DirectDial: false, DirectDialAllow: []string{"300-200"},
+			Options: map[string]domain.NodeID{"1": "bye"},
+		}},
+		"bye": {Kind: domain.NodeHangup, Hangup: &domain.HangupNode{Reason: "done"}},
+	}}
+	_, err := h.svc.PublishFlow(h.ctx, h.tenant, f.ID, bad, nil)
+	require.ErrorIs(t, err, domain.ErrGraphDirectDialAllow)
+	var ge *domain.GraphError
+	require.ErrorAs(t, err, &ge)
+	assert.Equal(t, domain.NodeID("main"), ge.Node)
+
+	good := domain.FlowGraph{SchemaVersion: 2, Entry: "main", Nodes: map[domain.NodeID]domain.Node{
+		"main": {Kind: domain.NodeMenu, Menu: &domain.MenuNode{
+			Prompt: "sound:main", TimeoutSeconds: 5, Retries: 1,
+			DirectDial: true, DirectDialAllow: []string{"100", "200-299"},
+			Options: map[string]domain.NodeID{"1": "bye"},
+		}},
+		"bye": {Kind: domain.NodeHangup, Hangup: &domain.HangupNode{Reason: "done"}},
+	}}
+	published, err := h.svc.PublishFlow(h.ctx, h.tenant, f.ID, good, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"100", "200-299"}, published.Graph.Nodes["main"].Menu.DirectDialAllow)
+}

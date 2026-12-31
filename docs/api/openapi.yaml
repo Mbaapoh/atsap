@@ -6789,12 +6789,20 @@ components:
         invalid:
           type: string
           title: invalid
+        directDialAllow:
+          type: array
+          items:
+            type: string
+          title: direct_dial_allow
       title: FlowMenuNode
       additionalProperties: false
       description: |-
         FlowMenuNode plays a prompt and branches on a key (0-9, * or #).
          timeout_seconds is 1-60 and retries 0-5. no_input and invalid are
          optional: without them the call ends with a stated reason.
+         direct_dial_allow optionally restricts direct-dialled extensions to up to
+         64 entries (each a single number `^[0-9]{1,16}$` or same-length ascending
+         inclusive range `start-end`); empty allows every tenant extension.
     atsapbx.v1.FlowMenuNode.OptionsEntry:
       type: object
       properties:
