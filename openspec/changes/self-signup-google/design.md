@@ -270,6 +270,22 @@ row and would read "no limits" (fail open).
   view and may tighten it. Approval does not loosen the policy by
   itself.
 
+*Implementation note (2.4).* The trial is read in placement's resolution
+transaction (`FOR KEY SHARE`, as for extensions) and applied by the pure
+rule `domain.TrialOutboundCandidates`, after registration and before the
+class check, the fraud guard and any reservation. "The matched route has
+`cost_per_minute > 0`" is applied per candidate: a paid route is skipped
+while a free route to the same number remains, and the call is refused
+only when none is left. Either way the trial spends nothing; the free
+route is the one it is allowed. An international number is refused even
+over a free route. `CreateTrunk` reads the trial in its insert
+transaction, so nothing is written or audited on refusal. An unreadable
+trial refuses both (fail closed). The RPC texts are "Outbound calls need
+approval during your trial" and "Carrier trunks need approval during
+your trial" (`FailedPrecondition`). The fraud-guard row was already
+written at creation by task 1.2 (`TestCreateTrialTenant_CreatesAllRecords`
+asserts cap 0 and 5 calls in 600 s).
+
 ## D6. Concurrent calls in telephony Screening
 
 Telephony's `ScreeningPolicy` gains a `TenantCallLimit` port. It is

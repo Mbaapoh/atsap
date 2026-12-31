@@ -28,6 +28,7 @@ import (
 type trialLimitsStub struct {
 	maxExtensions atomic.Int64
 	trial         atomic.Bool
+	approved      atomic.Bool // outbound calling approved (design D5)
 	reads         atomic.Int64
 	err           error
 }
@@ -43,7 +44,7 @@ func (s *trialLimitsStub) TrialLimits(_ context.Context, tx pgx.Tx, _ shareddoma
 	if !s.trial.Load() {
 		return ports.TrialLimits{OutboundApproved: true}, nil
 	}
-	return ports.TrialLimits{Trial: true, MaxExtensions: int(s.maxExtensions.Load())}, nil
+	return ports.TrialLimits{Trial: true, MaxExtensions: int(s.maxExtensions.Load()), OutboundApproved: s.approved.Load()}, nil
 }
 
 // withTrial wires a trial allowing maxExtensions into the harness.

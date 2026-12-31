@@ -68,6 +68,14 @@ var (
 	ErrOutboundSuspended = errors.New("outbound calling is suspended for this tenant")
 	// ErrSpendCapReached is a tenant's daily or monthly spend cap.
 	ErrSpendCapReached = errors.New("outbound spend cap reached")
+	// ErrTrialOutboundNotApproved is a trunk-bound call of a trial whose
+	// outbound calling is not approved yet, to an international number or
+	// over paid routes only (self-signup-google design D5). Internal and
+	// emergency calls never reach it.
+	ErrTrialOutboundNotApproved = errors.New("outbound calls need approval during the trial")
+	// ErrTrialTrunkNotApproved is a carrier trunk created by a trial whose
+	// outbound calling is not approved yet (self-signup-google design D5).
+	ErrTrialTrunkNotApproved = errors.New("carrier trunks need approval during the trial")
 
 	// ErrInboundNumberTaken is a number already used in the tenant by a
 	// flow or an inbound number, reported as a *NumberTakenError.
