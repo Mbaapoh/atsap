@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 # Quiet verification of a change: one line per step, and on failure only the
-# last 40 lines of the failing step. Full log: /tmp/openspec-verify-<change-id>.log
-# Usage: scripts/openspec-verify.sh <change-id>
+# last 40 lines of the failing step. Full log: /tmp/openspec-verify-<change-id>[-<task>].log
+# Usage: scripts/openspec-verify.sh <change-id>[/<task>]
+# For one task, only that task has to be ticked.
 # Integration, e2e and rig tiers are separate (docs/COLLABORATION.md §4-§6).
 source "$(dirname "${BASH_SOURCE[0]}")/openspec-lib.sh"
 
-[ $# -eq 1 ] || die "usage: openspec-verify.sh <change-id>" 2
-id="$1"
-require_id "$id"
-log="/tmp/openspec-verify-$id.log"
+[ $# -eq 1 ] || die "usage: openspec-verify.sh <change-id>[/<task>]" 2
+set_names "$1"
+id="${work%%/*}"
+log="/tmp/openspec-verify-$key.log"
 
 # Verify the checkout we are in if it is on the change's branch, else its worktree.
 tree="$(git rev-parse --show-toplevel 2>/dev/null || echo "$ROOT")"
 case "$(git -C "$tree" branch --show-current)" in
     */"$id"|*/"$id"-*) ;;
-    *) tree="$(worktree_of "$id")"
+    *) tree="$wt"
        [ -d "$tree" ] || die "not on a branch of $id, and there is no $tree" ;;
 esac
 cd "$tree"
@@ -28,7 +29,7 @@ flock -n 9 || { echo "waiting for another verify run..."; flock -w 3600 9 || die
 tasks="openspec/changes/$id/tasks.md"
 [ -f "$tasks" ] || tasks="$(find openspec/changes/archive -path "*-$id/tasks.md" 2>/dev/null | sort | tail -1)"
 [ -n "$tasks" ] || die "no tasks.md for $id"
-open="$(grep -nE '^\s*- \[ \]' "$tasks" || true)"
+open="$(route open "$tasks" "$work")"
 if [ -n "$open" ]; then
     echo "FAIL tasks: $(wc -l <<<"$open") unchecked in $tasks"
     head -10 <<<"$open" | cut -c1-120
@@ -66,4 +67,4 @@ step "go test -race" api go test -race ./...
 step "tsc" console npx --no-install tsc --noEmit
 step "console lint" console npm run --silent lint
 step "vitest" console npx --no-install vitest run --reporter=dot
-echo "verified $id at $(git rev-parse --short HEAD)"
+echo "verified $work at $(git rev-parse --short HEAD)"

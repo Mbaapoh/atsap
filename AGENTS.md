@@ -21,18 +21,23 @@ platform built on Asterisk (Go API in `api/`, React console in
 
 ```sh
 ./scripts/openspec-next.sh <heavy|standard>       # what is free, and who should take it
-./scripts/openspec-claim.sh <change-id> <agent> <model> [solo|multi]
-cd ../atsap-<change-id>                           # start a FRESH session here
-./scripts/openspec-verify.sh <change-id>          # never the raw, verbose test suites
-./scripts/openspec-ship.sh <change-id>            # again after the merge, to clean up
+./scripts/openspec-claim.sh <work> <agent> <model> [solo|multi]
+cd ../atsap-<work>                                # as printed by claim; start a FRESH session
+./scripts/openspec-verify.sh <work>               # never the raw, verbose test suites
+./scripts/openspec-ship.sh <work>                 # again after the merge, to clean up
 ```
+
+`<work>` is a whole change nobody holds (`<change-id>`), or one task of a
+change that is already claimed (`<change-id>/<task>`, e.g. `pbx-voicemail/2.7`).
+`claim` and `ship` keep [docs/WORKBOARD.md](docs/WORKBOARD.md) up to date for
+you. A task in another agent's change needs their agreement and `--arranged`.
 
 - **Claim refused? Take another change.** Exit 3 is the wrong tier for your
   model, 4 is held by someone, 5 is a lost push race. Never edit a lock file
   by hand, and use `--force` (tier only) only when the owner tells you to.
 - **Keep the lock alive** on long work:
-  `./scripts/openspec-claim.sh <change-id> <agent> --heartbeat`. After 4 hours
-  without one, another agent may take the change over.
+  `./scripts/openspec-claim.sh <work> <agent> --heartbeat`. After 4 hours
+  without one, another agent may take the work over.
 - **`multi`** (default): `ship` opens the PR, and an agent of a *different
   model family* audits the diff against `proposal.md` and `tasks.md`, then
   merges.
@@ -66,10 +71,9 @@ or `[standard]` overrides it for that task. The lists are in
   merged into `develop` only through a PR. Never commit or push anything
   except locks (`openspec/locks/`, `docs/WORKBOARD.md`) straight to `develop`,
   and nothing to `main`.
-- **Changes already claimed on [docs/WORKBOARD.md](docs/WORKBOARD.md)** stay
-  on their `change/<name>` branches and task locks until they merge. The
-  workboard is also where migration numbers and proto files are reserved,
-  for every change.
+- **[docs/WORKBOARD.md](docs/WORKBOARD.md) shows who holds what**, by script or
+  by hand, and hand-written locks count. Reserve migration numbers and proto
+  files there: `claim --migrations "0052" --proto "pbx.proto"`, or edit your row.
 - **Cross-agent PRs & reviews.** Agents may open PRs into `develop` (or onto
   a peer agent's `change/<name>` branch by arrangement) and review each
   other's open PRs (`gh pr list`, `gh pr diff`, `gh pr review`). Every PR

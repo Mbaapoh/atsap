@@ -1,55 +1,64 @@
 #!/usr/bin/env bash
-# Claim an OpenSpec change: check the tier, push the lock, create the worktree.
-# Usage: scripts/openspec-claim.sh <change-id> <agent-name> <model-name> [solo|multi] [--force]
-#        scripts/openspec-claim.sh <change-id> <agent-name> --heartbeat
-# --force overrides the tier guardrail only, never another agent's lock.
-# --heartbeat keeps your own lock alive (stale after 4 h).
+# Claim work: check the tier, push the lock and its docs/WORKBOARD.md row in one
+# commit, create the worktree.
+# Usage: scripts/openspec-claim.sh <work> <agent-name> <model-name> [solo|multi] [options]
+#        scripts/openspec-claim.sh <work> <agent-name> --heartbeat
+# <work> is a change nobody holds (pbx-parking), or one task of a change that
+# is already claimed on the workboard (pbx-voicemail/2.7).
+#   --force             override the tier guardrail (never another agent's lock)
+#   --arranged          the change's owner agreed to hand you this task
+#   --migrations "0052" reserve migration numbers (whole change only)
+#   --proto "pbx.proto" name the contract files you will touch (whole change only)
+#   --heartbeat         keep your own lock alive (stale after 4 h)
 source "$(dirname "${BASH_SOURCE[0]}")/openspec-lib.sh"
 
-mode=multi force=0 heartbeat=0 args=()
-for a in "$@"; do
-    case "$a" in
+mode=multi force=0 heartbeat=0 arranged=0 migrations=none proto=none args=()
+while [ $# -gt 0 ]; do
+    case "$1" in
         --force) force=1 ;;
+        --arranged) arranged=1 ;;
         --heartbeat) heartbeat=1 ;;
-        solo|multi) mode="$a" ;;
-        -*) die "unknown option $a" 2 ;;
-        *) args+=("$a") ;;
+        --migrations) migrations="${2:?--migrations needs a value}"; shift ;;
+        --proto) proto="${2:?--proto needs a value}"; shift ;;
+        solo|multi) mode="$1" ;;
+        -*) die "unknown option $1" 2 ;;
+        *) args+=("$1") ;;
     esac
+    shift
 done
-[ "${#args[@]}" -eq $((3 - heartbeat)) ] || die "usage: openspec-claim.sh <change-id> <agent-name> <model-name> [solo|multi] [--force]" 2
-id="${args[0]}" agent="${args[1]}" model="${args[2]:-}"
-require_id "$id"
-branch="feat/$id"
-wt="$(worktree_of "$id")"
+[ "${#args[@]}" -eq $((3 - heartbeat)) ] || die "usage: openspec-claim.sh <change-id>[/<task>] <agent-name> <model-name> [solo|multi] [--force]" 2
+agent="${args[1]}" model="${args[2]:-}"
+set_names "${args[0]}"
 
 fetch
 
 if [ "$heartbeat" -eq 1 ]; then
-    owner="$(route field "$BASE_REF" "$id" owner_agent)"
-    [ "$owner" = "$agent" ] || die "$id is locked by $owner, not $agent" 4
-    status="$(route field "$BASE_REF" "$id" status)"
-    update_lock "$id" "$status" "lock: heartbeat $id ($agent)"
-    echo "Heartbeat refreshed: $id"
+    owner="$(route field "$BASE_REF" "$work" owner_agent)"
+    [ "$owner" = "$agent" ] || die "$work is locked by $owner, not $agent" 4
+    status="$(route field "$BASE_REF" "$work" status)"
+    update_lock "$status" keep "lock: heartbeat $work ($agent)"
+    echo "Heartbeat refreshed: $work"
     exit 0
 fi
 
-tier="$(route tier "$BASE_REF" "$id")"
+tier="$(route tier "$BASE_REF" "$work")"
 note=""
 if [ "$force" -eq 1 ]; then
     route check "$tier" "$agent" "$model" 2>/dev/null || note=", tier check forced"
 else
     route check "$tier" "$agent" "$model"
 fi
-route available "$BASE_REF" "$id"
+route available "$BASE_REF" "$work" "$agent" "$arranged"
 [ ! -e "$wt" ] || die "$wt already exists; nothing was claimed. Look at it before removing it."
 
-json="$(route lock "$id" "$tier" "$agent" "$model" "$mode")"
-push_lock "$id" "$json" "lock: claim $id ($agent, $model, $tier, $mode$note)" \
+json="$(route lock "$work" "$tier" "$agent" "$model" "$mode")"
+board="$(route board "$BASE_REF" "$json" "in progress ($model, $mode)" "$migrations" "$proto")"
+push_lock "$key" "$json" "$board" "lock: $work ($agent, $model, $tier, $mode$note)" \
     || die "lock push rejected; nothing was changed locally. If another agent pushed first, run openspec-next.sh and pick again. If a hook refused it, run 'make install-hooks'." 5
 
 undo() {
     echo "openspec: could not create the worktree; releasing the lock" >&2
-    update_lock "$id" delete "lock: release $id ($agent, claim failed)"
+    update_lock delete delete "lock: release $work ($agent, claim failed)"
     exit 1
 }
 # A takeover continues the branch that is already there.
@@ -68,6 +77,6 @@ if [ -d "$wt/.githooks" ] && [ "$(git -C "$wt" config core.hooksPath || true)" !
     git -C "$wt" config --worktree core.hooksPath .githooks
 fi
 
-echo "Claimed $id ($tier, $mode) for $agent ($model)"
+echo "Claimed $work ($tier, $mode) for $agent ($model)"
 echo "Worktree: $wt (branch $branch)"
-echo "Start a fresh session there. When done: ./scripts/openspec-ship.sh $id $mode"
+echo "Start a fresh session there. When done: ./scripts/openspec-ship.sh $work $mode"

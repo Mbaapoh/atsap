@@ -111,22 +111,28 @@ Rules:
 
 ## 2b. Change locks and scripts
 
-`scripts/openspec-claim.sh` claims a whole change: it checks the change's tier
-against [routing.yaml](../openspec/routing.yaml), pushes
-`openspec/locks/<change-id>.lock.json` to `develop`, and creates the worktree
-`../atsap-<change-id>` on `feat/<change-id>`. The commands are in
+`scripts/openspec-claim.sh` does §2 and §2a for you. It checks the tier against
+[routing.yaml](../openspec/routing.yaml), then pushes one commit to `develop`
+with the workboard row and `openspec/locks/<key>.lock.json` (model, mode and
+heartbeat), and creates the worktree. The commands are in
 [AGENTS.md](../AGENTS.md).
 
-- **It works alongside the workboard.** A change with an "Active claims" row
-  cannot be claimed by script; its owner deletes the row first to move it over.
-  Task locks (§2a) are only needed when agents split one change.
-- **Migration numbers and proto files are still reserved on the workboard**
-  (§2). Add a row for them after claiming, and delete it on merge.
+| You claim | Workboard row | Branch | Worktree |
+|---|---|---|---|
+| `<change-id>` (nobody holds it) | "Active claims" | `feat/<change-id>` | `../atsap-<change-id>` |
+| `<change-id>/2.7` (the change has an owner) | "Task locks" | `change/<change-id>-2-7` | `../atsap-<change-id>-2-7` |
+
+- **Locks written by hand still work**, and the scripts respect them. They also
+  skip a task whose `<change> <task>:` commits are on an unmerged branch, so
+  keep that commit message format.
+- **A task in another agent's change** needs their agreement (§2a), then
+  `--arranged`.
 - **A lock goes stale** 4 hours after its last heartbeat, and the next claim
-  takes over its branch. A lock that is `in_review` never goes stale.
+  takes over its branch. A lock that is `in_review` never goes stale. Locks
+  written by hand keep the 24-hour rule of §2a.
 - **`solo` mode merges its own PR**, the owner's exception to rule 6 in §1. It
   requires green CI and refuses while another agent has a live lock.
-- Pushes that only touch `openspec/locks/` do not run CI or deploy staging.
+- Lock and workboard pushes do not deploy staging; heartbeats do not run CI.
 
 ## 3. Shared things that collide, and how to avoid it
 

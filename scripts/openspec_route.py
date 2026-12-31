@@ -1,16 +1,24 @@
 #!/usr/bin/env python3
 """Routing and lock decisions for scripts/openspec-*.sh. Never writes to git.
 
-  tier REF ID                     print the change's tier
-  directories REF ID              print the change's directories, one per line
+WORK is a whole change (`pbx-voicemail`) or one task of it (`pbx-voicemail/2.7`).
+
+  names WORK                      print its lock key and its branch
+  tier REF WORK                   print its tier (a task's own tag wins)
+  title REF WORK                  print a PR title
+  directories REF WORK            print the change's directories, one per line
+  open FILE WORK                  print unticked tasks of a tasks.md that WORK must tick
   check TIER AGENT MODEL          exit 3 if routing.yaml refuses the pair
-  available REF ID                exit 4 if the change is locked or claimed
-  others REF AGENT ID             print other agents' live work, one per line
-  next REF TIER                   list the changes that can be claimed
+  available REF WORK AGENT ARRANGED  exit 4 if someone holds it (ARRANGED: 1 or 0)
+  others REF AGENT KEY            print other agents' live work, one per line
+  next REF TIER                   list the changes and tasks that can be claimed
   auditors MODEL                  audit models of a different family
-  lock ID TIER AGENT MODEL MODE   print a new lock as JSON
-  touch REF ID [STATUS]           print the lock with a new heartbeat (and status)
-  field REF ID NAME               print one field of the lock
+  lock WORK TIER AGENT MODEL MODE print a new lock as JSON
+  touch REF WORK [STATUS]         print the lock with a new heartbeat (and status)
+  field REF WORK NAME             print one field of the lock
+  board REF LOCKJSON STATE [MIGRATIONS PROTO]
+                                  print docs/WORKBOARD.md with the lock's row set to
+                                  STATE, or without it if STATE is `delete`
 """
 import json
 import pathlib
@@ -27,6 +35,61 @@ except ImportError:
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ROUTING = yaml.safe_load((ROOT / "openspec/routing.yaml").read_text())
 CLAIMABLE = ("heavy", "standard")
+TASK = r"\d+\.\d+[a-z]?"
+
+
+def split(work):
+    change, _, task = work.partition("/")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", change) or (task or "/" in work) and not re.fullmatch(TASK, task):
+        die(f"'{work}' is not <change-id> or <change-id>/<task>", 2)
+    return change, task
+
+
+def key(work):
+    change, task = split(work)
+    return f"{change}-{task.replace('.', '-')}" if task else change
+
+
+def branch(work):
+    # Helper branches of a workboard change are change/<name>-<slice>.
+    return f"change/{key(work)}" if split(work)[1] else f"feat/{work}"
+
+
+def task_ids(text):
+    """'1.1 & 1.3-1.5' -> {1.1, 1.3, 1.4, 1.5}"""
+    ids = set()
+    for m in re.finditer(rf"({TASK})(?:\s*[–-]\s*({TASK}))?", text):
+        ids.add(m.group(1))
+        if m.group(2):
+            ids.add(m.group(2))
+            (a, b), (c, d) = (re.match(r"(\d+)\.(\d+)", x).groups() for x in m.groups())
+            if a == c:
+                ids.update(f"{a}.{n}" for n in range(int(b), int(d) + 1))
+    return ids
+
+
+def tasks(ref, change):
+    """Every task as (id, ticked, tag, text)."""
+    found = []
+    for m in re.finditer(rf"^\s*- \[([ x])\] ({TASK})\s+(.*)$", show(ref, f"openspec/changes/{change}/tasks.md") or "", re.M):
+        tag = re.match(r"\[(heavy|standard)\]\s*", m.group(3))
+        found.append((m.group(2), m.group(1) == "x", tag and tag.group(1), m.group(3)[tag.end() if tag else 0:]))
+    return found
+
+
+def committed(change, *revs):
+    """Tasks named by '<change> <tasks>: ...' commit subjects in revs."""
+    ids = set()
+    for line in (git("log", "--no-merges", "--format=%s", "--fixed-strings", f"--grep={change} ", *revs) or "").splitlines():
+        m = re.match(rf"{re.escape(change)} ([^:]*):", line)
+        if m:
+            ids |= task_ids(m.group(1))
+    return ids
+
+
+def in_flight(ref, change):
+    """Tasks with commits pushed to a branch that is not merged yet."""
+    return committed(change, "--remotes=origin", "--not", ref)
 
 
 def die(message, code=1):
@@ -63,8 +126,8 @@ def frontmatter(ref, change):
     return meta
 
 
-def lock(ref, change):
-    text = show(ref, f"openspec/locks/{change}.lock.json")
+def lock(ref, work):
+    text = show(ref, f"openspec/locks/{key(work)}.lock.json")
     return json.loads(text) if text else None
 
 
@@ -79,7 +142,7 @@ def stale(lk):
 
 
 def board(ref, section):
-    """Rows of one docs/WORKBOARD.md table as (change, agent, last column)."""
+    """Rows of one docs/WORKBOARD.md table as (change, agent, last column, first column)."""
     rows, inside = [], False
     for line in (show(ref, "docs/WORKBOARD.md") or "").splitlines():
         if line.startswith("## "):
@@ -88,19 +151,47 @@ def board(ref, section):
             cells = [c.strip() for c in line.strip("|").split("|")]
             m = re.match(r"`([^`]+)`", cells[0])
             if m and len(cells) > 2:
-                rows.append((m.group(1), cells[1].replace("*", "").split("(")[0].strip(), cells[-1]))
+                rows.append((m.group(1), cells[1].replace("*", "").split("(")[0].strip(), cells[-1], cells[0]))
     return rows
 
 
-def blocker(ref, change):
-    lk = lock(ref, change)
+def held(lk):
+    return (f"{lk['status']} by {lk['owner_agent']} ({lk['model']}), "
+            f"heartbeat {age_hours(lk['heartbeat_at']):.1f}h ago")
+
+
+def owner(ref, change):
+    """The agent with the change's workboard claim, if any."""
+    return next((agent for name, agent, *_ in board(ref, "Active claims") if name == change), None)
+
+
+def blocker(ref, work, flight=None):
+    """Why nobody can claim this now, or None."""
+    change, task = split(work)
+    lk = lock(ref, work)
+    if lk and not stale(lk):
+        return held(lk)
+    if not task:
+        who = owner(ref, change)
+        # The row of a stale lock is replaced with the lock.
+        return f"claimed by {who} on docs/WORKBOARD.md; take single tasks ({change}/<task>)" if who and not lk else None
+    whole = lock(ref, change)
+    if whole:
+        return f"the whole change is {held(whole)}"
+    if not owner(ref, change):
+        return f"nobody holds {change} yet; claim the whole change"
+    row = next((r for r in tasks(ref, change) if r[0] == task), None)
+    if not row:
+        return "no such task in tasks.md"
+    if row[1]:
+        return "already ticked"
     if lk:
-        if stale(lk):
-            return None
-        return f"{lk['status']} by {lk['owner_agent']} ({lk['model']}), heartbeat {age_hours(lk['heartbeat_at']):.1f}h ago"
-    for name, agent, _ in board(ref, "Active claims"):
-        if name == change:
-            return f"claimed by {agent} on docs/WORKBOARD.md"
+        return None  # a takeover: the row and the branch are the stale lock's
+    for name, agent, _, cell in board(ref, "Task locks"):
+        if name == change and task in task_ids(cell.split("`", 2)[2].split("(")[0]):
+            return f"locked by {agent} on docs/WORKBOARD.md"
+    if task in (in_flight(ref, change) if flight is None else flight):
+        return "already on a pushed branch that is not merged"
     return None
 
 
@@ -127,29 +218,40 @@ def next_changes(ref, tier):
         die("tier must be heavy or standard", 2)
     ids = sorted({p.split("/")[2] for p in (git("ls-tree", "-r", "--name-only", ref, "openspec/changes/") or "").splitlines()
                   if p.endswith("/proposal.md") and p.split("/")[2] != "archive"})
-    found, held = [], []
+    changes, by_change, busy = [], [], []
     for change in ids:
         try:
             meta = frontmatter(ref, change)
         except SystemExit:
             continue  # the reason is already on stderr
-        if meta["tier"] != tier:
+        todo = [r for r in tasks(ref, change) if not r[1]]
+        if not owner(ref, change) or lock(ref, change):
+            if meta["tier"] == tier:
+                why = blocker(ref, change)
+                if why:
+                    busy.append(f"  {change}: {why}")
+                else:
+                    changes.append(f"  {change}: {len(todo)} open tasks; {', '.join(meta['directories'])}")
             continue
-        why = blocker(ref, change)
-        if why:
-            held.append(f"  {change}: {why}")
-            continue
-        counts = dict.fromkeys(CLAIMABLE, 0)
-        for m in re.finditer(r"^\s*- \[ \](.*)$", show(ref, f"openspec/changes/{change}/tasks.md") or "", re.M):
-            tag = re.search(r"\[(heavy|standard)\]", m.group(1))
-            counts[tag.group(1) if tag else tier] += 1
-        note = "  (takes over a stale lock)" if lock(ref, change) else ""
-        found.append(f"  {change}: open tasks {counts['heavy']} heavy, {counts['standard']} standard; "
-                     f"{', '.join(meta['directories'])}{note}")
-    print(f"Available {tier} changes:")
-    print("\n".join(found) or "  none")
-    if held:
-        print("Not available:\n" + "\n".join(held))
+        flight, landed, free = in_flight(ref, change), committed(change, ref), []
+        for task, _, tag, text in todo:
+            if (tag or meta["tier"]) != tier:
+                continue
+            why = blocker(ref, f"{change}/{task}", flight)
+            if why:
+                busy.append(f"  {change}/{task}: {why}")
+            else:
+                part = "[partly merged] " if task in landed else ""
+                free.append(f"    {change}/{task}  {part}{text.replace('*', '')[:70]}")
+        if free:
+            by_change.append(f"  {change} (owner: {owner(ref, change)}), {len(free)} free, in order:")
+            by_change += free[:5] + (["    ..."] if len(free) > 5 else [])
+    print(f"Whole {tier} changes nobody holds:")
+    print("\n".join(changes) or "  none")
+    print(f"Free {tier} tasks in claimed changes (check that the tasks before them are done):")
+    print("\n".join(by_change) or "  none")
+    if busy:
+        print("Taken:\n" + "\n".join(busy))
     cfg = ROUTING["tiers"][tier]
     swarm = cfg.get("swarm")
     print(f"Recommended: {cfg['recommended']}")
@@ -157,27 +259,86 @@ def next_changes(ref, tier):
           f"({swarm['effort']}), only for {swarm['min_directories']}+ directories" if cfg["allow_swarm"] else "Swarm: not allowed")
 
 
+def edit_board(ref, lk, state, migrations="none", proto="none"):
+    """The workboard with this lock's row added, updated or removed."""
+    change, task = lk["change_id"], lk.get("task", "")
+    section = "Task locks" if task else "Active claims"
+    label = f"`{change}` {task}" if task else f"`{change}`"
+    lines = show(ref, "docs/WORKBOARD.md").splitlines()
+    start = next(i for i, l in enumerate(lines) if l.startswith(f"## {section}"))
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    rows = [i for i in range(start, end) if lines[i].startswith("|")]
+    mine = next((i for i in rows if lines[i].strip("|").split("|")[0].strip() == label), None)
+    if state == "delete":
+        if mine is not None:
+            del lines[mine]
+    else:
+        old = [c.strip() for c in lines[mine].strip("|").split("|")] if mine is not None else None
+        if task:
+            cells = [label, lk["owner_agent"], f"`{lk['branch']}`", lk["claimed_at"][:16] + "Z", state]
+        else:
+            if old:  # keep what the owner reserved since
+                migrations, proto = old[3], old[4]
+            taken = {n for i in rows if i != mine and len(lines[i].split("|")) > 4
+                     for n in re.findall(r"\b\d{4}\b", lines[i].split("|")[4])}
+            clash = taken & set(re.findall(r"\b\d{4}\b", migrations))
+            if clash:
+                die(f"migration {', '.join(sorted(clash))} is already reserved on docs/WORKBOARD.md", 4)
+            cells = [label, lk["owner_agent"], f"`{lk['branch']}`", migrations, proto, state]
+        row = "| " + " | ".join(c.replace("|", "/") for c in cells) + " |"
+        if mine is not None:
+            lines[mine] = row
+        else:
+            lines.insert(rows[-1] + 1, row)
+    print("\n".join(lines))
+
+
 def main(argv):
     cmd, args = argv[0], argv[1:]
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    if cmd == "tier":
-        print(frontmatter(*args)["tier"])
+    if cmd == "names":
+        print(key(args[0]), branch(args[0]))
+    elif cmd == "tier":
+        change, task = split(args[1])
+        tag = next((r[2] for r in tasks(args[0], change) if r[0] == task), None)
+        print(tag or frontmatter(args[0], change)["tier"])
+    elif cmd == "title":
+        change, task = split(args[1])
+        if task:
+            text = next((r[3] for r in tasks(args[0], change) if r[0] == task), "")
+        else:
+            text = re.search(r"^# (.*)$", show(args[0], f"openspec/changes/{change}/proposal.md") or "", re.M)
+            text = text.group(1) if text else "ready to merge"
+        text = re.sub(r"[*`]", "", text)
+        print(f"{change}{' ' + task if task else ''}: {text if len(text) <= 80 else text[:77] + '...'}")
+    elif cmd == "open":
+        task = split(args[1])[1]
+        text = pathlib.Path(args[0]).read_text()
+        if not task:
+            print("\n".join(l for l in text.splitlines() if re.match(r"\s*- \[ \]", l)))
+        elif not re.search(rf"^\s*- \[x\] {re.escape(task)}\s", text, re.M):
+            print(f"- [ ] {task}")
     elif cmd == "directories":
-        print("\n".join(frontmatter(*args)["directories"]))
+        print("\n".join(frontmatter(args[0], split(args[1])[0])["directories"]))
     elif cmd == "check":
         check(*args)
     elif cmd == "available":
-        why = blocker(*args)
+        ref, work, agent, arranged = args
+        why = blocker(ref, work)
         if why:
-            die(f"{args[1]} is not available: {why}", 4)
+            die(f"{work} is not available: {why}", 4)
+        change, task = split(work)
+        who = owner(ref, change)
+        if task and norm(who) != norm(agent) and arranged != "1":
+            die(f"{change} belongs to {who}. If they agreed to hand you {task} (COLLABORATION.md §2a), add --arranged.", 4)
     elif cmd == "others":
         ref, agent, change = args
         for path in (git("ls-tree", "--name-only", ref, "openspec/locks/") or "").splitlines():
             if path.endswith(".lock.json"):
                 lk = json.loads(show(ref, path))
-                if lk["change_id"] != change and lk["status"] == "in_progress" and not stale(lk):
-                    print(f"{lk['change_id']} ({lk['owner_agent']})")
-        for name, who, state in board(ref, "Task locks"):
+                if pathlib.Path(path).name != f"{change}.lock.json" and lk["status"] == "in_progress" and not stale(lk):
+                    print(f"{lk['change_id']} {lk.get('task', '')} ({lk['owner_agent']})")
+        for name, who, state, _ in board(ref, "Task locks"):
             if norm(who) != norm(agent) and not state.startswith("merged"):
                 print(f"{name} ({who}, workboard task lock)")
     elif cmd == "next":
@@ -186,9 +347,11 @@ def main(argv):
         family = norm(args[0]).split("-")[0]
         print(", ".join(m for m in ROUTING["tiers"]["audit"]["allowed"] if m.split("-")[0] != family))
     elif cmd == "lock":
-        change, tier, agent, model, mode = args
-        print(json.dumps({"change_id": change, "tier": tier, "owner_agent": agent, "model": model,
-                          "branch": f"feat/{change}", "worktree": f"../atsap-{change}", "mode": mode,
+        work, tier, agent, model, mode = args
+        change, task = split(work)
+        print(json.dumps({"change_id": change, **({"task": task} if task else {}),
+                          "tier": tier, "owner_agent": agent, "model": model,
+                          "branch": branch(work), "worktree": f"../atsap-{key(work)}", "mode": mode,
                           "claimed_at": now, "heartbeat_at": now, "status": "in_progress"}, indent=2))
     elif cmd in ("touch", "field"):
         lk = lock(args[0], args[1]) or die(f"{args[1]} has no lock on {args[0]}")
@@ -199,6 +362,8 @@ def main(argv):
             if len(args) > 2:
                 lk["status"] = args[2]
             print(json.dumps(lk, indent=2))
+    elif cmd == "board":
+        edit_board(args[0], json.loads(args[1]), *args[2:])
     else:
         die(__doc__, 2)
 

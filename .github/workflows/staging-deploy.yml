@@ -18,8 +18,9 @@ name: staging-deploy
 on:
   push:
     branches: [develop]
-    # A change lock (scripts/openspec-claim.sh) is not a merge.
+    # Claims and locks are not code: nothing to deploy.
     paths-ignore:
+      - "docs/WORKBOARD.md"
       - "openspec/locks/**"
   workflow_dispatch:
 

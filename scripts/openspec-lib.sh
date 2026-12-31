@@ -11,18 +11,23 @@ MAIN_WT="$(git -C "$ROOT" worktree list --porcelain | sed -n '1s/^worktree //p')
 die() { echo "openspec: $1" >&2; exit "${2:-1}"; }
 route() { python3 "$ROOT/scripts/openspec_route.py" "$@"; }
 fetch() { git -C "$ROOT" fetch --quiet origin; }
-worktree_of() { echo "$(dirname "$MAIN_WT")/atsap-$1"; }
 
-require_id() {
-    [[ "${1:-}" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || die "invalid change id '${1:-}'" 2
+# set_names <change-id | change-id/task>: sets work, key, branch and wt.
+# shellcheck disable=SC2034 # used by the scripts that source this
+set_names() {
+    local names
+    work="$1"
+    names="$(route names "$work")" || exit 2
+    read -r key branch <<<"$names"
+    wt="$(dirname "$MAIN_WT")/atsap-$key"
 }
 
-# push_lock <change-id> <json text, or empty to delete> <message>
-# Commits the lock on top of origin/develop and pushes it. The commit is built
+# push_lock <lock key> <json text, or empty to delete> <workboard text> <message>
+# Commits the lock and its workboard row on top of origin/develop and pushes. The commit is built
 # with a temporary index, so no checkout, index or local branch is touched,
 # and a rejected push leaves nothing to reset.
 push_lock() {
-    local path="openspec/locks/$1.lock.json" json="$2" msg="$3" parent index blob tree commit rc=0
+    local path="openspec/locks/$1.lock.json" json="$2" board="$3" msg="$4" parent index blob tree commit rc=0
     parent="$(git -C "$ROOT" rev-parse "$BASE_REF")"
     index="$(mktemp -d)"
     GIT_INDEX_FILE="$index/index" git -C "$ROOT" read-tree "$parent"
@@ -32,6 +37,8 @@ push_lock() {
     else
         GIT_INDEX_FILE="$index/index" git -C "$ROOT" update-index --force-remove "$path"
     fi
+    blob="$(printf '%s\n' "$board" | git -C "$ROOT" hash-object -w --stdin)"
+    GIT_INDEX_FILE="$index/index" git -C "$ROOT" update-index --cacheinfo "100644,$blob,docs/WORKBOARD.md"
     tree="$(GIT_INDEX_FILE="$index/index" git -C "$ROOT" write-tree)"
     rm -rf "$index"
     commit="$(git -C "$ROOT" commit-tree "$tree" -p "$parent" -m "$msg")"
@@ -40,21 +47,26 @@ push_lock() {
     git -C "$ROOT" update-ref "refs/remotes/$BASE_REF" "$commit"
 }
 
-# update_lock <change-id> <status, or "delete"> <message>
-# For a lock we already hold: losing a push race to someone else's commit is
-# harmless, so fetch and try again.
+# update_lock <status, or "delete"> <workboard state, "delete" or "keep"> <message>
+# For a lock we already hold (set_names first): losing a push race to someone
+# else's commit is harmless, so fetch and try again.
 update_lock() {
-    local json try
+    local json new board try
     for try in 1 2 3 4 5; do
         fetch
-        json=""
-        if [ "$2" = "delete" ]; then
-            git -C "$ROOT" cat-file -e "$BASE_REF:openspec/locks/$1.lock.json" 2>/dev/null || return 0
+        json="$(git -C "$ROOT" show "$BASE_REF:openspec/locks/$key.lock.json" 2>/dev/null)" || {
+            [ "$1" = delete ] && return 0
+            die "$work has no lock on $BASE"
+        }
+        if [ "$2" = keep ]; then
+            board="$(git -C "$ROOT" show "$BASE_REF:docs/WORKBOARD.md")"
         else
-            json="$(route touch "$BASE_REF" "$1" "$2")"
+            board="$(route board "$BASE_REF" "$json" "$2")"
         fi
-        push_lock "$1" "$json" "$3" && return 0
+        new=""
+        [ "$1" = delete ] || new="$(route touch "$BASE_REF" "$work" "$1")"
+        push_lock "$key" "$new" "$board" "$3" && return 0
         sleep "$try"
     done
-    die "could not update the lock of $1 on $BASE"
+    die "could not update the lock of $work on $BASE"
 }

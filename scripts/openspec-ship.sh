@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Verify a claimed change and ship it.
-# Usage: scripts/openspec-ship.sh <change-id> [solo|multi] [--force]
+# Verify claimed work and ship it.
+# Usage: scripts/openspec-ship.sh <change-id>[/<task>] [solo|multi] [--force]
 #   multi  push, open the PR, lock -> in_review; another model reviews and merges.
 #   solo   self-audit, rebase, push, open the PR, wait for green CI, merge, clean up.
 #          Refused while another agent has live work, unless --force.
 # The mode defaults to the one in the lock. Once the PR is merged, run it again
-# to delete the lock, the worktree and the branch.
+# to delete the lock, the worktree and the branch. The workboard follows: a
+# task's row goes when its PR opens, a change's row when it is merged.
 source "$(dirname "${BASH_SOURCE[0]}")/openspec-lib.sh"
 
 cleanup() { # the PR is merged
@@ -13,7 +14,7 @@ cleanup() { # the PR is merged
     git -C "$ROOT" merge-base --is-ancestor "$branch" "$BASE_REF" \
         || die "$branch has commits that are not in $BASE; not cleaning up"
     [ -z "$(git -C "$wt" status --porcelain 2>/dev/null)" ] || die "$wt has uncommitted work; not cleaning up"
-    update_lock "$id" delete "lock: release $id (merged)"
+    update_lock delete delete "lock: release $work (merged)"
     cd "$MAIN_WT"
     if git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
         git push --quiet origin --delete "$branch" || echo "openspec: could not delete origin/$branch" >&2
@@ -21,27 +22,26 @@ cleanup() { # the PR is merged
     # Last: this script may be running from the worktree it removes.
     [ ! -d "$wt" ] || git worktree remove "$wt"
     git branch --quiet -D "$branch"
-    echo "Merged and cleaned up: $id"
+    echo "Merged and cleaned up: $work"
 }
 
 main() {
-    local mode="" force=0 a id="" title body pr="" state="" url others agent model outside f d ok
+    local mode="" force=0 a arg="" row title body pr="" state="" url others agent model outside f d ok
     for a in "$@"; do
         case "$a" in
             solo|multi) mode="$a" ;;
             --force) force=1 ;;
             -*) die "unknown option $a" 2 ;;
-            *) [ -z "$id" ] || die "unexpected argument $a" 2; id="$a" ;;
+            *) [ -z "$arg" ] || die "unexpected argument $a" 2; arg="$a" ;;
         esac
     done
-    require_id "$id"
-    branch="feat/$id"
-    wt="$(worktree_of "$id")"
+    [ -n "$arg" ] || die "usage: openspec-ship.sh <change-id>[/<task>] [solo|multi] [--force]" 2
+    set_names "$arg"
     [ -d "$wt" ] || die "no worktree $wt; claim the change first"
     fetch
-    agent="$(route field "$BASE_REF" "$id" owner_agent)"
-    model="$(route field "$BASE_REF" "$id" model)"
-    mode="${mode:-$(route field "$BASE_REF" "$id" mode)}"
+    agent="$(route field "$BASE_REF" "$work" owner_agent)"
+    model="$(route field "$BASE_REF" "$work" model)"
+    mode="${mode:-$(route field "$BASE_REF" "$work" mode)}"
     cd "$wt"
     [ "$(git branch --show-current)" = "$branch" ] || die "$wt is not on $branch"
 
@@ -58,12 +58,12 @@ main() {
     [ -z "$(git status --porcelain)" ] || die "uncommitted changes in $wt"
     [ "$(git rev-list --count "$BASE_REF..HEAD")" -gt 0 ] || die "$branch has no commits to ship"
     if [ "$mode" = "solo" ] && [ "$force" -eq 0 ]; then
-        others="$(route others "$BASE_REF" "$agent" "$id")"
+        others="$(route others "$BASE_REF" "$agent" "$key")"
         [ -z "$others" ] || die "solo refused, other agents are working (use multi, or --force):
 $others" 4
     fi
 
-    "$wt/scripts/openspec-verify.sh" "$id"
+    "$wt/scripts/openspec-verify.sh" "$work"
 
     if [ "$mode" = "solo" ]; then
         echo "== self-audit: git diff $BASE_REF...HEAD"
@@ -74,7 +74,7 @@ $others" 4
             ok=0
             while IFS= read -r d; do
                 [[ "$f" == "${d%/}" || "$f" == "${d%/}/"* ]] && ok=1
-            done < <(route directories "$BASE_REF" "$id"; echo openspec; echo docs)
+            done < <(route directories "$BASE_REF" "$work"; echo openspec; echo docs)
             [ "$ok" -eq 1 ] || outside+="  $f"$'\n'
         done < <(git diff --name-only "$BASE_REF...HEAD")
         [ -z "$outside" ] || printf 'warning: outside the directories in proposal.md:\n%s' "$outside"
@@ -85,14 +85,14 @@ $others" 4
         git push --quiet -u origin "$branch"
     fi
 
-    title="$(git show "HEAD:openspec/changes/$id/proposal.md" 2>/dev/null | sed -n 's/^# //p' | head -1)"
-    title="$id: ${title:-ready to merge}"
-    body="OpenSpec change \`$id\`, by $agent ($model), mode $mode.
+    title="$(route title HEAD "$work")"
+    body="OpenSpec \`$work\`, by $agent ($model), mode $mode.
 
-\`./scripts/openspec-verify.sh $id\` passed at $(git rev-parse --short HEAD).
+\`./scripts/openspec-verify.sh $work\` passed at $(git rev-parse --short HEAD).
 Auditor (a different model family): $(route auditors "$model")."
     if ! command -v gh >/dev/null; then
-        update_lock "$id" in_review "lock: $id in review ($agent)"
+        [ "$work" != "$key" ] && row=delete || row="in review"
+        update_lock in_review "$row" "lock: $work in review ($agent)"
         echo "gh is not installed; $branch is pushed. Open the PR with:"
         printf '  gh pr create --base %s --head %s --title %q --body %q\n' "$BASE" "$branch" "$title" "$body"
         return
@@ -101,7 +101,8 @@ Auditor (a different model family): $(route auditors "$model")."
         url="$(gh pr create --base "$BASE" --head "$branch" --title "$title" --body "$body")"
         pr="${url##*/}"
     fi
-    update_lock "$id" in_review "lock: $id in review, PR #$pr ($agent)"
+    [ "$work" != "$key" ] && row=delete || row="PR #$pr in review"
+    update_lock in_review "$row" "lock: $work in review, PR #$pr ($agent)"
 
     if [ "$mode" = "multi" ]; then
         echo "PR #$pr is open. Audit it with a different model family: $(route auditors "$model")"
