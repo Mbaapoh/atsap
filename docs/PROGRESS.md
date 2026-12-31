@@ -9,30 +9,11 @@ they win and this file is wrong.
 
 **Continuing next week? Read [HANDOFF.md](HANDOFF.md) first.**
 
-**Last updated:** 2026-12-27 (`pbx-queues` done: 37/37 tasks, migrations
-0032–0035, PR #6 merged and PR #7 open for review). Agents log in from the
-console and set their state. Queues are configured in the console and
-entered from a call flow. One dispatcher per queue offers callers by six
-strategies, and callers hear MOH with position and wait announcements. A
-caller leaves by overflow, full, join-empty or leave-empty, and a status
-panel is polled every 5 s. The owner still has to run the handset UAT
-`docs/uat/queues.md`. Earlier: 2026-12-26 (D-104 settles the open product
-questions); 2026-12-25. `pbx-ivr-flow-graph` is implemented (25/25,
-D-91, archived 2026-12-25): typed destinations, multi-level node graphs,
-schedules in an IANA zone with override, re-prompt, direct dial and delete
-guards; accepted with findings. `console-a11y-scan` is code complete
-(D-103): every console browser and rig test now runs an axe WCAG 2.2
-A/AA scan, with zero findings on the first run; the product-owner
-spot-check and the archive remain. `licensing-daily-confirmation` is done
-(7/7, archived 2026-12-25): the daily licence confirmation now runs, through
-an `EntitlementConfirmer` port with a `local` confirmer (D-102), so an
-installation no longer goes Degraded seven days after activation.
-`console-review-fixes` is done (18/18, archived 2026-12-25): the
-console review's R5 and R6 are closed and R7 is closed (the softphone keypad and ringtone were closed by `softphone-keypad-ringtone`, 2026-12-26). Republishing a call flow keeps its
-menu, flow dialogs show their refusals, and Reports, Call flows, Outbound
-protection, ownership and Google sign-in now have browser proof (rig proof
-for all but Google). Acceptance found two non-blocking findings, F-A and
-F-B (*Open gaps*).
+**Last updated:** 2026-12-31 (`ivr-menu-shortcuts` done and archived:
+14/14 tasks, PRs #61, #62/#65, #63 and #74). The flow editor offers "Repeat
+this menu" and "Back to previous menu" (F2), and a menu can limit direct
+dial to an allow list (F4). Earlier, 2026-12-27: `pbx-queues` done (37/37
+tasks, migrations 0032–0035).
 
 2026-12-26: `ivr-caller-feedback` is done (all tasks built and gated; archive
 pending): a wrong key is announced ("not a valid option") before the
@@ -264,6 +245,7 @@ that link.
 | 2026-12-25 | `console-a11y-scan` | 5/5 | U C B R; axe WCAG 2.0/2.1/2.2 A/AA scan on every console B and R test through `e2e/support/test.ts`, an expiring exclusion list (empty), an import guard (D-103). B 58 and R 39 green with zero findings at 1.2; at 1.4 console lint, typecheck, U/C 638/638 with coverage (console floors ratcheted), npm audit, gitleaks, OSV and govulncheck. Not re-run at 1.4: B, R (next IVR gate). Not run: console UAT, product-owner keyboard and screen-reader spot-check. Archived 2026-12-25 |
 | 2026-12-25 | `pbx-ivr-flow-graph` | 25/25 | U I E A; typed destinations, node-graph revisions (v1 converted on read), IANA-zone schedules with override, re-prompt and direct dial, delete guards for extensions, flows and schedules (D-91; migrations 0026-0029; G7 and F5 found and fixed by gates). Slice 3/4 gate: full Go I on `atsapbx_test` (41), full Go e2e (36), race, console C 676, B 64, R 43, `uat-inbound`; change end: console UAT 3, `uat-auto`, `uat-placement`, `make sca`, secrets, ratchet (Go unit 82.2%); product-owner acceptance with findings. Not run: handset steps of `docs/uat/ivr-menu.md` 9-16 and the timed AC-03.6 walk (owner steps). Archived 2026-12-25 |
 | 2026-12-27 | `pbx-queues` | 37/37 | U I W E A C B R; console agents and state, queues and members, the `queue` destination kind, a dispatcher per queue under an advisory lock with recovery, six strategies, announcements and EWT, overflow/full/join-empty/leave-empty, `queue_events`, polled `GetQueueLive` (D-104; migrations 0032-0035; PR #6 merged, PR #7). Gates found and fixed the app-restart sweep (3.7) and a live-call race (5.3, one lock per call). Change end: full Go e2e (38 ok, 2050 PASS, spare ports 5090-5093), race, I on `atsapbx_test_claude` (45), console C 873, B 94, R 54, UAT 3, `make quality`, ratchet (Go unit 85.5%), `uat-auto`, `uat-placement`, `uat-inbound`; product-owner acceptance with notes (AC-03.18 adopted). Not run: the handset UAT `docs/uat/queues.md` (owner step) |
+| 2026-12-31 | `ivr-menu-shortcuts` | 14/14 | U I C B; `FlowMenuNode.direct_dial_allow` (contract), allow-list parsing and enforcement in the interpreter, the editor's "Repeat this menu" and "Back to previous menu" (cycle-safe parent discovery), D-104 amended; no migration (JSONB flow graph). Not run: a carrier E or handset UAT of the allow list | `archive/2026-12-31-ivr-menu-shortcuts` |
 
 ## Active changes
 
@@ -309,8 +291,8 @@ design; *accepted* = no fix planned.
 | ~~IVR destinations are extensions only; one menu level; one UTC window for every day; no re-prompt, direct dial or manual override; deleting an extension does not check flows~~ | review 2026-11-07 | Closed: `pbx-ivr-flow-graph` (D-91), archived 2026-12-25 |
 | Prompts are free-text engine sound names (`sound:...`); no prompt library or friendly picker (AC-10.6, acceptance F3) | pbx-ivr-flow-graph acceptance 2026-12-25 | Medium: before prompt upload ships |
 | ~~No "not a valid option" announcement before the re-prompt (F1)~~ | pbx-ivr-flow-graph acceptance | Closed 2026-12-26 by `ivr-caller-feedback` (carrier e2e proves it; hearing it on a handset is an owner step, `docs/uat/ivr-menu.md` step 21) |
-| No named "repeat menu" or "back" choice in the editor (F2; a `goto` can do it) | pbx-ivr-flow-graph acceptance | Low: decided D-104, planned `ivr-menu-shortcuts` |
-| Direct dial reaches every extension of the tenant; no allow list (F4) | pbx-ivr-flow-graph acceptance | Low: decided D-104, planned `ivr-menu-shortcuts` |
+| ~~No named "repeat menu" or "back" choice in the editor (F2; a `goto` can do it)~~ | pbx-ivr-flow-graph acceptance | Closed 2026-12-31 by `ivr-menu-shortcuts`: both compile to `menu.options` edges (D-104 amendment) |
+| ~~Direct dial reaches every extension of the tenant; no allow list (F4)~~ | pbx-ivr-flow-graph acceptance | Closed 2026-12-31 by `ivr-menu-shortcuts`: optional per-menu allow list; a number outside it behaves exactly like one that does not exist. Not yet heard on a handset or through a carrier (owner step) |
 | ~~No e2e for the IVR re-prompt after a timeout (unit and integration only)~~ | pbx-ivr-flow-graph coverage G1 | Closed 2026-12-26: `TestIVR_CarrierNoDigitRepromptsThenFallback` and `TestIVR_CarrierWrongDigitHearsAnnouncementThenFallback` |
 | ~~The IVR no-input timer starts when a prompt starts, not when it ends~~ | `ivr-caller-feedback` 1.3 | Closed 2026-12-26 by 1.5: timer armed when the prompt ends (120 s bound); wrong-digit e2e green at the default 5 s |
 | S14 / AC-03.6: a non-engineer building a two-level IVR unaided in under 30 minutes has not been timed or compared with 3CX/VitalPBX | pbx-ivr-flow-graph acceptance | Medium: owner step |
