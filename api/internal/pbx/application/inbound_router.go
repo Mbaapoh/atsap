@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -254,13 +255,15 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 		}, nil
 	}
 
-	// An unapproved trial reaches no international number and no paid
-	// route from a desk phone either (self-signup-google design D5),
-	// before any channel is reserved. Emergency passes unchanged.
-	var refusal error
-	if res, refusal = trialRouting(trial, res, req.Dialled); errors.Is(refusal, ports.ErrTrialOutboundNotApproved) {
-		slog.Default().Info("pbx: desk-phone call refused: outbound calls need approval during the trial",
-			"tenant_id", req.TenantID, "call_id", req.CallID)
+	// A desk phone is screened like click-to-call, before any channel is
+	// reserved: an unapproved trial's routing (self-signup-google design
+	// D5), its extension's outbound class, then the tenant's fraud guard.
+	// Emergency passes all three (AC-08.3).
+	res, refused, err := s.screenDeskPhoneOutbound(ctx, req, caller, trial, res)
+	if err != nil {
+		return telephonyports.InboundDecision{}, err
+	}
+	if refused {
 		return telephonyports.InboundDecision{Refuse: telephonyports.RefusalForbidden}, nil
 	}
 
@@ -286,8 +289,14 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 		if in.ReportHealth != nil {
 			go s.watchInboundLeg(context.WithoutCancel(ctx), req.TenantID, c.Trunk.ID, req.CallID)
 		}
+		// Carrier spend is the trunk leg's, from its own answer, so the
+		// spend caps see desk-phone calls as they see placed ones.
+		legURI := addresser.TrunkAddress(c.Trunk.ID, req.Dialled)
+		if s.placement != nil {
+			go s.watchUsage(context.WithoutCancel(ctx), req.TenantID, req.CallID, legURI, c.Route.CostPerMinute)
+		}
 		return telephonyports.InboundDecision{
-			DestinationURI:    addresser.TrunkAddress(c.Trunk.ID, req.Dialled),
+			DestinationURI:    legURI,
 			Direction:         telephonydomain.Outbound,
 			BypassScreening:   res.Emergency,
 			CallerNumber:      caller.Number,
@@ -297,6 +306,35 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 		}, nil
 	}
 	return telephonyports.InboundDecision{Refuse: telephonyports.RefusalUnavailable}, nil
+}
+
+// screenDeskPhoneOutbound screens a desk phone's call as PlaceCall
+// screens click-to-call: an unapproved trial's routing narrows res (or
+// refuses), then the outbound class, then the fraud guard (blocked
+// prefixes, suspension, spend caps, anomaly). A refusal is reported as
+// refused, never as an error; any other failure is an error, so the call
+// is not placed unscreened.
+func (s *Service) screenDeskPhoneOutbound(ctx context.Context, req telephonyports.InboundRequest, caller domain.Extension,
+	trial ports.TrialLimits, res domain.Resolution) (domain.Resolution, bool, error) {
+	res, err := trialRouting(trial, res, req.Dialled)
+	if err == nil {
+		err = checkOutboundClass(caller, res, req.Dialled)
+	}
+	if err == nil {
+		err = s.checkFraudGuard(ctx, req.TenantID, res, req.Dialled)
+	}
+	switch {
+	case err == nil:
+		return res, false, nil
+	case errors.Is(err, ports.ErrTrialOutboundNotApproved), errors.Is(err, ports.ErrOutboundForbidden),
+		errors.Is(err, ports.ErrOutboundBlocked), errors.Is(err, ports.ErrOutboundSuspended),
+		errors.Is(err, ports.ErrSpendCapReached):
+		slog.Default().Info("pbx: desk-phone call refused by the outbound screen",
+			"tenant_id", req.TenantID, "call_id", req.CallID, "cause", err)
+		return res, true, nil
+	default:
+		return res, false, fmt.Errorf("screen desk-phone call: %w", err)
+	}
 }
 
 // watchInboundLeg reports a trunk-bound inbound leg's health the way
