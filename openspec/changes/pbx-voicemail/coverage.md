@@ -460,6 +460,14 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 - `cd console && npx playwright test --project=e2e e2e/flows.spec.ts e2e/queues.spec.ts` — PASS (`32 passed`, axe clean)
 - `e2e/flows.rig.spec.ts` (`"flows: publish an option to a mailbox"`) — authored; runs in `3.8` once `3.4` enables `voicemail` on the rig.
 
+### Task 4.5 (console Voicemail page messages, greetings delete, deep link, admin Listen)
+
+- `npx tsc --noEmit`: PASS
+- `npm run lint` (oxlint `--type-aware --deny-warnings`): `0 warnings, 0 errors` (264 files)
+- `npx vitest run --coverage --maxWorkers=2`: `62 passed (62), 1014 passed (1014)` (Statements `98.02%` >= `97.8%`, Branches `92.10%` >= `91.7%`, Functions `99.27%` >= `99.1%`, Lines `99.01%` >= `98.7%` — every floor held; includes bounded playback re-mint rule + mid-stream corrupt-audio C tests in `voicemail.test.tsx`, `mailbox-settings.test.tsx`, and `boundary.test.ts`).
+- `npx playwright test --project=e2e e2e/voicemail.spec.ts`: `7 passed (7)` (including `"voicemail: save and mark new move the message"`, `"voicemail: /voicemail/:id opens the message after sign-in"`, and axe checks).
+- R specs strengthened in `console/e2e/voicemail.rig.spec.ts` (asserting real `ListVoicemails` rows, `audio.readyState >= 3`, delete verification, audit trail check; skipping only while `ListVoicemails` answers `unimplemented` or KEK is unset). Runs live at the 4.6 gate once 4.4 lands.
+
 ### Task 4.3 (MWI publisher, endpoint projection migration 0051, and 60 s reconciler)
 
 - `golangci-lint run --build-tags=integration,e2e ./internal/pbx/... ./internal/telephony/... ./cmd/atsap-api/... ./internal/postgres/...` → `0 issues.`
