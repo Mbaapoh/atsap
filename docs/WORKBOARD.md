@@ -24,6 +24,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
+| `self-signup-google` 3.0c (slice-3 contract: trial admin RPCs) | Claude Code | `change/self-signup-google-contract-30c` | 2026-12-31T12:50Z | in progress |
 | `self-signup-google` 2.6 (slice-2 gate: E on a signed-up trial) | Claude Code | `change/self-signup-google-gate-26` | 2026-12-31T12:15Z | in progress |
 | `call-control` proposal (proposal, design, tasks, spec deltas) | Claude Code | `change/call-control` | 2026-12-31T11:45Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
