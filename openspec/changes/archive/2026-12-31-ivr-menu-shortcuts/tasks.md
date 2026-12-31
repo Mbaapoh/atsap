@@ -20,4 +20,4 @@
 ## Slice 4 · Docs, verification, and archive
 - [x] 4.1 Amend `docs/DECISIONS.md` D-104 (append-only amendment recording shipped F2 option-edge & Back rules and F4 allow-list rules), update `docs/lld/LLD-03-pbx-core.md` (allow-list format, directory-filtered no-oracle rule, `omitempty` rollback behavior), and write `openspec/changes/ivr-menu-shortcuts/coverage.md` and `acceptance.md`. *(Note: `docs/API.md:67` was updated in PR #61 and merged to `develop`.)*
 - [x] 4.2 Run all applicable tiers on the merged tree (lint, unit + Go coverage floors, integration on `atsapbx_test_antigravity`, race, full console lint/typecheck/coverage/E2E, `make quality`, `make secrets`, `make docs`, `check-collab --require-claim`) and record verbatim results in `coverage.md`.
-- [ ] 4.3 Archive `ivr-menu-shortcuts` and validate `openspec validate --specs --strict` (COLLABORATION.md §6) once PR #63 merges.
+- [x] 4.3 Archive `ivr-menu-shortcuts` and validate `openspec validate --specs --strict` (COLLABORATION.md §6) once PR #63 merges.
