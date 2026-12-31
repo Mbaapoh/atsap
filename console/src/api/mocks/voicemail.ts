@@ -7,12 +7,18 @@
 // 1.4 lands the backend. They are stateless: each answer is derived from
 // the request and the fixtures below, so no test leaks state into another.
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { http, HttpResponse } from "msw";
 import {
   MailboxSchema,
   PbxService,
+  VoicemailFolder,
+  VoicemailGreetingKind,
+  VoicemailMessageSchema,
   VoicemailSettingsSchema,
   type Mailbox,
   type UpdateMailboxRequest,
+  type VoicemailMessage,
   type VoicemailSettings,
 } from "../gen/atsapbx/v1/pbx_pb";
 import { ConnectRefusal, pbxHandler } from "./agent";
@@ -94,6 +100,8 @@ export const defaultVoicemailSettings: VoicemailSettings = create(VoicemailSetti
 // The documented refusal texts (docs/API.md, pbx.proto; LLD-03 §3.4 item 7).
 export const voicemailRefusalTexts = {
   mailboxNotFound: "Mailbox not found",
+  messageNotFound: "Voicemail message not found",
+  greetingNotFound: "Greeting not found",
   noSuchExtension: "No such extension",
   messageSeconds: "Between 10 and 600 seconds",
   messageCount: "Between 10 and 1000 messages",
@@ -101,7 +109,189 @@ export const voicemailRefusalTexts = {
   easyPin: "Use 4–10 digits that are not easy to guess",
   retention: "Keep messages between 7 and 3650 days",
   linkDays: "Links last between 1 and 30 days",
+  listenReasonRequired: "Give a reason to listen to someone else's voicemail",
+  corruptAudio: "This message's audio could not be read",
 } as const;
+
+export const voicemailMessageIds = {
+  anaNew: "00000000-0000-4000-8000-000000000d01",
+  anaSaved: "00000000-0000-4000-8000-000000000d02",
+  anaExpiredLink: "00000000-0000-4000-8000-000000000d03",
+  benNew: "00000000-0000-4000-8000-000000000d04",
+} as const;
+
+export const voicemailMediaTokens = {
+  valid: "tok-valid-01",
+  expired: "tok-expired-01",
+  deleted: "tok-deleted-01",
+  corrupt: "tok-corrupt-01",
+} as const;
+
+// Minimal valid 8 kHz 16-bit mono PCM WAV (44-byte RIFF/WAVE header + 160
+// bytes = 10 ms of silence) served by the /media/rec/:token MSW fixture
+// (pbx-voicemail task 4.0c).
+function buildSilentWav(samples = 80): Uint8Array {
+  const dataBytes = samples * 2;
+  const buf = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buf);
+  const writeAscii = (offset: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+  };
+  writeAscii(0, "RIFF");
+  view.setUint32(4, 36 + dataBytes, true);
+  writeAscii(8, "WAVE");
+  writeAscii(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, 8000, true); // 8 kHz
+  view.setUint32(28, 16000, true); // byte rate
+  view.setUint16(32, 2, true); // block align
+  view.setUint16(34, 16, true); // bits per sample
+  writeAscii(36, "data");
+  view.setUint32(40, dataBytes, true);
+  return new Uint8Array(buf);
+}
+
+export const voicemailAudioFixture: Uint8Array = buildSilentWav(80);
+
+type MessageInit = Exclude<MessageInitShape<typeof VoicemailMessageSchema>, VoicemailMessage>;
+
+const ts = (iso: string) => timestampFromDate(new Date(iso));
+
+const voicemailMessage = (init: MessageInit): VoicemailMessage => create(VoicemailMessageSchema, init);
+
+export const voicemailMessageFixtures = {
+  anaNew: voicemailMessage({
+    messageId: voicemailMessageIds.anaNew,
+    mailboxId: mailboxIds.ana,
+    folder: VoicemailFolder.NEW,
+    callerNumber: "+237670000011",
+    callerName: "Marie Tchoumi",
+    durationMs: 14_200,
+    receivedAt: ts("2026-12-30T10:15:00Z"),
+    expiresAt: ts("2027-06-28T10:15:00Z"),
+    linkExpired: false,
+  }),
+  anaSaved: voicemailMessage({
+    messageId: voicemailMessageIds.anaSaved,
+    mailboxId: mailboxIds.ana,
+    folder: VoicemailFolder.SAVED,
+    callerNumber: "+237670000012",
+    callerName: "Paul Fokou",
+    durationMs: 28_500,
+    receivedAt: ts("2026-12-28T09:00:00Z"),
+    expiresAt: ts("2027-06-26T09:00:00Z"),
+    linkExpired: false,
+  }),
+  anaExpiredLink: voicemailMessage({
+    messageId: voicemailMessageIds.anaExpiredLink,
+    mailboxId: mailboxIds.ana,
+    folder: VoicemailFolder.SAVED,
+    callerNumber: "+237670000013",
+    callerName: "Claire Mballa",
+    durationMs: 9_000,
+    receivedAt: ts("2026-12-10T08:30:00Z"),
+    expiresAt: ts("2027-06-08T08:30:00Z"),
+    linkExpired: true,
+  }),
+  benNew: voicemailMessage({
+    messageId: voicemailMessageIds.benNew,
+    mailboxId: mailboxIds.ben,
+    folder: VoicemailFolder.NEW,
+    callerNumber: "+237670000020",
+    callerName: "Denis Kamga",
+    durationMs: 19_000,
+    receivedAt: ts("2026-12-30T11:00:00Z"),
+    expiresAt: ts("2027-06-28T11:00:00Z"),
+    linkExpired: false,
+  }),
+};
+
+const greetingFlagKey: Partial<Record<VoicemailGreetingKind, keyof NonNullable<Mailbox["greetings"]>>> = {
+  [VoicemailGreetingKind.UNAVAILABLE]: "unavailable",
+  [VoicemailGreetingKind.BUSY]: "busy",
+  [VoicemailGreetingKind.NAME]: "name",
+  [VoicemailGreetingKind.TEMPORARY]: "temporary",
+};
+
+const allMessages: readonly VoicemailMessage[] = [
+  voicemailMessageFixtures.benNew,
+  voicemailMessageFixtures.anaNew,
+  voicemailMessageFixtures.anaSaved,
+  voicemailMessageFixtures.anaExpiredLink,
+];
+const messageById = new Map(allMessages.map((x) => [x.messageId, x]));
+
+const validMediaTokens = new Set<string>([
+  voicemailMediaTokens.valid,
+  ...Object.values(voicemailMessageIds).map((id) => `tok-${id}`),
+]);
+
+function parseSingleByteRange(header: string, total: number): [number, number] | "invalid" {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!match) return "invalid";
+  const rawStart = match[1] ?? "";
+  const rawEnd = match[2] ?? "";
+  if (rawStart === "") {
+    const suffix = Number(rawEnd);
+    return suffix > 0 ? [Math.max(0, total - suffix), total - 1] : "invalid";
+  }
+  const start = Number(rawStart);
+  const end = rawEnd === "" ? total - 1 : Math.min(Number(rawEnd), total - 1);
+  return start >= 0 && start < total && end >= start ? [start, end] : "invalid";
+}
+
+export const voicemailMediaHandler = http.get("http://localhost:3000/media/rec/:token", ({ params, request }) => {
+  const token = String(params.token);
+  if (token === voicemailMediaTokens.corrupt) {
+    return new HttpResponse(voicemailRefusalTexts.corruptAudio, {
+      status: 500,
+      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store" },
+    });
+  }
+  if (!validMediaTokens.has(token)) {
+    return new HttpResponse("Not Found", {
+      status: 404,
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  }
+  const total = voicemailAudioFixture.byteLength;
+  const rangeHeader = request.headers.get("range");
+  if (rangeHeader) {
+    const parsed = parseSingleByteRange(rangeHeader, total);
+    if (parsed === "invalid") {
+      return new HttpResponse(null, {
+        status: 416,
+        headers: {
+          "Content-Range": `bytes */${String(total)}`,
+          "Cache-Control": "private, no-store",
+        },
+      });
+    }
+    const [start, end] = parsed;
+    const slice = voicemailAudioFixture.slice(start, end + 1);
+    return new HttpResponse(slice, {
+      status: 206,
+      headers: {
+        "Content-Type": "audio/wav",
+        "Accept-Ranges": "bytes",
+        "Content-Range": `bytes ${String(start)}-${String(end)}/${String(total)}`,
+        "Content-Length": String(slice.byteLength),
+        "Cache-Control": "private, no-store",
+      },
+    });
+  }
+  return new HttpResponse(voicemailAudioFixture.slice(), {
+    status: 200,
+    headers: {
+      "Content-Type": "audio/wav",
+      "Accept-Ranges": "bytes",
+      "Content-Length": String(total),
+      "Cache-Control": "private, no-store",
+    },
+  });
+});
 
 const t = voicemailRefusalTexts;
 const notFound = new ConnectRefusal("not_found", t.mailboxNotFound);
@@ -187,6 +377,64 @@ export function voicemailHandlersAs(role: VoicemailRole) {
       if (s.emailLinkDays < 1 || s.emailLinkDays > 30) return new ConnectRefusal("invalid_argument", t.linkDays);
       return { settings: s };
     }),
+    // Slice-4 RPCs (pbx-voicemail task 4.0c).
+    pbxHandler(m.listVoicemails, (req) => {
+      const mb = visible(req.mailboxId);
+      if (!mb) return notFound;
+      const filtered = allMessages.filter(
+        (x) => x.mailboxId === mb.mailboxId && (req.folder === VoicemailFolder.UNSPECIFIED || x.folder === req.folder),
+      );
+      const limit = req.limit <= 0 ? 50 : Math.min(req.limit, 200);
+      return { messages: filtered.slice(req.offset, req.offset + limit) };
+    }),
+    pbxHandler(m.getVoicemail, (req) => {
+      const msg = messageById.get(req.messageId);
+      if (!msg || !visible(msg.mailboxId)) return new ConnectRefusal("not_found", t.messageNotFound);
+      return { message: msg };
+    }),
+    pbxHandler(m.getVoicemailPlaybackURL, (req) => {
+      const msg = messageById.get(req.messageId);
+      const mb = msg ? visible(msg.mailboxId) : undefined;
+      if (!msg || !mb) return new ConnectRefusal("not_found", t.messageNotFound);
+      const isOwner = mb.ownerPrincipalId === voicemailCallerPrincipalId;
+      if (!isOwner && (req.reason === undefined || req.reason.trim() === "")) {
+        return new ConnectRefusal("invalid_argument", t.listenReasonRequired);
+      }
+      return {
+        url: `/media/rec/tok-${msg.messageId}`,
+        expiresAt: timestampFromDate(new Date(Date.now() + 5 * 60 * 1000)),
+      };
+    }),
+    pbxHandler(m.markVoicemail, (req) => {
+      if (req.messageIds.length === 0 || req.folder === VoicemailFolder.UNSPECIFIED) {
+        return new ConnectRefusal("invalid_argument", "message_ids and folder are required");
+      }
+      for (const id of req.messageIds) {
+        const msg = messageById.get(id);
+        if (!msg || !visible(msg.mailboxId)) return new ConnectRefusal("not_found", t.messageNotFound);
+      }
+      return {};
+    }),
+    pbxHandler(m.deleteVoicemail, (req) => {
+      if (req.messageIds.length === 0) {
+        return new ConnectRefusal("invalid_argument", "message_ids is required");
+      }
+      for (const id of req.messageIds) {
+        const msg = messageById.get(id);
+        if (!msg || !visible(msg.mailboxId)) return new ConnectRefusal("not_found", t.messageNotFound);
+      }
+      return {};
+    }),
+    pbxHandler(m.deleteMailboxGreeting, (req) => {
+      const flag = greetingFlagKey[req.kind];
+      if (!flag) {
+        return new ConnectRefusal("invalid_argument", "greeting kind is required");
+      }
+      const mb = visible(req.mailboxId);
+      if (!mb) return notFound;
+      return mb.greetings?.[flag] ? {} : new ConnectRefusal("not_found", t.greetingNotFound);
+    }),
+    voicemailMediaHandler,
   ];
 }
 

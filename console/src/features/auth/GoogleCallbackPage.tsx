@@ -5,7 +5,9 @@ import { Alert } from "../../components/Alert";
 import { useSession, useSessionController } from "./adapter";
 import { AuthLayout } from "./AuthLayout";
 import { WRONG_CREDENTIALS } from "./copy";
-import { takeGoogleReturn } from "./googleReturn";
+import { takeGoogleReturn, takeSignUp } from "./googleReturn";
+import { SIGNUP_EXISTING_NOTICE, SIGNUP_FAILED } from "../signup/copy";
+import { SignUpRefusedError } from "../signup/refusal";
 
 // GoogleCallbackPage finishes "Sign in with Google" (D-67). Google sends
 // the browser here with code and state. A signed-in person is linking an
@@ -33,7 +35,10 @@ export function GoogleCallbackPage() {
   // The stored return path is read once on every exit — cancelled,
   // refused, incomplete or completed — so a later sign-in never reuses it.
   useEffect(() => {
-    if (early !== null) takeGoogleReturn();
+    if (early !== null) {
+      takeGoogleReturn();
+      takeSignUp();
+    }
   }, [early]);
 
   useEffect(() => {
@@ -47,8 +52,26 @@ export function GoogleCallbackPage() {
           void navigate("/account?google=linked", { replace: true });
           return;
         }
-        await controller.completeGoogle(state, code);
-        void navigate(takeGoogleReturn(), { replace: true });
+        const signingUp = takeSignUp();
+        try {
+          const outcome = await controller.completeGoogle(state, code);
+          // A new company opens on its overview, where the trial banner
+          // shows; an existing account is told why no company was made.
+          const to = takeGoogleReturn();
+          void navigate(outcome === "tenant-created" ? "/" : to, {
+            replace: true,
+            state: outcome === "existing-account" ? { notice: SIGNUP_EXISTING_NOTICE } : undefined,
+          });
+        } catch (err) {
+          takeGoogleReturn();
+          if (err instanceof SignUpRefusedError) {
+            setFailure(err.text);
+            return;
+          }
+          const e = toApiError(err);
+          if (e.kind === "unauthenticated") setFailure(WRONG_CREDENTIALS);
+          else setFailure(signingUp && e.kind === "unknown" ? SIGNUP_FAILED : e.message);
+        }
       } catch (err) {
         takeGoogleReturn();
         const e = toApiError(err);

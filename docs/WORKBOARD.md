@@ -7,14 +7,14 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `self-signup-google` | Claude Code | `change/self-signup-google` | 0041-0043 | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposal merged (#22, D-111); ready for slice 0/1 |
+| `self-signup-google` | Claude Code | `change/self-signup-google` | 0048-0050 (0041 renumbered, D-100) | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposal merged (#22, D-111); ready for slice 0/1 |
 | `signin-duplicate-roles` | Claude Code | `fix/signin-duplicate-roles` | none | none | in progress |
 | `prod-readiness` | **Claude Code** (all slices while Antigravity is away until 2027-01-04) | `change/prod-readiness` | 0040 (endpoint NAT, 1.4b) | `pbx.proto` (IceServer.credential_expires_at) | proposal merged (#16, #18, #19); implementing: 0.x and slice 1 |
 | `staging-deploy` (D-108) | Claude Code | `fix/staging-deploy` | none | `.github/workflows/staging-deploy.yml`, `deploy/` staging overlay, `scripts/staging/` | PR #17: live at https://atsap.uat.mbaapoh.com (run 52255717798 green); awaiting review |
 | `no-self-merge` | Claude Code | `fix/no-self-merge` | none | none (docs: COLLABORATION, AGENTS) | in progress |
-| `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes, shipped), 0044 (tenant keys, hand-off journal), 0045 (messages, shipped) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | 2.1 (#35), 2.3 (#36, 0044), 2.4–2.6 (#37), 3.1–3.2 (#38, 0045), 4.1/5.1/6.1 (#39) merged; next 3.3–3.6, 4.2–4.4, 5.2–5.3, 6.2–6.3 |
+| `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes, shipped), 0044 (tenant keys, hand-off journal), 0045 (messages, shipped), 0051 (endpoint MWI, renumbered from 0047 per D-100) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | 2.1 (#35), 2.3 (#36, 0044), 2.4–2.6 (#37), 3.1–3.2 (#38, 0045), 4.1/5.1/6.1 (#39), 3.3/5.2 (#42), 3.0c/4.0c (#46), 4.2 (#43), 3.6 (#47) merged; PRs #40 (6.2–6.3), #45 (4.3, 0051), #50 (3.7), #55 (3.4), #57 (4.5), #58 (4.4), #59 (3.5), #60 (5.3) open |
 | `recording-store-s3` | Claude Code | `change/recording-store-s3` | 0046 (tenant buckets) | none yet (BYO-bucket RPCs added by its own contract task) | draft PR #12 (proposal approved); minio-go v7 + MinIO image approved by the owner 2026-12-27; starts after pbx-voicemail slice 2 (renumbered from 0039 per D-100) |
-| `ivr-menu-shortcuts` | Antigravity | `change/ivr-menu-shortcuts` | none (JSONB flow graph) | `api/proto/atsapbx/v1/pbx.proto` (`FlowMenuNode.direct_dial_allow = 8`) | proposal approved (PR #9); implementing Slice 1 |
+| `ivr-menu-shortcuts` | Antigravity | `change/ivr-menu-shortcuts` | none (JSONB flow graph) | `api/proto/atsapbx/v1/pbx.proto` (`FlowMenuNode.direct_dial_allow = 8`) | proposal merged (#9); 1.1/1.3/1.4/2.3 (#61) & 3.2–3.4 (#62/#65) merged; 4.1 in PR #63 |
 
 ## Task locks
 
@@ -24,13 +24,14 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `pbx-voicemail` 6.2, 6.3 (VoicemailNotifier worker & retention sweeper) | Antigravity | `change/pbx-voicemail-workers-62-63` | 2026-12-30T13:02Z | in progress |
-| `self-signup-google` 0.1, 0.2 (test plan review, records D-111/PRD/LLD-02) | Claude Code | `change/self-signup-google` | 2026-12-30T13:00Z | in progress |
+| `self-signup-google` 2.1 (identity TenantLimitsReader port, postgres FOR KEY SHARE, wired into pbx and telephony through narrow interfaces) | Claude Code | `change/self-signup-google-limits-21` | 2026-12-31T08:30Z | in progress |
+| `pbx-voicemail` 4.5 (#57 review fixes) | Antigravity | `change/pbx-voicemail-console-messages-45` | 2026-12-31T02:42Z | in progress |
+| `pbx-voicemail` 5.3 (#60 review fixes) | Antigravity | `change/pbx-voicemail-retrieval-53` | 2026-12-31T02:57Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
 ## Next free numbers
 
-- Next free migration number: **0047** (0036 shipped, 0040 shipped, 0041–0043 `self-signup-google`, 0044–0045 `pbx-voicemail`, 0046 `recording-store-s3`)
+- Next free migration number: **0052** (0036 shipped, 0040 shipped, 0044–0045 shipped, 0048–0050 `self-signup-google` (0048 shipped), 0051 `pbx-voicemail` (renumbered from 0047 per D-100), 0046 `recording-store-s3` (needs renumber above 0051 before shipping); 0041–0043, 0047 below develop's 0048 must not be used, D-100)
 - Highest migration on `develop`: see `ls api/migrations | tail -1`.
 
 ## Temporary merge exception (owner, 2026-12-28 until 2027-01-04)

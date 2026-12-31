@@ -44,38 +44,39 @@ gate only the staging UAT step in 5.1, not any code task.
 
 ## 0. Test plan and records
 
-- [ ] 0.1 `coverage.md` and `acceptance.md` reviewed against the final delta specs. Every scenario is mapped to tiers and named tests, and gaps carry reasons (qa-engineer, product-owner). The `docs/WORKBOARD.md` row reserves migrations 0041–0043 and next free 0044.
-- [ ] 0.2 Records:
+- [x] 0.1 `coverage.md` and `acceptance.md` reviewed against the final delta specs. Every scenario is mapped to tiers and named tests, and gaps carry reasons (qa-engineer, product-owner). The `docs/WORKBOARD.md` row reserves migrations 0041–0043 and next free 0044. Done 2026-12-30: all 58 scenarios of the six delta specs appear in both `coverage.md` and `acceptance.md` (checked by script; review of PR #41 found "A linked person signs in" and "An unlinked Google account is refused" missing from `acceptance.md`, now added to S3), the gaps section gives reasons, and the identifiers the plan relies on exist (`GoogleAuthenticator`, `SourceResolver`, `AuthorizeSystem`, `OAuthStatePurpose`, `oauth_login_states`, `CreateTenant`, `IdentityActions`, `MaxTenants`). Migrations 0041–0043 are still free (0044–0045 went to `pbx-voicemail`); the next free number is 0047.
+- [x] 0.2 Records:
   - D-111 in `docs/DECISIONS.md`, superseding the "no self-signup" bullet of D-67 and the "never creates a person" bullet of D-83 for the sign-up path, with DT-1 to DT-18;
   - the PRD: the non-goal row "Self-service sign-up by end customers" reworded to "off by default; an installation may open Google trial sign-up (D-111)"; AC-01.8 amended ("…no account or membership is ever created by a Google **sign-in**"); US-01.9 and AC-01.9 to AC-01.12 added (sign-up creates a trial, no duplicates, trial limits and expiry, the platform administrator manages trials);
   - LLD-02 §13 from `design.md`.
 
-  `make docs`. No code.
+  `make docs`. No code. Done 2026-12-30: D-111 (with DT-1 to DT-18), supersession notes on the D-67 and D-83 bullets, PRD non-goal row, US-01.9, AC-01.8 amended and AC-01.9 to AC-01.12, LLD-02 §13.1–13.11; `make docs` green.
 
 ## 1. Slice: a visitor signs up with Google and gets a trial company
 
-- [ ] 1.1 Domain:
+- [x] 1.1 Domain:
   - `SignUpPolicy` (company name rules, terms version, allow-list then block-list with parent-domain matching);
   - `CanonicalMailbox` (lowercase, `+tag`, Gmail dots and `googlemail.com`);
   - the embedded `disposable_domains.txt` (a test asserts `gmail.com` and `outlook.com` are absent);
   - `TrialTerms` from the settings (design D1, D9).
 
-  Tier: U.
-- [ ] 1.2 Migration 0041 (`installation_signup_settings`, `signup_throttle`, the `oauth_login_states` sign-up columns and widened purpose, `tenant_trials` with RLS and the unique digests). The postgres stores for settings, throttle and trials, and `CreateTrialTenant` in one transaction under the tenant-cap advisory lock (design D2, D3). Tier: I:
+  Tier: U. Done 2026-12-30: `identity/domain` `signup_policy.go` (`SignUpPolicy.CompanyName`, `CheckTerms`, `CheckDomain`: allow-list first, then (seeded ∪ blocked) minus unblocked, each entry matching its subdomains), `mailbox.go` (`CanonicalMailbox`), `trial.go` (`TrialTerms`, `DefaultTrialTerms`, `NewTrial`, `TrialState`), and `disposable_domains.txt` (218 entries, each present in the CC0 disposable-email-domains list at commit 5eb01f8, recorded in its header). U: the seven named tests of `coverage.md` plus `TestTrialTerms_Validate` and `TestTrialState_Valid`; new code 100% covered, unit coverage 86.3% (floor 85.5%), lint clean.
+- [x] 1.2 Migration 0048 (`installation_signup_settings`, `signup_throttle`, the `oauth_login_states` sign-up columns and widened purpose, `tenant_trials` with RLS and the unique digests). The postgres stores for settings, throttle and trials, and `CreateTrialTenant` in one transaction under the tenant-cap advisory lock (design D2, D3). Tier: I:
   - the transaction is atomic (a fault injected after the principal insert leaves no rows in any of the seven tables);
   - two concurrent creations for one subject leave one tenant;
   - the cap lock is shared with `CreateTenant`;
   - no system-scope binding can be created;
   - RLS on `tenant_trials`.
-- [ ] 1.2c **Contract (slice 1), frozen before 1.3–1.5 run in parallel.**
+  Done 2026-12-30: migration `0048_self_signup` (merged in #48 as the provisional 0041 and renumbered by fix PR under D-100, because a database at 0045 never applies a lower version; every statement re-runnable) (up and down; settings row seeded off with a CHECK that sign-up cannot be on without terms; digest-only CHECKs on `signup_throttle` and `tenant_trials`; `oauth_login_states` widened to `SIGNUP` with the company and terms columns required for that purpose only). `identity/postgres/signup.go`: `Get/UpdateSignUpSettings`, `Hit` (atomic fixed-window upsert), `CreateTrialTenant` (one transaction under `tenantCapLock`; tenant, password-less user, Google link, principal, tenant-scope `TENANT_ADMIN` binding, trial, outbound policy with a 0 cap and a 5-calls-in-10-minutes anomaly threshold, and one `tenant.signup` audit entry holding the source digest, never the address). Ports in `identity/ports/signup.go`; OAuth state carries the sign-up fields. I: the eleven named tests of `coverage.md` for 1.2 plus `TestCreateTrialTenant_NeverGrantsSystemScope`, `TestTenantTrials_RLS`, `TestSignUpThrottle_ConcurrentHitsNeverOvershoot`, `TestSignUpSettings_UpdateRoundTripsAndRefusesEnabledWithoutTerms`, `TestOAuthState_SignUpFieldsRoundTrip` and `TestCreateTrialTenant_RefusesMalformedParams`, all passing on a scratch database; lint (integration tags) clean; unit coverage 86.3% (floor 85.5%).
+- [x] 1.2c **Contract (slice 1), frozen before 1.3–1.5 run in parallel.**
   - `auth.proto`: `BeginGoogleSignUp`, `GetSignInOptionsResponse.signup_enabled`, `signup_terms_url` and `signup_terms_version`, `SignInResponse.signup_outcome`, the `Membership` trial fields and the refusal reason details;
   - `identity.proto`: `GetSignUpSettings` and `UpdateSignUpSettings`;
   - regenerated Go, OpenAPI and console TS, and `docs/API.md` rows;
   - handlers registered but answering `Unimplemented` until 1.4, and console MSW handlers from the generated types;
   - `buf breaking` clean.
 
-  Tier: W (contract shape).
-- [ ] 1.3 Application: `SignUpService.Begin` and the `OAuthStateSignUp` branch of `CompleteGoogleSignIn` (design D1 steps 1–13):
+  Tier: W (contract shape). Done 2026-12-30: `auth.proto` `BeginGoogleSignUp` (public), `GetSignInOptionsResponse.signup_enabled`, `signup_terms_url`, `signup_terms_version`, `SignInResponse.signup_outcome` (`SignUpOutcome`), `Membership.trial`, `trial_ends_at`, `trial_state` (`TrialState`) and `trial_outbound_approved`, and the `SignUpRefusal` error detail with `SignUpRefusalReason` (one value per spec text; an unverified email has none, as the spec answers it like a refused Google sign-in); `identity.proto` `GetSignUpSettings` and `UpdateSignUpSettings` (etag) with `SignUpSettings`. Regenerated Go, OpenAPI and console TS; `docs/API.md` rows; `BeginGoogleSignUp` added to `AuthPublicProcedures`. W: `TestSignUpContract_EveryRPCIsMountedAndUnimplemented`, `TestSignUpContract_RefusalAndSettingsCarryNoSecrets`. Console: typed MSW mocks `src/api/mocks/signup.ts` with five contract tests. `buf breaking` against develop clean; `buf lint` adds no finding (develop's existing ones remain); Go lint, console lint, typecheck and tests pass.
+- [x] 1.3 Application: `SignUpService.Begin` and the `OAuthStateSignUp` branch of `CompleteGoogleSignIn` (design D1 steps 1–13):
   - a linked subject signs in, and an existing email is refused without linking;
   - the trial digests, the per-address and global throttles (digest keys), and the tenant-cap pre-check;
   - auth events `signup.refused` and `signup.completed`, and the `tenant.signup` audit;
@@ -84,8 +85,26 @@ gate only the staging UAT step in 5.1, not any code task.
   - `UpdateSignUpSettings` refuses `enabled` with an empty `terms_url`.
 
   Tiers: U (over memstore and a fake Google), I.
-- [ ] 1.4 API (implements the 1.2c contract): `BeginGoogleSignUp`, the sign-up outcome on `CompleteGoogleSignIn`, `GetSignInOptions` flags, the `Membership` trial fields on sign-in and refresh, `Get` and `UpdateSignUpSettings`, refusal codes and reason details, and the source address through the existing `SourceResolver`. Tier: W.
-- [ ] 1.5 Console (against the 1.2c contract and MSW, in parallel with 1.3–1.4):
+
+  Done 2026-12-30: `application/signup.go` (`Service.WithSignUp`, `SignUpOptions`, `BeginGoogleSignUp`, the `OAuthStateSignUp` case of `CompleteGoogleSignIn`, `Get/UpdateSignUpSettings`) and `memstore/signup.go` (the three sign-up ports in memory, same contract as postgres).
+  - Refusals are a typed `SignUpRefusedError{Reason, RetryAfter, OperatorContact}`; each writes the auth event `signup.refused:<reason>` (no person, no email: `auth_events` has no reason column, and the code is not personal data) and, after Google, also counts against the address's begin limit.
+  - Begin: settings on and Google configured, company name, current terms version, per-address begin limit (hour window, retry-after to the window end), licence and advisory cap (`TenantCount`).
+  - Callback: settings and terms re-checked (terms changed during Google is refused), linked subject signs in (`EXISTING_ACCOUNT_SIGNED_IN`, nothing created), existing email refused with no link, domain lists, canonical mailbox, per-address trials/day, global hour/day limits (logged once per window), then `CreateTrialTenant` with subject, mailbox and source digests; `signup.completed` and a session (`TENANT_CREATED`).
+  - Settings: `AuthorizeSystem` with `signup.settings.read/write` (`tenant.trial.read/manage` added for slice 3); etag required and checked twice (service, then a conditional `UPDATE ... WHERE updated_at = $etag` that returns `ErrStale`); ranges, limits >= 1, enabled needs terms URL and version; domain lists lower-cased, de-duplicated, patterns and bare TLDs refused (review note on #44); audited in the home tenant with lists as counts.
+  - Ports: `UpdateSignUpSettings` gained `ifUpdatedAt`; `TrialTenantCreator.TenantCount`; `ports.ErrStale`.
+  - U: `signup_test.go`, 23 tests, every name coverage.md gives for 1.3 plus begin/name/terms, terms changed mid-flow, per-address trial limit, domain lists, store failure is not a refusal, and the settings permission/validation/etag tests. A mutation that routes sign-up states down the sign-in path fails 12 of them. Existing `google_test.go` stays green.
+  - I: the postgres settings test now covers the stale etag and `TenantCount`; identity integration suite passes on a scratch database.
+- [x] 1.4 API (implements the 1.2c contract): `BeginGoogleSignUp`, the sign-up outcome on `CompleteGoogleSignIn`, `GetSignInOptions` flags, the `Membership` trial fields on sign-in and refresh, `Get` and `UpdateSignUpSettings`, refusal codes and reason details, and the source address through the existing `SourceResolver`. Tier: W.
+
+  Done 2026-12-30: `rpc/signup.go` and `rpc/auth.go`.
+  - `BeginGoogleSignUp` (source address through the existing `SourceResolver`); `GetSignInOptions` returns `signup_enabled`, `signup_terms_url`, `signup_terms_version`; `CompleteGoogleSignIn` sets `signup_outcome`.
+  - Refusals: `mapSignUpErr` gives each reason its code (THROTTLED `RESOURCE_EXHAUSTED` with `retry_after_seconds` rounded up; COMPANY_NAME and TERMS `INVALID_ARGUMENT`; the rest `FAILED_PRECONDITION`) and a `SignUpRefusal` detail with no email, token, code or state. An unverified email stays the plain `UNAUTHENTICATED` of a refused Google sign-in, with no detail.
+  - `Membership.trial`, `trial_ends_at`, `trial_state`, `trial_outbound_approved` on sign-in and refresh: `domain.Membership.Trial`; postgres `ListMemberships` reads each of the person's own tenants' `tenant_trials` row by scoping the same transaction to that tenant in turn (no new policy, no migration), memstore keeps them from `CreateTrialTenant`.
+  - `Get/UpdateSignUpSettings`: PERMISSION_DENIED off system scope, INVALID_ARGUMENT naming the field and range, ABORTED on a stale etag.
+  - `cmd/atsap-api/identity.go` wires `WithSignUp(store, store, store)`: off until a platform administrator turns it on; unavailable without Google.
+  - W: `rpc/signup_test.go` (6 tests over HTTP with the generated client: options flags, TENANT_CREATED with trial membership on sign-in and refresh, EXISTING_ACCOUNT_SIGNED_IN, begin refusals with codes and reasons, callback refusal and unverified email, CLOSED unlicensed, settings permission/field errors/etag). The 1.2c contract test now asserts each RPC is implemented.
+  - I: `TestListMemberships_CarriesTrialOnlyForTheTrialTenant`.
+- [x] 1.5 Console (against the 1.2c contract and MSW, in parallel with 1.3–1.4):
   - "Sign up with Google" on the sign-in page only when enabled;
   - `/signup` with company name and terms;
   - callback outcomes and every refusal text from the spec;
@@ -93,13 +112,27 @@ gate only the staging UAT step in 5.1, not any code task.
   - Settings → Sign-up for platform administrators only.
 
   Tiers: C, B, R.
-- [ ] 1.6 **Slice-1 gate.** Full I. E against the rig's local OIDC issuer (the D-83 test issuer):
+
+  Done 2026-12-30 (C and B in PR #54; R at the 1.6 gate):
+  - `features/signup/`: `SignUpPage` (`/signup`: company name, current terms with link, button disabled until ticked, refusals in the console's fixed texts), `TrialBanner` and `SignUpNotice` (shell notice slot), `SignUpSettingsPage` (`/settings/signup`, platform administrators only; the settings are never requested for anyone else; etag save, reload on ABORTED, client-side range, terms and domain checks), `adapter.ts`, `refusal.ts` (reads the `SignUpRefusal` detail before the generic error mapping), `copy.ts` (the refusal texts, moved from the 1.2c mocks, which now re-export them).
+  - Auth: `SignInPage` shows "Sign up with Google" only when `signup_enabled`; `GoogleCallbackPage` handles `TENANT_CREATED` (opens `/`), `EXISTING_ACCOUNT_SIGNED_IN` (notice), refusal texts, and "We couldn't create your company" for an internal error after a sign-up (a one-use sessionStorage mark); `Membership.trial` in the session; nav gains a platform-only "Sign-up settings".
+  - C: `features/auth/signup.test.tsx` (27, every C name coverage.md gives for 1.5) and `features/signup/signup.test.ts` (13). Full console suite 985 passed; coverage above every floor; lint and typecheck clean.
+  - B: `e2e/signup.spec.ts`, both coverage.md names, pass in Chromium.
+  - R (run at the 1.6 gate, 2026-12-30, against the rig with 1.3–1.4 and the local OIDC issuer): `e2e/signup.rig.spec.ts` 3/3 pass: "platform admin turns sign-up on and the sign-in page offers it", the tenant administrator is not offered the page, and "trial banner shows days left" (a real sign-up through the issuer, lands on the new company with the banner).
+- [x] 1.6 **Slice-1 gate.** Full I. E against the rig's local OIDC issuer (the D-83 test issuer):
   - with sign-up off, the RPC is refused;
   - turned on, a new subject creates a tenant whose administrator lists their tenant and gets a token;
   - the same subject again signs in;
   - an existing email is refused.
 
   R: a platform administrator turns sign-up on, and the sign-in page offers it. B and R axe. Lint, unit, race. Tier: E.
+
+  Done 2026-12-30. The rig had no local OIDC issuer, so this task adds one: `api/cmd/oidc-test-issuer` (discovery, JWKS, auto-consent `/authorize` with an exact redirect-URI allow-list, `/token` with PKCE S256 and one-use codes; the identity comes from `test_sub`/`test_email` on the authorization URL). It has its own dev-only image (`api/Dockerfile.oidc-test-issuer`); only `deploy/docker-compose.yml` uses it and points the app's `GOOGLE_OIDC_*` at it, so the rig reports Google enabled. Its unit tests drive the app's real OIDC adapter against it (PKCE, nonce, client secret, unregistered redirect, unverified address all refused or flagged as Google would).
+  - E (rig): `api/internal/identity/e2e/signup_test.go`, every coverage.md name: `TestSignUp_OffRefused`, `TestSignUp_NewSubjectGetsTenantAndToken`, `TestSignUp_ReplayCreatesNoSecondTenant`, `TestSignUp_SameSubjectSignsIn`, `TestSignUp_ExistingEmailRefused`, `TestSignUp_SignInStateUnknownSubjectRefused`; the whole identity e2e package passes with Google on.
+  - R (rig): `e2e/signup.rig.spec.ts` 3/3 (the 1.5 names plus "trial banner shows days left", a real sign-up through the issuer). The full console rig tier passed 58/59, the one failure a load timeout (load ~18) that passes rerun serially. Google on the rig adds "Continue with Google", so every rig spec now matches the password button exactly (`{ name: "Continue", exact: true }`).
+  - B and R axe: every spec ends with the shared WCAG 2.2 A/AA scan (`e2e/support/test.ts`).
+  - Full I on a fresh database: 55 packages ok (`pbx/application` 1717 s, `postgres` 328 s); the only failure, archtest flagging `http.Get` in the issuer's test, is fixed (explicit client timeouts) and archtest passes.
+  - Lint (Go with integration,e2e tags; console oxlint) clean; identity and issuer unit tests pass with `-race`; gitleaks clean.
 
 ## 2. Slice: a trial is limited (extensions, calls, outbound, trunks)
 
@@ -108,7 +141,7 @@ on the 1.2c `Membership` fields), so it has no contract task.*
 
 - [ ] 2.1 Identity: the `TenantLimitsReader` port and its postgres implementation (`FOR KEY SHARE` inside the caller's transaction), wired at the composition root into pbx and telephony through their own narrow interfaces (design D5). Tier: I.
 - [ ] 2.2 pbx: the extension cap becomes `min(installation, trial)` inside the existing creation transaction, with "Your trial allows N extensions" as an entitlement refusal; conversion lifts it. Tiers: U, I (two concurrent creations at 4 of 5: exactly one wins).
-- [ ] 2.3 telephony: the `TenantCallLimit` port in Screening (per-tenant advisory lock, live-call count, `tenant_limit` reason, emergency exempt, no reservation on refusal), and migration 0042 (`calls_live_by_tenant` partial index) (design D6). Tiers: U (over the fake ARI), I (two concurrent setups at 1 of 2: exactly one proceeds).
+- [ ] 2.3 telephony: the `TenantCallLimit` port in Screening (per-tenant advisory lock, live-call count, `tenant_limit` reason, emergency exempt, no reservation on refusal), and migration 0049 (`calls_live_by_tenant` partial index) (design D6). Tiers: U (over the fake ARI), I (two concurrent setups at 1 of 2: exactly one proceeds).
 - [ ] 2.4 pbx: placement refuses an unapproved trial's international or paid-route trunk call ("Outbound calls need approval during your trial"), with internal and emergency calls exempt. `CreateTrunk` refuses for an unapproved trial. The trial's fraud-guard row is written at creation (design D5). Tiers: U, I.
 - [ ] 2.5 Console: the refusal texts for extension create, click-to-call and trunk create are shown in their dialogs; the banner adds "Outbound calls need approval" while unapproved; Trunks hides "Add trunk" for an unapproved trial, with the reason. Tiers: C, B, R.
 - [ ] 2.6 **Slice-2 gate.** E on a signed-up trial:
@@ -122,7 +155,7 @@ on the 1.2c `Membership` fields), so it has no contract task.*
 
 - [ ] 3.0c **Contract (slice 3).** `identity.proto`: `ListTrials`, `ApproveTrialOutbound`, `ExtendTrial`, `EndTrial` and `ConvertTrial` (etag, state filter, no engine identifiers), regenerated Go, OpenAPI and TS, `docs/API.md` rows, handlers `Unimplemented` until 3.4, and the MSW handlers. Tier: W.
 - [ ] 3.1 Domain: `NextTrialState` (every row of design D4, including refused pairs and the extend bounds of 1–30 days) and `DueEvents(trial, now)`. Tier: U.
-- [ ] 3.2 Migration 0043: the flag-gated `tenant_trials_scan` policy and `trial_tenants_scan()` function in the 0016 pattern (D-101: flag set and cleared within one query, `REVOKE … FROM PUBLIC`, SELECT only), and the store. Tier: I:
+- [ ] 3.2 Migration 0050: the flag-gated `tenant_trials_scan` policy and `trial_tenants_scan()` function in the 0016 pattern (D-101: flag set and cleared within one query, `REVOKE … FROM PUBLIC`, SELECT only), and the store. Tier: I:
   - without the function, another tenant's trial is invisible;
   - with it, ids and states only;
   - the flag is off after the call, including on error.

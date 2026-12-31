@@ -82,6 +82,17 @@ func (f *fakeMediaGateway) SetChannelVariable(_ context.Context, ref ports.Chann
 	return nil
 }
 
+func (f *fakeMediaGateway) StartRecording(_ context.Context, ref ports.ChannelRef, req ports.RecordRequest) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failRecord != nil {
+		return f.failRecord
+	}
+	f.recorded = append(f.recorded, req)
+	f.ops = append(f.ops, fmt.Sprintf("record %s %s", ref, req.Name))
+	return nil
+}
+
 func (f *fakeMediaGateway) countOp(op string) int {
 	n := 0
 	for _, o := range f.opLog() {

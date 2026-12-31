@@ -57,6 +57,31 @@ export interface MailboxPatch {
   maxMessageSeconds?: number;
 }
 
+// voicemailRef builds a voicemail destination's JSON ref (pbx-voicemail design D3).
+export function voicemailRef(mailboxId: string): string {
+  return JSON.stringify({ mailbox_id: mailboxId });
+}
+
+// parseVoicemailRef reads a voicemail destination's JSON ref; an unreadable
+// or empty ref returns "".
+export function parseVoicemailRef(ref: string): string {
+  try {
+    const v: unknown = JSON.parse(ref);
+    if (typeof v === "object" && v !== null && "mailbox_id" in v && typeof v.mailbox_id === "string") {
+      return v.mailbox_id;
+    }
+  } catch {
+    // Not JSON: treated as unset below.
+  }
+  return "";
+}
+
+// mailboxLabel formats a mailbox for destination pickers: "1001 · Ana Ndip"
+// or just its number when unnamed.
+export function mailboxLabel(m: Pick<MailboxView, "number" | "name">): string {
+  return m.name ? `${m.number} · ${m.name}` : m.number;
+}
+
 function toView(x: WireMailbox): MailboxView {
   const g = x.greetings;
   return {
@@ -143,14 +168,15 @@ export function useOwnedMailboxes(enabled: boolean) {
 }
 
 // useMailboxes reads one page of the tenant's mailboxes, ordered by number
-// (pbx.voicemail.read_any).
-export function useMailboxes(offset: number, limit: number) {
+// (pbx.voicemail.read_any); enabled false reads nothing (the Queues screen
+// needs them for administrators only).
+export function useMailboxes(offset: number, limit: number, enabled = true) {
   const { pbx } = useApiClients();
   const tenantId = useTenantId();
   return useQuery<MailboxView[], ApiError>({
     queryKey: ["mailboxes", tenantId, "all", offset, limit],
     queryFn: () => callApi(async () => (await pbx.listMailboxes({ tenantId, offset, limit })).mailboxes.map(toView)),
-    enabled: tenantId !== "",
+    enabled: enabled && tenantId !== "",
   });
 }
 

@@ -57,6 +57,7 @@ services:
       - asterisk-data:/var/lib/asterisk
       - asterisk-logs:/var/log/asterisk
       - asterisk-spool:/var/spool/asterisk/recording
+      - media-play:/var/lib/atsapbx/media-play:ro
     # NOTE: asterisk-data persists /var/lib/asterisk across image rebuilds.
     # After a major Asterisk version bump, delete it once
     # (docker volume rm deploy_asterisk-data) — stale xmldoc/astdb files
@@ -144,6 +145,14 @@ services:
       # Asterisk publishes 5060 on this machine, so a softphone here
       # registers to localhost. Phones elsewhere need the LAN address.
       SIP_PUBLIC_HOST: localhost
+      # "Sign in with Google" on the rig talks to the local stand-in below
+      # (D-83: testable without Google credentials), never to Google. The
+      # app fetches discovery, keys and tokens over the compose network; the
+      # browser follows the authorization redirect to localhost:9099.
+      GOOGLE_OIDC_ISSUER: http://oidc-test-issuer:9099
+      GOOGLE_OIDC_CLIENT_ID: rig-client
+      GOOGLE_OIDC_CLIENT_SECRET: rig-not-a-secret
+      GOOGLE_OIDC_REDIRECT_URL: http://localhost:5173/auth/google
     ports:
       - "8080:8080"
     # Encrypted recordings (pbx-voicemail design D11): mounted in the API
@@ -152,6 +161,7 @@ services:
     # owned by nonroot with 0700, so the new volume starts writable.
     volumes:
       - atsapbx-recordings:/var/lib/atsapbx/recordings
+      - media-play:/var/lib/atsapbx/media-play
     # No healthcheck stanza yet: the image is distroless (no shell/curl),
     # so the probe must be a binary flag (e.g. atsap-api -check-ready
     # hitting /readyz). That flag lands with the main.go wiring in change
@@ -170,6 +180,29 @@ services:
         condition: service_started
       mailpit:
         condition: service_started
+      oidc-test-issuer:
+        condition: service_started
+    networks:
+      - voip
+
+  # The local OIDC issuer that stands in for Google on the rig (D-83;
+  # self-signup-google task 1.6). Automatic consent; a test picks the
+  # identity with test_sub/test_email on the authorization URL. Dev only:
+  # it signs whatever it is asked to, so no server compose file has it.
+  oidc-test-issuer:
+    build:
+      context: ../api
+      dockerfile: Dockerfile.oidc-test-issuer
+    image: atsap-oidc-test-issuer:dev
+    environment:
+      OIDC_ISSUER: http://oidc-test-issuer:9099
+      OIDC_BROWSER_URL: http://localhost:9099
+      OIDC_CLIENT_ID: rig-client
+      OIDC_CLIENT_SECRET: rig-not-a-secret
+      OIDC_REDIRECT_URIS: http://localhost:5173/auth/google
+    ports:
+      - "127.0.0.1:9099:9099"
+    restart: unless-stopped
     networks:
       - voip
 
@@ -201,3 +234,12 @@ volumes:
   asterisk-spool:
   postgres-data:
   atsapbx-recordings:
+  # Shared RAM-only tmpfs for decrypted phone playback (pbx-voicemail
+  # design D14, SPIKE-V1): API (uid 65532) writes 0640 play-*.wav files,
+  # setgid 2750 inherits engine group (gid 999) so Asterisk reads read-only.
+  media-play:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "uid=65532,gid=999,mode=2750,size=64m"

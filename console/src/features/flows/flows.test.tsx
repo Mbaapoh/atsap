@@ -396,10 +396,10 @@ describe("tree editor", () => {
     const dialogEl = await openAdd(user);
     const then = within(branch(dialogEl, "Start")).getByLabelText("Then");
     const offered = within(then).getAllByRole("option").map((o) => o.textContent);
-    for (const kind of ["Menu", "Schedule", "Play a prompt", "Extension", "Another call flow", "External number", "Queue", "Hang up"]) {
+    for (const kind of ["Menu", "Schedule", "Play a prompt", "Extension", "Another call flow", "External number", "Queue", "Voicemail", "Voicemail menu", "Hang up"]) {
       expect(offered).toContain(kind);
     }
-    expect(offered.join(" ")).not.toMatch(/ring group|voicemail|conference|park|ai agent/i);
+    expect(offered.join(" ")).not.toMatch(/ring group|conference|park|ai agent/i);
   });
 
   // Scenario "A menu option enters a queue" (C, pbx-queues 2.6): Queue is a

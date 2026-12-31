@@ -2224,6 +2224,9 @@ SSO of D-63 because a Gmail address has no company domain behind it.
   is stored encrypted.
 - **No self-signup.** "Sign in with Google" never creates a person or a
   membership. An administrator adds the person by email, as today.
+  *(Superseded for the sign-up path only by D-111: an installation may
+  open Google trial sign-up. Sign-in itself still never creates a
+  person or a membership.)*
 - **Linking happens one of two ways, never by matching email at sign-in.**
   1. *On invitation:* the invitee opens the emailed link and chooses
      Google. The link is made only if Google's verified email equals the
@@ -2973,7 +2976,8 @@ wide Google client configured by `GOOGLE_OIDC_CLIENT_ID`,
   expires in ten minutes. The ID token is verified for signature,
   issuer, audience, expiry, nonce and verified email.
 - Links are stored in `federated_identities` by `(issuer, subject)` and
-  found only that way. Sign-in never creates a person.
+  found only that way. Sign-in never creates a person. *(The separate
+  sign-up path of D-111 may; sign-in still never does.)*
 - An invitation links only when Google's verified email equals the
   invited email, and the invitation is not consumed on a mismatch. A
   signed-in person links from the account screen after re-entering the
@@ -3905,6 +3909,25 @@ modern PBX.
   keypad key tones; ringtone on by default with a mute, ringing while the
   tab is hidden.
 
+**Amended 2026-12-30 (`ivr-menu-shortcuts`) — shipped F2 and F4 rules.**
+- **IVR F2:** "Repeat this menu" and "Back to previous menu" compile
+  directly to `menu.options` edges pointing at the current or enclosing
+  parent menu (not `goto` nodes, because `GotoNode` ends the flow; no new
+  destination kind). Parent discovery walks back through `menu.options`,
+  `play.next`, and `schedule.{open,closed,holiday}` branches (cycle-safe,
+  nearest enclosing menu, ignoring `no_input`/`invalid`); a submenu with
+  multiple parents presents a deterministic picker sorted by node ID, and
+  the entry menu disables Back with a helper note.
+- **IVR F4:** `FlowMenuNode.direct_dial_allow = 8` (`json:"direct_dial_allow,omitempty"`
+  so empty/omitted lists stay wire- and rollback-compatible): at most 64
+  entries; single numbers of 1–16 digits (`^[0-9]{1,16}$`) with leading
+  zeros preserved, or same-length ascending inclusive ranges `start-end`;
+  entries are not trimmed at the API/domain boundary; validated on publish
+  even when `direct_dial` is `false` and ignored at runtime; runtime
+  filters the tenant directory via `dir.Filter(m.AllowsDirectDial)` so a
+  disallowed existing extension is indistinguishable from an unknown one
+  (zero existence oracle).
+
 **Alternatives:** the other options in each proposal, rejected by the
 owner's instruction to take the recommended ones.
 
@@ -4481,6 +4504,64 @@ the runbook.
 **Owner's words:** "is this openbao optional, can someone choose to use
 atsap in his infra without it, it should be if they chose to" and "yes,
 add the openbao opt-out task after #31 and your recommendation".
+---
+
+**D-111 · Self sign-up with Google creates a trial company (owner,
+2026-12-28; recorded 2026-12-30, self-signup-google task 0.2).**
+
+**Context:** D-67 and D-83 made Google sign-in invitation-only: "No
+self-signup" and "Sign-in never creates a person". For the pilot's
+onboarding the owner wants a prospect to try AtsaPBX without an
+invitation. The OpenSpec change `self-signup-google` (proposal merged in
+PR #22) designs it; the owner took the recommended options on
+2026-12-28, and the rest were taken under D-104.
+
+**Decision:** an installation may open a public "Sign up with Google".
+It is off by default and turned on by a platform administrator. A person
+with a verified Google account that belongs to no one creates a trial
+company and becomes its `TENANT_ADMIN` in one step. A trial lasts 14 days
+with 5 extensions and 2 concurrent calls inside the licence, cannot
+reach paid or international destinations or add trunks until a platform
+administrator approves, and is suspended (data kept) when it ends.
+
+**What it supersedes:** only the "No self-signup" bullet of D-67 and the
+"Sign-in never creates a person" bullet of D-83, and only for the
+sign-up path. Every other rule of D-67 and D-83 stands: Google
+**sign-in**, invitation and account linking are unchanged, and nothing
+is ever linked by matching email.
+
+**The decisions taken (from the change's design):**
+
+| # | Decision | Alternative rejected, and why |
+|---|---|---|
+| DT-1 | **Owner:** a public "Sign up with Google" creates a new tenant with the person as `TENANT_ADMIN`. Invited Google sign-in stays as built. | Keep invitation-only (D-67): rejected by the owner for the pilot's onboarding. |
+| DT-2 | **Owner:** only `email_verified = true`. A linked Google subject signs in. An existing, unlinked email is told to sign in and link. No duplicate person, and never a second trial per email. | Link by matching email: account takeover (D-63, D-67). |
+| DT-3 | **Owner:** a trial lasts 14 days, with 5 extensions and 2 concurrent calls, inside the licence. | Unlimited trial inside the licence: one sign-up could take every channel of the installation. |
+| DT-4 | **Owner:** paid and international outbound calls are blocked until a platform administrator approves (the D-82 and D-85 vocabulary). Trunk creation is also blocked until then (D5). | Trial spend cap only: a cap stops losses after they happen, and the classic fraud is minutes of premium calls. |
+| DT-5 | **Expiry suspends the tenant and keeps the data. After 30 days the trial is marked purge due. The purge is tenant offboarding's** (D7). | Automatic purge here: cross-context deletion of the INSERT-only audit log and recordings, which conflicts with AC-01.4 and needs HLD-05's crypto-shredding (flagged OA-1). Read-only mode: every write RPC would need a new check, for a tenant whose trial has ended anyway. |
+| DT-6 | **Owner:** rate limits per address and across the installation, in Postgres like D-64's `login_throttle`. | In-memory limits: lost on restart and per instance. Redis: D-56. |
+| DT-7 | **Owner:** a CrowdSec scenario over Traefik's access log for the sign-up path. | App log only: the app may be down or overwhelmed, and Traefik sees every request. |
+| DT-8 | **Owner:** an optional domain allow-list, and a block-list seeded with disposable-mail domains from an in-repo data file (no library). | A third-party list fetched at runtime: a network dependency and supply-chain risk. A Go module: a new dependency. |
+| DT-9 | **Owner:** a platform-administrator Trials view (list, approve, extend, end, convert), every action audited. | A CLI only: AC-10.7 needs it in the API, and the console uses that API. |
+| DT-10 | **Owner:** off by default per installation, as a row in `installation_signup_settings` changed by a platform administrator. | An environment variable: needs a restart and a deploy to flip, and the lists and limits belong in the API anyway. |
+| DT-11 | **Tenant creation goes through one privileged, repeatable store path (`CreateTrialTenant`) in a single transaction, reachable only from `SignUpService` after every guard has passed** (D2). | Calling `ProvisionTenant` then `ProvisionPrincipal` with a system actor: separate transactions leave half-made tenants. A SECURITY DEFINER function: D-101 rejects it, and `tenants`, `users` and `federated_identities` carry no tenant RLS, so it is not needed. |
+| DT-12 | **The trial is a lifecycle beside `tenants.status`, not a third status.** `tenants.status` stays `ACTIVE` or `SUSPENDED` and remains the only access gate. `tenant_trials.state` is `TRIAL`, `EXPIRED`, `PURGE_DUE` or `CONVERTED`. | **Departure** from the owner's wording "status TRIAL": a third status would have to be taught to every `Status != TenantActive` check (identity's `liveError`, RLS-side readers and telephony), and one missed check locks trials out or lets expired ones in. The API and console still show "Trial". |
+| DT-13 | **The company name is collected before Google and stored in the single-use OAuth state.** Nothing is created until the callback. | A two-step "finish sign-up" form after Google: a pending-sign-up table and a second secret, for no extra protection. |
+| DT-14 | **One trial per Google subject and per canonical mailbox, ever.** Both are digests kept in `tenant_trials`, and they survive conversion. | Per email only: `a.b+x@gmail.com` variants would give unlimited trials. |
+| DT-15 | **The trial's concurrent-call limit is enforced in telephony Screening from the database, not in licensing's counter** (D6). | In licensing: its spec says licence state carries no tenant data and counts per installation. |
+| DT-16 | **An existing person's email is answered explicitly ("already exists, sign in").** | A neutral answer: the oracle concern of D-83 does not apply, because only the owner of that verified Google mailbox can get this answer about it. |
+| DT-17 | **No CAPTCHA.** | A CAPTCHA: a new dependency and a third party, while Google sign-in already blocks unattended account creation. |
+| DT-18 | **Reminder emails at 3 days and at expiry go through the existing `Mailer` port** (the invitation path). | No reminder: a surprise suspension makes a support call. |
+
+**Owner answers (2026-12-28, proposal.md):** OA-1: the purge of an
+expired trial deletes its data (extensions, calls, recordings, people)
+and keeps its audit entries pseudonymised (personal fields replaced by a
+keyed hash, so the chain stays tamper-evident); the purge itself is
+tenant offboarding's. OA-2: placeholder terms and privacy pages on UAT;
+production sign-up stays off until the owner supplies the real URLs.
+OA-3: decided at production; the production licence must leave room
+under `MaxTenants` before sign-up is switched on there (UAT's licence has
+no tenant limit).
 ---
 
 ## Known and accepted limitations

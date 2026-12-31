@@ -118,6 +118,7 @@ interface Props {
   extensions: readonly Choice[];
   flows: readonly Choice[];
   queues: readonly Choice[];
+  mailboxes: readonly Choice[];
   onClose: () => void;
   // onSave sends the settings; it throws a QueueRefusal the dialog shows.
   onSave: (settings: Settings) => Promise<void>;
@@ -126,7 +127,7 @@ interface Props {
   onReload?: () => Promise<void>;
 }
 
-export function QueueDialog({ queue, extensions, flows, queues, onClose, onSave, onReload }: Props) {
+export function QueueDialog({ queue, extensions, flows, queues, mailboxes, onClose, onSave, onReload }: Props) {
   const titleId = useId();
   const strategyId = useId();
   const helpId = useId();
@@ -189,6 +190,7 @@ export function QueueDialog({ queue, extensions, flows, queues, onClose, onSave,
         extensions={extensions}
         flows={flows}
         queues={queues}
+        mailboxes={mailboxes}
         error={fieldError(key)}
         onChange={(d: Destination) => patch({ [key]: d })}
       />

@@ -151,6 +151,10 @@ type InboundDecision struct {
 	// the engine before any destination is rung, and keeps it for the
 	// call even if the flow is republished meanwhile.
 	Flow IVRFlow
+	// Voicemail, when set, hands the arriving channel to telephony's
+	// voicemail session runner (pbx-voicemail design D6: *97/*98 or
+	// direct voicemail target).
+	Voicemail VoicemailSession
 	// BypassScreening skips capacity and compliance checks. Assigned only
 	// in pbx-core's application layer from its own emergency matcher,
 	// under the same provenance rule as InitiateCallCommand's field.
@@ -250,6 +254,9 @@ type IVRResolution struct {
 	// Queue, when set, is the queue entry pbx-core created for the call
 	// (pbx-queues design D4 item 1): the session holds the caller in it.
 	Queue *IVRQueueJoin
+	// Voicemail, when set, hands the caller to telephony's voicemail
+	// session runner (pbx-voicemail design D3, D6).
+	Voicemail VoicemailSession
 	// Refused, when set, is the stated reason the target was refused at
 	// call time: an external number the placement path screened out
 	// (pbx-ivr-flow-graph D9). The session dials nothing and ends the call
@@ -415,6 +422,9 @@ type MediaGateway interface {
 	// caller's ATSA_QUEUE_ENTRY, LLD-01 §23.1), so the channel describes
 	// itself after a restart.
 	SetChannelVariable(ctx context.Context, channelRef ChannelRef, name, value string) error
+	// StartRecording begins recording channelRef into the engine spool
+	// (pbx-voicemail design D4, ARI POST /channels/{id}/record).
+	StartRecording(ctx context.Context, channelRef ChannelRef, req RecordRequest) error
 }
 
 // CallStore is telephony-core's outbound persistence port.

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { mailboxLabel, parseVoicemailRef, voicemailRef } from "../voicemail/adapter";
 import { validateGraph, type MenuDraft } from "./graph";
 
 // Requirement "Malformed menu entries are refused, never dropped"
@@ -46,10 +47,18 @@ describe("validateGraph", () => {
           { key: "4", kind: "menu", value: "sub" },
           { key: "5", kind: "play", value: "sorry" },
           { key: "6", kind: "schedule", value: "hours" },
+          { key: "7", kind: "voicemail", value: voicemailRef("mb-1") },
+          { key: "8", kind: "voicemail_main", value: "" },
         ])],
         extensions,
       ),
     ).toBeNull();
+    expect(validateGraph([menu([{ key: "7", kind: "voicemail", value: "not-json" }])], extensions)).toEqual({
+      step: "main", option: 0, field: "value", message: "Step main, key 7: choose a mailbox.",
+    });
+    expect(parseVoicemailRef("{}")).toBe("");
+    expect(mailboxLabel({ number: "1001", name: "Ana Ndip" })).toBe("1001 · Ana Ndip");
+    expect(mailboxLabel({ number: "1001", name: "" })).toBe("1001");
   });
 
   it("names the menu and key for a duplicate, an out-of-range key and a missing destination", () => {

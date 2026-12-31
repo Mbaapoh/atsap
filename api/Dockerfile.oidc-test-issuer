@@ -1,0 +1,18 @@
+# The dev rig's stand-in for Google (D-83; self-signup-google task 1.6).
+# Dev only: deploy/docker-compose.yml builds it; no server or production
+# compose file references this image, and the production image
+# (api/Dockerfile) never contains the binary. It signs any identity a
+# caller asks for.
+FROM golang:1.26.12-bookworm AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd ./cmd
+COPY internal ./internal
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/oidc-test-issuer ./cmd/oidc-test-issuer
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/oidc-test-issuer /usr/local/bin/oidc-test-issuer
+USER nonroot:nonroot
+EXPOSE 9099
+ENTRYPOINT ["/usr/local/bin/oidc-test-issuer"]
