@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import { PbxService, VoicemailFolder } from "../../api/gen/atsapbx/v1/pbx_pb";
 import { ConnectRefusal, pbxHandler } from "../../api/mocks/agent";
@@ -13,7 +14,7 @@ import {
 import { routes } from "../../app/routes";
 import { server } from "../../test/msw";
 import { renderApp, signedIn, tenantA } from "../../test/session";
-import { CORRUPT_AUDIO_TEXT, EXPIRED_LINK_TEXT, formatCaller, formatDuration } from "./adapter";
+import { CORRUPT_AUDIO_TEXT, EXPIRED_LINK_TEXT, formatCaller, formatDuration, mailboxLabel, parseVoicemailRef, voicemailRef } from "./adapter";
 
 // pbx-voicemail tasks 1.5 and 4.5: navigation gating, New/Saved message list,
 // inline <audio> player with expiry re-mint and corrupt-audio handling, Save /
@@ -75,14 +76,36 @@ describe("Voicemail messages (task 4.5)", () => {
     const savedTab = screen.getByRole("tab", { name: /Saved \(1\)/ });
     await user.click(savedTab);
     expect(savedTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", savedTab.id);
     const savedTable = await screen.findByRole("table", { name: "Saved voicemail messages" });
     expect(within(savedTable).getByText("Paul Fokou (+237670000012)")).toBeInTheDocument();
     expect(within(savedTable).getByText("0:29")).toBeInTheDocument();
+
+    // WAI-ARIA roving keyboard navigation between New and Saved tabs.
+    savedTab.focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(newTab).toHaveFocus();
+    expect(newTab).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{ArrowRight}");
+    expect(savedTab).toHaveFocus();
+    expect(savedTab).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{Home}");
+    expect(newTab).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(savedTab).toHaveFocus();
+    await user.keyboard("x");
+    expect(savedTab).toHaveAttribute("aria-selected", "true");
 
     // Helper edge cases
     expect(formatDuration(0)).toBe("0:00");
     expect(formatCaller({ callerName: "", callerNumber: "+237600" })).toBe("+237600");
     expect(formatCaller({ callerName: "", callerNumber: "" })).toBe("Unknown caller");
+    expect(voicemailRef("mb-1")).toBe('{"mailbox_id":"mb-1"}');
+    expect(parseVoicemailRef('{"mailbox_id":"mb-1"}')).toBe("mb-1");
+    expect(parseVoicemailRef("not-json")).toBe("");
+    expect(parseVoicemailRef("{}")).toBe("");
+    expect(mailboxLabel({ number: "1001", name: "Ana Ndip" })).toBe("1001 · Ana Ndip");
+    expect(mailboxLabel({ number: "1001", name: "" })).toBe("1001");
   });
 
   it("plays through an audio element and re-mints an expired URL", async () => {
@@ -91,15 +114,8 @@ describe("Voicemail messages (task 4.5)", () => {
     server.use(
       pbxHandler(m.getVoicemailPlaybackURL, () => {
         calls++;
-        if (calls === 1) {
-          return {
-            url: "/media/rec/tok-expired-first",
-            // Already expired so an audio error triggers automatic re-mint.
-            expiresAt: tsOffset(-10_000),
-          };
-        }
         return {
-          url: "/media/rec/tok-fresh-second",
+          url: `/media/rec/tok-attempt-${String(calls)}`,
           expiresAt: tsOffset(5 * 60_000),
         };
       }),
@@ -113,27 +129,60 @@ describe("Voicemail messages (task 4.5)", () => {
     const player = await screen.findByRole("region", { name: "Voicemail player" });
     const firstAudio = within(player).getByLabelText(/Audio from Marie Tchoumi/);
     expect(firstAudio.tagName).toBe("AUDIO");
-    expect(firstAudio).toHaveAttribute("src", "/media/rec/tok-expired-first");
+    expect(firstAudio).toHaveAttribute("src", "/media/rec/tok-attempt-1");
     expect(calls).toBe(1);
 
-    // Expired URL errors -> console re-mints a fresh URL automatically.
+    // Media error triggers automatic re-mint even without client-clock expiry.
     fireEvent.error(firstAudio);
     await waitFor(() => {
       const nextAudio = within(player).getByLabelText(/Audio from Marie Tchoumi/);
-      expect(nextAudio).toHaveAttribute("src", "/media/rec/tok-fresh-second");
+      expect(nextAudio).toHaveAttribute("src", "/media/rec/tok-attempt-2");
     });
     expect(calls).toBe(2);
+
+    // Successful playback (canPlay / loadedData) resets the re-mint guard so
+    // pausing past the TTL a second time re-mints again.
+    fireEvent.canPlay(within(player).getByLabelText(/Audio from Marie Tchoumi/));
+    fireEvent.error(within(player).getByLabelText(/Audio from Marie Tchoumi/));
+    await waitFor(() => {
+      const thirdAudio = within(player).getByLabelText(/Audio from Marie Tchoumi/);
+      expect(thirdAudio).toHaveAttribute("src", "/media/rec/tok-attempt-3");
+    });
+    expect(calls).toBe(3);
+    fireEvent.loadedData(within(player).getByLabelText(/Audio from Marie Tchoumi/));
   });
 
   it("shows 'This message's audio could not be read' when playback fails", async () => {
+    let calls = 0;
     server.use(...voicemailHandlersAs("owner"));
+    server.use(
+      pbxHandler(m.getVoicemailPlaybackURL, () => {
+        calls++;
+        return { url: `/media/rec/tok-corrupt-${String(calls)}`, expiresAt: tsOffset(5 * 60_000) };
+      }),
+    );
     const user = userEvent.setup();
     renderApp(routes, "/voicemail", as("AGENT"));
 
     await user.click(await screen.findByRole("button", { name: /Play message from Marie Tchoumi/ }));
     const player = await screen.findByRole("region", { name: "Voicemail player" });
-    const audio = within(player).getByLabelText(/Audio from Marie Tchoumi/);
-    // Non-expired URL failing (e.g. corrupt object) shows the LLD copy.
+    // First error tries one re-mint; a second error without canPlay shows the LLD copy.
+    fireEvent.error(within(player).getByLabelText(/Audio from Marie Tchoumi/));
+    await waitFor(() => expect(within(player).getByLabelText(/Audio from Marie Tchoumi/)).toHaveAttribute("src", "/media/rec/tok-corrupt-2"));
+    fireEvent.error(within(player).getByLabelText(/Audio from Marie Tchoumi/));
+    expect(await within(player).findByRole("alert")).toHaveTextContent(CORRUPT_AUDIO_TEXT);
+
+    // If re-mint itself fails, the alert appears immediately.
+    let failNext = false;
+    server.use(
+      pbxHandler(m.getVoicemailPlaybackURL, () => {
+        if (failNext) return new ConnectRefusal("not_found", t.messageNotFound);
+        failNext = true;
+        return { url: "/media/rec/tok-will-fail-remint", expiresAt: tsOffset(5 * 60_000) };
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: /Play message from Marie Tchoumi/ }));
+    const audio = await within(player).findByLabelText(/Audio from Marie Tchoumi/);
     fireEvent.error(audio);
     expect(await within(player).findByRole("alert")).toHaveTextContent(CORRUPT_AUDIO_TEXT);
   });
@@ -150,19 +199,25 @@ describe("Voicemail messages (task 4.5)", () => {
     const user = userEvent.setup();
     renderApp(routes, "/voicemail", as("AGENT"));
 
-    await user.click(await screen.findByRole("button", { name: /Delete message from Marie Tchoumi/ }));
+    // Start playing first so confirming delete also clears the active player.
+    await user.click(await screen.findByRole("button", { name: /Play message from Marie Tchoumi/ }));
+    expect(await screen.findByRole("region", { name: "Voicemail player" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Delete message from Marie Tchoumi/ }));
     const dialog = await screen.findByRole("dialog", { name: "Delete voicemail message?" });
     // Cancelling sends nothing.
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(deleted).toEqual([]);
 
-    // Confirming deletes the message.
+    // Confirming deletes the message, clears playback, and moves focus to the panel heading.
     await user.click(screen.getByRole("button", { name: /Delete message from Marie Tchoumi/ }));
     const confirmDialog = await screen.findByRole("dialog", { name: "Delete voicemail message?" });
     await user.click(within(confirmDialog).getByRole("button", { name: "Delete message" }));
     await waitFor(() => expect(deleted).toEqual([[voicemailMessageIds.anaNew]]));
     expect(await screen.findByText("Message deleted.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Voicemail player" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: /Messages · 1001/ })).toHaveFocus();
   });
 
   it("shows 'This link has expired; open Voicemail'", async () => {
@@ -206,6 +261,35 @@ describe("Voicemail messages (task 4.5)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Delete message" }));
     await waitFor(() => expect(deleted).toEqual([[voicemailMessageIds.anaNew]]));
     await waitFor(() => expect(router.state.location.pathname).toBe("/voicemail"));
+  });
+
+  it("waits for ownership to settle on /voicemail/:id so the owner never sees Listen", async () => {
+    let releaseOwned: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => { releaseOwned = resolve; });
+    let sentReason: string | undefined = "sentinel";
+    server.use(...voicemailHandlersAs("owner"));
+    server.use(
+      http.post("http://localhost:3000/atsapbx.v1.PbxService/ListMailboxes", async () => {
+        await gate;
+      }),
+      pbxHandler(m.getVoicemailPlaybackURL, (req) => {
+        sentReason = req.reason;
+        return { url: `/media/rec/tok-${req.messageId}`, expiresAt: tsOffset(5 * 60_000) };
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(routes, `/voicemail/${voicemailMessageIds.anaNew}`, as("AGENT"));
+
+    // Message details appear, but neither Listen nor Play is shown until owned mailboxes settle.
+    expect(await screen.findByText("Marie Tchoumi (+237670000011)", { exact: true })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Listen" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Play" })).not.toBeInTheDocument();
+
+    releaseOwned?.();
+    const playBtn = await screen.findByRole("button", { name: "Play" });
+    expect(screen.queryByRole("button", { name: "Listen" })).not.toBeInTheDocument();
+    await user.click(playBtn);
+    await waitFor(() => expect(sentReason).toBeUndefined());
   });
 
   it("reports a missing or failed /voicemail/:id message cleanly", async () => {
@@ -291,6 +375,11 @@ describe("Voicemail messages (task 4.5)", () => {
     await user.type(within(dialog).getByLabelText(/Reason/), "Audit");
     await user.click(within(dialog).getByRole("button", { name: "Listen" }));
     expect(await within(dialog).findByLabelText(/Reason/)).toHaveAccessibleDescription(new RegExp(t.listenReasonRequired));
+
+    // Non-field server refusal renders as an Alert inside the open dialog.
+    server.use(pbxHandler(m.getVoicemailPlaybackURL, () => new ConnectRefusal("not_found", t.messageNotFound)));
+    await user.click(within(dialog).getByRole("button", { name: "Listen" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(t.messageNotFound);
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
     await user.click(screen.getByRole("button", { name: /Save message from Denis Kamga/ }));
@@ -367,9 +456,13 @@ describe("Voicemail messages (task 4.5)", () => {
 
     const firstAudio = await screen.findByLabelText(/Audio from Denis Kamga/);
     expect(firstAudio).toHaveAttribute("src", "/media/rec/tok-ben-expired");
-    // Expired audio triggers re-mint; second error shows corrupt-audio copy.
+    // Error triggers re-mint; canPlay resets reminted so a later expiry re-mints
+    // again, and two consecutive errors without canPlay show corrupt-audio copy.
     fireEvent.error(firstAudio);
     await waitFor(() => expect(screen.getByLabelText(/Audio from Denis Kamga/)).toHaveAttribute("src", "/media/rec/tok-ben-fresh"));
+    fireEvent.canPlay(screen.getByLabelText(/Audio from Denis Kamga/));
+    fireEvent.error(screen.getByLabelText(/Audio from Denis Kamga/));
+    await waitFor(() => expect(urlCalls).toBe(3));
     fireEvent.error(screen.getByLabelText(/Audio from Denis Kamga/));
     expect(await screen.findByRole("alert")).toHaveTextContent(CORRUPT_AUDIO_TEXT);
 
@@ -386,5 +479,30 @@ describe("Voicemail messages (task 4.5)", () => {
     const delDialog2 = await screen.findByRole("dialog", { name: "Delete voicemail message?" });
     await user.click(within(delDialog2).getByRole("button", { name: "Delete message" }));
     expect(await screen.findByText(t.messageNotFound)).toBeInTheDocument();
+  });
+
+  it("handles owner play refusal and re-mint failure on /voicemail/:id", async () => {
+    let calls = 0;
+    server.use(...voicemailHandlersAs("owner"));
+    server.use(
+      pbxHandler(m.getVoicemailPlaybackURL, () => {
+        calls++;
+        if (calls === 1) return new ConnectRefusal("not_found", t.messageNotFound);
+        if (calls === 2) return { url: "/media/rec/tok-owner-1", expiresAt: tsOffset(5 * 60_000) };
+        return new ConnectRefusal("not_found", t.messageNotFound);
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(routes, `/voicemail/${voicemailMessageIds.anaNew}`, as("AGENT"));
+
+    // First Play attempt fails -> actionError alert shown.
+    await user.click(await screen.findByRole("button", { name: "Play" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(t.messageNotFound);
+
+    // Second Play succeeds, then audio error + failed re-mint -> corrupt-audio alert shown.
+    await user.click(screen.getByRole("button", { name: "Play" }));
+    const audio = await screen.findByLabelText(/Audio from Marie Tchoumi/);
+    fireEvent.error(audio);
+    expect(await screen.findByRole("alert")).toHaveTextContent(CORRUPT_AUDIO_TEXT);
   });
 });

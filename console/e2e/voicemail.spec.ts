@@ -302,7 +302,7 @@ test("voicemail: /voicemail/:id opens the message after sign-in", async ({ page 
   await page.goto(`/voicemail/${sampleMessage.messageId}`);
   await expect(page).toHaveURL(/\/sign-in/);
   await page.getByLabel("Email").fill("ana@acme.test");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByLabel("Password", { exact: true }).fill("secret-passphrase");
   await page.getByRole("button", { name: "Sign in" }).click();
 

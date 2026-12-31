@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Alert } from "../../components/Alert";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { DataTable, type Column } from "../../components/DataTable";
@@ -21,7 +21,6 @@ interface Props {
   mailbox: MailboxView;
   isOwner: boolean;
   onClose?: () => void;
-  now?: () => number;
 }
 
 interface ActivePlayback {
@@ -30,6 +29,7 @@ interface ActivePlayback {
   grant: PlaybackGrant;
   reason?: string;
   reminted: boolean;
+  attempt: number;
   error: string | null;
 }
 
@@ -41,8 +41,15 @@ function formatTime(d: Date | null): string {
 // (pbx-voicemail task 4.5, design D10): tabs, inline <audio> player with
 // automatic URL re-mint on expiry, Save/Mark new, Delete with confirmation,
 // and an administrator's Listen-with-reason dialog for someone else's mailbox.
-export function MessagesPanel({ mailbox, isOwner, onClose, now = () => Date.now() }: Props) {
+export function MessagesPanel({ mailbox, isOwner, onClose }: Props) {
   const headingId = useId();
+  const newTabId = useId();
+  const savedTabId = useId();
+  const panelId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const focusHeadingAfterDelete = useRef(false);
+  const newTabRef = useRef<HTMLButtonElement>(null);
+  const savedTabRef = useRef<HTMLButtonElement>(null);
   const [folder, setFolder] = useState<VoicemailFolderView>("new");
   const messages = useVoicemailMessages(mailbox.id, folder);
   const { mintPlaybackUrl, markMessages, deleteMessages } = useVoicemailMessageActions();
@@ -53,6 +60,33 @@ export function MessagesPanel({ mailbox, isOwner, onClose, now = () => Date.now(
   const [deleteTarget, setDeleteTarget] = useState<VoicemailMessageView | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (deleteTarget === null && focusHeadingAfterDelete.current) {
+      focusHeadingAfterDelete.current = false;
+      headingRef.current?.focus();
+    }
+  }, [deleteTarget]);
+
+  function selectFolder(next: VoicemailFolderView, focusTab = false) {
+    setFolder(next);
+    if (focusTab) {
+      (next === "new" ? newTabRef : savedTabRef).current?.focus();
+    }
+  }
+
+  function handleTabKeyDown(ev: KeyboardEvent<HTMLButtonElement>) {
+    if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
+      ev.preventDefault();
+      selectFolder(folder === "new" ? "saved" : "new", true);
+    } else if (ev.key === "Home") {
+      ev.preventDefault();
+      selectFolder("new", true);
+    } else if (ev.key === "End") {
+      ev.preventDefault();
+      selectFolder("saved", true);
+    }
+  }
 
   async function startPlayback(msg: VoicemailMessageView, reason?: string) {
     setActionError(null);
@@ -65,6 +99,7 @@ export function MessagesPanel({ mailbox, isOwner, onClose, now = () => Date.now(
         grant,
         reason,
         reminted: false,
+        attempt: 0,
         error: null,
       });
     } catch (err) {
@@ -83,13 +118,20 @@ export function MessagesPanel({ mailbox, isOwner, onClose, now = () => Date.now(
     await startPlayback(msg);
   }
 
+  function resetReminted() {
+    setPlayback((prev) => (prev && prev.reminted ? { ...prev, reminted: false } : prev));
+  }
+
   async function handleAudioError() {
     if (!playback) return;
-    const expired = playback.grant.expiresAt !== null && now() >= playback.grant.expiresAt.getTime();
-    if (expired && !playback.reminted) {
+    if (!playback.reminted) {
       try {
         const fresh = await mintPlaybackUrl({ messageId: playback.messageId, reason: playback.reason });
-        setPlayback((prev) => (prev && prev.messageId === playback.messageId ? { ...prev, grant: fresh, reminted: true, error: null } : prev));
+        setPlayback((prev) =>
+          prev && prev.messageId === playback.messageId
+            ? { ...prev, grant: fresh, reminted: true, attempt: prev.attempt + 1, error: null }
+            : prev,
+        );
         return;
       } catch {
         // Fall through to audio error message below.
@@ -119,6 +161,7 @@ export function MessagesPanel({ mailbox, isOwner, onClose, now = () => Date.now(
     try {
       await deleteMessages({ messageIds: [target.id] });
       if (playback?.messageId === target.id) setPlayback(null);
+      focusHeadingAfterDelete.current = true;
       setDeleteTarget(null);
       toast.show("Message deleted.");
     } catch (err) {
@@ -139,26 +182,36 @@ export function MessagesPanel({ mailbox, isOwner, onClose, now = () => Date.now(
   return (
     <section className="page-section" aria-labelledby={headingId}>
       <div className="vm-panel-head">
-        <h3 id={headingId}>{`Messages · ${mailbox.number} ${mailbox.name}`}</h3>
+        <h3 id={headingId} ref={headingRef} tabIndex={-1}>{`Messages · ${mailbox.number} ${mailbox.name}`}</h3>
         {onClose ? <button type="button" className="button" onClick={onClose}>Close messages</button> : null}
       </div>
 
       <div className="tabs" role="tablist" aria-label="Voicemail folders">
         <button
+          ref={newTabRef}
+          id={newTabId}
           type="button"
           role="tab"
           aria-selected={folder === "new"}
+          aria-controls={panelId}
+          tabIndex={folder === "new" ? 0 : -1}
           className={folder === "new" ? "tab tab-active" : "tab"}
-          onClick={() => setFolder("new")}
+          onClick={() => selectFolder("new")}
+          onKeyDown={handleTabKeyDown}
         >
           {`New (${String(mailbox.newCount)})`}
         </button>
         <button
+          ref={savedTabRef}
+          id={savedTabId}
           type="button"
           role="tab"
           aria-selected={folder === "saved"}
+          aria-controls={panelId}
+          tabIndex={folder === "saved" ? 0 : -1}
           className={folder === "saved" ? "tab tab-active" : "tab"}
-          onClick={() => setFolder("saved")}
+          onClick={() => selectFolder("saved")}
+          onKeyDown={handleTabKeyDown}
         >
           {`Saved (${String(mailbox.savedCount)})`}
         </button>
@@ -173,10 +226,12 @@ export function MessagesPanel({ mailbox, isOwner, onClose, now = () => Date.now(
             <Alert tone="danger" title={playback.error} focusOnMount />
           ) : (
             <audio
-              key={playback.grant.url}
+              key={`${playback.grant.url}#${String(playback.attempt)}`}
               controls
               src={playback.grant.url}
               aria-label={`Audio from ${playback.callerLabel}`}
+              onCanPlay={resetReminted}
+              onLoadedData={resetReminted}
               onError={() => void handleAudioError()}
             >
               <track kind="captions" />
@@ -185,65 +240,67 @@ export function MessagesPanel({ mailbox, isOwner, onClose, now = () => Date.now(
         </div>
       ) : null}
 
-      {messages.isPending ? <p role="status">Loading messages…</p> : null}
-      {messages.isError ? <Alert tone="danger" title="Messages could not be loaded"><p>{messages.error.message}</p></Alert> : null}
-      {messages.data ? (
-        <DataTable
-          caption={`${folder === "new" ? "New" : "Saved"} voicemail messages`}
-          captionHidden
-          columns={columns}
-          rows={rows}
-          rowKey={(m) => m.id}
-          rowActions={(m) => {
-            const busy = busyId === m.id;
-            const caller = formatCaller(m);
-            return (
-              <div className="row-actions">
-                <button
-                  type="button"
-                  className="button"
-                  disabled={busy}
-                  aria-label={isOwner ? `Play message from ${caller}` : `Listen to message from ${caller}`}
-                  onClick={() => void handlePlayClick(m)}
-                >
-                  {isOwner ? "Play" : "Listen"}
-                </button>
-                {folder === "new" ? (
+      <div id={panelId} role="tabpanel" aria-labelledby={folder === "new" ? newTabId : savedTabId}>
+        {messages.isPending ? <p role="status">Loading messages…</p> : null}
+        {messages.isError ? <Alert tone="danger" title="Messages could not be loaded"><p>{messages.error.message}</p></Alert> : null}
+        {messages.data ? (
+          <DataTable
+            caption={`${folder === "new" ? "New" : "Saved"} voicemail messages`}
+            captionHidden
+            columns={columns}
+            rows={rows}
+            rowKey={(m) => m.id}
+            rowActions={(m) => {
+              const busy = busyId === m.id;
+              const caller = formatCaller(m);
+              return (
+                <div className="row-actions">
                   <button
                     type="button"
                     className="button"
                     disabled={busy}
-                    aria-label={`Save message from ${caller}`}
-                    onClick={() => void handleMark(m, "saved")}
+                    aria-label={isOwner ? `Play message from ${caller}` : `Listen to message from ${caller}`}
+                    onClick={() => void handlePlayClick(m)}
                   >
-                    Save
+                    {isOwner ? "Play" : "Listen"}
                   </button>
-                ) : (
+                  {folder === "new" ? (
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={busy}
+                      aria-label={`Save message from ${caller}`}
+                      onClick={() => void handleMark(m, "saved")}
+                    >
+                      Save
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={busy}
+                      aria-label={`Mark new message from ${caller}`}
+                      onClick={() => void handleMark(m, "new")}
+                    >
+                      Mark new
+                    </button>
+                  )}
                   <button
                     type="button"
-                    className="button"
+                    className="button button-danger"
                     disabled={busy}
-                    aria-label={`Mark new message from ${caller}`}
-                    onClick={() => void handleMark(m, "new")}
+                    aria-label={`Delete message from ${caller}`}
+                    onClick={() => setDeleteTarget(m)}
                   >
-                    Mark new
+                    Delete
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="button button-danger"
-                  disabled={busy}
-                  aria-label={`Delete message from ${caller}`}
-                  onClick={() => setDeleteTarget(m)}
-                >
-                  Delete
-                </button>
-              </div>
-            );
-          }}
-          empty={<p>{folder === "new" ? "No new messages." : "No saved messages."}</p>}
-        />
-      ) : null}
+                </div>
+              );
+            }}
+            empty={<p>{folder === "new" ? "No new messages." : "No saved messages."}</p>}
+          />
+        ) : null}
+      </div>
 
       {listenTarget ? (
         <ListenReasonDialog

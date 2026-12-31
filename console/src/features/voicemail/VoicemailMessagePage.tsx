@@ -21,7 +21,7 @@ import { ListenReasonDialog } from "./ListenReasonDialog";
 // VoicemailMessagePage handles /voicemail/:id deep links from email notices
 // (pbx-voicemail task 4.5, design D10). If the email link has expired, it
 // shows "This link has expired; open Voicemail".
-export function VoicemailMessagePage({ now = () => Date.now() }: { now?: () => number }) {
+export function VoicemailMessagePage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const { selfVoicemail } = usePermissions();
@@ -33,6 +33,7 @@ export function VoicemailMessagePage({ now = () => Date.now() }: { now?: () => n
   const [grant, setGrant] = useState<PlaybackGrant | null>(null);
   const [listenReason, setListenReason] = useState<string | undefined>(undefined);
   const [reminted, setReminted] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [audioError, setAudioError] = useState<string | null>(null);
   const [listenOpen, setListenOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -72,6 +73,7 @@ export function VoicemailMessagePage({ now = () => Date.now() }: { now?: () => n
     );
   }
 
+  const ownershipSettled = !selfVoicemail || !owned.isPending;
   const isOwner = (owned.data ?? []).some((m) => m.id === msg.mailboxId);
   const caller = formatCaller(msg);
 
@@ -84,6 +86,7 @@ export function VoicemailMessagePage({ now = () => Date.now() }: { now?: () => n
       setGrant(next);
       setListenReason(reason);
       setReminted(false);
+      setAttempt(0);
     } catch (err) {
       if (reason !== undefined) throw err;
       setActionError(asRefusal(err).message);
@@ -92,14 +95,18 @@ export function VoicemailMessagePage({ now = () => Date.now() }: { now?: () => n
     }
   }
 
+  function resetReminted() {
+    setReminted(false);
+  }
+
   async function onAudioError() {
     if (!grant) return;
-    const expired = grant.expiresAt !== null && now() >= grant.expiresAt.getTime();
-    if (expired && !reminted) {
+    if (!reminted) {
       try {
         const fresh = await mintPlaybackUrl({ messageId: msg.id, reason: listenReason });
         setGrant(fresh);
         setReminted(true);
+        setAttempt((n) => n + 1);
         return;
       } catch {
         // Fall through to error message.
@@ -164,14 +171,16 @@ export function VoicemailMessagePage({ now = () => Date.now() }: { now?: () => n
       </dl>
 
       <div className="row-actions">
-        <button
-          type="button"
-          className="button button-primary"
-          disabled={busy}
-          onClick={() => (isOwner ? void play() : setListenOpen(true))}
-        >
-          {isOwner ? "Play" : "Listen"}
-        </button>
+        {ownershipSettled ? (
+          <button
+            type="button"
+            className="button button-primary"
+            disabled={busy}
+            onClick={() => (isOwner ? void play() : setListenOpen(true))}
+          >
+            {isOwner ? "Play" : "Listen"}
+          </button>
+        ) : null}
         <button type="button" className="button" disabled={busy} onClick={() => void toggleFolder()}>
           {msg.folder === "new" ? "Save" : "Mark new"}
         </button>
@@ -185,7 +194,15 @@ export function VoicemailMessagePage({ now = () => Date.now() }: { now?: () => n
           {audioError ? (
             <Alert tone="danger" title={audioError} focusOnMount />
           ) : (
-            <audio key={grant.url} controls src={grant.url} aria-label={`Audio from ${caller}`} onError={() => void onAudioError()}>
+            <audio
+              key={`${grant.url}#${String(attempt)}`}
+              controls
+              src={grant.url}
+              aria-label={`Audio from ${caller}`}
+              onCanPlay={resetReminted}
+              onLoadedData={resetReminted}
+              onError={() => void onAudioError()}
+            >
               <track kind="captions" />
             </audio>
           )}
