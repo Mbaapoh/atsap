@@ -7,7 +7,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `self-signup-google` | Claude Code | `change/self-signup-google` | 0048, 0049, 0052 (0041 renumbered; 3.2's 0050 moved to 0052 after #45 landed 0051, D-100) | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposal merged (#22, D-111); ready for slice 0/1 |
+| `self-signup-google` | Claude Code | `change/self-signup-google` | 0048, 0049, 0052 (0041 renumbered; 3.2 moved off 0050 because pbx-voicemail's migration landed first, D-100) | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposal merged (#22, D-111); ready for slice 0/1 |
 | `placement-fraud-alerts-race` | Claude Code | `fix/placement-fraud-alerts-race` | none | none (test-only) | PR #70 open |
 | `desk-phone-outbound-screen` | Claude Code | `fix/desk-phone-outbound-screen` | none | none | in progress |
 | `signin-duplicate-roles` | Claude Code | `fix/signin-duplicate-roles` | none | none | in progress |
@@ -32,7 +32,7 @@ This file is the only one any agent may push straight to `develop`.
 
 ## Next free numbers
 
-- Next free migration number: **0052** (0036 shipped, 0040 shipped, 0044–0045 shipped, 0048–0050 `self-signup-google` (0048 shipped), 0051 `pbx-voicemail` (renumbered from 0047 per D-100), 0046 `recording-store-s3` (needs renumber above 0051 before shipping); 0041–0043, 0047 below develop's 0048 must not be used, D-100)
+- Next free migration number: **0053** (0036 shipped, 0040 shipped, 0044–0045 shipped, 0048, 0049, 0052 `self-signup-google` (0048, 0049 shipped; 0050 left unused), 0051 `pbx-voicemail` (renumbered from 0047 per D-100), 0046 `recording-store-s3` (needs renumber above 0051 before shipping); 0041–0043, 0047 below develop's 0048 must not be used, D-100)
 - Highest migration on `develop`: see `ls api/migrations | tail -1`.
 
 ## Temporary merge exception (owner, 2026-12-28 until 2027-01-04)
