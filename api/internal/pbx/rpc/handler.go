@@ -629,7 +629,11 @@ func mapErr(err error) error {
 		// which it also matches.
 		var te *ports.TrialExtensionLimitError
 		errors.As(err, &te)
-		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("Your trial allows %d extensions", te.Max)) //nolint:staticcheck // user-facing refusal text
+		noun := "extensions"
+		if te.Max == 1 {
+			noun = "extension"
+		}
+		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("Your trial allows %d %s", te.Max, noun)) //nolint:staticcheck // user-facing refusal text
 	case errors.Is(err, ports.ErrEntitlementExceeded):
 		// FAILED_PRECONDITION, never PERMISSION_DENIED: the caller holds
 		// the permission, the installation lacks the licence (AC-06.14).

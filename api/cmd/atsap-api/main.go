@@ -372,6 +372,7 @@ func run() int {
 	// A signed-up trial's live-call cap (self-signup-google design D6). Set
 	// before the router, so no routed call is ever screened uncapped.
 	callService.SetTenantCallLimit(wiring.TelephonyCallLimit{Pool: appPool, Reader: identityStore})
+	callService.SetCallAdmissions(callStore)
 	callService.SetInboundRouter(pbxSvc)
 	// Calls on the shared carrier ingress name no tenant: pbx-core
 	// attributes each by its source address and the number dialled (D-77).

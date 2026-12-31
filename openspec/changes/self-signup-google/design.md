@@ -306,6 +306,23 @@ today's code inserts the call before screening, the count includes it
 and the comparison becomes `count > limit`. Task 2.3 pins this with the
 concurrent-setup integration test.
 
+*Implementation note (2.3).* The call row is saved before Screening
+(it must exist for the outbox and the correlation registry), so counting
+live rows would count calls still in screening and calls about to be
+refused. Instead a call is counted once it is **admitted**: telephony's
+postgres store (`CallAdmissions.AdmitUnderLimit`) takes
+`pg_advisory_xact_lock(hashtextextended('telephony.tenant_calls:' ||
+tenant, 0))`, counts the tenant's calls with `limit_admitted_at` set and
+not `Terminated` (index `calls_live_by_tenant`, migration 0049), and under
+the limit stamps this call's `limit_admitted_at`, all in one
+transaction. So the comparison stays `count >= limit`, a refused call
+never holds a slot, and an ended call frees its slot when its state is
+saved. Only calls of a tenant with a cap are ever stamped. The refusal
+uses the reason `tenant_limit` on both paths: inbound is refused
+`RefusalUnavailable`; placement returns `ErrCallRefused` with that
+reason, mapped to console text in 2.5. An unreadable cap, or a cap with
+no admissions store wired, refuses the setup (fail closed).
+
 ## D7. Expiry, retention and purge
 
 An expired trial is a suspended tenant with every record intact: calls,
