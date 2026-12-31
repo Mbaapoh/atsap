@@ -219,7 +219,7 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 		if err != nil {
 			return err
 		}
-		trial, err = s.trialOutbound(ctx, tx, req.TenantID)
+		trial, err = s.trialOutboundFor(ctx, tx, req.TenantID, res)
 		return err
 	})
 	switch {
