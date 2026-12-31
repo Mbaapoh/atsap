@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // MessageFolder identifies where a voicemail message lives (LLD-03 §3.4 item 4).
@@ -60,4 +62,10 @@ func IsEmailLinkExpired(receivedAt time.Time, emailLinkDays int, now time.Time) 
 		return true
 	}
 	return !now.Before(receivedAt.Add(time.Duration(emailLinkDays) * 24 * time.Hour))
+}
+
+// MailboxMWIName returns the opaque ARI mailbox name ("vm_<hex>") for
+// mailboxID, carrying no tenant name or extension number (design D8).
+func MailboxMWIName(mailboxID uuid.UUID) string {
+	return "vm_" + strings.ReplaceAll(mailboxID.String(), "-", "")
 }

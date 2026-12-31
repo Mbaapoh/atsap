@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"atsap-api/internal/pbx/domain"
@@ -177,7 +178,7 @@ func (s *Store) Get(ctx context.Context, tx pgx.Tx, _ shareddomain.TenantID, id 
 // design D7). A publish already holding the key-share lock makes it wait; the
 // check then runs after that publish commits.
 func (s *Store) GetForUpdate(ctx context.Context, tx pgx.Tx, _ shareddomain.TenantID, id shareddomain.ExtensionID) (domain.Extension, error) {
-	return getExtension(ctx, tx, id, selectExtension+` FOR UPDATE`)
+	return getExtension(ctx, tx, id, selectExtension+` FOR UPDATE OF e`)
 }
 
 // GetForKeyShare reads the extension and holds a key-share lock on its
@@ -185,13 +186,16 @@ func (s *Store) GetForUpdate(ctx context.Context, tx pgx.Tx, _ shareddomain.Tena
 // revision names, so a concurrent delete waits for the publish (design
 // D7). Key-share locks block neither each other nor a plain UPDATE.
 func (s *Store) GetForKeyShare(ctx context.Context, tx pgx.Tx, _ shareddomain.TenantID, id shareddomain.ExtensionID) (domain.Extension, error) {
-	return getExtension(ctx, tx, id, selectExtension+` FOR KEY SHARE`)
+	return getExtension(ctx, tx, id, selectExtension+` FOR KEY SHARE OF e`)
 }
 
 const selectExtension = `
-		SELECT id, tenant_id, extension_number, display_name, auth_username,
-		       secret_digest, device_type, outbound_class, created_at, updated_at
-		FROM extensions WHERE id = $1`
+		SELECT e.id, e.tenant_id, e.extension_number, e.display_name, e.auth_username,
+		       e.secret_digest, e.device_type, e.outbound_class, e.created_at, e.updated_at,
+		       vm.id
+		FROM extensions e
+		LEFT JOIN voicemail_mailboxes vm ON vm.tenant_id = e.tenant_id AND vm.extension_id = e.id
+		WHERE e.id = $1`
 
 func getExtension(ctx context.Context, tx pgx.Tx, id shareddomain.ExtensionID, query string) (domain.Extension, error) {
 	var (
@@ -200,9 +204,10 @@ func getExtension(ctx context.Context, tx pgx.Tx, id shareddomain.ExtensionID, q
 		rawTenant  string
 		deviceType string
 		outbound   string
+		mailboxID  *uuid.UUID
 	)
 	err := tx.QueryRow(ctx, query, id.String()).Scan(&rawID, &rawTenant, &ext.Number, &ext.DisplayName,
-		&ext.AuthUsername, &ext.SecretDigest, &deviceType, &outbound, &ext.CreatedAt, &ext.UpdatedAt)
+		&ext.AuthUsername, &ext.SecretDigest, &deviceType, &outbound, &ext.CreatedAt, &ext.UpdatedAt, &mailboxID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Extension{}, fmt.Errorf("extension %s: %w", id, ports.ErrNotFound)
 	}
@@ -218,6 +223,9 @@ func getExtension(ctx context.Context, tx pgx.Tx, id shareddomain.ExtensionID, q
 	}
 	ext.DeviceType = domain.DeviceType(deviceType)
 	ext.Outbound = domain.OutboundClass(outbound)
+	if mailboxID != nil {
+		ext.MailboxID = *mailboxID
+	}
 	return ext, nil
 }
 
@@ -259,10 +267,12 @@ func (s *Store) ListNumbers(ctx context.Context, tx pgx.Tx) ([]string, error) {
 // so a page never leaks a row from another tenant.
 func (s *Store) List(ctx context.Context, tx pgx.Tx, _ shareddomain.TenantID, page ports.Page) ([]domain.Extension, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT id, tenant_id, extension_number, display_name, auth_username,
-		       secret_digest, device_type, outbound_class, created_at, updated_at
-		FROM extensions
-		ORDER BY extension_number, id
+		SELECT e.id, e.tenant_id, e.extension_number, e.display_name, e.auth_username,
+		       e.secret_digest, e.device_type, e.outbound_class, e.created_at, e.updated_at,
+		       vm.id
+		FROM extensions e
+		LEFT JOIN voicemail_mailboxes vm ON vm.tenant_id = e.tenant_id AND vm.extension_id = e.id
+		ORDER BY e.extension_number, e.id
 		LIMIT $1 OFFSET $2
 	`, page.Limit, page.Offset)
 	if err != nil {
@@ -278,9 +288,10 @@ func (s *Store) List(ctx context.Context, tx pgx.Tx, _ shareddomain.TenantID, pa
 			rawTenant  string
 			deviceType string
 			outbound   string
+			mailboxID  *uuid.UUID
 		)
 		if err := rows.Scan(&rawID, &rawTenant, &ext.Number, &ext.DisplayName,
-			&ext.AuthUsername, &ext.SecretDigest, &deviceType, &outbound, &ext.CreatedAt, &ext.UpdatedAt); err != nil {
+			&ext.AuthUsername, &ext.SecretDigest, &deviceType, &outbound, &ext.CreatedAt, &ext.UpdatedAt, &mailboxID); err != nil {
 			return nil, fmt.Errorf("scan extension: %w", err)
 		}
 		if ext.ID, err = shareddomain.ParseExtensionID(rawID); err != nil {
@@ -291,6 +302,9 @@ func (s *Store) List(ctx context.Context, tx pgx.Tx, _ shareddomain.TenantID, pa
 		}
 		ext.DeviceType = domain.DeviceType(deviceType)
 		ext.Outbound = domain.OutboundClass(outbound)
+		if mailboxID != nil {
+			ext.MailboxID = *mailboxID
+		}
 		extensions = append(extensions, ext)
 	}
 	if err := rows.Err(); err != nil {

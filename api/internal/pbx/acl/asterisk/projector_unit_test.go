@@ -3,6 +3,7 @@ package asterisk
 import (
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 
 	"atsap-api/internal/pbx/domain"
@@ -98,6 +99,7 @@ func TestEndpointDrift(t *testing.T) {
 		return domain.Extension{
 			ID: shareddomain.NewExtensionID(), TenantID: tenant,
 			SecretDigest: "digest", DeviceType: dt,
+			MailboxID: uuid.New(),
 		}
 	}
 	s := func(v string) *string { return &v }
@@ -110,8 +112,14 @@ func TestEndpointDrift(t *testing.T) {
 			dialplanContext: stasisContext, allow: m.allow,
 			authType: "md5", username: id, digest: "digest", realm: "atsa",
 			setVar: s(setVarFor(tenant)), maxContacts: maxContacts,
-			fromDomain:   s("pbx.test"),
-			rtpSymmetric: s("yes"), rewriteContact: s("yes"), forceRport: s("yes"), directMedia: s("no"),
+			fromDomain:                      s("pbx.test"),
+			rtpSymmetric:                    s("yes"),
+			rewriteContact:                  s("yes"),
+			forceRport:                      s("yes"),
+			directMedia:                     s("no"),
+			mailboxes:                       s(domain.MailboxMWIName(e.MailboxID)),
+			aorMailboxes:                    s(domain.MailboxMWIName(e.MailboxID)),
+			mwiSubscribeReplacesUnsolicited: s("yes"),
 		}
 		str := func(v any) *string {
 			if x, ok := v.(string); ok {
@@ -162,6 +170,13 @@ func TestEndpointDrift(t *testing.T) {
 			r.rtpSymmetric, r.rewriteContact, r.forceRport, r.directMedia = nil, nil, nil, nil
 		}, []string{"direct_media", "rtp_symmetric", "rewrite_contact", "force_rport"}},
 		{"sip with timeouts", sip, func(r *projectedRow) { r.rtpTimeout, r.rtpTimeoutHold = n(30), n(300) }, []string{"rtp_timeout", "rtp_timeout_hold"}},
+		// pbx-voicemail 4.3 (SPIKE-V2): MWI mailboxes on both endpoint and AOR plus subscribe flag.
+		{"sip mailboxes NULL", sip, func(r *projectedRow) { r.mailboxes = nil }, []string{"mailboxes"}},
+		{"web aor_mailboxes wrong", web, func(r *projectedRow) { r.aorMailboxes = s("vm_other") }, []string{"aor_mailboxes"}},
+		{"sip mwi_subscribe_replaces_unsolicited NULL", sip, func(r *projectedRow) { r.mwiSubscribeReplacesUnsolicited = nil }, []string{"mwi_subscribe_replaces_unsolicited"}},
+		{"sip all MWI fields drifted", sip, func(r *projectedRow) {
+			r.mailboxes, r.aorMailboxes, r.mwiSubscribeReplacesUnsolicited = nil, nil, s("no")
+		}, []string{"mailboxes", "aor_mailboxes", "mwi_subscribe_replaces_unsolicited"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
