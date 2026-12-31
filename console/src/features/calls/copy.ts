@@ -1,4 +1,5 @@
 import { errorDetail, toApiError } from "../../api/errors";
+import { TRIAL_OUTBOUND_TEXT } from "../signup/copy";
 
 // Words for call values. The value itself is never replaced by a
 // different meaning; an unknown value is shown as the server sent it.
@@ -65,6 +66,9 @@ export function placeCallError(err: unknown): Error {
     }
     if (raw.startsWith("the calling extension has no registered device")) {
       return new PlaceCallFailure("That extension has no registered device. Register a phone to it first.");
+    }
+    if (raw === TRIAL_OUTBOUND_TEXT) {
+      return new PlaceCallFailure(`${TRIAL_OUTBOUND_TEXT}. Internal and emergency calls still work.`);
     }
     if (raw.startsWith("call refused")) {
       return new PlaceCallFailure("The platform refused this call. Check the number and the extension, then try again.");

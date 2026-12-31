@@ -15,6 +15,7 @@ import {
 } from "../../api/gen/atsapbx/v1/pbx_pb";
 import { PAGE_SIZE } from "../../components/Pager";
 import { useSession } from "../auth/adapter";
+import { TrialRefusal, trialRefusal } from "../signup/trial";
 
 // The extensions feature adapter (HLD-18 A3). The SIP username is kept in
 // the view model only for the one-time credential panel and the
@@ -199,13 +200,16 @@ export function useCreateExtension() {
   const { pbx } = useApiClients();
   const tenantId = useTenantId();
   const queryClient = useQueryClient();
-  const mutation = useMutation<Credentials, ApiError, NewExtension>({
-    mutationFn: (e) =>
-      callApi(async () => {
+  const mutation = useMutation<Credentials, ApiError | TrialRefusal, NewExtension>({
+    mutationFn: async (e) => {
+      try {
         const res = await pbx.createExtension({ tenantId, number: e.number, displayName: e.name, deviceType: e.device, outboundClass: e.outbound });
         if (!res.extension) throw new Error("no extension returned");
         return { extension: toExtensionRow(res.extension), secret: res.secret };
-      }),
+      } catch (err) {
+        throw trialRefusal(err) ?? toApiError(err);
+      }
+    },
     gcTime: 0,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: extensionKeys.all(tenantId) }),
   });

@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useApiClients } from "../../api/ApiProvider";
 import { callApi, toApiError, type ApiError } from "../../api/errors";
 import { numberTaken, NumberTaken } from "../../api/numberTaken";
+import { TrialRefusal, trialRefusal } from "../signup/trial";
 
 export { NumberTaken };
 import { timestampDate } from "@bufbuild/protobuf/wkt";
@@ -116,11 +117,14 @@ export function useTrunkChanges() {
   const tenantId = useTenantId();
   const queryClient = useQueryClient();
   const refetch = () => queryClient.invalidateQueries({ queryKey: telephonyKeys.all(tenantId) });
-  const create = useMutation<void, ApiError, TrunkInput>({
-    mutationFn: (t) =>
-      callApi(async () => {
+  const create = useMutation<void, ApiError | TrialRefusal, TrunkInput>({
+    mutationFn: async (t) => {
+      try {
         await pbx.createTrunk({ tenantId, ...t });
-      }),
+      } catch (err) {
+        throw trialRefusal(err) ?? toApiError(err);
+      }
+    },
     gcTime: 0,
     onSuccess: refetch,
   });

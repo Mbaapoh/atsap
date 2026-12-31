@@ -1,7 +1,7 @@
 import { useLocation } from "react-router";
 import { Alert } from "../../components/Alert";
 import { useSession } from "../auth/adapter";
-import { trialBannerText, trialDaysLeft } from "./copy";
+import { TRIAL_OUTBOUND_BANNER, trialBannerText, trialDaysLeft } from "./copy";
 
 // TrialBanner tells the members of a signed-up trial tenant how long the
 // trial has left (specs/identity/trial-tenants). The end comes from the
@@ -13,7 +13,13 @@ export function TrialBanner({ now = () => new Date() }: { now?: () => Date }) {
   if (!trial || trial.state !== "active" || !trial.endsAt) return null;
   return (
     <p className="trial-banner" role="status">
-      {trialBannerText(trialDaysLeft(trial.endsAt, now()))}
+      <span>{trialBannerText(trialDaysLeft(trial.endsAt, now()))}</span>
+      {trial.outboundApproved ? null : (
+        <>
+          {" · "}
+          <span className="trial-banner-note">{TRIAL_OUTBOUND_BANNER}</span>
+        </>
+      )}
     </p>
   );
 }

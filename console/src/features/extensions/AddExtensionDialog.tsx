@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from "react";
 import { toApiError } from "../../api/errors";
+import { TrialRefusal } from "../signup/trial";
 import { DeviceType, OutboundClass } from "../../api/gen/atsapbx/v1/pbx_pb";
 import { Alert } from "../../components/Alert";
 import { Modal } from "../../components/Modal";
@@ -51,7 +52,8 @@ export function AddExtensionDialog({ open, onClose, onCreated }: { open: boolean
       onCreated(credentials);
     } catch (err) {
       const e = toApiError(err);
-      if (e.kind === "exists") setErrors({ number: `Extension ${number} already exists in this tenant.` });
+      if (err instanceof TrialRefusal) setFailure(err.message);
+      else if (e.kind === "exists") setErrors({ number: `Extension ${number} already exists in this tenant.` });
       else if (e.kind === "conflict") setFailure("The licence does not allow another extension: none is applied yet, or its limit is reached. See the Licence page.");
       else if (e.kind === "forbidden") setFailure("Your role cannot add extensions.");
       else if (e.kind === "invalid") setFailure("Some details are not valid. Check the number and name.");
