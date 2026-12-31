@@ -42,9 +42,17 @@ func (a PBXTrialLimits) TrialLimits(ctx context.Context, tx pgx.Tx, tenant share
 // carries no transaction: it reads the cap in its own short tenant
 // transaction (see the port's comment for why that is enough).
 type TelephonyCallLimit struct {
-	Pool   *corepostgres.Pool
+	Pool   TenantTransactor
 	Reader identityports.TenantLimitsReader
 }
+
+// TenantTransactor runs fn in a transaction scoped to one tenant;
+// *corepostgres.Pool is the production one.
+type TenantTransactor interface {
+	WithTenant(ctx context.Context, tenant shareddomain.TenantID, fn func(ctx context.Context, tx pgx.Tx) error) error
+}
+
+var _ TenantTransactor = (*corepostgres.Pool)(nil)
 
 var _ telephonyports.TenantCallLimit = TelephonyCallLimit{}
 

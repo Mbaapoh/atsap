@@ -10,7 +10,6 @@ import (
 
 	identityports "atsap-api/internal/identity/ports"
 	pbxports "atsap-api/internal/pbx/ports"
-	corepostgres "atsap-api/internal/postgres"
 	shareddomain "atsap-api/internal/shared/domain"
 )
 
@@ -49,11 +48,37 @@ func TestPBXTrialLimits_ErrorFailsClosed(t *testing.T) {
 	require.Equal(t, pbxports.TrialLimits{}, got, "an error returns no approval")
 }
 
-// A read that fails returns an error, never 0 ("no cap"), so the call
-// setup fails closed.
-func TestTelephonyCallLimit_ErrorFailsClosed(t *testing.T) {
+// inTenant runs fn with no real transaction, so the adapter's own
+// handling of the reader is what the test sees.
+type inTenant struct{ err error }
+
+func (f inTenant) WithTenant(ctx context.Context, _ shareddomain.TenantID, fn func(ctx context.Context, tx pgx.Tx) error) error {
+	if f.err != nil {
+		return f.err
+	}
+	return fn(ctx, nil)
+}
+
+func TestTelephonyCallLimit_ReportsTheTrialCap(t *testing.T) {
+	tenant := shareddomain.NewTenantID()
 	reader := &fakeLimits{limits: identityports.TenantLimits{Trial: true, MaxConcurrentCalls: 2}}
-	n, err := TelephonyCallLimit{Pool: &corepostgres.Pool{}, Reader: reader}.MaxConcurrentCalls(context.Background(), shareddomain.TenantID{})
-	require.Error(t, err)
+	n, err := TelephonyCallLimit{Pool: inTenant{}, Reader: reader}.MaxConcurrentCalls(context.Background(), tenant)
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	require.Equal(t, tenant, reader.tenant)
+}
+
+// A failed read returns an error, never 0 ("no cap"), so the call setup
+// fails closed: both when the reader fails and when the transaction
+// cannot start.
+func TestTelephonyCallLimit_ErrorFailsClosed(t *testing.T) {
+	boom := errors.New("boom")
+	reader := &fakeLimits{limits: identityports.TenantLimits{Trial: true, MaxConcurrentCalls: 2}, err: boom}
+	n, err := TelephonyCallLimit{Pool: inTenant{}, Reader: reader}.MaxConcurrentCalls(context.Background(), shareddomain.NewTenantID())
+	require.ErrorIs(t, err, boom)
+	require.Zero(t, n)
+
+	n, err = TelephonyCallLimit{Pool: inTenant{err: boom}, Reader: &fakeLimits{}}.MaxConcurrentCalls(context.Background(), shareddomain.NewTenantID())
+	require.ErrorIs(t, err, boom)
 	require.Zero(t, n)
 }

@@ -235,6 +235,22 @@ type TrialLimits struct {
 	OutboundApproved bool
 }
 
+// TrialExtensionLimitError is the refusal of an extension the tenant's
+// trial does not allow (self-signup-google design D5). It is an
+// entitlement refusal: errors.Is(err, ErrEntitlementExceeded) holds, so
+// every caller that handles the licence cap handles this too, and the
+// RPC layer names the limit ("Your trial allows N extensions").
+type TrialExtensionLimitError struct {
+	Max int
+}
+
+func (e *TrialExtensionLimitError) Error() string {
+	return fmt.Sprintf("trial extension cap %d reached", e.Max)
+}
+
+// Unwrap makes the refusal an ErrEntitlementExceeded.
+func (e *TrialExtensionLimitError) Unwrap() error { return ErrEntitlementExceeded }
+
 // TrialLimitsReader reads a tenant's trial limits inside the caller's
 // tenant transaction, holding a lock that orders a concurrent conversion
 // or approval after it. pbx-core owns this port; the composition root
