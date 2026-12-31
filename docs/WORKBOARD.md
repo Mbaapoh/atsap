@@ -10,6 +10,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 | `self-signup-google` | Claude Code | `change/self-signup-google` | 0048, 0049, 0052 (0041 renumbered; 3.2 moved off 0050 because pbx-voicemail's migration landed first, D-100) | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposal merged (#22, D-111); ready for slice 0/1 |
 | `placement-fraud-alerts-race` | Claude Code | `fix/placement-fraud-alerts-race` | none | none (test-only) | PR #70 open |
 | `desk-phone-outbound-screen` | Claude Code | `fix/desk-phone-outbound-screen` | none | none | in progress |
+| `trial-read-skips-emergency` | Claude Code | `fix/trial-read-skips-emergency` | none | none | in progress (#72 review: an unreadable trial row refused 112) |
 | `signin-duplicate-roles` | Claude Code | `fix/signin-duplicate-roles` | none | none | in progress |
 | `prod-readiness` | **Claude Code** (all slices while Antigravity is away until 2027-01-04) | `change/prod-readiness` | 0040 (endpoint NAT, 1.4b) | `pbx.proto` (IceServer.credential_expires_at) | proposal merged (#16, #18, #19); implementing: 0.x and slice 1 |
 | `staging-deploy` (D-108) | Claude Code | `fix/staging-deploy` | none | `.github/workflows/staging-deploy.yml`, `deploy/` staging overlay, `scripts/staging/` | PR #17: live at https://atsap.uat.mbaapoh.com (run 52255717798 green); awaiting review |
