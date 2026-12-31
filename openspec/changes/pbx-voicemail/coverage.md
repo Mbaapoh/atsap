@@ -400,6 +400,7 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 | | E | `TestVoicemail_FlowVoicemailMenuAsksForMailbox` | 5.4 |
 | | B | `flows.spec.ts` : `"flows: Voicemail menu is offered"` | 3.7 |
 | A missing or disabled mailbox is refused **(new)** | I | `flows_integration_test.go` : `TestPublish_MissingDisabledOrOtherTenantMailboxRefusedNamingNode` (`FOR KEY SHARE` held) | 3.4 |
+| | C | `editor.test.tsx` : it `"offers Voicemail menu without a ref, keeps an unlisted mailbox, and places mailbox refusals"` | 3.7 |
 | | B | `flows.spec.ts` : `"flows: a disabled mailbox refusal stays in the dialog"` | 3.7 |
 | A mailbox disabled after publish ends the call with a stated reason **(new)** | I | `TestIVRResolve_DisabledMailboxIsRefusedVoicemailUnavailable` | 3.4 |
 | | U | `TestVoicemailRunner_RefusedAfterAnswerBusyToneThenHangup` | 3.3 |
@@ -443,6 +444,14 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 - `go test -race -count=1 ./internal/pbx/... ./internal/recordingstore/... ./cmd/atsap-api/...` (container `golang:1.26.12-bookworm`) → all packages PASS (`domain`, `ivrflow`, `rpc`, `recordingstore/...`, `cmd/atsap-api/internal/wiring`; includes `TestFlowGraph_RoutesToMailbox`, `TestQueueConfig_SendsToMailbox`, `TestGraphValidator_MailboxMissingOrDisabledRefused`, `TestDeleteExtension_MailboxInUseDetailNamesFlow`).
 - `./scripts/coverage-go.sh` → `Go coverage (unit): 85.6% of 11351 statements (floor 85.5%)`.
 - `go test -tags=integration -count=1 -v ./internal/pbx/application -run 'TestDeposit|TestPublish_MissingDisabledOrOtherTenantMailboxRefusedNamingNode|TestIVRResolve_DisabledMailboxIsRefusedVoicemailUnavailable|TestDeleteExtension_RefusedWhileAFlowNamesItsMailbox|TestSaveQueue_MissingOrOtherTenantMailboxRefusedNamingField'` (scratch DB `atsapbx_test_antigravity`, plus `TestDepositSession_RedactsSpoolAndGreetingKeyFromWarnLogs` which needs no DB and passes in ~40ms under `//go:build integration` per F5) → 9/9 PASS.
+
+### Task 3.7 (console pickers — C, B; R authored for slice-3 gate)
+
+- `cd console && npm run typecheck` — PASS (`tsc --noEmit`)
+- `cd console && npm run lint` — PASS (`oxlint --type-aware --deny-warnings src e2e`: 0 warnings, 0 errors)
+- `cd console && npx vitest run --coverage --maxWorkers=2` — PASS (`62 passed (62)`, `992 passed (992)`; Statements `98.01%` >= `97.8%`, Branches `92.25%` >= `91.7%`, Functions `99.23%` >= `99.1%`, Lines `98.94%` >= `98.7%`)
+- `cd console && npx playwright test --project=e2e e2e/flows.spec.ts e2e/queues.spec.ts` — PASS (`32 passed`, axe clean)
+- `e2e/flows.rig.spec.ts` (`"flows: publish an option to a mailbox"`) — authored; runs in `3.8` once `3.4` enables `voicemail` on the rig.
 
 ### Task 4.2 (VoicemailMessageService, `/media/rec/{token}` handler, `ATSAPBX_MEDIA_SIGNING_KEY` — I, W, K)
 

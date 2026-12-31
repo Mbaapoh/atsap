@@ -1,6 +1,7 @@
 import type { FlowGraph } from "../../api/gen/atsapbx/v1/pbx_pb";
 import type { GraphInit, RefusalReason } from "./adapter";
 import { parseQueueRef } from "../queues/adapter";
+import { parseVoicemailRef } from "../voicemail/adapter";
 
 // The Call flows tree editor's model (pbx-ivr-flow-graph task 3.4, design
 // D1). The editor edits a Draft: the flow graph with the node ids it was
@@ -14,7 +15,7 @@ import { parseQueueRef } from "../queues/adapter";
 
 // ThenKind is what a branch's "Then" picker offers: a new step, an
 // in-scope destination kind (design D2), or another existing step.
-export type ThenKind = "" | "menu" | "schedule" | "play" | "extension" | "flow" | "external" | "queue" | "hangup" | "step";
+export type ThenKind = "" | "menu" | "schedule" | "play" | "extension" | "flow" | "external" | "queue" | "voicemail" | "voicemail_main" | "hangup" | "step";
 
 export interface DirectoryEntry {
   id: string;
@@ -68,8 +69,11 @@ function destinationProblem(
       return value === "" ? { field: "value", text: "enter an external number." } : null;
     case "queue":
       return parseQueueRef(value).queueId === "" ? { field: "value", text: "choose a queue." } : null;
+    case "voicemail":
+      return parseVoicemailRef(value) === "" ? { field: "value", text: "choose a mailbox." } : null;
     case "step":
       return value === "" ? { field: "value", text: "choose a step." } : null;
+    case "voicemail_main":
     case "menu":
     case "schedule":
     case "play":
@@ -235,6 +239,8 @@ export function thenOf(d: Draft, w: Walk, s: Slot): ThenKind {
     case "flow":
     case "external":
     case "queue":
+    case "voicemail":
+    case "voicemail_main":
     case "hangup":
       return n.kind;
     default:
@@ -283,6 +289,8 @@ export function chooseThen(d: Draft, w: Walk, s: Slot, kind: ThenKind): Draft {
     case "flow":
     case "external":
     case "queue":
+    case "voicemail":
+    case "voicemail_main":
     case "hangup":
     default: {
       const id = freshId(d, "to");
@@ -521,7 +529,7 @@ function wireNode(n: DraftNode, extensions: readonly DirectoryEntry[]): NonNulla
       return { kind: { case: "play", value: { prompt: n.prompt, next: n.next } } };
     case "goto": {
       const ref = n.kind === "extension" ? (extensions.find((x) => x.number === n.value)?.id ?? n.value) : n.value;
-      return { kind: { case: "goto", value: { destination: { kind: n.kind, ref: n.kind === "hangup" ? "" : ref } } } };
+      return { kind: { case: "goto", value: { destination: { kind: n.kind, ref: n.kind === "hangup" || n.kind === "voicemail_main" ? "" : ref } } } };
     }
     case "hangup":
     default:
@@ -706,6 +714,7 @@ const reasons: Record<RefusalReason, string> = {
   policy: "the outbound policy refuses this number.",
   missing: "what it points to no longer exists; choose another.",
   disabled: "what it points to is disabled; choose another or enable it.",
+  "not-available": "this destination is not available yet; choose another.",
   timeout: limits.timeout.text,
   retries: limits.retries.text,
   "direct-dial-allow": "use up to 64 single numbers or ascending same-length ranges (for example 200-299).",
@@ -730,6 +739,6 @@ export function serverProblem(d: Draft, node: string, reason: RefusalReason): Pr
   }
   const s = walk(d).firstSlot.get(node);
   if (!s) return null;
-  const field: ProblemField = n.type === "goto" && n.kind !== "hangup" ? "value" : "then";
+  const field: ProblemField = n.type === "goto" && n.kind !== "hangup" && n.kind !== "voicemail_main" ? "value" : "then";
   return { target: fieldTarget(s, field), message: `${slotLabel(d, s)}: ${reasons[reason]}`, server: true };
 }
