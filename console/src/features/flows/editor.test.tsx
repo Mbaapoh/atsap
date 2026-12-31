@@ -301,4 +301,31 @@ describe("tree editor edges", () => {
       menu: { directDial: true, directDialAllow: ["100", "0200-0299"] },
     });
   });
+
+  it("republishes a menu with direct_dial_allow unchanged without editing the field", async () => {
+    const graph: Graph = {
+      entry: "main",
+      nodes: {
+        main: {
+          menu: {
+            prompt: "sound:main",
+            timeoutSeconds: 5,
+            retries: 1,
+            directDial: true,
+            directDialAllow: ["100", "0200-0299"],
+            options: { "1": "bye" },
+          },
+        },
+        bye: { hangup: { reason: "done" } },
+      },
+    };
+    const { user, published } = setup(graph);
+    const dialogEl = await openPublish(user);
+    expect(within(stepNamed(dialogEl, "main")).getByLabelText("Allowed extensions (optional)")).toHaveValue("100, 0200-0299");
+    await user.click(within(dialogEl).getByRole("button", { name: "Publish version" }));
+    await waitFor(() => expect(published).toHaveLength(1));
+    expect(published[0]!.graph!.nodes["main"]).toMatchObject({
+      menu: { directDial: true, directDialAllow: ["100", "0200-0299"] },
+    });
+  });
 });

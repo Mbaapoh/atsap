@@ -65,6 +65,33 @@ describe("draft", () => {
     expect(draftToWire(draft, extensions)).toEqual(wire);
   });
 
+  it("keeps direct_dial_allow when reading a graph and sending it back unchanged", () => {
+    const wireWithAllow = {
+      entry: "main",
+      nodes: {
+        main: {
+          kind: {
+            case: "menu",
+            value: {
+              prompt: "sound:welcome",
+              timeoutSeconds: 7,
+              retries: 2,
+              directDial: true,
+              directDialAllow: ["100", "0200-0299"],
+              options: { "1": "sales" },
+              noInput: "bye",
+              invalid: "bye",
+            },
+          },
+        },
+        bye: { kind: { case: "hangup", value: { reason: "caller_done" } } },
+        sales: { kind: { case: "goto", value: { destination: { kind: "extension", ref: "x1" } } } },
+      },
+    };
+    const { draft } = draftFromWire(wireWithAllow as unknown as FlowGraph, extensions);
+    expect(draftToWire(draft, extensions)).toEqual(wireWithAllow);
+  });
+
   it("reads no graph as an empty draft and skips an empty node", () => {
     expect(draftFromWire(undefined, extensions)).toEqual({ draft: { entry: "", nodes: {} }, retired: new Set() });
     const odd = { entry: "a", nodes: { a: { kind: { case: undefined } }, b: { kind: { case: "goto", value: {} } } } } as unknown as FlowGraph;
