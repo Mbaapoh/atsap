@@ -206,6 +206,19 @@ func (p *Projector) transportFor(d domain.DeviceType) string {
 // is for a human reading the log, not for the database.
 func (p *Projector) ProjectExtension(ctx context.Context, tx pgx.Tx, ext domain.Extension) error {
 	id := domain.EndpointIdentifier(ext.ID)
+
+	// A suspended tenant's endpoints are projected as absent, so its
+	// devices can neither register nor place calls (self-signup-google
+	// design D7). Calls already up hold their own channels and continue.
+	// Every projection path comes through here, so a create, an update
+	// or a repair while suspended cannot bring an endpoint back.
+	disabled, err := tenantDisabled(ctx, tx, ext.TenantID)
+	if err != nil {
+		return err
+	}
+	if disabled {
+		return p.RemoveExtension(ctx, tx, ext.ID)
+	}
 	mailboxName := mailboxNameFor(ext)
 
 	if _, err := tx.Exec(ctx, `
@@ -287,6 +300,20 @@ func (p *Projector) ProjectExtension(ctx context.Context, tx pgx.Tx, ext domain.
 	}
 
 	return nil
+}
+
+// tenantDisabled reports whether the tenant exists and is not ACTIVE.
+// tenants carries no RLS (it is the root of tenancy), as Reconcile's
+// listing relies on.
+func tenantDisabled(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, tenant shareddomain.TenantID) (bool, error) {
+	var disabled bool
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tenants WHERE id = $1 AND status <> 'ACTIVE')`,
+		tenant.String()).Scan(&disabled); err != nil {
+		return false, fmt.Errorf("read tenant status: %w", err)
+	}
+	return disabled, nil
 }
 
 // RemoveExtension deprovisions the extension inside the caller's
@@ -420,8 +447,26 @@ func (p *Projector) ListProjected(ctx context.Context) (ports.ProjectionInventor
 func (p *Projector) DiffExtension(ctx context.Context, ext domain.Extension) ([]string, error) {
 	id := domain.EndpointIdentifier(ext.ID)
 
+	// A suspended tenant's extension should have no projection (design D7).
+	disabled, err := tenantDisabled(ctx, p.pool.Unwrap(), ext.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	if disabled {
+		var present bool
+		if err := p.pool.Unwrap().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM ps_endpoints WHERE id = $1)
+			OR EXISTS (SELECT 1 FROM ps_auths WHERE id = $1) OR EXISTS (SELECT 1 FROM ps_aors WHERE id = $1)`,
+			id).Scan(&present); err != nil {
+			return nil, fmt.Errorf("read projected extension: %w", err)
+		}
+		if present {
+			return []string{"projected while the tenant is suspended"}, nil
+		}
+		return nil, nil
+	}
+
 	var row projectedRow
-	err := p.pool.Unwrap().QueryRow(ctx, `
+	err = p.pool.Unwrap().QueryRow(ctx, `
 		SELECT e.transport, e.aors, e.auth, e.context, e.allow, e.set_var,
 		       a.auth_type, a.username, a.md5_cred, a.realm,
 		       r.max_contacts,

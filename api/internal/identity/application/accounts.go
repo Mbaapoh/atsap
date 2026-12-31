@@ -186,6 +186,10 @@ func (s *Service) SignIn(ctx context.Context, email, password string) (SessionRe
 		return SessionResult{}, err
 	}
 	if len(memberships) == 0 {
+		// The password is right: a member of an ended trial is told so.
+		if err := s.trialEndedRefusal(ctx, user.ID); err != nil {
+			return SessionResult{}, err
+		}
 		// A person with no tenant can do nothing; reporting it differently
 		// would distinguish "exists" from "does not".
 		s.warnAuthFailure(ctx, "no active membership", shareddomain.TenantID{}, user.Email, nil)
@@ -255,6 +259,13 @@ func (s *Service) RefreshSession(ctx context.Context, rawSecret string, tenant *
 		ms, err := s.activeMemberships(ctx, cur.UserID)
 		if err != nil {
 			return cur, err
+		}
+		if len(ms) == 0 {
+			// Every tenant ended: a trial's member is told so, and the
+			// session is left as it was.
+			if err := s.trialEndedRefusal(ctx, cur.UserID); err != nil {
+				return cur, err
+			}
 		}
 		memberships = ms
 		chosen = chooseMembership(ms, cur.PrincipalID, tenant)
