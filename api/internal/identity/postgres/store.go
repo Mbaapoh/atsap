@@ -135,6 +135,22 @@ func (s *Store) GetTenant(ctx context.Context, id shareddomain.TenantID) (domain
 	return t, nil
 }
 
+// TenantStatus reads the tenant's status, "" when there is no such
+// tenant. pbx-core consumes it through its TenantStatusReader port to
+// refuse a suspended tenant's inbound calls (self-signup-google design
+// D7, D-20).
+func (s *Store) TenantStatus(ctx context.Context, id shareddomain.TenantID) (string, error) {
+	var status string
+	err := s.pool.Unwrap().QueryRow(ctx, `SELECT status FROM tenants WHERE id = $1`, id.String()).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("query tenant status: %w", err)
+	}
+	return status, nil
+}
+
 // TenantTimeZone reads the tenant's IANA time zone (migration 0028,
 // pbx-ivr-flow-graph design D4). pbx-core consumes it through its
 // TenantZones port: identity owns the tenants table (D-20).
