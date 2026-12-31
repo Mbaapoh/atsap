@@ -1,3 +1,8 @@
+---
+tier: heavy
+directories: [api, console]
+---
+
 # IVR menu shortcuts and direct-dial allow list
 
 ## Ownership

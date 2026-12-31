@@ -1,3 +1,8 @@
+---
+tier: heavy
+directories: [api, console, deploy]
+---
+
 # Self sign-up with Google: a public trial that creates a new tenant
 
 ## Ownership

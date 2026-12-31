@@ -18,6 +18,10 @@ name: staging-deploy
 on:
   push:
     branches: [develop]
+    # Claims and locks are not code: nothing to deploy.
+    paths-ignore:
+      - "docs/WORKBOARD.md"
+      - "openspec/locks/**"
   workflow_dispatch:
 
 concurrency:

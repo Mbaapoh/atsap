@@ -225,7 +225,7 @@ ops-check: ## K tier for the server stack: shellcheck, compose per env, render a
 	@if [ -n "$${CORE_IMAGE:-}" ]; then bash scripts/server/test/engine_load_test.sh; \
 	else echo "engine_load_test skipped: set CORE_IMAGE (e.g. atsap-core:dev or atsap-core:local)"; fi
 
-install-hooks: ## Install local pre-commit and pre-push hooks enforcing COLLABORATION.md
+install-hooks: ## Turn on the tracked hooks in .githooks/ (COLLABORATION.md)
 	./scripts/install-hooks.sh
 
 # Not in `ci`: unlike check-docs.sh this needs mermaid-cli and a Chromium
