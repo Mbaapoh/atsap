@@ -307,7 +307,7 @@ func run() int {
 	// (pbx-voicemail design D2).
 	pbxSvc = pbxSvc.WithMailboxes(pbxpostgres.NewMailboxStore())
 	var closeStager func()
-	pbxSvc, closeStager, err = wireVoicemailRuntime(ctx, cfg, appPool, ariClient, callService, pbxSvc, logger)
+	pbxSvc, closeStager, err = wireVoicemailRuntime(ctx, cfg, appPool, identityStore, ariClient, callService, pbxSvc, logger)
 	if err != nil {
 		logger.Error("failed to start voicemail runtime", "error", err)
 		return 1

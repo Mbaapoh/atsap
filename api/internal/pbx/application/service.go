@@ -100,10 +100,13 @@ type Service struct {
 	mailboxes ports.MailboxStore
 	// vmDeposit is set by WithVoicemailDeposit: enables deposit sessions
 	// when a flow or queue resolves a voicemail destination (task 3.4).
-	vmDeposit  *VoicemailDepositDeps
-	flowGraphs ivrflow.GraphValidator
-	rand       io.Reader
-	now        func() time.Time
+	vmDeposit *VoicemailDepositDeps
+	// vmRetrieval is set by WithVoicemailRetrieval: enables phone retrieval
+	// (*97/*98) and the voicemail_main flow destination kind (task 5.3).
+	vmRetrieval *VoicemailRetrievalDeps
+	flowGraphs  ivrflow.GraphValidator
+	rand        io.Reader
+	now         func() time.Time
 }
 
 var _ ports.ConfigService = (*Service)(nil)
@@ -161,8 +164,8 @@ func (s *Service) WithTrialLimits(r ports.TrialLimitsReader) *Service {
 // WithMailboxes wires the voicemail mailbox store: CreateExtension then
 // inserts the extension's mailbox in its own transaction, UpdateExtension
 // keeps its name in step, and the `voicemail` flow destination kind is
-// enabled (pbx-voicemail design D2, D3; task 3.4). `voicemail_main` stays
-// disabled until task 5.3 enables it.
+// enabled (pbx-voicemail design D2, D3; task 3.4). `voicemail_main` is
+// enabled once WithVoicemailRetrieval is also wired (task 5.3).
 func (s *Service) WithMailboxes(m ports.MailboxStore) *Service {
 	clone := *s
 	clone.mailboxes = m
@@ -180,6 +183,17 @@ func (s *Service) WithVoicemailDeposit(d VoicemailDepositDeps) *Service {
 	return &clone
 }
 
+// WithVoicemailRetrieval wires phone voicemail retrieval (*97/*98 and flow
+// voicemail_main, pbx-voicemail task 5.3, design D1, D6, D9) and enables
+// `voicemail_main` when mailboxes are also wired.
+func (s *Service) WithVoicemailRetrieval(d VoicemailRetrievalDeps) *Service {
+	clone := *s
+	cp := d
+	clone.vmRetrieval = &cp
+	clone.rebuildFlowGraphs()
+	return &clone
+}
+
 func (s *Service) rebuildFlowGraphs() {
 	reg := domain.NewDestinationRegistry()
 	if s.queues != nil {
@@ -187,6 +201,9 @@ func (s *Service) rebuildFlowGraphs() {
 	}
 	if s.mailboxes != nil {
 		reg.Enable(domain.FlowDestVoicemail)
+	}
+	if s.mailboxes != nil && s.vmRetrieval != nil {
+		reg.Enable(domain.FlowDestVoicemailMain)
 	}
 	s.flowGraphs = ivrflow.NewGraphValidator(reg)
 }

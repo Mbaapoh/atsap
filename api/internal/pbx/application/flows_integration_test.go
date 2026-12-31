@@ -829,6 +829,38 @@ func TestCreateFlowAndInboundNumber_SameNumberSerializeOnTheNumberLock(t *testin
 	})
 }
 
+// pbx-voicemail 5.3 (coverage.md, "A flow's voicemail menu asks for the mailbox"):
+// voicemail_main is enabled once WithVoicemailRetrieval is wired, requires no
+// ref, and resolves at call time to a VoicemailRetrievalSession asking for the
+// mailbox number.
+func TestIVRResolve_VoicemailMainReturnsRetrievalSession(t *testing.T) {
+	h := newFlowHarness(t)
+	h.svc = h.svc.WithVoicemailRetrieval(application.VoicemailRetrievalDeps{
+		Messages: pbxpg.NewVoicemailMessageStore(),
+		Settings: pbxpg.NewVoicemailSettingsStore(),
+		Pins:     pbxpg.NewPhonePinStore(),
+		Hasher:   application.NewPinHasher(),
+	})
+	f := h.createFlow(t, "4530")
+	require.NoError(t, h.publishCandidate(t, f.ID, graphDoc("vmm", map[string]string{
+		"vmm": gotoNode("voicemail_main", ""),
+	})))
+
+	flow, target := h.arriveAt(t, f.Number, shareddomain.NewCallID())
+	res, err := flow.Resolve(context.Background(), target)
+	require.NoError(t, err)
+	require.NotNil(t, res.Voicemail)
+	assert.Empty(t, res.Refused)
+
+	cmds, err := res.Voicemail.Start(context.Background())
+	require.NoError(t, err)
+	require.Len(t, cmds, 3)
+	assert.Equal(t, telephonyports.MediaCommandAnswer, cmds[0].Kind)
+	assert.Equal(t, telephonyports.MediaCommandPlay, cmds[1].Kind)
+	assert.Contains(t, cmds[1].Media, "sound:vm-login")
+	assert.Equal(t, telephonyports.MediaCommandCollect, cmds[2].Kind)
+}
+
 // pbx-voicemail 3.4 (coverage.md, "A missing or disabled mailbox is refused"):
 // missing, disabled, and other-tenant mailboxes are refused naming the node
 // (another tenant's identically to a missing one); an enabled mailbox publishes
@@ -891,7 +923,7 @@ func TestPublish_MissingDisabledOrOtherTenantMailboxRefusedNamingNode(t *testing
 	}))
 	h.requireRefusedKeepingPrevious(t, err, domain.ErrGraphMailboxDisabled, "leave", f.ID, 2)
 
-	// voicemail_main stays disabled until task 5.3 enables it.
+	// voicemail_main stays disabled until WithVoicemailRetrieval is wired.
 	err = h.publishCandidate(t, f.ID, graphDoc("main", map[string]string{
 		"main": menuNode(`"9":"vmm"`),
 		"vmm":  gotoNode("voicemail_main", ""),

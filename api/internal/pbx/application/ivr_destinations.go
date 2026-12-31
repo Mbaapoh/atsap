@@ -101,6 +101,13 @@ func (s *Service) ivrResolver(call ivrCall) ivrflow.IVRResolver {
 			return ivrflow.ResolveQueue(ctx, d, s.queueJoiner(call), s.ivrResolver(call.nextHop()))
 		case domain.FlowDestVoicemail:
 			return s.resolveIVRVoicemail(ctx, call, d.Ref, domain.DepositReasonUnavailable)
+		case domain.FlowDestVoicemailMain:
+			if s.mailboxes == nil || s.vmRetrieval == nil {
+				return telephonyports.IVRResolution{Refused: domain.ReasonVoicemailUnavailable}, nil
+			}
+			return telephonyports.IVRResolution{
+				Voicemail: s.newVoicemailRetrievalSession(tenantID, false, nil, ""),
+			}, nil
 		}
 		return telephonyports.IVRResolution{}, fmt.Errorf("%w: %q", errIVRDestinationNotRoutable, d.Kind)
 	}

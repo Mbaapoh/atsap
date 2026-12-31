@@ -453,6 +453,14 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 - `cd console && npx playwright test --project=e2e e2e/flows.spec.ts e2e/queues.spec.ts` — PASS (`32 passed`, axe clean)
 - `e2e/flows.rig.spec.ts` (`"flows: publish an option to a mailbox"`) — authored; runs in `3.8` once `3.4` enables `voicemail` on the rig.
 
+### Task 5.3 (Phone retrieval session, serialized `VerifyPhonePin` lock window, `*97`/`*98`, `voicemail_main`, audit/outbox, `cmd/` wiring — I)
+
+- `golangci-lint run --allow-parallel-runners --build-tags=integration,e2e ./internal/pbx/... ./internal/recordingstore/... ./cmd/atsap-api/...` → `0 issues.`
+- `./scripts/coverage-go.sh` → `Go coverage (unit): 85.6% of 11352 statements (floor 85.5%)` (`2290 tests, 1 skipped`).
+- Container `-race` (`golang:1.26.12-bookworm`): `go test -race -count=1 ./internal/pbx/... ./internal/recordingstore/... ./cmd/atsap-api/...` → all packages PASS.
+- Scratch-DB integration (`atsapbx_test_antigravity`): `go test -tags=integration -p 1 -count=1 -v -run "TestVerifyPin|TestRetrievalSession|TestDeskPhone_Star9|TestIVRResolve_VoicemailMain|TestDeposit|TestPublish_MissingDisabledOrOtherTenantMailboxRefusedNamingNode" ./internal/pbx/application` → `ok atsap-api/internal/pbx/application 60.308s` (14/14 PASS, including `TestVerifyPin_LockWindowIsOneConditionalUpdate`, `TestRetrievalSession_PlayedToEndMarksSavedAndPublishesMWI`, `TestRetrievalSession_GreetingReplaceQueuesOldAudio`, `TestRetrievalSession_TemporaryGreetingSaveAndRemoveQueuesAudio`, `TestRetrievalSession_CallerLeftMidGreetingCleansUpHandoffAndSpool`, `TestRetrievalSession_Star97NoPinSettingStar98NeedsPinAndEmergencyFirst`, `TestRetrievalSession_CrossTenantIsolationNoHandoffRefusalAndD11Redaction`, `TestIVRResolve_VoicemailMainReturnsRetrievalSession`).
+- `./scripts/check-docs.sh` & `./scripts/check-collab.sh` → PASS.
+
 ### Task 4.2 (VoicemailMessageService, `/media/rec/{token}` handler, `ATSAPBX_MEDIA_SIGNING_KEY` — I, W, K)
 
 *(Task 4.1 domain + `TokenSigner` landed in PR #39; its non-malleable signature fix and purpose claim are verified below.)*
