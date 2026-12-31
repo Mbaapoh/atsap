@@ -369,3 +369,46 @@ test("call flows: deleting a flow another flow enters is refused naming it", asy
   await expect(row).toContainText(targetName);
   expect((await call("GetFlow", { flowId: target })).status()).toBe(200);
 });
+
+// pbx-voicemail 3.7 (coverage.md, "A menu option goes to a mailbox", R):
+// an administrator publishes a menu option pointing to an extension's mailbox.
+test("flows: publish an option to a mailbox", async ({ page, request }) => {
+  user = seedUser(["Acme"]);
+  const flow = await menuFlow(request, user);
+  const [a] = flow.extensions;
+  const tenantId = user.tenants[0]!.id;
+  const signedIn = await request.post("/atsapbx.v1.AuthService/SignIn", { data: { email: user.email, password: FIXTURE_PASSWORD } });
+  const token = ((await signedIn.json()) as { access: { token: string } }).access.token;
+  const call = (rpc: string, data: Record<string, unknown>) =>
+    request.post(`/atsapbx.v1.PbxService/${rpc}`, { data: { tenantId, ...data }, headers: { Authorization: `Bearer ${token}` } });
+  const mbRes = await call("ListMailboxes", { limit: 200 });
+  expect(mbRes.status()).toBe(200);
+  const mailboxes = ((await mbRes.json()) as { mailboxes?: { mailboxId: string; extensionId: string; extensionNumber: string }[] }).mailboxes ?? [];
+  const targetMailbox = mailboxes.find((m) => m.extensionId === a.id);
+  expect(targetMailbox).toBeDefined();
+
+  await signIn(page, user.email);
+  await page.goto("/flows");
+  const row = page.getByRole("table", { name: "Call flows of this tenant" }).getByRole("row", { name: new RegExp(flow.did) });
+  await expect(row.getByRole("button", { name: "Publish…" })).toBeEnabled();
+  await row.getByRole("button", { name: "Publish…" }).click();
+  const dialog = page.getByRole("dialog", { name: `Publish ${flow.name}` });
+  const menu = step(dialog, "menu");
+  const opt = await addOption(menu, "9", "Voicemail");
+  await opt.getByLabel("Mailbox", { exact: true }).selectOption(targetMailbox!.mailboxId);
+  const published = page.waitForResponse("**/atsapbx.v1.PbxService/PublishFlow");
+  await dialog.getByRole("button", { name: "Publish version" }).click();
+  const res = await published;
+  expect(res.status(), await res.text()).toBe(200);
+  await expect(dialog).toBeHidden();
+
+  const versions = await flow.versions();
+  const v2 = versions.find((v) => v.version === 2);
+  expect(v2?.graph).toBeDefined();
+  const gotoNode = Object.values(v2!.graph!.nodes).find(
+    (n) => (n.goto as { destination?: { kind?: string } } | undefined)?.destination?.kind === "voicemail",
+  );
+  expect(gotoNode).toBeDefined();
+  const ref = (gotoNode!.goto as { destination: { ref: string } }).destination.ref;
+  expect(JSON.parse(ref)).toEqual({ mailbox_id: targetMailbox!.mailboxId });
+});

@@ -400,6 +400,7 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 | | E | `TestVoicemail_FlowVoicemailMenuAsksForMailbox` | 5.4 |
 | | B | `flows.spec.ts` : `"flows: Voicemail menu is offered"` | 3.7 |
 | A missing or disabled mailbox is refused **(new)** | I | `flows_integration_test.go` : `TestPublish_MissingDisabledOrOtherTenantMailboxRefusedNamingNode` (`FOR KEY SHARE` held) | 3.4 |
+| | C | `editor.test.tsx` : it `"offers Voicemail menu without a ref, keeps an unlisted mailbox, and places mailbox refusals"` | 3.7 |
 | | B | `flows.spec.ts` : `"flows: a disabled mailbox refusal stays in the dialog"` | 3.7 |
 | A mailbox disabled after publish ends the call with a stated reason **(new)** | I | `TestIVRResolve_DisabledMailboxIsRefusedVoicemailUnavailable` | 3.4 |
 | | U | `TestVoicemailRunner_RefusedAfterAnswerBusyToneThenHangup` | 3.3 |
@@ -436,6 +437,14 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 ## Gate results
 
 *(Filled at each slice gate and at 7.1, verbatim, as in `pbx-queues`.)*
+
+### Task 3.7 (console pickers — C, B; R authored for slice-3 gate)
+
+- `cd console && npm run typecheck` — PASS (`tsc --noEmit`)
+- `cd console && npm run lint` — PASS (`oxlint --type-aware --deny-warnings src e2e`: 0 warnings, 0 errors)
+- `cd console && npx vitest run --coverage --maxWorkers=2` — PASS (`62 passed (62)`, `992 passed (992)`; Statements `98.01%` >= `97.8%`, Branches `92.25%` >= `91.7%`, Functions `99.23%` >= `99.1%`, Lines `98.94%` >= `98.7%`)
+- `cd console && npx playwright test --project=e2e e2e/flows.spec.ts e2e/queues.spec.ts` — PASS (`32 passed`, axe clean)
+- `e2e/flows.rig.spec.ts` (`"flows: publish an option to a mailbox"`) — authored; runs in `3.8` once `3.4` enables `voicemail` on the rig.
 
 ### Task 4.3 (MWI publisher, endpoint projection migration 0051, and 60 s reconciler)
 

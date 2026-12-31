@@ -172,6 +172,24 @@ DELETE FROM users WHERE email = '${email}';
 `);
 }
 
+// forgetSignedUp removes a trial tenant a sign-up spec created (by its
+// company name), the person who signed up, and the sign-up throttle rows,
+// so the next run on this host is not throttled (self-signup-google 1.6).
+export function forgetSignedUp(company: string, email: string): void {
+  const q = (v: string) => v.replaceAll("'", "''");
+  psql(`
+CREATE TEMP TABLE gone AS SELECT id FROM tenants WHERE name = '${q(company)}';
+DELETE FROM tenant_trials WHERE tenant_id IN (SELECT id FROM gone);
+DELETE FROM outbox WHERE tenant_id IN (SELECT id FROM gone);
+DELETE FROM audit_logs WHERE tenant_id IN (SELECT id FROM gone);
+DELETE FROM role_bindings WHERE tenant_id IN (SELECT id FROM gone);
+DELETE FROM principals WHERE tenant_id IN (SELECT id FROM gone);
+DELETE FROM tenants WHERE id IN (SELECT id FROM gone);
+DELETE FROM users WHERE email = '${q(email)}';
+DELETE FROM signup_throttle;
+`);
+}
+
 // engineCredential reads the digest Asterisk holds for an endpoint id
 // (ps_auths.md5_cred), so a spec can prove the engine's copy changed — or
 // is gone — without ever reading a secret.
@@ -273,7 +291,7 @@ COMMIT;`);
 export async function signIn(page: Page, email: string, password = FIXTURE_PASSWORD) {
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(email);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();

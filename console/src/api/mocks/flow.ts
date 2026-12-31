@@ -23,13 +23,32 @@ const enabledFlowDestinations = new Set([
   "hangup",
 ]);
 
+const allowSingle = /^[0-9]{1,16}$/;
+const allowRange = /^([0-9]{1,16})-([0-9]{1,16})$/;
+
+function isValidAllowEntry(entry: string): boolean {
+  if (allowSingle.test(entry)) return true;
+  const match = allowRange.exec(entry);
+  if (!match) return false;
+  const start = match[1] ?? "";
+  const end = match[2] ?? "";
+  return start.length === end.length && start <= end;
+}
+
 function refuseFlowGraph(graph: FlowGraph | undefined): ConnectRefusal | null {
   if (!graph) return null;
   for (const [nodeId, node] of Object.entries(graph.nodes)) {
+    if (node.kind.case === "menu") {
+      const allow = node.kind.value.directDialAllow;
+      if (allow.length > 64 || allow.some((e) => !isValidAllowEntry(e))) {
+        return new ConnectRefusal("invalid_argument", `invalid input: node "${nodeId}": direct dial allow list is invalid`);
+      }
+      continue;
+    }
     if (node.kind.case !== "goto") continue;
     const dest = node.kind.value.destination;
     if (!dest || !enabledFlowDestinations.has(dest.kind)) {
-      return new ConnectRefusal("invalid_argument", `invalid input: node "${nodeId}": destination kind "${dest?.kind ?? ""}" is not available`);
+      return new ConnectRefusal("invalid_argument", `invalid input: node "${nodeId}": destination kind is not yet available: "${dest?.kind ?? ""}"`);
     }
     if (dest.kind === "voicemail_main") {
       if (dest.ref !== "") {

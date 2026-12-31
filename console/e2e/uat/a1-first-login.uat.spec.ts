@@ -36,7 +36,7 @@ test("A1: the platform administrator signs in, applies the licence key, and the 
 
   // Email, then the method the server says (a password), then sign in.
   await page.getByLabel("Email").fill(admin.email);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
 
