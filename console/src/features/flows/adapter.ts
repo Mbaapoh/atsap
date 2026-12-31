@@ -31,6 +31,7 @@ export type RefusalReason =
   | "not-available"
   | "timeout"
   | "retries"
+  | "direct-dial-allow"
   | "other";
 
 // A flow is read as its graph (pbx-ivr-flow-graph task 3.4); a revision
@@ -112,6 +113,7 @@ function reasonOf(raw: string): RefusalReason {
   if (m.includes("prompt")) return "prompt";
   if (m.includes("menu timeout")) return "timeout";
   if (m.includes("menu retries")) return "retries";
+  if (m.includes("direct dial allow")) return "direct-dial-allow";
   if (m.includes("outbound policy")) return "policy";
   if (m.includes("not found") || m.includes("missing") || m.includes("no active")) return "missing";
   return "other";

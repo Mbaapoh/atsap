@@ -104,7 +104,7 @@ gate only the staging UAT step in 5.1, not any code task.
   - `cmd/atsap-api/identity.go` wires `WithSignUp(store, store, store)`: off until a platform administrator turns it on; unavailable without Google.
   - W: `rpc/signup_test.go` (6 tests over HTTP with the generated client: options flags, TENANT_CREATED with trial membership on sign-in and refresh, EXISTING_ACCOUNT_SIGNED_IN, begin refusals with codes and reasons, callback refusal and unverified email, CLOSED unlicensed, settings permission/field errors/etag). The 1.2c contract test now asserts each RPC is implemented.
   - I: `TestListMemberships_CarriesTrialOnlyForTheTrialTenant`.
-- [ ] 1.5 Console (against the 1.2c contract and MSW, in parallel with 1.3–1.4):
+- [x] 1.5 Console (against the 1.2c contract and MSW, in parallel with 1.3–1.4):
   - "Sign up with Google" on the sign-in page only when enabled;
   - `/signup` with company name and terms;
   - callback outcomes and every refusal text from the spec;
@@ -113,19 +113,26 @@ gate only the staging UAT step in 5.1, not any code task.
 
   Tiers: C, B, R.
 
-  In progress 2026-12-30 (C and B done; R written, not yet run, so not ticked):
+  Done 2026-12-30 (C and B in PR #54; R at the 1.6 gate):
   - `features/signup/`: `SignUpPage` (`/signup`: company name, current terms with link, button disabled until ticked, refusals in the console's fixed texts), `TrialBanner` and `SignUpNotice` (shell notice slot), `SignUpSettingsPage` (`/settings/signup`, platform administrators only; the settings are never requested for anyone else; etag save, reload on ABORTED, client-side range, terms and domain checks), `adapter.ts`, `refusal.ts` (reads the `SignUpRefusal` detail before the generic error mapping), `copy.ts` (the refusal texts, moved from the 1.2c mocks, which now re-export them).
   - Auth: `SignInPage` shows "Sign up with Google" only when `signup_enabled`; `GoogleCallbackPage` handles `TENANT_CREATED` (opens `/`), `EXISTING_ACCOUNT_SIGNED_IN` (notice), refusal texts, and "We couldn't create your company" for an internal error after a sign-up (a one-use sessionStorage mark); `Membership.trial` in the session; nav gains a platform-only "Sign-up settings".
   - C: `features/auth/signup.test.tsx` (27, every C name coverage.md gives for 1.5) and `features/signup/signup.test.ts` (13). Full console suite 985 passed; coverage above every floor; lint and typecheck clean.
   - B: `e2e/signup.spec.ts`, both coverage.md names, pass in Chromium.
-  - R: `e2e/signup.rig.spec.ts` ("platform admin turns sign-up on and the sign-in page offers it", plus the tenant administrator is not offered the page) needs the 1.3–1.4 API on the rig; it runs at the 1.6 gate, with "trial banner shows days left", which needs a real sign-up through the rig's test issuer.
-- [ ] 1.6 **Slice-1 gate.** Full I. E against the rig's local OIDC issuer (the D-83 test issuer):
+  - R (run at the 1.6 gate, 2026-12-30, against the rig with 1.3–1.4 and the local OIDC issuer): `e2e/signup.rig.spec.ts` 3/3 pass: "platform admin turns sign-up on and the sign-in page offers it", the tenant administrator is not offered the page, and "trial banner shows days left" (a real sign-up through the issuer, lands on the new company with the banner).
+- [x] 1.6 **Slice-1 gate.** Full I. E against the rig's local OIDC issuer (the D-83 test issuer):
   - with sign-up off, the RPC is refused;
   - turned on, a new subject creates a tenant whose administrator lists their tenant and gets a token;
   - the same subject again signs in;
   - an existing email is refused.
 
   R: a platform administrator turns sign-up on, and the sign-in page offers it. B and R axe. Lint, unit, race. Tier: E.
+
+  Done 2026-12-30. The rig had no local OIDC issuer, so this task adds one: `api/cmd/oidc-test-issuer` (discovery, JWKS, auto-consent `/authorize` with an exact redirect-URI allow-list, `/token` with PKCE S256 and one-use codes; the identity comes from `test_sub`/`test_email` on the authorization URL). It has its own dev-only image (`api/Dockerfile.oidc-test-issuer`); only `deploy/docker-compose.yml` uses it and points the app's `GOOGLE_OIDC_*` at it, so the rig reports Google enabled. Its unit tests drive the app's real OIDC adapter against it (PKCE, nonce, client secret, unregistered redirect, unverified address all refused or flagged as Google would).
+  - E (rig): `api/internal/identity/e2e/signup_test.go`, every coverage.md name: `TestSignUp_OffRefused`, `TestSignUp_NewSubjectGetsTenantAndToken`, `TestSignUp_ReplayCreatesNoSecondTenant`, `TestSignUp_SameSubjectSignsIn`, `TestSignUp_ExistingEmailRefused`, `TestSignUp_SignInStateUnknownSubjectRefused`; the whole identity e2e package passes with Google on.
+  - R (rig): `e2e/signup.rig.spec.ts` 3/3 (the 1.5 names plus "trial banner shows days left", a real sign-up through the issuer). The full console rig tier passed 58/59, the one failure a load timeout (load ~18) that passes rerun serially. Google on the rig adds "Continue with Google", so every rig spec now matches the password button exactly (`{ name: "Continue", exact: true }`).
+  - B and R axe: every spec ends with the shared WCAG 2.2 A/AA scan (`e2e/support/test.ts`).
+  - Full I on a fresh database: 55 packages ok (`pbx/application` 1717 s, `postgres` 328 s); the only failure, archtest flagging `http.Get` in the issuer's test, is fixed (explicit client timeouts) and archtest passes.
+  - Lint (Go with integration,e2e tags; console oxlint) clean; identity and issuer unit tests pass with `-race`; gitleaks clean.
 
 ## 2. Slice: a trial is limited (extensions, calls, outbound, trunks)
 

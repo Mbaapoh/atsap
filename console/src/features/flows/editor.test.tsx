@@ -262,4 +262,125 @@ describe("tree editor edges", () => {
     expect(sentVmm.goto.destination.kind).toBe("voicemail_main");
     expect(sentVmm.goto.destination.ref ?? "").toBe("");
   });
+
+  // ivr-menu-shortcuts 3.3: Repeat shortcut, Back shortcut (entry disabled,
+  // direct parent, through play node, multi-parent sorted picker), and
+  // direct_dial_allow round-trip & validation.
+  it("supports Repeat this menu and Back to previous menu shortcuts without goto nodes", async () => {
+    const graph: Graph = {
+      entry: "main",
+      nodes: {
+        main: { menu: { prompt: "sound:main", timeoutSeconds: 5, retries: 1, options: { "1": "intro", "2": "sub" } } },
+        intro: { play: { prompt: "sound:intro", next: "sub" } },
+        sub: { menu: { prompt: "sound:sub", timeoutSeconds: 5, retries: 1, options: { "0": "bye", "*": "bye" } } },
+        bye: { hangup: { reason: "done" } },
+      },
+    };
+    const { user, published } = setup(graph);
+    const dialogEl = await openPublish(user);
+
+    // Entry menu: Back shortcut is disabled with helper note; Repeat works.
+    const mainStep = stepNamed(dialogEl, "main");
+    const mainOpt1 = within(mainStep).getByRole("group", { name: "Option 1" });
+    expect(within(mainOpt1).getByRole("button", { name: "Back to previous menu" })).toBeDisabled();
+    expect(within(mainOpt1).getByText("No previous menu")).toBeInTheDocument();
+
+    // Submenu reached via direct edge and via play node: single enclosing parent "main".
+    const subStep = stepNamed(dialogEl, "sub");
+    const subOpt1 = within(subStep).getByRole("group", { name: "Option 1" });
+    const subOpt2 = within(subStep).getByRole("group", { name: "Option 2" });
+    await user.click(within(subOpt1).getByRole("button", { name: "Back to previous menu" }));
+    await user.click(within(subOpt2).getByRole("button", { name: "Repeat this menu" }));
+
+    await user.click(within(dialogEl).getByRole("button", { name: "Publish version" }));
+    await waitFor(() => expect(published).toHaveLength(1));
+    const sent = published[0]!.graph!;
+    expect(sent.nodes["sub"]).toEqual({
+      menu: { prompt: "sound:sub", timeoutSeconds: 5, retries: 1, options: { "0": "main", "*": "sub" } },
+    });
+  });
+
+  it("offers a sorted parent picker when a submenu has multiple enclosing parent menus", async () => {
+    const graph: Graph = {
+      entry: "root",
+      nodes: {
+        root: { menu: { prompt: "sound:root", timeoutSeconds: 5, retries: 1, options: { "1": "b-menu", "2": "a-menu" } } },
+        "b-menu": { menu: { prompt: "sound:b", timeoutSeconds: 5, retries: 1, options: { "1": "shared" } } },
+        "a-menu": { menu: { prompt: "sound:a", timeoutSeconds: 5, retries: 1, options: { "1": "shared" } } },
+        shared: { menu: { prompt: "sound:shared", timeoutSeconds: 5, retries: 1, options: { "0": "bye" } } },
+        bye: { hangup: { reason: "done" } },
+      },
+    };
+    const { user, published } = setup(graph);
+    const dialogEl = await openPublish(user);
+    const sharedStep = stepNamed(dialogEl, "shared");
+    const picker = within(sharedStep).getByLabelText("Back to previous menu for option 1");
+    const labels = Array.from(picker.querySelectorAll("option")).map((o) => o.textContent);
+    expect(labels).toEqual(["Back to previous menu…", "Step a-menu", "Step b-menu"]);
+
+    await user.selectOptions(picker, "b-menu");
+    await user.click(within(dialogEl).getByRole("button", { name: "Publish version" }));
+    await waitFor(() => expect(published).toHaveLength(1));
+    expect(published[0]!.graph!.nodes["shared"]).toMatchObject({ menu: { options: { "0": "b-menu" } } });
+  });
+
+  it("round-trips and validates direct_dial_allow locally and on server refusal", async () => {
+    const graph: Graph = {
+      entry: "main",
+      nodes: {
+        main: {
+          menu: {
+            prompt: "sound:main",
+            timeoutSeconds: 5,
+            retries: 1,
+            directDial: true,
+            directDialAllow: ["100", "200-299"],
+            options: { "1": "bye" },
+          },
+        },
+        bye: { hangup: { reason: "done" } },
+      },
+    };
+    let refuse = false;
+    const { user, published } = setup(graph, () =>
+      refuse
+        ? HttpResponse.json({ code: "invalid_argument", message: 'invalid input: node "main": direct dial allow list is invalid' }, { status: 400 })
+        : HttpResponse.json({ flow: { flowId: "f1", number: "4420", name: "Main", activeVersion: 2, graph } }),
+    );
+    const dialogEl = await openPublish(user);
+    const allowInput = within(stepNamed(dialogEl, "main")).getByLabelText("Allowed extensions (optional)");
+    expect(allowInput).toHaveValue("100, 200-299");
+
+    // Local validation rejects bad entry, descending range, mismatched length, and >64 entries.
+    const publishBtn = within(dialogEl).getByRole("button", { name: "Publish version" });
+    for (const bad of ["abc", "300-200", "90-110"]) {
+      await user.clear(allowInput);
+      await user.type(allowInput, bad);
+      await user.click(publishBtn);
+      expect(allowInput).toHaveAttribute("aria-invalid", "true");
+      expect(published).toHaveLength(0);
+    }
+    const tooMany = Array.from({ length: 65 }, (_, i) => String(100 + i)).join(", ");
+    await user.clear(allowInput);
+    await user.type(allowInput, tooMany);
+    await user.click(publishBtn);
+    expect(allowInput).toHaveAttribute("aria-invalid", "true");
+    expect(published).toHaveLength(0);
+
+    // Server refusal on direct_dial_allow focuses the allow-list field.
+    refuse = true;
+    await user.clear(allowInput);
+    await user.type(allowInput, "100, 0200-0299");
+    await user.click(publishBtn);
+    await waitFor(() => expect(allowInput).toHaveFocus());
+    expect(allowInput).toHaveAttribute("aria-invalid", "true");
+
+    // Valid publish round-trips trimmed entries.
+    refuse = false;
+    await user.click(publishBtn);
+    await waitFor(() => expect(published).toHaveLength(2));
+    expect(published[1]!.graph!.nodes["main"]).toMatchObject({
+      menu: { directDial: true, directDialAllow: ["100", "0200-0299"] },
+    });
+  });
 });
