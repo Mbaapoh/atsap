@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -174,6 +175,7 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 		emergency domain.EmergencyNumberSet
 		caller    domain.Extension
 		vmMatch   domain.VoicemailCodeMatch
+		trial     ports.TrialLimits
 	)
 	err := s.pool.WithTenant(ctx, req.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		// The phone presents its engine endpoint as its caller number;
@@ -214,6 +216,10 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 		if lookupErr != nil {
 			return lookupErr
 		}
+		if err != nil {
+			return err
+		}
+		trial, err = s.trialOutbound(ctx, tx, req.TenantID)
 		return err
 	})
 	switch {
@@ -246,6 +252,16 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 			DestinationExtensionID: &destID,
 			DestinationPrincipalID: s.principalForExtension(ctx, req.TenantID, destID),
 		}, nil
+	}
+
+	// An unapproved trial reaches no international number and no paid
+	// route from a desk phone either (self-signup-google design D5),
+	// before any channel is reserved. Emergency passes unchanged.
+	var refusal error
+	if res, refusal = trialRouting(trial, res, req.Dialled); errors.Is(refusal, ports.ErrTrialOutboundNotApproved) {
+		slog.Default().Info("pbx: desk-phone call refused: outbound calls need approval during the trial",
+			"tenant_id", req.TenantID, "call_id", req.CallID)
+		return telephonyports.InboundDecision{Refuse: telephonyports.RefusalForbidden}, nil
 	}
 
 	for _, c := range res.Candidates {
