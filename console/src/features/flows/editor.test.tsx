@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { routes } from "../../app/routes";
+import { mailboxIds } from "../../api/mocks/voicemail";
 import { server } from "../../test/msw";
 import { renderApp } from "../../test/session";
 
@@ -179,6 +180,87 @@ describe("tree editor edges", () => {
     await user.click(publish);
     expect(await within(dialogEl).findByText("This cannot be done in the current state. Reload and try again.")).toBeInTheDocument();
     expect(published).toHaveLength(4);
+  });
+
+  // pbx-voicemail 3.7 (coverage.md, "Flow nodes route to typed destinations"):
+  // Voicemail with a mailbox chooser, Voicemail menu without a ref, and
+  // disabled/missing mailbox refusals staying on the field.
+  it("offers Voicemail with a mailbox chooser", async () => {
+    const { user, created } = setup();
+    const dialogEl = await openAdd(user);
+    await user.type(within(dialogEl).getByLabelText("DID number"), "4460");
+    await user.type(within(dialogEl).getByLabelText("Name"), "Voicemail line");
+    const start = within(dialogEl).getByRole("group", { name: "Start" });
+    await user.selectOptions(within(start).getByLabelText("Then"), "voicemail");
+    const mailbox = await within(start).findByLabelText("Mailbox");
+    expect(within(mailbox).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Choose a mailbox",
+      "1001 · Ana Ndip",
+      "1002 · Ben Tabi",
+      "1003 · Lobby",
+    ]);
+
+    // Submitting before picking a mailbox refuses locally on the Mailbox field.
+    await user.click(within(dialogEl).getByRole("button", { name: "Create flow" }));
+    expect(mailbox).toBeInvalid();
+    expect(mailbox).toHaveFocus();
+    expect(within(dialogEl).getByText("Start: choose a mailbox.")).toBeInTheDocument();
+    expect(created).toHaveLength(0);
+
+    // Selecting, clearing, and re-selecting sends {"mailbox_id": "<uuid>"}.
+    await user.selectOptions(mailbox, mailboxIds.ana);
+    await user.selectOptions(mailbox, "");
+    await user.selectOptions(mailbox, mailboxIds.ana);
+    await user.click(within(dialogEl).getByRole("button", { name: "Create flow" }));
+    await waitFor(() => expect(created).toHaveLength(1));
+    const g = created[0]!.graph!;
+    const node = g.nodes[g.entry] as { goto: { destination: { kind: string; ref: string } } };
+    expect(node.goto.destination.kind).toBe("voicemail");
+    expect(JSON.parse(node.goto.destination.ref)).toEqual({ mailbox_id: mailboxIds.ana });
+  });
+
+  it("offers Voicemail menu without a ref, keeps an unlisted mailbox, and places mailbox refusals", async () => {
+    const gone = "00000000-0000-4000-8000-0000000000ff";
+    const graph: Graph = {
+      entry: "m",
+      nodes: {
+        m: { menu: { prompt: "sound:welcome", timeoutSeconds: 5, retries: 2, options: { "1": "vm", "2": "vmm" } } },
+        vm: { goto: { destination: { kind: "voicemail", ref: JSON.stringify({ mailbox_id: gone }) } } },
+        vmm: { goto: { destination: { kind: "voicemail_main" } } },
+      },
+    };
+    let answer = { code: "invalid_argument", message: 'invalid input: node "vm": mailbox is disabled' };
+    const { user, published } = setup(graph, () => HttpResponse.json(answer, { status: 400 }));
+    const dialogEl = await openPublish(user);
+    const menu = stepNamed(dialogEl, "m");
+    const opt1 = within(menu).getByRole("group", { name: "Option 1" });
+    const opt2 = within(menu).getByRole("group", { name: "Option 2" });
+    expect(within(opt1).getByLabelText("Then")).toHaveValue("voicemail");
+    expect(within(opt1).getByLabelText("Mailbox")).toHaveValue(gone);
+    expect(within(opt1).getByRole("option", { name: `${gone} (no longer listed)` })).toBeInTheDocument();
+    expect(within(opt2).getByLabelText("Then")).toHaveValue("voicemail_main");
+    expect(within(opt2).queryByLabelText("Mailbox")).not.toBeInTheDocument();
+
+    const publish = within(dialogEl).getByRole("button", { name: "Publish version" });
+    await user.click(publish);
+    const alert = await within(dialogEl).findByRole("alert");
+    expect(alert).toHaveTextContent(/Step m, key 1: what it points to is disabled/);
+    expect(within(opt1).getByLabelText("Mailbox")).toHaveFocus();
+
+    answer = { code: "invalid_argument", message: 'invalid input: node "vm": Mailbox not found' };
+    await user.click(publish);
+    expect(await within(dialogEl).findByRole("alert")).toHaveTextContent(/Step m, key 1: what it points to no longer exists/);
+
+    answer = { code: "invalid_argument", message: 'invalid input: node "vmm": destination kind is not yet available: "voicemail_main"' };
+    await user.click(publish);
+    expect(await within(dialogEl).findByRole("alert")).toHaveTextContent(
+      /Step m, key 2: this destination is not available yet; choose another\./,
+    );
+    await waitFor(() => expect(within(opt2).getByLabelText("Then")).toHaveFocus());
+    expect(published).toHaveLength(3);
+    const sentVmm = published[0]!.graph!.nodes.vmm as { goto: { destination: { kind: string; ref?: string } } };
+    expect(sentVmm.goto.destination.kind).toBe("voicemail_main");
+    expect(sentVmm.goto.destination.ref ?? "").toBe("");
   });
 
   // ivr-menu-shortcuts 3.3: Repeat shortcut, Back shortcut (entry disabled,

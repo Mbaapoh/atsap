@@ -7,6 +7,7 @@ import { useToast } from "../../components/Toast";
 import { usePermissions } from "../auth/permissions";
 import { useExtensionDirectory } from "../extensions/adapter";
 import { useFlows } from "../flows/adapter";
+import { mailboxLabel, useMailboxes } from "../voicemail/adapter";
 import { QueueInUse, describeFailure, useQueueChanges, useQueues, type QueueRow } from "./adapter";
 import { AgentAdmin } from "./AgentAdmin";
 import { MembersDialog } from "./MembersDialog";
@@ -53,17 +54,19 @@ function QueuesScreen() {
   const [deleteFailure, setDeleteFailure] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // The destination pickers need the tenant's extensions and call flows;
-  // only an administrator edits, so only an administrator reads them.
+  // The destination pickers need the tenant's extensions, call flows and
+  // mailboxes; only an administrator edits, so only an administrator reads them.
   const extensions = useExtensionDirectory(canAdminister);
   const flows = useFlows(canAdminister);
-  const lookupsReady = !extensions.isPending && !flows.isPending;
+  const mailboxes = useMailboxes(0, 200, canAdminister);
+  const lookupsReady = !extensions.isPending && !flows.isPending && !mailboxes.isPending;
 
   const rows = queues.data ?? [];
   const lookups = {
     extensions: (extensions.data ?? []).map((x) => ({ id: x.id, label: x.number })),
     flows: (flows.data ?? []).map((f) => ({ id: f.id, label: f.name })),
     queues: rows.map((q) => ({ id: q.id, label: q.settings.name })),
+    mailboxes: (mailboxes.data ?? []).map((m) => ({ id: m.id, label: mailboxLabel(m) })),
   };
   const current = open && open.kind !== "add" ? rows.find((q) => q.id === open.id) : undefined;
   const close = () => { setOpen(null); setDeleteFailure(null); };

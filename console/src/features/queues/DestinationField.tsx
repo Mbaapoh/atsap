@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { parseVoicemailRef, voicemailRef } from "../voicemail/adapter";
 import { queueRef, parseQueueRef, noDestination, type Destination } from "./adapter";
 
 export interface Choice {
@@ -15,6 +16,7 @@ interface DestinationFieldProps {
   extensions: readonly Choice[];
   flows: readonly Choice[];
   queues: readonly Choice[];
+  mailboxes: readonly Choice[];
   // error is the console's refusal text for this destination, tied to the
   // Type picker (the field the refusal names).
   error: string | null;
@@ -28,6 +30,7 @@ const kinds: { kind: string; label: string }[] = [
   { kind: "flow", label: "Another call flow" },
   { kind: "external", label: "External number" },
   { kind: "queue", label: "Queue" },
+  { kind: "voicemail", label: "Voicemail" },
 ];
 
 // unlisted keeps a saved choice the lists no longer offer visible and selected.
@@ -39,11 +42,12 @@ function unlisted(list: readonly Choice[], ref: string) {
 // kinds the queue contract accepts (extension, flow, external, hangup,
 // queue) with the field of the kind. A queue also takes a priority 0-9. It
 // mirrors the "Then" picker of the Call flows editor.
-export function DestinationField({ legend, value, onChange, optional, extensions, flows, queues, error, field }: DestinationFieldProps) {
+export function DestinationField({ legend, value, onChange, optional, extensions, flows, queues, mailboxes, error, field }: DestinationFieldProps) {
   const id = useId();
   const errorId = error ? `${id}-error` : undefined;
   const choose = (kind: string) => onChange(kind === "queue" ? { kind, ref: queueRef({ queueId: "", priority: 0 }) } : kind === "" ? noDestination : { kind, ref: "" });
   const target = parseQueueRef(value.ref);
+  const mailboxId = parseVoicemailRef(value.ref);
   return (
     <fieldset className="queue-destination">
       <legend>{legend}</legend>
@@ -112,6 +116,21 @@ export function DestinationField({ legend, value, onChange, optional, extensions
             />
           </div>
         </>
+      ) : null}
+      {value.kind === "voicemail" ? (
+        <div className="field">
+          <label className="field-label" htmlFor={`${id}-voicemail`}>Mailbox</label>
+          <select
+            id={`${id}-voicemail`}
+            className="input"
+            value={mailboxId}
+            onChange={(e) => onChange({ kind: "voicemail", ref: e.target.value ? voicemailRef(e.target.value) : "" })}
+          >
+            <option value="">Choose a mailbox</option>
+            {unlisted(mailboxes, mailboxId)}
+            {mailboxes.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+          </select>
+        </div>
       ) : null}
     </fieldset>
   );
