@@ -310,8 +310,11 @@ func run() int {
 	// (pbx-voicemail task 4.3, design D8). Returned instance is handed to
 	// deposit, message RPC, retrieval, and retention callers as they wire.
 	_ = startVoicemailMWI(ctx, appPool, ariClient, logger)
-	var closeStager func()
-	pbxSvc, closeStager, err = wireVoicemailRuntime(ctx, cfg, appPool, identityStore, ariClient, callService, pbxSvc, logger)
+	var (
+		closeStager    func()
+		voicemailAudio pbxports.VoicemailAudioDeleter
+	)
+	pbxSvc, voicemailAudio, closeStager, err = wireVoicemailRuntime(ctx, cfg, appPool, identityStore, ariClient, callService, pbxSvc, logger)
 	if err != nil {
 		logger.Error("failed to start voicemail runtime", "error", err)
 		return 1
@@ -454,6 +457,10 @@ func run() int {
 		Authz:      identitySvc,
 		Audit:      identityStore,
 	})
+	if err := startVoicemailWorkers(ctx, cfg, appPool, identityStore, voicemailAudio, logger); err != nil {
+		logger.Error("voicemail workers", "error", err)
+		return 1
+	}
 	pbxHandler := pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc).WithQueues(pbxSvc).WithMailboxes(mailboxSvc)
 	pbxHandler, err = wireVoicemailMessages(cfg, appPool, identitySvc, identityStore, pbxHandler, handlers, logger)
 	if err != nil {
@@ -473,22 +480,7 @@ func run() int {
 		connectrpc.WithInterceptors(licensingInterceptor))
 	handlers[licensingPath] = licensingRPC
 
-	checkers := []server.Checker{
-		{Name: "postgres", Check: func(ctx context.Context) error { return appPool.Unwrap().Ping(ctx) }},
-		{Name: "nats", Check: func(context.Context) error {
-			if nc.Status() != natsgo.CONNECTED {
-				return context.DeadlineExceeded
-			}
-			return nil
-		}},
-		wiring.CallEventsChecker(ariClient),
-	}
-	if cfg.OpenBaoAgentSocket != "" {
-		// Degrading, never red (D14.8): with OpenBao sealed or down the app
-		// keeps serving with the secrets and connections it holds.
-		bao := openbao.NewHealth(cfg.OpenBaoAgentSocket)
-		checkers = append(checkers, server.Checker{Name: "openbao", Check: bao.Check, Degrades: true})
-	}
+	checkers := readinessCheckers(cfg, appPool, nc, ariClient)
 
 	httpSrv := server.NewWithHandlers(cfg.HTTPAddr, checkers, handlers)
 	go func() {
@@ -572,6 +564,28 @@ func wireFraudGuard(svc *pbxapp.Service, alerter pbxports.CarrierAlerter) *pbxap
 	}
 	return svc.WithFraudGuard(
 		pbxpostgres.NewOutboundPolicyStore(), pbxpostgres.NewSpendStore(), pbxpostgres.NewAttemptStore(), fraudAlerter)
+}
+
+// readinessCheckers builds the HTTP readiness checks. Kept out of run to
+// keep its cognitive complexity bounded.
+func readinessCheckers(cfg config.Config, appPool *corepostgres.Pool, nc *natsgo.Conn, ariClient *ari.Client) []server.Checker {
+	checkers := []server.Checker{
+		{Name: "postgres", Check: func(ctx context.Context) error { return appPool.Unwrap().Ping(ctx) }},
+		{Name: "nats", Check: func(context.Context) error {
+			if nc.Status() != natsgo.CONNECTED {
+				return context.DeadlineExceeded
+			}
+			return nil
+		}},
+		wiring.CallEventsChecker(ariClient),
+	}
+	if cfg.OpenBaoAgentSocket != "" {
+		// Degrading, never red (D14.8): with OpenBao sealed or down the app
+		// keeps serving with the secrets and connections it holds.
+		bao := openbao.NewHealth(cfg.OpenBaoAgentSocket)
+		checkers = append(checkers, server.Checker{Name: "openbao", Check: bao.Check, Degrades: true})
+	}
+	return checkers
 }
 
 func connectAMI(ctx context.Context, client interface{ Connect(context.Context) error }, logger *slog.Logger) {

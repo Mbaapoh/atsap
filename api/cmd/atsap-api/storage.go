@@ -21,6 +21,7 @@ import (
 	identitypostgres "atsap-api/internal/identity/postgres"
 	pbxapp "atsap-api/internal/pbx/application"
 	pbxdomain "atsap-api/internal/pbx/domain"
+	pbxports "atsap-api/internal/pbx/ports"
 	pbxpostgres "atsap-api/internal/pbx/postgres"
 	corepostgres "atsap-api/internal/postgres"
 	"atsap-api/internal/recordingstore"
@@ -185,7 +186,7 @@ func wireVoicemailRuntime(
 	callService *telephonyapp.Service,
 	pbxSvc *pbxapp.Service,
 	logger *slog.Logger,
-) (*pbxapp.Service, func(), error) {
+) (*pbxapp.Service, pbxports.VoicemailAudioDeleter, func(), error) {
 	msgStore := pbxpostgres.NewVoicemailMessageStore()
 	settingsStore := pbxpostgres.NewVoicemailSettingsStore()
 	outboxStore := pbxpostgres.NewOutboxStore()
@@ -194,15 +195,20 @@ func wireVoicemailRuntime(
 
 	cleanup := func() {}
 	var wakeHandoff func()
+	// audio is the recording store the retention sweeper deletes voicemail
+	// audio through (pbx-voicemail 6.3). It stays a nil interface, not a
+	// nil pointer, when no storage KEK is set: the sweeper then skips the
+	// purge step instead of calling a nil store.
+	var audio pbxports.VoicemailAudioDeleter
 
 	if strings.TrimSpace(os.Getenv("ATSAPBX_STORAGE_KEK")) != "" {
 		wrapper, err := envelope.LoadKeyringFromEnv(os.Getenv)
 		if err != nil {
-			return nil, cleanup, fmt.Errorf("load storage keyring: %w", err)
+			return nil, nil, cleanup, fmt.Errorf("load storage keyring: %w", err)
 		}
 		localBackend, err := local.New(cfg.RecordingLocalDir)
 		if err != nil {
-			return nil, cleanup, fmt.Errorf("open local recording store: %w", err)
+			return nil, nil, cleanup, fmt.Errorf("open local recording store: %w", err)
 		}
 		recStore, err := rspg.NewStore(rspg.StoreConfig{
 			Pool:       pool,
@@ -211,8 +217,9 @@ func wireVoicemailRuntime(
 			Backends:   map[recordingstore.StoreRef]recordingstore.Backend{recordingstore.PlatformLocal: localBackend},
 		})
 		if err != nil {
-			return nil, cleanup, fmt.Errorf("init recording store: %w", err)
+			return nil, nil, cleanup, fmt.Errorf("init recording store: %w", err)
 		}
+		audio = recStore
 
 		depositCompleter := pbxapp.NewVoicemailDepositCompleter(pool, pbxapp.VoicemailDepositCompleterDeps{
 			Store:    pbxpostgres.NewVoicemailDepositAdapter(msgStore),
@@ -244,7 +251,7 @@ func wireVoicemailRuntime(
 		if playDir != "" {
 			stager, err := acl.NewTmpfsMediaStager(playDir, recStore)
 			if err != nil {
-				return nil, cleanup, fmt.Errorf("init tmpfs media stager: %w", err)
+				return nil, nil, cleanup, fmt.Errorf("init tmpfs media stager: %w", err)
 			}
 			if removed, cleanErr := stager.CleanAll(); cleanErr != nil {
 				logger.Warn("media stager startup cleanup failed", "error", cleanErr)
@@ -279,7 +286,7 @@ func wireVoicemailRuntime(
 		Logger:      logger,
 		// MWI wired once task 4.3's ARI publisher lands.
 	})
-	return pbxSvc, cleanup, nil
+	return pbxSvc, audio, cleanup, nil
 }
 
 type engineSpoolBridge struct {
