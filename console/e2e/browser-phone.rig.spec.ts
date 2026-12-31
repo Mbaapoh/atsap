@@ -183,7 +183,7 @@ test("browser phone: switching tenant disconnects, and the engine holds no conta
   // Two memberships: sign-in lands on the Tenant choice, not the overview.
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(user.email);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Choose a tenant" })).toBeVisible();

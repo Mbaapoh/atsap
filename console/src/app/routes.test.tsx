@@ -46,7 +46,7 @@ describe("Phase A route tree", () => {
     renderAt("/");
     const nav = screen.getByRole("navigation", { name: "Main" });
     const labels = Array.from(nav.querySelectorAll("a")).map((a) => a.textContent);
-    expect(labels).toEqual([...primaryNav.filter((n) => !n.agentOnly).map((n) => n.label), "Account"]);
+    expect(labels).toEqual([...primaryNav.filter((n) => !n.agentOnly && !n.platformOnly).map((n) => n.label), "Account"]);
     expect(labels).toEqual(["Overview", "Users", "Extensions", "Trunks & routes", "Call flows", "Queues", "Schedules", "Voicemail", "Call history", "Reports", "Account"]);
     for (const dormant of ["Licence", "Recordings", "Agents", "Google"]) {
       expect(nav).not.toHaveTextContent(dormant);

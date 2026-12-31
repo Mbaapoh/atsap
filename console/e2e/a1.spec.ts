@@ -92,7 +92,7 @@ for (const viewport of [
 
       // A wrong password is answered neutrally; the right one signs in.
       await page.getByLabel("Email").fill("admin@example.com");
-      await page.getByRole("button", { name: "Continue" }).click();
+      await page.getByRole("button", { name: "Continue", exact: true }).click();
       await page.getByLabel("Password", { exact: true }).fill("wrong");
       await page.getByRole("button", { name: "Sign in" }).click();
       await expect(page.getByRole("alert")).toHaveText("The email or password is not correct.");

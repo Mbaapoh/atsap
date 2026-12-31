@@ -112,7 +112,7 @@ export interface MenuOption {
 
 export type DraftNode =
   | { type: "schedule"; scheduleId: string; open: string; closed: string; holiday: string }
-  | { type: "menu"; prompt: string; timeout: string; retries: string; directDial: boolean; options: MenuOption[]; noInput: string; invalid: string }
+  | { type: "menu"; prompt: string; timeout: string; retries: string; directDial: boolean; directDialAllow?: string; options: MenuOption[]; noInput: string; invalid: string }
   | { type: "play"; prompt: string; next: string }
   | { type: "goto"; kind: string; value: string }
   | { type: "hangup"; reason: string };
@@ -259,7 +259,7 @@ function freshId(d: Draft, prefix: string): string {
 }
 
 const fresh: Record<"menu" | "schedule" | "play", () => DraftNode> = {
-  menu: () => ({ type: "menu", prompt: "", timeout: "5", retries: "2", directDial: false, options: [], noInput: "", invalid: "" }),
+  menu: () => ({ type: "menu", prompt: "", timeout: "5", retries: "2", directDial: false, directDialAllow: "", options: [], noInput: "", invalid: "" }),
   schedule: () => ({ type: "schedule", scheduleId: "", open: "", closed: "", holiday: "" }),
   play: () => ({ type: "play", prompt: "", next: "" }),
 };
@@ -471,7 +471,8 @@ export function draftFromWire(g: FlowGraph | undefined, extensions: readonly Dir
       case "menu":
         nodes[id] = {
           type: "menu", prompt: k.value.prompt, timeout: String(k.value.timeoutSeconds), retries: String(k.value.retries),
-          directDial: k.value.directDial, options: Object.entries(k.value.options).map(([key, to]) => ({ key, to })),
+          directDial: k.value.directDial, directDialAllow: (k.value.directDialAllow ?? []).join(", "),
+          options: Object.entries(k.value.options).map(([key, to]) => ({ key, to })),
           noInput: k.value.noInput, invalid: k.value.invalid,
         };
         break;
@@ -503,16 +504,19 @@ function wireNode(n: DraftNode, extensions: readonly DirectoryEntry[]): NonNulla
   switch (n.type) {
     case "schedule":
       return { kind: { case: "schedule", value: { scheduleId: n.scheduleId, open: n.open, closed: n.closed, holiday: n.holiday } } };
-    case "menu":
+    case "menu": {
+      const allow = parseDirectDialAllow(n.directDialAllow ?? "");
       return {
         kind: {
           case: "menu",
           value: {
-            prompt: n.prompt, timeoutSeconds: Number(n.timeout) || 0, retries: Number(n.retries) || 0, directDial: n.directDial,
+            prompt: n.prompt, timeoutSeconds: Number(n.timeout) || 0, retries: Number(n.retries) || 0,
+            directDial: n.directDial, ...(allow.length > 0 ? { directDialAllow: allow } : {}),
             options: Object.fromEntries(n.options.map((o) => [o.key, o.to])), noInput: n.noInput, invalid: n.invalid,
           },
         },
       };
+    }
     case "play":
       return { kind: { case: "play", value: { prompt: n.prompt, next: n.next } } };
     case "goto": {
@@ -593,6 +597,46 @@ export function limitTarget(id: string, limit: MenuLimit): string {
   return `${stepTarget(id)}:${limit}`;
 }
 
+// MaxDirectDialAllowEntries mirrors domain.MaxDirectDialAllowEntries (D-104).
+export const MAX_DIRECT_DIAL_ALLOW_ENTRIES = 64;
+
+const ALLOW_SINGLE = /^[0-9]{1,16}$/;
+const ALLOW_RANGE = /^([0-9]{1,16})-([0-9]{1,16})$/;
+
+export function allowListTarget(id: string): string {
+  return `${stepTarget(id)}:directDialAllow`;
+}
+
+// parseDirectDialAllow splits a comma-separated allow-list string into
+// trimmed entries (design D2: the console trims comma-separated tokens
+// before submitting; empty input returns an empty list).
+export function parseDirectDialAllow(raw: string): string[] {
+  if (raw.trim() === "") return [];
+  return raw.split(",").map((part) => part.trim());
+}
+
+// validateDirectDialAllow validates raw against design D2's rules: at most
+// 64 entries, each a single numeric extension `^[0-9]{1,16}$` or an
+// ascending same-length inclusive range `start-end`. Returns null when valid.
+export function validateDirectDialAllow(raw: string): string | null {
+  const entries = parseDirectDialAllow(raw);
+  if (entries.length === 0) return null;
+  if (entries.length > MAX_DIRECT_DIAL_ALLOW_ENTRIES) {
+    return `enter at most ${MAX_DIRECT_DIAL_ALLOW_ENTRIES} numbers or ranges.`;
+  }
+  for (const entry of entries) {
+    if (ALLOW_SINGLE.test(entry)) continue;
+    const m = ALLOW_RANGE.exec(entry);
+    if (m) {
+      const start = m[1] ?? "";
+      const end = m[2] ?? "";
+      if (start.length === end.length && start <= end) continue;
+    }
+    return "use single numbers or ascending same-length ranges (for example 200-299).";
+  }
+  return null;
+}
+
 const limits: Record<MenuLimit, { min: number; max: number; text: string }> = {
   timeout: { min: 1, max: 60, text: "the timeout must be a whole number of seconds from 1 to 60." },
   retries: { min: 0, max: 5, text: "retries must be a whole number from 0 to 5." },
@@ -629,6 +673,8 @@ export function localProblem(
     if (n?.type !== "menu") continue;
     const limit = limitProblem(id, n);
     if (limit) return limit;
+    const allowErr = validateDirectDialAllow(n.directDialAllow ?? "");
+    if (allowErr) return { target: allowListTarget(id), message: `Step ${id}: ${allowErr}`, server: false };
     menus.push({
       step: id,
       options: n.options.map((o, i) => {
@@ -662,6 +708,7 @@ const reasons: Record<RefusalReason, string> = {
   disabled: "what it points to is disabled; choose another or enable it.",
   timeout: limits.timeout.text,
   retries: limits.retries.text,
+  "direct-dial-allow": "use up to 64 single numbers or ascending same-length ranges (for example 200-299).",
   other: "this step was refused; check its fields.",
 };
 
@@ -673,6 +720,9 @@ export function serverProblem(d: Draft, node: string, reason: RefusalReason): Pr
   if (!n) return null;
   if (n.type === "menu" && (reason === "timeout" || reason === "retries")) {
     return { target: limitTarget(node, reason), message: `Step ${node}: ${reasons[reason]}`, server: true };
+  }
+  if (n.type === "menu" && reason === "direct-dial-allow") {
+    return { target: allowListTarget(node), message: `Step ${node}: ${reasons[reason]}`, server: true };
   }
   if (isStep(n)) {
     const text = n.type === "play" && reason === "prompt" ? "a play step needs a prompt." : reasons[reason];
