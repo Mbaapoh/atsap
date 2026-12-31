@@ -48,7 +48,7 @@ function refuseFlowGraph(graph: FlowGraph | undefined): ConnectRefusal | null {
     if (node.kind.case !== "goto") continue;
     const dest = node.kind.value.destination;
     if (!dest || !enabledFlowDestinations.has(dest.kind)) {
-      return new ConnectRefusal("invalid_argument", `invalid input: node "${nodeId}": destination kind "${dest?.kind ?? ""}" is not available`);
+      return new ConnectRefusal("invalid_argument", `invalid input: node "${nodeId}": destination kind is not yet available: "${dest?.kind ?? ""}"`);
     }
     if (dest.kind === "voicemail_main") {
       if (dest.ref !== "") {
