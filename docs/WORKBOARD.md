@@ -24,7 +24,6 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| fix: data race in the placement fraud-guard test fake (the TestPlaceCall_FraudGuardBlocksAndSuspends flake) | Claude Code | `fix/placement-fraud-alerts-race` | 2026-12-31T07:02Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
 ## Next free numbers
