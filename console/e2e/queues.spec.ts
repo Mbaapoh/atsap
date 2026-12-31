@@ -18,6 +18,7 @@ const ANA = "00000000-0000-4000-8000-0000000000a1";
 const BEN = "00000000-0000-4000-8000-0000000000a2";
 const CHI = "00000000-0000-4000-8000-0000000000a3";
 const SUPPORT = "00000000-0000-4000-8000-000000000b01";
+const MAILBOX_ANA = "00000000-0000-4000-8000-000000000c01";
 
 const settings = (name: string, extra: Record<string, unknown> = {}) => ({
   name,
@@ -76,6 +77,9 @@ async function mockQueues(page: Page, roles = ["TENANT_ADMIN"]): Promise<Held> {
   );
   await page.route(PBX + "ListQueues", (r) => r.fulfill(json({ queues: held.queues })));
   await page.route(PBX + "ListFlows", (r) => r.fulfill(json({ flows: [] })));
+  await page.route(PBX + "ListMailboxes", (r) =>
+    r.fulfill(json({ mailboxes: [{ mailboxId: MAILBOX_ANA, extensionId: "x1", extensionNumber: "1001", name: "Ana Ndip", enabled: true, maxMessages: 100, maxMessageSeconds: 180 }] })),
+  );
   await page.route(PBX + "ListReasonCodes", (r) => r.fulfill(json({ reasonCodes: [] })));
   await page.route(PBX + "GetAgentSettings", (r) => r.fulfill(json({ settings: { loginState: "AGENT_LOGIN_STATE_READY", offlineGraceSeconds: 60 } })));
   await page.route(PBX + "GetQueueLive", (r) => r.fulfill(json({ snapshots: [supportLive()] })));
@@ -346,4 +350,25 @@ test("queues: an agent is not offered the status panel and it is never read", as
   await expect(page.getByRole("region", { name: "Queue status" })).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(reads).toBe(0);
+});
+
+// pbx-voicemail 3.7 (coverage.md, "The maximum wait ends in a mailbox", B):
+// overflow to a mailbox is saved with {"mailbox_id": "<uuid>"}.
+test("queues: overflow to a mailbox is saved", async ({ page }) => {
+  const held = await mockQueues(page);
+  await page.goto("/queues");
+  const add = page.getByRole("button", { name: "Add queue" });
+  await expect(add).toBeEnabled();
+  await add.click();
+  const dialog = page.getByRole("dialog", { name: "Add a queue" });
+  await dialog.getByLabel("Name", { exact: true }).fill("After hours");
+  const overflow = dialog.getByRole("group", { name: "Overflow destination" });
+  await overflow.getByLabel("Type").selectOption("voicemail");
+  await overflow.getByLabel("Mailbox").selectOption(MAILBOX_ANA);
+  await dialog.getByRole("button", { name: "Create queue" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("Queue After hours created.")).toBeVisible();
+  const saved = held.queues.find((q) => q.settings.name === "After hours");
+  expect(saved?.settings.overflowDestination?.kind).toBe("voicemail");
+  expect(JSON.parse((saved?.settings.overflowDestination as { ref?: string } | undefined)?.ref ?? "")).toEqual({ mailbox_id: MAILBOX_ANA });
 });

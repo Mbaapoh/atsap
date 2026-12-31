@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PbxService, QueueAnnounceMode, QueueInUseSchema, QueueJoinWhen, QueueLeaveWhen, QueueStrategy } from "../../api/gen/atsapbx/v1/pbx_pb";
 import { ConnectRefusal, pbxHandler } from "../../api/mocks/agent";
 import { principalIds, queueFixtures, queueIds, queueLiveFixtures, queueLiveGeneratedAt } from "../../api/mocks/queue";
+import { mailboxIds } from "../../api/mocks/voicemail";
 import { errorDetail } from "../../api/testing";
 import { routes } from "../../app/routes";
 import { server } from "../../test/msw";
@@ -434,6 +435,44 @@ describe("queue destinations", () => {
     expect(within(overflow).getByLabelText("Queue")).toHaveValue(queueIds.sales);
     expect(within(overflow).getByLabelText("Priority")).toHaveValue(4);
     expect(within(group(within(dialog), "Full destination")).getByLabelText("External number")).toHaveValue("+237600");
+  });
+
+  // pbx-voicemail 3.7 (coverage.md, "A queue can send waiting callers to a mailbox"):
+  // Voicemail is offered in overflow, no-agents and full pickers.
+  it("offers Voicemail in the overflow picker", async () => {
+    let created: { settings?: { overflowDestination?: { kind?: string; ref?: string }; noAgentsDestination?: { kind?: string; ref?: string }; fullDestination?: { kind?: string; ref?: string } } } | undefined;
+    server.use(pbxHandler(m.createQueue, (req) => { created = req; return { queue: { queueId: queueIds.created, settings: req.settings, etag: "1" } }; }));
+    const user = await openQueues();
+    const dialog = await fill(user);
+    const overflow = group(within(dialog), "Overflow destination");
+    await user.selectOptions(within(overflow).getByLabelText("Type"), "voicemail");
+    const overflowMailbox = within(overflow).getByLabelText("Mailbox");
+    expect(within(overflowMailbox).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Choose a mailbox",
+      "1001 · Ana Ndip",
+      "1002 · Ben Tabi",
+      "1003 · Lobby",
+    ]);
+    await user.selectOptions(overflowMailbox, mailboxIds.ana);
+    await user.selectOptions(overflowMailbox, "");
+    await user.selectOptions(overflowMailbox, mailboxIds.ana);
+
+    const noAgents = group(within(dialog), "No-agents destination");
+    await user.selectOptions(within(noAgents).getByLabelText("Type"), "voicemail");
+    await user.selectOptions(within(noAgents).getByLabelText("Mailbox"), mailboxIds.ben);
+
+    const full = group(within(dialog), "Full destination");
+    await user.selectOptions(within(full).getByLabelText("Type"), "voicemail");
+    await user.selectOptions(within(full).getByLabelText("Mailbox"), mailboxIds.ana);
+
+    await user.click(within(dialog).getByRole("button", { name: "Create queue" }));
+    await waitFor(() => expect(created).toBeDefined());
+    expect(created?.settings?.overflowDestination?.kind).toBe("voicemail");
+    expect(JSON.parse(created?.settings?.overflowDestination?.ref ?? "")).toEqual({ mailbox_id: mailboxIds.ana });
+    expect(created?.settings?.noAgentsDestination?.kind).toBe("voicemail");
+    expect(JSON.parse(created?.settings?.noAgentsDestination?.ref ?? "")).toEqual({ mailbox_id: mailboxIds.ben });
+    expect(created?.settings?.fullDestination?.kind).toBe("voicemail");
+    expect(JSON.parse(created?.settings?.fullDestination?.ref ?? "")).toEqual({ mailbox_id: mailboxIds.ana });
   });
 });
 

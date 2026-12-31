@@ -3909,6 +3909,25 @@ modern PBX.
   keypad key tones; ringtone on by default with a mute, ringing while the
   tab is hidden.
 
+**Amended 2026-12-30 (`ivr-menu-shortcuts`) — shipped F2 and F4 rules.**
+- **IVR F2:** "Repeat this menu" and "Back to previous menu" compile
+  directly to `menu.options` edges pointing at the current or enclosing
+  parent menu (not `goto` nodes, because `GotoNode` ends the flow; no new
+  destination kind). Parent discovery walks back through `menu.options`,
+  `play.next`, and `schedule.{open,closed,holiday}` branches (cycle-safe,
+  nearest enclosing menu, ignoring `no_input`/`invalid`); a submenu with
+  multiple parents presents a deterministic picker sorted by node ID, and
+  the entry menu disables Back with a helper note.
+- **IVR F4:** `FlowMenuNode.direct_dial_allow = 8` (`json:"direct_dial_allow,omitempty"`
+  so empty/omitted lists stay wire- and rollback-compatible): at most 64
+  entries; single numbers of 1–16 digits (`^[0-9]{1,16}$`) with leading
+  zeros preserved, or same-length ascending inclusive ranges `start-end`;
+  entries are not trimmed at the API/domain boundary; validated on publish
+  even when `direct_dial` is `false` and ignored at runtime; runtime
+  filters the tenant directory via `dir.Filter(m.AllowsDirectDial)` so a
+  disallowed existing extension is indistinguishable from an unknown one
+  (zero existence oracle).
+
 **Alternatives:** the other options in each proposal, rejected by the
 owner's instruction to take the recommended ones.
 
