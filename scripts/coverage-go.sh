@@ -27,7 +27,7 @@ COBERTURA="github.com/boumenot/gocover-cobertura@v1.5.0"
 cd "$ROOT/api"
 # Our code only: generated protobuf and the dev-only tools are excluded
 # from the denominator.
-PKGS="$(go list ./... | grep -v -e /genproto -e /cmd/ari-playground -e /cmd/sip-ua -e /cmd/dev-licence -e /cmd/covergate | paste -sd, -)"
+PKGS="$(go list ./... | grep -v -e /genproto -e /cmd/ari-playground -e /cmd/sip-ua -e /cmd/dev-licence -e /cmd/oidc-test-issuer -e /cmd/covergate | paste -sd, -)"
 
 rm -rf "$OUT"
 mkdir -p "$OUT/merged"

@@ -31,7 +31,7 @@ test("the checklist shows the tenant's real state and follows it", async ({ page
 
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(user.email);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
