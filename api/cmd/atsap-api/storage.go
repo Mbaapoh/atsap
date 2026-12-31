@@ -215,7 +215,7 @@ func wireVoicemailRuntime(
 		}
 
 		depositCompleter := pbxapp.NewVoicemailDepositCompleter(pool, pbxapp.VoicemailDepositCompleterDeps{
-			Store:    pbxpostgres.NewVoicemailRecoveryStore(),
+			Store:    pbxpostgres.NewVoicemailDepositAdapter(msgStore),
 			Settings: settingsStore,
 			Outbox:   outboxStore,
 		})

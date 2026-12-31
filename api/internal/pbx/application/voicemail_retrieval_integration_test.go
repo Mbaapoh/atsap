@@ -451,9 +451,9 @@ func TestRetrievalSession_PlayedToEndMarksSavedAndPublishesMWI(t *testing.T) {
 	assert.Equal(t, 0, newCnt)
 	assert.Equal(t, 1, savedCnt)
 
-	// Return to main menu (*), then 0 -> 5 -> change PIN (easy PIN refused,
+	// Advance past last message (6 -> vm-nomore returns to main menu), then 0 -> 5 -> change PIN (easy PIN refused,
 	// valid PIN entered twice saved & audited redacted as system/phone actor).
-	_, err = decision.Voicemail.On(context.Background(), telephonyports.MediaEvent{Kind: telephonyports.MediaEventDigit, Digit: "*"})
+	_, err = decision.Voicemail.On(context.Background(), telephonyports.MediaEvent{Kind: telephonyports.MediaEventDigit, Digit: "6"})
 	require.NoError(t, err)
 	_, err = decision.Voicemail.On(context.Background(), telephonyports.MediaEvent{Kind: telephonyports.MediaEventDigit, Digit: "0"})
 	require.NoError(t, err)
