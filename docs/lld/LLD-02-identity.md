@@ -990,6 +990,12 @@ with `FOR KEY SHARE`, so a concurrent conversion or approval is ordered.
   (AC-08.3).
 - **Trunks.** pbx `CreateTrunk` refuses with `ErrTrialTrunkNotApproved`
   under the same condition.
+  *As built (2.4).* Paid routes are skipped per candidate while a free
+  route to the same number remains; the call is refused only when none
+  is left, and an international number is refused even over a free
+  route. The classifier used is `domain.ClassifyDialledDestination`
+  (leading `+`). Both refusals fail closed on an unreadable trial. See
+  the change's design D5 note 2.4.
 - **Fraud guard values at creation (D-85).** A trial's
   `tenant_outbound_policies` row gets:
   - a daily cap of 0 (no cap) — rated spend is irrelevant while paid

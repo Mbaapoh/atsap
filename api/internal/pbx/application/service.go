@@ -180,6 +180,20 @@ func (s *Service) effectiveExtensionCap(ctx context.Context, tx pgx.Tx, tenant s
 	return installation, false, nil
 }
 
+// trialOutbound reads the tenant's trial limits inside tx, for the
+// outbound approval check of placement and trunk creation (design D5).
+// Without trial limits wired, every tenant is approved.
+func (s *Service) trialOutbound(ctx context.Context, tx pgx.Tx, tenant shareddomain.TenantID) (ports.TrialLimits, error) {
+	if s.trialLimits == nil {
+		return ports.TrialLimits{OutboundApproved: true}, nil
+	}
+	l, err := s.trialLimits.TrialLimits(ctx, tx, tenant)
+	if err != nil {
+		return ports.TrialLimits{}, fmt.Errorf("read trial limits: %w", err)
+	}
+	return l, nil
+}
+
 // WithMailboxes wires the voicemail mailbox store: CreateExtension then
 // inserts the extension's mailbox in its own transaction, UpdateExtension
 // keeps its name in step, and the `voicemail` flow destination kind is

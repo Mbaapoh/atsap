@@ -231,11 +231,11 @@ issuer.
 | An international call from an unapproved trial is refused | U | `pbx/domain` : `TestTrialOutbound_InternationalRefused` | 2.4 |
 | | I | `TestPlaceCall_UnapprovedTrialInternationalRefusedBeforeReserve` | 2.4 |
 | | E | `TestTrial_InternationalRefusedBeforeEngine` | 2.6 |
-| A paid national route is refused | U | `TestTrialOutbound_PaidRouteRefused` | 2.4 |
-| | I | `TestPlaceCall_UnapprovedTrialPaidRouteRefused` | 2.4 |
+| A paid national route is refused | U | `TestTrialOutbound_PaidRouteRefused`, `TestTrialOutbound_FreeRouteKeptPaidSkipped` | 2.4 |
+| | I | `TestPlaceCall_UnapprovedTrialPaidRouteRefused`, `TestPlaceCall_UnapprovedTrialSkipsPaidForFreeRoute` | 2.4 |
 | Internal and emergency calls still work | U | `TestTrialOutbound_InternalAndEmergencyExempt` | 2.4 |
 | | E | `TestTrial_InternalAndEmergencyConnect` | 2.6 |
-| A trial cannot add a carrier trunk | I | `TestCreateTrunk_UnapprovedTrialRefused` | 2.4 |
+| A trial cannot add a carrier trunk | I | `TestCreateTrunk_UnapprovedTrialRefused`; W `TestCreateTrunk_UnapprovedTrialRefusalText` | 2.4 |
 | | C | `features/telephony` : it `"hides Add trunk with the trial reason"` | 2.5 |
 | Approval opens the outbound policy | I | `TestPlaceCall_ApprovedTrialUsesPolicyOnly` | 2.4 |
 

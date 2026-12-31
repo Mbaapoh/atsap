@@ -43,7 +43,10 @@ func screeningCall(t *testing.T, store *telephonypostgres.CallStore, tenant shar
 
 func TestScreen_TenantLimitConcurrentSetups(t *testing.T) {
 	store, pool := admissionsStore(t)
-	ctx := context.Background()
+	// A deadline turns any pool exhaustion into a quick failure, not a
+	// hang until the suite's timeout.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
 	tenant := shareddomain.NewTenantID()
 	seedTenant(t, pool, tenant)
 
