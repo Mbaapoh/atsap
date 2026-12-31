@@ -80,6 +80,18 @@ func TestTenantLimits_ExpiredTrialKeepsItsLimits(t *testing.T) {
 		readLimits(t, store, conn, p.Tenant.ID))
 }
 
+// A trial marked for purge has ended but is not converted: it keeps its
+// limits until it is purged.
+func TestTenantLimits_PurgeDueTrialKeepsItsLimits(t *testing.T) {
+	store, _, _ := newStore(t)
+	p := trialParams(t, "sub-l7", "lim7@example.cm")
+	require.NoError(t, store.CreateTrialTenant(context.Background(), p))
+	conn := adminConn(t)
+	setTrial(t, conn, p.Tenant.ID, `state = 'PURGE_DUE', expired_at = NOW(), purge_due_at = NOW()`)
+	require.Equal(t, ports.TenantLimits{Trial: true, MaxExtensions: 5, MaxConcurrentCalls: 2},
+		readLimits(t, store, conn, p.Tenant.ID))
+}
+
 func TestTenantLimits_ConvertedTrialHasNone(t *testing.T) {
 	store, _, _ := newStore(t)
 	p := trialParams(t, "sub-l4", "lim4@example.cm")

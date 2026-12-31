@@ -161,6 +161,25 @@ func (s *Service) WithTrialLimits(r ports.TrialLimitsReader) *Service {
 	return &clone
 }
 
+// effectiveExtensionCap is the lower of the installation's cap and the
+// tenant's trial cap, where 0 means none on that side, and whether the
+// trial's is the one that binds. At equal caps the trial's is named: it
+// is the limit the tenant can act on (by converting). Without trial
+// limits wired, the installation's cap alone applies.
+func (s *Service) effectiveExtensionCap(ctx context.Context, tx pgx.Tx, tenant shareddomain.TenantID, installation int) (int, bool, error) {
+	if s.trialLimits == nil {
+		return installation, false, nil
+	}
+	l, err := s.trialLimits.TrialLimits(ctx, tx, tenant)
+	if err != nil {
+		return 0, false, fmt.Errorf("read trial limits: %w", err)
+	}
+	if l.MaxExtensions > 0 && (installation == 0 || l.MaxExtensions <= installation) {
+		return l.MaxExtensions, true, nil
+	}
+	return installation, false, nil
+}
+
 // WithMailboxes wires the voicemail mailbox store: CreateExtension then
 // inserts the extension's mailbox in its own transaction, UpdateExtension
 // keeps its name in step, and the `voicemail` flow destination kind is
@@ -290,15 +309,26 @@ func (s *Service) CreateExtension(ctx context.Context, cmd ports.CreateExtension
 	}
 
 	err = s.pool.WithTenant(ctx, cmd.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// A trial's limit is read in this transaction, under a lock that
+		// orders a concurrent conversion after it (self-signup-google
+		// design D5). The effective cap is the lower of the two, where 0
+		// means none on that side.
+		limit, trialBinds, err := s.effectiveExtensionCap(ctx, tx, cmd.TenantID, maxExtensions)
+		if err != nil {
+			return err
+		}
 		// Inside the creation transaction, so the count and the insert
 		// cannot be split by a concurrent creation (design Risks).
-		if maxExtensions > 0 {
+		if limit > 0 {
 			count, err := s.store.CountForCreate(ctx, tx, cmd.TenantID)
 			if err != nil {
 				return err
 			}
-			if count >= maxExtensions {
-				return fmt.Errorf("extension cap %d reached: %w", maxExtensions, ports.ErrEntitlementExceeded)
+			if count >= limit {
+				if trialBinds {
+					return &ports.TrialExtensionLimitError{Max: limit}
+				}
+				return fmt.Errorf("extension cap %d reached: %w", limit, ports.ErrEntitlementExceeded)
 			}
 		}
 		if err := s.store.Insert(ctx, tx, ext); err != nil {

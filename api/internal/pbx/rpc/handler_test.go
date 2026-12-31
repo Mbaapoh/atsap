@@ -1629,3 +1629,28 @@ func TestPublishFlow_DisabledQueueIsInvalidArgumentNamingNode(t *testing.T) {
 	assert.Contains(t, err.Error(), `node "q": queue is disabled`)
 	assert.Equal(t, domain.FlowDestination{Kind: domain.FlowDestQueue, Ref: ref}, e.svc.lastPublished.Nodes["q"].Goto.Destination)
 }
+
+// A trial's own extension limit is named; the licence cap keeps its
+// wording (self-signup-google design D5).
+func TestCreateExtension_TrialLimitNamesTheLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"trial", fmt.Errorf("create: %w", &ports.TrialExtensionLimitError{Max: 5}), "Your trial allows 5 extensions"},
+		{"licence", fmt.Errorf("extension cap 10 reached: %w", ports.ErrEntitlementExceeded), "licence entitlement exceeded: extension limit reached"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.svc.err = tc.err
+			_, err := e.h.CreateExtension(e.ctx, connect.NewRequest(&atsapbxv1.CreateExtensionRequest{
+				TenantId: e.tenant.String(), Number: "1000", DisplayName: "X",
+			}))
+			var ce *connect.Error
+			require.ErrorAs(t, err, &ce)
+			require.Equal(t, connect.CodeFailedPrecondition, ce.Code())
+			require.Equal(t, tc.want, ce.Message())
+		})
+	}
+}
