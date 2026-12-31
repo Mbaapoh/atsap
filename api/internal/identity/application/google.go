@@ -264,6 +264,9 @@ func (s *Service) googleSession(ctx context.Context, userID domain.UserID) (Goog
 		return GoogleResult{}, err
 	}
 	if len(memberships) == 0 {
+		if err := s.trialEndedRefusal(ctx, userID); err != nil {
+			return GoogleResult{}, err
+		}
 		return GoogleResult{}, ports.ErrInvalidCredentials
 	}
 	res, err := s.startSession(ctx, user, memberships)

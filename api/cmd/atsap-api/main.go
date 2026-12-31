@@ -218,6 +218,8 @@ func run() int {
 		logger.Error("failed to start identity", "error", err)
 		return 1
 	}
+	statusRelay := &tenantStatusRelay{}
+	identitySvc = identitySvc.WithTenantStatusObserver(statusRelay)
 	trusted, err := identityrpc.ParseTrustedProxies(cfg.TrustedProxies)
 	if err != nil {
 		logger.Error("invalid ATSAPBX_TRUSTED_PROXIES", "error", err)
@@ -296,6 +298,11 @@ func run() int {
 		// ATSAPBX_PLACEMENT_CALLER_TIMEOUT (default 30 s).
 		CallerTimeout: cfg.PlacementCallerTimeout,
 	})
+	statusRelay.pbx = pbxSvc
+	// The trial sweeper runs on every instance; the trial row's lock makes
+	// the second a no-op (self-signup-google design D4).
+	logger.Info("trial sweeper started", "interval", identityapp.TrialSweepInterval.String())
+	go identitySvc.RunTrialSweeper(ctx, identityapp.TrialSweepInterval)
 	// Inbound numbers and the emergency profile live beside the
 	// configuration stores; the router answers telephony-core's
 	// InboundRouter port through the composition root, never an import

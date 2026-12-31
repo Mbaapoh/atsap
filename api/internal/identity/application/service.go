@@ -112,29 +112,32 @@ func StoresOf(a AllStores) Stores {
 // Service implements ports.IdentityService, and the console account use
 // cases of revision 2 (accounts.go).
 type Service struct {
-	tenants      ports.TenantStore
-	tenantCap    ports.TenantCap
-	principals   ports.PrincipalStore
-	bindings     ports.RoleBindingStore
-	apiKeys      ports.APIKeyStore
-	audit        ports.AuditStore
-	users        ports.UserStore
-	sessions     ports.SessionStore
-	tickets      ports.ResetTicketStore
-	providers    ports.IdentityProviderStore
-	events       ports.AuthEventStore
-	throttle     ports.LoginThrottle
-	liveness     ports.LivenessReader
-	federated    ports.FederatedIdentityStore
-	signUp       *signUpDeps
-	oauth        ports.OAuthStateStore
-	google       ports.GoogleAuthenticator
-	googleIssuer string
-	hasher       *PasswordHasher
-	tokens       *TokenIssuer
-	permissions  map[string][]string
-	logger       *slog.Logger
-	now          func() time.Time
+	tenants    ports.TenantStore
+	tenantCap  ports.TenantCap
+	principals ports.PrincipalStore
+	bindings   ports.RoleBindingStore
+	apiKeys    ports.APIKeyStore
+	audit      ports.AuditStore
+	users      ports.UserStore
+	sessions   ports.SessionStore
+	tickets    ports.ResetTicketStore
+	providers  ports.IdentityProviderStore
+	events     ports.AuthEventStore
+	throttle   ports.LoginThrottle
+	liveness   ports.LivenessReader
+	federated  ports.FederatedIdentityStore
+	signUp     *signUpDeps
+	trials     ports.TrialStore
+	// statusObserver is told after a tenant's status changes (design D7).
+	statusObserver ports.TenantStatusObserver
+	oauth          ports.OAuthStateStore
+	google         ports.GoogleAuthenticator
+	googleIssuer   string
+	hasher         *PasswordHasher
+	tokens         *TokenIssuer
+	permissions    map[string][]string
+	logger         *slog.Logger
+	now            func() time.Time
 
 	mailer     ports.Mailer
 	consoleURL string
@@ -389,6 +392,9 @@ func (s *Service) SetTenantStatus(ctx context.Context, actor Actor, tenantID sha
 	s.record(ctx, actor, tenantID, "tenant.status.set", "tenant", tenantID.String(),
 		map[string]any{"status": string(before.Status)},
 		map[string]any{"status": string(status)})
+	if before.Status != status {
+		s.notifyTenantStatus(ctx, tenantID, status)
+	}
 	return nil
 }
 

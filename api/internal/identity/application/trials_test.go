@@ -1,0 +1,345 @@
+package application_test
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"atsap-api/internal/identity/application"
+	"atsap-api/internal/identity/domain"
+	"atsap-api/internal/identity/memstore"
+	"atsap-api/internal/identity/ports"
+	shareddomain "atsap-api/internal/shared/domain"
+)
+
+// fakeTrials is an in-memory ports.TrialStore that applies changes the
+// way the Postgres store does: under one lock, version bumped, the
+// tenant status and the audit entry recorded with the row.
+type fakeTrials struct {
+	mu       sync.Mutex
+	rows     map[shareddomain.TenantID]ports.TrialRecord
+	audits   []domain.AuditEntry
+	statuses []domain.TenantStatus
+	ended    bool
+	cutoff   time.Time
+}
+
+func newFakeTrials() *fakeTrials {
+	return &fakeTrials{rows: map[shareddomain.TenantID]ports.TrialRecord{}}
+}
+
+func (f *fakeTrials) put(tenant shareddomain.TenantID, t domain.TrialLifecycle) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.rows[tenant] = ports.TrialRecord{Tenant: tenant, Version: 1, TrialLifecycle: t}
+}
+
+func (f *fakeTrials) row(tenant shareddomain.TenantID) ports.TrialRecord {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.rows[tenant]
+}
+
+func (f *fakeTrials) TrialCandidates(_ context.Context, _ time.Time) ([]ports.TrialCandidate, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []ports.TrialCandidate
+	for id, r := range f.rows {
+		out = append(out, ports.TrialCandidate{Tenant: id, State: r.State})
+	}
+	return out, nil
+}
+
+func (f *fakeTrials) GetTrial(_ context.Context, tenant shareddomain.TenantID) (ports.TrialRecord, error) {
+	r, ok := f.rows[tenant]
+	if !ok {
+		return ports.TrialRecord{}, ports.ErrNotFound
+	}
+	return r, nil
+}
+
+func (f *fakeTrials) UpdateTrial(_ context.Context, tenant shareddomain.TenantID, fn func(ports.TrialRecord) (*ports.TrialChange, error)) (ports.TrialRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cur, ok := f.rows[tenant]
+	if !ok {
+		return ports.TrialRecord{}, ports.ErrNotFound
+	}
+	ch, err := fn(cur)
+	if err != nil || ch == nil {
+		return cur, err
+	}
+	cur.TrialLifecycle, cur.Version = ch.Next, cur.Version+1
+	f.rows[tenant] = cur
+	if ch.TenantStatus != "" {
+		f.statuses = append(f.statuses, ch.TenantStatus)
+	}
+	if ch.Audit != nil {
+		f.audits = append(f.audits, *ch.Audit)
+	}
+	return cur, nil
+}
+
+func (f *fakeTrials) EndedTrialMember(context.Context, domain.UserID) (bool, error) {
+	return f.ended, nil
+}
+
+func (f *fakeTrials) DeleteSignUpThrottleBefore(_ context.Context, cutoff time.Time) (int64, error) {
+	f.cutoff = cutoff
+	return 3, nil
+}
+
+type failingMailer struct{}
+
+func (failingMailer) Send(context.Context, string, string, string) error {
+	return errors.New("smtp down")
+}
+
+type observed struct {
+	mu  sync.Mutex
+	got []domain.TenantStatus
+}
+
+func (o *observed) TenantStatusChanged(_ context.Context, _ shareddomain.TenantID, s domain.TenantStatus) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.got = append(o.got, s)
+	return nil
+}
+
+type trialRig struct {
+	*acct
+	trials *fakeTrials
+	obs    *observed
+	svc    *application.Service
+}
+
+func newTrialRig(t *testing.T) *trialRig {
+	t.Helper()
+	a := newAcct(t)
+	a.member(t, a.tenant, "admin@acme.example", "correct horse battery", "TENANT_ADMIN")
+	a.member(t, a.tenant, "agent@acme.example", "correct horse battery", "AGENT")
+	su := memstore.NewSignUp(a.st)
+	st, err := su.GetSignUpSettings(context.Background())
+	require.NoError(t, err)
+	st.OperatorContact = "sales@operator.example"
+	su.SetSignUpSettings(st)
+	r := &trialRig{acct: a, trials: newFakeTrials(), obs: &observed{}}
+	r.svc = a.svc.WithSignUp(su, su, su).WithTrials(r.trials).WithTenantStatusObserver(r.obs)
+	return r
+}
+
+func activeTrial(start, end time.Time) domain.TrialLifecycle {
+	ext, calls := 5, 2
+	return domain.TrialLifecycle{Trial: domain.Trial{State: domain.TrialActive, StartedAt: start, EndsAt: end,
+		MaxExtensions: &ext, MaxConcurrentCalls: &calls}}
+}
+
+func (r *trialRig) mailsTo(addr string) int {
+	n := 0
+	for _, m := range r.mail.Sent {
+		if m.To == addr {
+			n++
+		}
+	}
+	return n
+}
+
+func TestSweepTrials_NothingDue(t *testing.T) {
+	r := newTrialRig(t)
+	r.trials.put(r.tenant.ID, activeTrial(svcNow.Add(-24*time.Hour), svcNow.Add(4*24*time.Hour)))
+	res, err := r.svc.SweepTrials(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, application.TrialSweepResult{ThrottleDeleted: 3}, res)
+	assert.Empty(t, r.mail.Sent)
+	assert.Empty(t, r.trials.audits)
+	assert.Equal(t, svcNow.Add(-48*time.Hour), r.trials.cutoff, "throttle windows older than 2 days")
+}
+
+func TestSweepTrials_RemindsAdministratorsOnce(t *testing.T) {
+	r := newTrialRig(t)
+	r.trials.put(r.tenant.ID, activeTrial(svcNow.Add(-11*24*time.Hour), svcNow.Add(3*24*time.Hour-time.Minute)))
+	for range 2 {
+		_, err := r.svc.SweepTrials(context.Background())
+		require.NoError(t, err)
+	}
+	assert.Equal(t, 1, r.mailsTo("admin@acme.example"))
+	assert.Zero(t, r.mailsTo("agent@acme.example"), "only administrators are mailed")
+	m, _ := r.mail.Last("admin@acme.example")
+	assert.Equal(t, "Your AtsaPBX trial ends in 3 days", m.Subject)
+	require.Len(t, r.trials.audits, 1)
+	assert.Equal(t, application.ActionTrialRemind, r.trials.audits[0].Action)
+	assert.Equal(t, domain.ActorSystem, r.trials.audits[0].ActorType)
+	assert.NotNil(t, r.trials.row(r.tenant.ID).RemindedAt)
+	assert.Empty(t, r.obs.got)
+}
+
+func TestSweepTrials_ReminderMailFailureRetries(t *testing.T) {
+	r := newTrialRig(t)
+	r.trials.put(r.tenant.ID, activeTrial(svcNow.Add(-11*24*time.Hour), svcNow.Add(2*24*time.Hour)))
+	_, err := r.svc.WithMailer(failingMailer{}, "").SweepTrials(context.Background())
+	require.Error(t, err)
+	assert.Nil(t, r.trials.row(r.tenant.ID).RemindedAt, "rolled back, so the next sweep retries")
+	assert.Empty(t, r.trials.audits)
+
+	res, err := r.svc.SweepTrials(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 1, res.Reminded)
+}
+
+func TestSweepTrials_ExpirySuspendsAuditsAndMails(t *testing.T) {
+	r := newTrialRig(t)
+	r.trials.put(r.tenant.ID, activeTrial(svcNow.Add(-14*24*time.Hour), svcNow.Add(-time.Minute)))
+	res, err := r.svc.SweepTrials(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 1, res.Expired)
+	row := r.trials.row(r.tenant.ID)
+	assert.Equal(t, domain.TrialExpired, row.State)
+	assert.NotNil(t, row.ExpiryNotifiedAt)
+	assert.Equal(t, []domain.TenantStatus{domain.TenantSuspended}, r.trials.statuses)
+	assert.Equal(t, []domain.TenantStatus{domain.TenantSuspended}, r.obs.got, "pbx is told (design D7)")
+	require.Len(t, r.trials.audits, 1)
+	a := r.trials.audits[0]
+	assert.Equal(t, application.ActionTrialExpire, a.Action)
+	assert.Equal(t, domain.ActorSystem, a.ActorType)
+	assert.Equal(t, "ACTIVE", a.BeforeState["tenant_status"])
+	assert.Equal(t, "SUSPENDED", a.AfterState["tenant_status"])
+	m, ok := r.mail.Last("admin@acme.example")
+	require.True(t, ok)
+	assert.Equal(t, "Your AtsaPBX trial has ended", m.Subject)
+	assert.Contains(t, m.Body, "sales@operator.example")
+}
+
+func TestSweepTrials_ExpiryMailFailureStillSuspends(t *testing.T) {
+	r := newTrialRig(t)
+	r.trials.put(r.tenant.ID, activeTrial(svcNow.Add(-14*24*time.Hour), svcNow.Add(-time.Minute)))
+	_, err := r.svc.WithMailer(failingMailer{}, "").SweepTrials(context.Background())
+	require.NoError(t, err)
+	row := r.trials.row(r.tenant.ID)
+	assert.Equal(t, domain.TrialExpired, row.State)
+	assert.Nil(t, row.ExpiryNotifiedAt, "the missed mail is recorded")
+	assert.Contains(t, r.logs.String(), "trial expiry mail not sent")
+}
+
+func TestSweepTrials_PurgeDueAuditsOnly(t *testing.T) {
+	r := newTrialRig(t)
+	tr := activeTrial(svcNow.Add(-50*24*time.Hour), svcNow.Add(-31*24*time.Hour))
+	expired := svcNow.Add(-30*24*time.Hour - time.Minute)
+	tr.State, tr.ExpiredAt = domain.TrialExpired, &expired
+	r.trials.put(r.tenant.ID, tr)
+	res, err := r.svc.SweepTrials(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 1, res.PurgeDue)
+	assert.Equal(t, domain.TrialPurgeDue, r.trials.row(r.tenant.ID).State)
+	assert.Empty(t, r.mail.Sent)
+	assert.Empty(t, r.trials.statuses, "already suspended")
+	require.Len(t, r.trials.audits, 1)
+	assert.Equal(t, application.ActionTrialPurgeDue, r.trials.audits[0].Action)
+}
+
+func TestTrialOperations(t *testing.T) {
+	ctx := context.Background()
+	admin := application.Actor{ID: [16]byte{9}, Type: domain.ActorPrincipal}
+	by := domain.UserID{7}
+
+	t.Run("approve twice audits once", func(t *testing.T) {
+		r := newTrialRig(t)
+		r.trials.put(r.tenant.ID, activeTrial(svcNow.Add(-time.Hour), svcNow.Add(time.Hour)))
+		req := application.TrialRequest{Actor: admin, By: by, Tenant: r.tenant.ID, IfVersion: 1}
+		rec, err := r.svc.ApproveTrialOutbound(ctx, req)
+		require.NoError(t, err)
+		assert.True(t, rec.OutboundApproved)
+		assert.Equal(t, by, *rec.OutboundApprovedBy)
+		req.IfVersion = rec.Version
+		again, err := r.svc.ApproveTrialOutbound(ctx, req)
+		require.NoError(t, err)
+		assert.Equal(t, rec.Version, again.Version, "no change")
+		require.Len(t, r.trials.audits, 1)
+		assert.Equal(t, application.ActionTrialApproveOutbound, r.trials.audits[0].Action)
+		assert.Equal(t, domain.ActorPrincipal, r.trials.audits[0].ActorType)
+		assert.Equal(t, false, r.trials.audits[0].BeforeState["outbound_approved"])
+		assert.Equal(t, true, r.trials.audits[0].AfterState["outbound_approved"])
+	})
+
+	t.Run("stale etag", func(t *testing.T) {
+		r := newTrialRig(t)
+		r.trials.put(r.tenant.ID, activeTrial(svcNow.Add(-time.Hour), svcNow.Add(time.Hour)))
+		_, err := r.svc.EndTrial(ctx, application.TrialRequest{Actor: admin, Tenant: r.tenant.ID, IfVersion: 7})
+		require.ErrorIs(t, err, ports.ErrStale)
+		assert.Empty(t, r.trials.audits)
+	})
+
+	t.Run("end then extend toggles the tenant", func(t *testing.T) {
+		r := newTrialRig(t)
+		r.trials.put(r.tenant.ID, activeTrial(svcNow.Add(-time.Hour), svcNow.Add(time.Hour)))
+		rec, err := r.svc.EndTrial(ctx, application.TrialRequest{Actor: admin, Tenant: r.tenant.ID, IfVersion: 1})
+		require.NoError(t, err)
+		assert.Equal(t, domain.TrialExpired, rec.State)
+		rec, err = r.svc.ExtendTrial(ctx, application.TrialRequest{Actor: admin, Tenant: r.tenant.ID, IfVersion: rec.Version, Days: 7})
+		require.NoError(t, err)
+		assert.Equal(t, domain.TrialActive, rec.State)
+		assert.Equal(t, svcNow.Add(7*24*time.Hour), rec.EndsAt)
+		assert.Equal(t, []domain.TenantStatus{domain.TenantSuspended, domain.TenantActive}, r.trials.statuses)
+		assert.Equal(t, r.trials.statuses, r.obs.got)
+		require.Len(t, r.trials.audits, 2)
+		assert.Equal(t, application.ActionTrialEnd, r.trials.audits[0].Action)
+		assert.Equal(t, application.ActionTrialExtend, r.trials.audits[1].Action)
+	})
+
+	t.Run("extend refusal and convert", func(t *testing.T) {
+		r := newTrialRig(t)
+		r.trials.put(r.tenant.ID, activeTrial(svcNow.Add(-time.Hour), svcNow.Add(time.Hour)))
+		_, err := r.svc.ExtendTrial(ctx, application.TrialRequest{Actor: admin, Tenant: r.tenant.ID, IfVersion: 1, Days: 31})
+		require.ErrorIs(t, err, domain.ErrTrialExtendOutOfRange)
+		rec, err := r.svc.ConvertTrial(ctx, application.TrialRequest{Actor: admin, By: by, Tenant: r.tenant.ID, IfVersion: 1})
+		require.NoError(t, err)
+		assert.Equal(t, domain.TrialConverted, rec.State)
+		assert.Nil(t, rec.MaxExtensions)
+		assert.Empty(t, r.trials.statuses, "an active tenant stays active")
+		_, err = r.svc.EndTrial(ctx, application.TrialRequest{Actor: admin, Tenant: r.tenant.ID, IfVersion: rec.Version})
+		require.ErrorIs(t, err, domain.ErrTrialConverted)
+	})
+
+	t.Run("no trial", func(t *testing.T) {
+		r := newTrialRig(t)
+		_, err := r.svc.ConvertTrial(ctx, application.TrialRequest{Actor: admin, Tenant: r.tenant.ID, IfVersion: 1})
+		require.ErrorIs(t, err, ports.ErrNotFound)
+		_, err = r.svc.GetTrial(ctx, r.tenant.ID)
+		require.ErrorIs(t, err, ports.ErrNotFound)
+	})
+
+	t.Run("unconfigured", func(t *testing.T) {
+		a := newAcct(t)
+		_, err := a.svc.EndTrial(ctx, application.TrialRequest{Tenant: a.tenant.ID})
+		require.Error(t, err)
+		_, err = a.svc.SweepTrials(ctx)
+		require.Error(t, err)
+		_, err = a.svc.GetTrial(ctx, a.tenant.ID)
+		require.Error(t, err)
+	})
+}
+
+func TestSignIn_EndedTrialAnswersTrialEnded(t *testing.T) {
+	r := newTrialRig(t)
+	r.member(t, r.tenant, "ana@acme.example", "correct horse battery", "TENANT_ADMIN")
+	require.NoError(t, r.svc.SetTenantStatus(context.Background(), application.SystemActor(), r.tenant.ID, domain.TenantSuspended))
+	assert.Equal(t, []domain.TenantStatus{domain.TenantSuspended}, r.obs.got, "SetTenantStatus tells pbx too")
+
+	_, err := r.svc.SignIn(context.Background(), "ana@acme.example", "correct horse battery")
+	require.ErrorIs(t, err, ports.ErrInvalidCredentials, "suspended, but not an ended trial")
+
+	r.trials.ended = true
+	_, err = r.svc.SignIn(context.Background(), "ana@acme.example", "correct horse battery")
+	var refused *application.SignUpRefusedError
+	require.ErrorAs(t, err, &refused)
+	assert.Equal(t, application.SignUpTrialEnded, refused.Reason)
+	assert.Equal(t, "sales@operator.example", refused.OperatorContact)
+
+	_, err = r.svc.SignIn(context.Background(), "ana@acme.example", "wrong password!!")
+	require.ErrorIs(t, err, ports.ErrInvalidCredentials, "only after authentication")
+}
