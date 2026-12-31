@@ -1170,6 +1170,210 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/atsapbx.v1.UpdateSignUpSettingsResponse'
+  /atsapbx.v1.IdentityService/ListTrials:
+    post:
+      tags:
+        - atsapbx.v1.IdentityService
+      summary: ListTrials
+      description: |-
+        ListTrials returns a page of trials across tenants, the soonest to
+         end first, filtered by state (TRIAL_STATE_UNSPECIFIED lists every
+         state), with the number of purge-due trials for the console's count.
+         limit is 1-200 (0 means 50); offset skips that many. INVALID_ARGUMENT
+         for a limit or offset out of range.
+      operationId: atsapbx.v1.IdentityService.ListTrials
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.ListTrialsRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.ListTrialsResponse'
+  /atsapbx.v1.IdentityService/ApproveTrialOutbound:
+    post:
+      tags:
+        - atsapbx.v1.IdentityService
+      summary: ApproveTrialOutbound
+      description: |-
+        ApproveTrialOutbound lets an ACTIVE or EXPIRED trial dial national and
+         international destinations, within its outbound class and the tenant's
+         outbound policy, and records who approved it. Approving an approved
+         trial changes nothing and is not audited again. FAILED_PRECONDITION
+         "Extend this trial before approving outbound calls" for a PURGE_DUE
+         trial.
+      operationId: atsapbx.v1.IdentityService.ApproveTrialOutbound
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.ApproveTrialOutboundRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.ApproveTrialOutboundResponse'
+  /atsapbx.v1.IdentityService/ExtendTrial:
+    post:
+      tags:
+        - atsapbx.v1.IdentityService
+      summary: ExtendTrial
+      description: |-
+        ExtendTrial moves the end to max(now, ends_at) + days, from ACTIVE,
+         EXPIRED or PURGE_DUE, and makes the trial ACTIVE: the tenant is active
+         again, its members can sign in, and the reminder and purge marks are
+         cleared. INVALID_ARGUMENT "Extend by 1 to 30 days" for days outside
+         1-30.
+      operationId: atsapbx.v1.IdentityService.ExtendTrial
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.ExtendTrialRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.ExtendTrialResponse'
+  /atsapbx.v1.IdentityService/EndTrial:
+    post:
+      tags:
+        - atsapbx.v1.IdentityService
+      summary: EndTrial
+      description: |-
+        EndTrial ends an ACTIVE trial now, as its end passing would: the trial
+         is EXPIRED and the tenant suspended; calls in progress continue.
+         FAILED_PRECONDITION "This trial has already ended" for an EXPIRED or
+         PURGE_DUE trial.
+      operationId: atsapbx.v1.IdentityService.EndTrial
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.EndTrialRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.EndTrialResponse'
+  /atsapbx.v1.IdentityService/ConvertTrial:
+    post:
+      tags:
+        - atsapbx.v1.IdentityService
+      summary: ConvertTrial
+      description: |-
+        ConvertTrial makes an ACTIVE, EXPIRED or PURGE_DUE trial a normal
+         tenant: CONVERTED, no end, no trial limits, outbound calling as for
+         any tenant, and the tenant active. Its data, members and extensions
+         are unchanged.
+      operationId: atsapbx.v1.IdentityService.ConvertTrial
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.ConvertTrialRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.ConvertTrialResponse'
   /atsapbx.v1.LicensingService/GetLicenseStatus:
     post:
       tags:
@@ -4994,6 +5198,29 @@ components:
         - USER_STATUS_ACTIVE
         - USER_STATUS_DISABLED
       description: UserStatus mirrors the domain's person lifecycle.
+    atsapbx.v1.ApproveTrialOutboundRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        etag:
+          type: string
+          title: etag
+      title: ApproveTrialOutboundRequest
+      additionalProperties: false
+    atsapbx.v1.ApproveTrialOutboundResponse:
+      type: object
+      properties:
+        trial:
+          title: trial
+          $ref: '#/components/schemas/atsapbx.v1.Trial'
+        etag:
+          type: string
+          title: etag
+          description: Equal to trial.etag.
+      title: ApproveTrialOutboundResponse
+      additionalProperties: false
     atsapbx.v1.AuditRecord:
       type: object
       properties:
@@ -5073,6 +5300,80 @@ components:
           type: string
           title: principal_id
       title: AuthenticateUserResponse
+      additionalProperties: false
+    atsapbx.v1.ConvertTrialRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        etag:
+          type: string
+          title: etag
+      title: ConvertTrialRequest
+      additionalProperties: false
+    atsapbx.v1.ConvertTrialResponse:
+      type: object
+      properties:
+        trial:
+          title: trial
+          $ref: '#/components/schemas/atsapbx.v1.Trial'
+        etag:
+          type: string
+          title: etag
+          description: Equal to trial.etag.
+      title: ConvertTrialResponse
+      additionalProperties: false
+    atsapbx.v1.EndTrialRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        etag:
+          type: string
+          title: etag
+      title: EndTrialRequest
+      additionalProperties: false
+    atsapbx.v1.EndTrialResponse:
+      type: object
+      properties:
+        trial:
+          title: trial
+          $ref: '#/components/schemas/atsapbx.v1.Trial'
+        etag:
+          type: string
+          title: etag
+          description: Equal to trial.etag.
+      title: EndTrialResponse
+      additionalProperties: false
+    atsapbx.v1.ExtendTrialRequest:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        etag:
+          type: string
+          title: etag
+        days:
+          type: integer
+          title: days
+          format: int32
+          description: 1-30.
+      title: ExtendTrialRequest
+      additionalProperties: false
+    atsapbx.v1.ExtendTrialResponse:
+      type: object
+      properties:
+        trial:
+          title: trial
+          $ref: '#/components/schemas/atsapbx.v1.Trial'
+        etag:
+          type: string
+          title: etag
+          description: Equal to trial.etag.
+      title: ExtendTrialResponse
       additionalProperties: false
     atsapbx.v1.GetSignUpSettingsRequest:
       type: object
@@ -5219,6 +5520,38 @@ components:
             $ref: '#/components/schemas/atsapbx.v1.ListedPrincipal'
           title: principals
       title: ListPrincipalsResponse
+      additionalProperties: false
+    atsapbx.v1.ListTrialsRequest:
+      type: object
+      properties:
+        state:
+          title: state
+          description: TRIAL_STATE_UNSPECIFIED lists every state.
+          $ref: '#/components/schemas/atsapbx.v1.TrialState'
+        limit:
+          type: integer
+          title: limit
+          format: int32
+        offset:
+          type: integer
+          title: offset
+          format: int32
+      title: ListTrialsRequest
+      additionalProperties: false
+    atsapbx.v1.ListTrialsResponse:
+      type: object
+      properties:
+        trials:
+          type: array
+          items:
+            $ref: '#/components/schemas/atsapbx.v1.Trial'
+          title: trials
+        purgeDueCount:
+          type: integer
+          title: purge_due_count
+          format: int32
+          description: Purge-due trials across the installation, whatever the filter.
+      title: ListTrialsResponse
       additionalProperties: false
     atsapbx.v1.ListedPrincipal:
       type: object
@@ -5567,6 +5900,69 @@ components:
       title: Tenant
       additionalProperties: false
       description: Tenant is a partner organisation.
+    atsapbx.v1.Trial:
+      type: object
+      properties:
+        tenantId:
+          type: string
+          title: tenant_id
+        tenantName:
+          type: string
+          title: tenant_name
+        state:
+          title: state
+          $ref: '#/components/schemas/atsapbx.v1.TrialState'
+        startedAt:
+          title: started_at
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        endsAt:
+          title: ends_at
+          description: Unset once CONVERTED.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        expiredAt:
+          title: expired_at
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        purgeDueAt:
+          title: purge_due_at
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        convertedAt:
+          title: converted_at
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        maxExtensions:
+          type: integer
+          title: max_extensions
+          format: int32
+          description: |-
+            The trial's limits, taken from the settings when it was created; 0
+             once CONVERTED (no trial limit; the licence still applies).
+        maxConcurrentCalls:
+          type: integer
+          title: max_concurrent_calls
+          format: int32
+        extensionsUsed:
+          type: integer
+          title: extensions_used
+          format: int32
+          description: The tenant's extensions now, for "used out of the limit".
+        outboundApprovedAt:
+          title: outbound_approved_at
+          description: Unset while outbound calling is not approved.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        adminEmail:
+          type: string
+          title: admin_email
+          description: |-
+            The email of the administrator the sign-up created, for the
+             platform administrator to contact.
+        etag:
+          type: string
+          title: etag
+          description: The trial's current etag, for the next mutation.
+      title: Trial
+      additionalProperties: false
+      description: |-
+        Trial is a signed-up tenant's trial as a platform administrator sees it
+         (design D3, D4). A timestamp that has not happened is unset.
     atsapbx.v1.UpdateSignUpSettingsRequest:
       type: object
       properties:
