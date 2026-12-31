@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# ATSAPBX_COLLAB_HOOK
+# develop takes only lock updates (openspec/locks/, docs/WORKBOARD.md); main
+# takes nothing; every other branch must follow the naming in
+# docs/COLLABORATION.md §1.
+set -euo pipefail
+zero=0000000000000000000000000000000000000000
+locks='^(docs/WORKBOARD\.md|openspec/locks/(\.gitkeep|[^/]+\.lock\.json))$'
+
+fail() { echo "FAIL: $1" >&2; exit 1; }
+
+while read -r _ local_sha remote_ref remote_sha; do
+    [ -n "${remote_ref:-}" ] || continue
+    case "$remote_ref" in
+        refs/heads/main)
+            fail "direct push to main is forbidden (docs/COLLABORATION.md §1)." ;;
+        refs/heads/develop)
+            [ "$local_sha" != "$zero" ] || fail "deleting develop is forbidden."
+            [ "$remote_sha" != "$zero" ] || fail "develop must already exist on the remote."
+            git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null \
+                || fail "not a fast-forward of the remote develop; fetch and try again."
+            bad="$(git diff --name-only "$remote_sha" "$local_sha" | grep -vE "$locks" || true)"
+            [ -z "$bad" ] || fail "develop takes only docs/WORKBOARD.md and openspec/locks/ directly. Open a PR for:
+$bad" ;;
+        refs/heads/*)
+            [ "$local_sha" != "$zero" ] || continue # deleting a branch
+            case "${remote_ref#refs/heads/}" in
+                feat/?*|fix/?*|change/?*|feature/?*|bugfix/?*|release/?*|hotfix/?*|chore/?*) ;;
+                *) fail "branch '${remote_ref#refs/heads/}' must be feat/<change-id> or fix/<name> (others: docs/COLLABORATION.md §1)." ;;
+            esac ;;
+    esac
+done

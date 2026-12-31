@@ -1,0 +1,70 @@
+# Complexity routing: which harness/model may claim which tier of work.
+# Read by scripts/openspec_route.py (openspec-next.sh, openspec-claim.sh and
+# openspec-ship.sh). Rules for people and agents: AGENTS.md.
+#
+# An entry in `allowed` or `denied` is either `<name>` (matches the agent OR
+# the model given to openspec-claim.sh) or `<agent>/<model>` (matches only that
+# pair). `denied` wins over `allowed`; a name in neither list is refused.
+# `openspec-claim.sh --force` is the only override, and is recorded in the
+# lock commit message.
+version: 1
+
+lock_ttl_hours: 4   # an in_progress lock with an older heartbeat is stale
+
+# Newer releases that take the place of a listed model. Names are compared in
+# lower case, with 5-5 read as 5.5.
+aliases:
+  claude-opus-5.6: claude-opus-5.5
+  claude-sonnet-5.6: claude-sonnet-5.5
+
+tiers:
+  heavy:
+    scope: >-
+      Asterisk ARI/AMI state machines, dialer pacing, race-condition fixes,
+      multi-service refactors, or changes spanning two or more decoupled
+      directories (for example api/internal and console).
+    allowed:
+      - agy-orchestrator/gemini-4-neon      # planner
+      - agy-orchestrator/gemini-helium      # executor
+      - claude-opus-5.5
+      - codex-high
+      - grok-reasoning
+    denied: []
+    recommended: "agy-orchestrator (gemini-4-neon + gemini-helium) or claude-opus-5.5"
+    allow_swarm: true
+    swarm:
+      min_directories: 2
+      max_workers: 2
+      max_verifiers: 1
+      model: gemini-helium
+      effort: medium
+
+  standard:
+    scope: >-
+      CRUD endpoints, REST/WebSocket wiring, single-component React/TS
+      changes, dialplan configuration, unit-test scaffolding, docs.
+    allowed:
+      - claude-sonnet-5.5
+      - gemini-helium           # standalone, medium or low effort only
+      - gemini-helium-medium
+      - gemini-helium-low
+      - deepseek-chat
+      - kimi-k2
+    denied:
+      - agy-orchestrator
+      - gemini-4-neon
+      - claude-opus-5.5
+    recommended: "claude-sonnet-5.5, gemini-helium (standalone, medium), deepseek-chat or kimi-k2"
+    allow_swarm: false
+
+  # Not claimable: reviews of a PR against its proposal.md and tasks.md.
+  audit:
+    scope: PR diff review, spec verification, coverage, conflict and regression checks.
+    allowed:
+      - deepseek-reasoner
+      - claude-sonnet-5.5
+      - gemini-helium
+    denied: []
+    recommended: "deepseek-reasoner, claude-sonnet-5.5 or gemini-helium"
+    require_different_family: true   # from the PR author's model
+    allow_swarm: false

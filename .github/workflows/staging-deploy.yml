@@ -18,6 +18,9 @@ name: staging-deploy
 on:
   push:
     branches: [develop]
+    # A change lock (scripts/openspec-claim.sh) is not a merge.
+    paths-ignore:
+      - "openspec/locks/**"
   workflow_dispatch:
 
 concurrency:

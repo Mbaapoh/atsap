@@ -1,3 +1,8 @@
+---
+tier: heavy
+directories: [api, console, core, deploy]
+---
+
 # Voicemail: mailboxes, deposit, retrieval, message lamps and the email notice
 
 

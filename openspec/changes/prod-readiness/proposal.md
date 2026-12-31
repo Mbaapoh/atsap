@@ -1,3 +1,8 @@
+---
+tier: heavy
+directories: [api, console, core, deploy, scripts, .github]
+---
+
 # Production readiness: real engine secrets, OpenBao secrets management, SIP over TLS, TURN, edge security, backups, monitoring and a production promotion path
 
 ## Ownership

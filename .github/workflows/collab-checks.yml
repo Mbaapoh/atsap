@@ -13,6 +13,9 @@ on:
       - main
       - "release/**"
       - "hotfix/**"
+    # A change lock (scripts/openspec-claim.sh) is not code.
+    paths-ignore:
+      - "openspec/locks/**"
 
 permissions:
   contents: read
@@ -68,7 +71,7 @@ jobs:
                   ;;
               esac
               ;;
-            fix/*|bugfix/*)
+            feat/*|fix/*|bugfix/*|chore/*)
               require_claim=1
               case "$BASE_REF" in
                 develop) echo "Gitflow OK: $GITHUB_HEAD_REF -> $BASE_REF" ;;
@@ -89,7 +92,7 @@ jobs:
               esac
               ;;
             *)
-              echo "FAIL: PR head branch '$GITHUB_HEAD_REF' must follow Gitflow naming: change/*, feature/*, fix/*, bugfix/*, release/*, or hotfix/* (docs/COLLABORATION.md §1, D-105)." >&2
+              echo "FAIL: PR head branch '$GITHUB_HEAD_REF' must follow Gitflow naming: feat/*, change/*, feature/*, fix/*, bugfix/*, chore/*, release/*, or hotfix/* (docs/COLLABORATION.md §1, D-105)." >&2
               exit 1
               ;;
           esac

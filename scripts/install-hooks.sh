@@ -1,81 +1,66 @@
 #!/usr/bin/env bash
-# Install local git hooks that enforce docs/COLLABORATION.md:
-#   - pre-commit: runs ./scripts/check-collab.sh --pre-commit
-#   - pre-push: blocks direct pushes of non-WORKBOARD.md commits to develop/main
+# Turn on the tracked hooks in .githooks/ (docs/COLLABORATION.md §1a).
 #
-# Safe to re-run (idempotent). Does not overwrite custom hooks unless they were
-# installed by this script (marked with ATSAPBX_COLLAB_HOOK).
+# core.hooksPath is relative to each worktree, and git silently runs no hooks
+# where the directory is missing. So it is set for the whole clone only when
+# every worktree has .githooks/. Until then, .git/hooks gets shims that run the
+# tracked hook where there is one, and the older check-collab.sh where not.
+#
+# Safe to re-run. Does not overwrite hooks it did not install (marked with
+# ATSAPBX_COLLAB_HOOK).
 
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$ROOT"
-HOOKS_DIR="$(git rev-parse --git-path hooks)"
-mkdir -p "$HOOKS_DIR"
+cd "$(cd "$(dirname "$0")/.." && pwd)"
 
-install_hook() {
-    local name="$1"
-    local target="$HOOKS_DIR/$name"
-    local content="$2"
+missing=""
+while IFS= read -r wt; do
+    [ ! -d "$wt" ] || [ -x "$wt/.githooks/pre-commit" ] || missing+="  $wt"$'\n'
+done < <(git worktree list --porcelain | sed -n 's/^worktree //p')
 
-    if [ -f "$target" ] && ! grep -q "ATSAPBX_COLLAB_HOOK" "$target"; then
-        echo "SKIP: $target already exists and is not managed by install-hooks.sh" >&2
-        return 0
-    fi
-
-    printf '%s\n' "$content" > "$target"
-    chmod +x "$target"
-    echo "Installed $target"
-}
-
-PRE_COMMIT_CONTENT='#!/usr/bin/env bash
-# ATSAPBX_COLLAB_HOOK
-set -euo pipefail
-ROOT="$(git rev-parse --show-toplevel)"
-if [ -x "$ROOT/scripts/check-collab.sh" ]; then
-    exec "$ROOT/scripts/check-collab.sh" --pre-commit
+if [ -z "$missing" ]; then
+    git config core.hooksPath .githooks
+    echo "core.hooksPath = .githooks (whole clone)"
+    exit 0
 fi
-branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || echo DETACHED)"
-if [ "$branch" = "main" ] || [ "$branch" = "develop" ]; then
-    bad="$(git diff --cached --name-only | grep -vx "docs/WORKBOARD.md" || true)"
-    if [ -n "$bad" ]; then
-        echo "FAIL: direct commit to $branch may only modify docs/WORKBOARD.md (docs/COLLABORATION.md)." >&2
-        printf "%s\n" "$bad" >&2
-        exit 1
-    fi
-fi'
 
-PRE_PUSH_CONTENT='#!/usr/bin/env bash
+hooks_dir="$(git rev-parse --path-format=absolute --git-common-dir)/hooks"
+mkdir -p "$hooks_dir"
+for name in pre-commit pre-push; do
+    target="$hooks_dir/$name"
+    if [ -f "$target" ] && ! grep -q ATSAPBX_COLLAB_HOOK "$target"; then
+        echo "SKIP: $target exists and is not managed by install-hooks.sh" >&2
+        continue
+    fi
+    # Replace by rename: a commit in another worktree may be reading the old one.
+    cat > "$target.new" <<'SHIM'
+#!/usr/bin/env bash
 # ATSAPBX_COLLAB_HOOK
 set -euo pipefail
-# Allow pushing to develop ONLY when every new commit in the push touches
-# exclusively docs/WORKBOARD.md (optimistic task locks, COLLABORATION.md §2a).
-# Block all direct pushes to main.
-while read -r local_ref local_sha remote_ref remote_sha; do
-    [ -z "${local_ref:-}" ] && continue
-    if [ "$remote_ref" = "refs/heads/main" ]; then
-        echo "FAIL: direct push to main is forbidden (docs/COLLABORATION.md §1)." >&2
-        exit 1
-    fi
-    if [ "$remote_ref" = "refs/heads/develop" ]; then
-        if [ "$local_sha" = "0000000000000000000000000000000000000000" ]; then
-            echo "FAIL: deleting develop is forbidden." >&2
-            exit 1
-        fi
-        range="$local_sha"
-        if [ "$remote_sha" != "0000000000000000000000000000000000000000" ]; then
-            range="$remote_sha..$local_sha"
-        fi
-        bad="$(git diff --name-only "$range" | grep -vx "docs/WORKBOARD.md" || true)"
-        if [ -n "$bad" ]; then
-            echo "FAIL: direct push to develop may only modify docs/WORKBOARD.md (docs/COLLABORATION.md §1, §2a)." >&2
-            echo "Offending files:" >&2
-            printf "%s\n" "$bad" >&2
-            echo "Push to a change/<name> or fix/<name> branch and open a PR into develop." >&2
-            exit 1
-        fi
-    fi
-done'
-
-install_hook "pre-commit" "$PRE_COMMIT_CONTENT"
-install_hook "pre-push" "$PRE_PUSH_CONTENT"
+name="$(basename "$0")"
+root="$(git rev-parse --show-toplevel)"
+[ ! -x "$root/.githooks/$name" ] || exec "$root/.githooks/$name" "$@"
+# A branch from before .githooks/.
+if [ "$name" = pre-commit ]; then
+    [ ! -x "$root/scripts/check-collab.sh" ] || exec "$root/scripts/check-collab.sh" --pre-commit
+    exit 0
+fi
+while read -r _ local_sha remote_ref remote_sha; do
+    case "${remote_ref:-}" in
+        refs/heads/main) echo "FAIL: direct push to main is forbidden." >&2; exit 1 ;;
+        refs/heads/develop)
+            if git diff --name-only "$remote_sha" "$local_sha" \
+                | grep -vE '^(docs/WORKBOARD\.md|openspec/locks/[^/]+)$' >&2; then
+                echo "FAIL: develop takes only docs/WORKBOARD.md and openspec/locks/ directly." >&2
+                exit 1
+            fi ;;
+    esac
+done
+SHIM
+    chmod +x "$target.new"
+    mv "$target.new" "$target"
+    echo "Installed $target"
+done
+echo "core.hooksPath not set: these worktrees are on branches without .githooks/:"
+printf '%s' "$missing"
+echo "Run this again once they are gone or rebased."

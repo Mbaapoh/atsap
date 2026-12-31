@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# ATSAPBX_COLLAB_HOOK
+# Branch naming, claims, and no feature commits on develop/main. The rules
+# live in scripts/check-collab.sh, which CI runs too.
+set -euo pipefail
+exec "$(git rev-parse --show-toplevel)/scripts/check-collab.sh" --pre-commit
