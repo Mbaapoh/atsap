@@ -88,3 +88,50 @@ func TestVoicemailMailboxTouch_ReconcilerSeesEveryCountChange(t *testing.T) {
 	})
 	assert.True(t, listed(), "a delete lists the mailbox")
 }
+
+// TestVoicemailMailboxTouch_NeverWaitsForALockedMailbox pins the #77
+// review's deadlock fix: while another transaction holds the mailbox
+// row (an extension delete locks it FOR UPDATE before cascading to the
+// messages), a message action completes at once instead of waiting on
+// the trigger, so the two can no longer deadlock.
+func TestVoicemailMailboxTouch_NeverWaitsForALockedMailbox(t *testing.T) {
+	ctx := context.Background()
+	h := newVoicemailHarness(t)
+	pool, tenant := h.pool, h.tenantA
+	msgs := pbxpg.NewVoicemailMessageStore()
+	_, mb := h.extensionWithMailbox(t, tenant, "1953", "Lamp 53")
+	id := uuid.New()
+	require.NoError(t, pool.WithTenant(ctx, tenant, func(ctx context.Context, tx pgx.Tx) error {
+		_, _, err := msgs.Deposit(ctx, tx, pbxpg.VoicemailMessage{
+			ID: id, TenantID: tenant, MailboxID: mb.ID, DurationMS: 3000,
+			StorageKey: tenant.String() + "/voicemail/" + mb.ID.String() + "/" + uuid.NewString(),
+			StoreRef:   "platform:local", ExpiresAt: time.Now().Add(24 * time.Hour),
+		})
+		return err
+	}))
+
+	locked := make(chan struct{})
+	release := make(chan struct{})
+	holder := make(chan error, 1)
+	go func() {
+		holder <- pool.WithTenant(ctx, tenant, func(ctx context.Context, tx pgx.Tx) error {
+			if _, err := h.mailboxes.GetMailboxForUpdate(ctx, tx, tenant, mb.ID); err != nil {
+				close(locked)
+				return err
+			}
+			close(locked)
+			<-release
+			return nil
+		})
+	}()
+	<-locked
+
+	actx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	err := pool.WithTenant(actx, tenant, func(ctx context.Context, tx pgx.Tx) error {
+		return msgs.UpdateMessageFolder(ctx, tx, tenant, id, domain.FolderSaved)
+	})
+	close(release)
+	require.NoError(t, <-holder)
+	require.NoError(t, err, "the message action must not wait for the locked mailbox")
+}

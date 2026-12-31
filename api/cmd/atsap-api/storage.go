@@ -222,9 +222,10 @@ func wireVoicemailRuntime(
 		audio = recStore
 
 		depositCompleter := pbxapp.NewVoicemailDepositCompleter(pool, pbxapp.VoicemailDepositCompleterDeps{
-			Store:    pbxpostgres.NewVoicemailDepositAdapter(msgStore),
-			Settings: settingsStore,
-			Outbox:   outboxStore,
+			Store:       pbxpostgres.NewVoicemailDepositAdapter(msgStore),
+			Settings:    settingsStore,
+			Outbox:      outboxStore,
+			OnDeposited: depositLampHook(newMailboxLamp(ariClient), logger),
 		})
 		greetingCompleter := pbxapp.NewVoicemailGreetingCompleter(pool, msgStore, nil)
 		worker := handoff.NewWorker(handoff.Config{
