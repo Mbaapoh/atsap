@@ -7,7 +7,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `self-signup-google` | Claude Code | `change/self-signup-google` | 0048-0050 (0041 renumbered, D-100) | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposal merged (#22, D-111); ready for slice 0/1 |
+| `self-signup-google` | Claude Code | `change/self-signup-google` | 0048, 0049, 0052 (0041 renumbered; 3.2's 0050 moved to 0052 after #45 landed 0051, D-100) | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposal merged (#22, D-111); ready for slice 0/1 |
 | `placement-fraud-alerts-race` | Claude Code | `fix/placement-fraud-alerts-race` | none | none (test-only) | PR #70 open |
 | `desk-phone-outbound-screen` | Claude Code | `fix/desk-phone-outbound-screen` | none | none | in progress |
 | `signin-duplicate-roles` | Claude Code | `fix/signin-duplicate-roles` | none | none | in progress |
