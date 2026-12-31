@@ -81,8 +81,50 @@ func (s *MailboxStore) GetMailboxForUpdate(ctx context.Context, tx pgx.Tx, tenan
 	return s.getOne(ctx, tx, mailboxSelect+` WHERE m.tenant_id = $1 AND m.id = $2 FOR UPDATE OF m`, tenantID.String(), id)
 }
 
+func (s *MailboxStore) GetMailboxForKeyShare(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (ports.MailboxRecord, error) {
+	return s.getOne(ctx, tx, mailboxSelect+` WHERE m.tenant_id = $1 AND m.id = $2 FOR KEY SHARE OF m`, tenantID.String(), id)
+}
+
 func (s *MailboxStore) GetMailboxByExtension(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID) (ports.MailboxRecord, error) {
 	return s.getOne(ctx, tx, mailboxSelect+` WHERE m.tenant_id = $1 AND m.extension_id = $2`, tenantID.String(), ext.String())
+}
+
+func (s *MailboxStore) GetMailboxByNumber(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, number string) (ports.MailboxRecord, error) {
+	return s.getOne(ctx, tx, mailboxSelect+` WHERE m.tenant_id = $1 AND m.number = $2`, tenantID.String(), number)
+}
+
+// GetMailboxGreetings reads the storage keys and store refs of recorded
+// greetings for mailbox id under the caller's tenant RLS transaction.
+func (s *MailboxStore) GetMailboxGreetings(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (domain.MailboxGreetingRefs, map[string]string, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT kind, storage_key, store_ref
+		FROM voicemail_greetings
+		WHERE tenant_id = $1 AND mailbox_id = $2`,
+		tenantID.String(), id)
+	if err != nil {
+		return domain.MailboxGreetingRefs{}, nil, fmt.Errorf("read mailbox greetings: %w", err)
+	}
+	defer rows.Close()
+	var refs domain.MailboxGreetingRefs
+	storeRefs := make(map[string]string)
+	for rows.Next() {
+		var kind, key, storeRef string
+		if err := rows.Scan(&kind, &key, &storeRef); err != nil {
+			return domain.MailboxGreetingRefs{}, nil, fmt.Errorf("scan mailbox greeting: %w", err)
+		}
+		storeRefs[key] = storeRef
+		switch kind {
+		case "temporary":
+			refs.Temporary = key
+		case "unavailable":
+			refs.Unavailable = key
+		case "busy":
+			refs.Busy = key
+		case "name":
+			refs.Name = key
+		}
+	}
+	return refs, storeRefs, rows.Err()
 }
 
 func (s *MailboxStore) getOne(ctx context.Context, tx pgx.Tx, query string, args ...any) (ports.MailboxRecord, error) {
@@ -252,12 +294,27 @@ func (s *PhonePinStore) SetPinHash(ctx context.Context, tx pgx.Tx, tenantID shar
 
 // GetPin reads the extension's PIN; ErrNotFound when none is set.
 func (s *PhonePinStore) GetPin(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID) (ports.PhonePin, error) {
+	return s.getPin(ctx, tx, tenantID, ext, false)
+}
+
+// GetPinForUpdate reads the extension's PIN holding a row-level FOR UPDATE
+// lock until tx finishes so concurrent verification attempts on the same
+// extension serialize cleanly (design D9).
+func (s *PhonePinStore) GetPinForUpdate(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID) (ports.PhonePin, error) {
+	return s.getPin(ctx, tx, tenantID, ext, true)
+}
+
+func (s *PhonePinStore) getPin(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID, forUpdate bool) (ports.PhonePin, error) {
 	var (
 		pin             ports.PhonePin
 		window, lockEnd *time.Time
 	)
-	err := tx.QueryRow(ctx, `SELECT pin_hash, failures, window_started_at, locked_until, changed_at
-		FROM extension_pins WHERE tenant_id = $1 AND extension_id = $2`, tenantID.String(), ext.String()).
+	query := `SELECT pin_hash, failures, window_started_at, locked_until, changed_at
+		FROM extension_pins WHERE tenant_id = $1 AND extension_id = $2`
+	if forUpdate {
+		query += ` FOR UPDATE`
+	}
+	err := tx.QueryRow(ctx, query, tenantID.String(), ext.String()).
 		Scan(&pin.Hash, &pin.Lock.Failures, &window, &lockEnd, &pin.ChangedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.PhonePin{}, ports.ErrNotFound
@@ -267,4 +324,72 @@ func (s *PhonePinStore) GetPin(ctx context.Context, tx pgx.Tx, tenantID shareddo
 	}
 	pin.Lock.WindowStartedAt, pin.Lock.LockedUntil = timeOrZero(window), timeOrZero(lockEnd)
 	return pin, nil
+}
+
+// RecordPinFailure atomically increments the extension's PIN failure counter
+// inside the 15-minute window and locks it for lockDuration upon reaching
+// maxFailures, all in one conditional UPDATE ... RETURNING (design D9,
+// task 5.3). An already-locked row is left untouched so a locked PIN is
+// indistinguishable from a wrong one.
+func (s *PhonePinStore) RecordPinFailure(
+	ctx context.Context,
+	tx pgx.Tx,
+	tenantID shareddomain.TenantID,
+	ext shareddomain.ExtensionID,
+	now time.Time,
+	window, lockDuration time.Duration,
+	maxFailures int,
+) (domain.PinLock, error) {
+	var (
+		lock            domain.PinLock
+		windowT, lockTo *time.Time
+	)
+	err := tx.QueryRow(ctx, `
+		UPDATE extension_pins
+		SET
+			window_started_at = CASE
+				WHEN locked_until IS NOT NULL AND locked_until > $3 THEN window_started_at
+				WHEN window_started_at IS NULL OR ($3 - window_started_at) >= make_interval(secs => $4) THEN $3
+				ELSE window_started_at
+			END,
+			failures = CASE
+				WHEN locked_until IS NOT NULL AND locked_until > $3 THEN failures
+				WHEN window_started_at IS NULL OR ($3 - window_started_at) >= make_interval(secs => $4) THEN 1
+				ELSE failures + 1
+			END,
+			locked_until = CASE
+				WHEN locked_until IS NOT NULL AND locked_until > $3 THEN locked_until
+				WHEN (CASE
+					WHEN window_started_at IS NULL OR ($3 - window_started_at) >= make_interval(secs => $4) THEN 1
+					ELSE failures + 1
+				END) >= $6 THEN $3 + make_interval(secs => $5)
+				ELSE NULL
+			END
+		WHERE tenant_id = $1 AND extension_id = $2
+		RETURNING failures, window_started_at, locked_until`,
+		tenantID.String(), ext.String(), now, window.Seconds(), lockDuration.Seconds(), maxFailures,
+	).Scan(&lock.Failures, &windowT, &lockTo)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.PinLock{}, ports.ErrNotFound
+	}
+	if err != nil {
+		return domain.PinLock{}, fmt.Errorf("record pin failure: %w", err)
+	}
+	lock.WindowStartedAt, lock.LockedUntil = timeOrZero(windowT), timeOrZero(lockTo)
+	return lock, nil
+}
+
+// ClearPinFailures resets the failure window iff the extension's PIN is not
+// locked at now, returning true when accepted and cleared.
+func (s *PhonePinStore) ClearPinFailures(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID, now time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		UPDATE extension_pins
+		SET failures = 0, window_started_at = NULL, locked_until = NULL
+		WHERE tenant_id = $1 AND extension_id = $2
+		  AND (locked_until IS NULL OR locked_until <= $3)`,
+		tenantID.String(), ext.String(), now)
+	if err != nil {
+		return false, fmt.Errorf("clear pin failures: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
 }

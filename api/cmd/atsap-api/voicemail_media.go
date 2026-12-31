@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -88,17 +87,4 @@ func wireVoicemailMessages(
 	)
 	handlers[recordingstore.MediaRoutePrefix] = mediaHandler
 	return pbxHandler.WithLogger(logger).WithVoicemailMessages(msgSvc), nil
-}
-
-func connectAMI(ctx context.Context, client interface{ Connect(context.Context) error }, logger *slog.Logger) {
-	for {
-		if err := client.Connect(ctx); err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			logger.Warn("ami: connection lost, retrying", "error", err)
-			time.Sleep(5 * time.Second)
-			continue
-		}
-	}
 }

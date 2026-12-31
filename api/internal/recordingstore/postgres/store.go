@@ -235,6 +235,19 @@ func (hs *HandoffStore) MarkCommitted(ctx context.Context, tx pgx.Tx, tenant sha
 	return hs.transition(ctx, tx, tenant, id, HandoffCommitted, -1, at)
 }
 
+// Delete removes one hand-off row (for example when a recording under the
+// minimum duration is discarded before upload, design D6/D12). Idempotent.
+func (hs *HandoffStore) Delete(ctx context.Context, tx pgx.Tx, tenant shareddomain.TenantID, id uuid.UUID) error {
+	_, err := tx.Exec(ctx, `
+		DELETE FROM recording_handoffs
+		WHERE tenant_id = $1 AND id = $2`,
+		tenant.String(), id)
+	if err != nil {
+		return fmt.Errorf("delete recording handoff: %w", err)
+	}
+	return nil
+}
+
 func (hs *HandoffStore) transition(ctx context.Context, tx pgx.Tx, tenant shareddomain.TenantID, id uuid.UUID, state string, durationMS int, at time.Time) error {
 	var (
 		tag interface{ RowsAffected() int64 }

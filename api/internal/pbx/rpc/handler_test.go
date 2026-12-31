@@ -511,9 +511,35 @@ func TestDeleteExtensionAndFlow_UsedByQueuesNameThemInTheDetail(t *testing.T) {
 	ext = requireInUseDetail[*atsapbxv1.ExtensionInUse](t, err, "extension is used by a queue")
 	assert.Empty(t, ext.GetFlowNames())
 	assert.Equal(t, []string{"Sales"}, ext.GetQueueNames())
+}
+
+// pbx-voicemail 3.4 (coverage.md, "Deleting an extension whose mailbox a flow uses", W):
+// MailboxInUse is mapped to FAILED_PRECONDITION with the ExtensionInUse detail
+// listing the referring flows and queues.
+func TestDeleteExtension_MailboxInUseDetailNamesFlow(t *testing.T) {
+	e := newEnv(t)
+	e.svc.err = &ports.MailboxInUseError{Flows: []string{"Main menu"}, Queues: []string{"Support"}}
+	_, err := e.h.DeleteExtension(e.ctx, connect.NewRequest(&atsapbxv1.DeleteExtensionRequest{
+		TenantId: e.tenant.String(), ExtensionId: shareddomain.NewExtensionID().String(),
+	}))
+	detail := requireInUseDetail[*atsapbxv1.ExtensionInUse](t, err, "extension's mailbox is used by an active IVR flow")
+	assert.Equal(t, []string{"Main menu"}, detail.GetFlowNames())
+	assert.Equal(t, []string{"Support"}, detail.GetQueueNames())
+
+	e.svc.err = &ports.MailboxInUseError{Queues: []string{"Support"}}
+	_, err = e.h.DeleteExtension(e.ctx, connect.NewRequest(&atsapbxv1.DeleteExtensionRequest{
+		TenantId: e.tenant.String(), ExtensionId: shareddomain.NewExtensionID().String(),
+	}))
+	detail = requireInUseDetail[*atsapbxv1.ExtensionInUse](t, err, "extension's mailbox is used by a queue")
+	assert.Empty(t, detail.GetFlowNames())
+	assert.Equal(t, []string{"Support"}, detail.GetQueueNames())
+}
+
+func TestDeleteFlow_UsedByQueuesNameThemInTheDetail(t *testing.T) {
+	e := newEnv(t)
 
 	e.svc.err = &ports.FlowInUseError{Queues: []string{"Sales"}}
-	_, err = e.h.DeleteFlow(e.ctx, connect.NewRequest(&atsapbxv1.DeleteFlowRequest{
+	_, err := e.h.DeleteFlow(e.ctx, connect.NewRequest(&atsapbxv1.DeleteFlowRequest{
 		TenantId: e.tenant.String(), FlowId: shareddomain.NewFlowID().String(),
 	}))
 	flow := requireInUseDetail[*atsapbxv1.FlowInUse](t, err, "flow is entered by a queue")
@@ -1602,4 +1628,30 @@ func TestPublishFlow_DisabledQueueIsInvalidArgumentNamingNode(t *testing.T) {
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	assert.Contains(t, err.Error(), `node "q": queue is disabled`)
 	assert.Equal(t, domain.FlowDestination{Kind: domain.FlowDestQueue, Ref: ref}, e.svc.lastPublished.Nodes["q"].Goto.Destination)
+}
+
+// A trial's own extension limit is named; the licence cap keeps its
+// wording (self-signup-google design D5).
+func TestCreateExtension_TrialLimitNamesTheLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"trial", fmt.Errorf("create: %w", &ports.TrialExtensionLimitError{Max: 5}), "Your trial allows 5 extensions"},
+		{"trial of one", fmt.Errorf("create: %w", &ports.TrialExtensionLimitError{Max: 1}), "Your trial allows 1 extension"},
+		{"licence", fmt.Errorf("extension cap 10 reached: %w", ports.ErrEntitlementExceeded), "licence entitlement exceeded: extension limit reached"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.svc.err = tc.err
+			_, err := e.h.CreateExtension(e.ctx, connect.NewRequest(&atsapbxv1.CreateExtensionRequest{
+				TenantId: e.tenant.String(), Number: "1000", DisplayName: "X",
+			}))
+			var ce *connect.Error
+			require.ErrorAs(t, err, &ce)
+			require.Equal(t, connect.CodeFailedPrecondition, ce.Code())
+			require.Equal(t, tc.want, ce.Message())
+		})
+	}
 }

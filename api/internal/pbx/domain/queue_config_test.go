@@ -232,6 +232,24 @@ func TestQueueConfig_RoutesTo(t *testing.T) {
 	assert.False(t, c.RoutesTo(domain.FlowDestination{Kind: domain.FlowDestFlow, Ref: ext.Ref}), "the kind must match too")
 }
 
+// pbx-voicemail 3.4: extension delete asks whether any queue destination
+// routes to its mailbox.
+func TestQueueConfig_SendsToMailbox(t *testing.T) {
+	mb1, mb2 := uuid.New(), uuid.New()
+	vmDest := domain.FlowDestination{Kind: domain.FlowDestVoicemail, Ref: domain.VoicemailRef{MailboxID: mb1}.String()}
+	c := validQueue()
+	assert.False(t, c.SendsToMailbox(mb1))
+	c.Overflow = &vmDest
+	assert.True(t, c.SendsToMailbox(mb1))
+	assert.False(t, c.SendsToMailbox(mb2))
+	c.Overflow = hangup()
+	c.NoAgents = &vmDest
+	assert.True(t, c.SendsToMailbox(mb1))
+	c.NoAgents = nil
+	c.Full = &vmDest
+	assert.True(t, c.SendsToMailbox(mb1))
+}
+
 // A member's position is 1-500 and penalty 0-9, refused naming the field.
 func TestQueueMember_Ranges(t *testing.T) {
 	assert.NoError(t, domain.ValidateQueueMember(1, 0))

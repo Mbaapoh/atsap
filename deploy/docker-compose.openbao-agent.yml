@@ -16,6 +16,11 @@ services:
   openbao-agent:
     image: ghcr.io/mbaapoh/atsap-openbao:2.7.4
     restart: unless-stopped
+    # Changing openbao/agent/app.hcl changes this hash (exported by deploy.sh),
+    # forcing Compose to recreate the Agent instead of keeping the old bind-mount
+    # inode.
+    labels:
+      atsapbx.agent-config-sha: "${APP_AGENT_SHA:-}"
     mem_limit: 64m
     read_only: true
     cap_drop: [ALL]

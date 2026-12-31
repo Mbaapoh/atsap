@@ -990,6 +990,12 @@ with `FOR KEY SHARE`, so a concurrent conversion or approval is ordered.
   (AC-08.3).
 - **Trunks.** pbx `CreateTrunk` refuses with `ErrTrialTrunkNotApproved`
   under the same condition.
+  *As built (2.4).* Paid routes are skipped per candidate while a free
+  route to the same number remains; the call is refused only when none
+  is left, and an international number is refused even over a free
+  route. The classifier used is `domain.ClassifyDialledDestination`
+  (leading `+`). Both refusals fail closed on an unreadable trial. See
+  the change's design D5 note 2.4.
 - **Fraud guard values at creation (D-85).** A trial's
   `tenant_outbound_policies` row gets:
   - a daily cap of 0 (no cap) — rated spend is irrelevant while paid
@@ -1028,6 +1034,18 @@ unaffected").
 today's code inserts the call before screening, the count includes it
 and the comparison becomes `count > limit`. Task 2.3 pins this with the
 concurrent-setup integration test.
+
+*As built (2.3).* The row is saved before Screening, so a call counts once
+it is **admitted**, not once its row exists: under the lock, telephony's
+store counts the tenant's calls with `limit_admitted_at` set and not
+terminated (index `calls_live_by_tenant`, migration 0049) and stamps the
+new call when it is under the limit. The comparison stays
+`count >= limit`, a refused call never holds a slot, and an ended call
+frees its slot. Only stamps made by the current API process run
+(`limit_admitted_boot`) count, so a restart frees the slots of calls it
+could not close; a setup that fails after admission releases its stamp.
+The lock key is `hashtextextended('telephony.tenant_calls:' || tenant, 0)`.
+See the change's design D6 note 2.3.
 
 ### 13.7 Expiry, retention and purge
 

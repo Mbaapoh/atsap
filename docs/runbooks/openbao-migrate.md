@@ -74,6 +74,11 @@ Existing KV entries are never modified; any absent generated entry is written
 once with a fresh `openssl rand` value (nothing printed), and running the
 command again leaves it unchanged.
 
+`deploy.sh` recreates `openbao-agent` whenever `openbao/agent/app.hcl` changes
+(via the `atsapbx.agent-config-sha` label) and verifies `.ready` contains
+every template entry before `set-db-roles` or replacing `app`, so a missing
+KV entry fails while the old app keeps serving.
+
 ## Switch
 
 Run the next deploy as usual (merge to `develop` for staging). Its log

@@ -364,14 +364,8 @@ func (s *VoicemailMessageService) MarkVoicemail(ctx context.Context, tenantID sh
 			}
 			rec.Folder = next
 			changed = true
-			if s.d.Outbox != nil {
-				if err := s.d.Outbox.AppendOutbox(ctx, tx, tenantID, OutboxVoicemailFolderChanged, rec.ID.String(), voicemailFolderChangedFact{
-					MessageID: rec.ID.String(),
-					MailboxID: rec.MailboxID.String(),
-					Folder:    string(next),
-				}); err != nil {
-					return fmt.Errorf("outbox folder changed: %w", err)
-				}
+			if err := appendVoicemailFolderChangedOutbox(ctx, tx, s.d.Outbox, tenantID, rec.ID, rec.MailboxID, next); err != nil {
+				return err
 			}
 		}
 		newCount, savedCount, err = s.d.Messages.CountByMailbox(ctx, tx, tenantID, rec.MailboxID)
@@ -449,27 +443,86 @@ func (s *VoicemailMessageService) recordUserDeleteEffects(ctx context.Context, t
 	if s.d.Audit == nil {
 		return errors.New("voicemail audit is not configured")
 	}
-	entry := identitydomain.NewAuditEntry(
-		tenantID, uuid.UUID(actor.PrincipalID), identitydomain.ActorPrincipal,
-		auditVoicemailMsgDeleted, "voicemail_message", rec.ID.String(),
-		nil,
-		map[string]any{
+	return appendVoicemailDeletedEffects(
+		ctx, tx, s.d.Audit, s.d.Outbox, tenantID,
+		uuid.UUID(actor.PrincipalID), identitydomain.ActorPrincipal,
+		rec, nil, now,
+	)
+}
+
+func appendVoicemailFolderChangedOutbox(
+	ctx context.Context, tx pgx.Tx, outbox ports.OutboxWriter,
+	tenantID shareddomain.TenantID, msgID, mailboxID uuid.UUID, folder domain.MessageFolder,
+) error {
+	if outbox == nil {
+		return nil
+	}
+	if err := outbox.AppendOutbox(ctx, tx, tenantID, OutboxVoicemailFolderChanged, msgID.String(), voicemailFolderChangedFact{
+		MessageID: msgID.String(),
+		MailboxID: mailboxID.String(),
+		Folder:    string(folder),
+	}); err != nil {
+		return fmt.Errorf("outbox folder changed: %w", err)
+	}
+	return nil
+}
+
+func appendVoicemailDeletedEffects(
+	ctx context.Context, tx pgx.Tx, audit AuditAppender, outbox ports.OutboxWriter,
+	tenantID shareddomain.TenantID, actorID uuid.UUID, actorType identitydomain.ActorType,
+	rec ports.VoicemailMessageRecord, extraAfter map[string]any, now time.Time,
+) error {
+	if audit != nil {
+		after := map[string]any{
 			"mailbox_id": rec.MailboxID.String(),
 			"reason":     deleteReasonUser,
-		},
-		nil, now,
-	)
-	if err := s.d.Audit.AppendAuditTx(ctx, tx, entry); err != nil {
-		return fmt.Errorf("audit voicemail delete: %w", err)
+		}
+		for k, v := range extraAfter {
+			after[k] = v
+		}
+		entry := identitydomain.NewAuditEntry(
+			tenantID, actorID, actorType,
+			auditVoicemailMsgDeleted, "voicemail_message", rec.ID.String(),
+			nil, after, nil, now,
+		)
+		if err := audit.AppendAuditTx(ctx, tx, entry); err != nil {
+			return fmt.Errorf("audit voicemail delete: %w", err)
+		}
 	}
-	if s.d.Outbox != nil {
-		if err := s.d.Outbox.AppendOutbox(ctx, tx, tenantID, OutboxVoicemailMsgDeleted, rec.ID.String(), voicemailDeletedByUserFact{
+	if outbox != nil {
+		if err := outbox.AppendOutbox(ctx, tx, tenantID, OutboxVoicemailMsgDeleted, rec.ID.String(), voicemailDeletedByUserFact{
 			MessageID: rec.ID.String(),
 			MailboxID: rec.MailboxID.String(),
 			Reason:    deleteReasonUser,
 		}); err != nil {
 			return fmt.Errorf("outbox voicemail delete: %w", err)
 		}
+	}
+	return nil
+}
+
+func appendVoicemailGreetingDeletedAudit(
+	ctx context.Context, tx pgx.Tx, audit AuditAppender,
+	tenantID shareddomain.TenantID, actorID uuid.UUID, actorType identitydomain.ActorType,
+	mailboxID uuid.UUID, kind string, extraAfter map[string]any, now time.Time,
+) error {
+	if audit == nil {
+		return nil
+	}
+	after := map[string]any{
+		"mailbox_id": mailboxID.String(),
+		"kind":       kind,
+	}
+	for k, v := range extraAfter {
+		after[k] = v
+	}
+	entry := identitydomain.NewAuditEntry(
+		tenantID, actorID, actorType,
+		auditVoicemailGreetingDel, "voicemail_greeting", mailboxID.String()+":"+kind,
+		nil, after, nil, now,
+	)
+	if err := audit.AppendAuditTx(ctx, tx, entry); err != nil {
+		return fmt.Errorf("audit greeting delete: %w", err)
 	}
 	return nil
 }
@@ -516,20 +569,11 @@ func (s *VoicemailMessageService) DeleteMailboxGreeting(ctx context.Context, ten
 		if s.d.Audit == nil {
 			return errors.New("voicemail audit is not configured")
 		}
-		entry := identitydomain.NewAuditEntry(
-			tenantID, uuid.UUID(actor.PrincipalID), identitydomain.ActorPrincipal,
-			auditVoicemailGreetingDel, "voicemail_greeting", mailboxID.String()+":"+kind,
-			nil,
-			map[string]any{
-				"mailbox_id": mailboxID.String(),
-				"kind":       kind,
-			},
-			nil, now,
+		return appendVoicemailGreetingDeletedAudit(
+			ctx, tx, s.d.Audit, tenantID,
+			uuid.UUID(actor.PrincipalID), identitydomain.ActorPrincipal,
+			mailboxID, kind, nil, now,
 		)
-		if err := s.d.Audit.AppendAuditTx(ctx, tx, entry); err != nil {
-			return fmt.Errorf("audit greeting delete: %w", err)
-		}
-		return nil
 	})
 }
 

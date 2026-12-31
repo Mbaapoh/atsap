@@ -76,6 +76,7 @@ type VoicemailMessageQueryStore interface {
 	CountByMailbox(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, mailboxID uuid.UUID) (newCount, savedCount int, err error)
 	HasStorageKey(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, storageKey, storeRef string) (bool, error)
 	DeleteGreeting(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, mailboxID uuid.UUID, kind string) (bool, error)
+	ReplaceGreeting(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, mailboxID uuid.UUID, kind, storageKey, storeRef string, durationMS int, at time.Time) error
 }
 
 // VoicemailURLSigner mints short-lived platform playback URLs for one
