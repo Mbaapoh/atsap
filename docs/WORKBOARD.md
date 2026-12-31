@@ -15,7 +15,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 | `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes, shipped), 0044 (tenant keys, hand-off journal), 0045 (messages, shipped), 0051 (endpoint MWI, renumbered from 0047 per D-100) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | 2.1 (#35), 2.3 (#36, 0044), 2.4–2.6 (#37), 3.1–3.2 (#38, 0045), 4.1/5.1/6.1 (#39), 3.3/5.2 (#42), 3.0c/4.0c (#46), 4.2 (#43), 3.6 (#47), 3.7 (#50), 3.4 (#55), 5.3 (#60) merged; PRs #40 (6.2–6.3), #45 (4.3, 0051), #57 (4.5), #58 (4.4), #59 (3.5) open |
 | `recording-store-s3` | Claude Code | `change/recording-store-s3` | 0046 (tenant buckets) | none yet (BYO-bucket RPCs added by its own contract task) | draft PR #12 (proposal approved); minio-go v7 + MinIO image approved by the owner 2026-12-27; starts after pbx-voicemail slice 2 (renumbered from 0039 per D-100) |
 | `call-control` | Claude Code | `change/call-control` | none yet (reserved by its contract task if needed) | `api/proto/atsapbx/v1/` (call-control RPCs, by its 0c contract task) | proposing (owner chose call control 2026-12-31): hold/resume, blind and announced transfer, 3-way conference |
-| `openspec-multi-agent-orchestration` | Claude Code | `chore/openspec-multi-agent-orchestration` | none | none (`openspec/routing.yaml`, `scripts/openspec-*`, `.githooks/`, AGENTS, COLLABORATION, CI branch names) | ready for review |
+| `quota-routing` | Claude Code | `chore/quota-routing` | none | none (`openspec/routing.yaml`, `scripts/openspec*`, AGENTS, COLLABORATION) | in progress: pick agents by quota left |
 
 ## Task locks
 

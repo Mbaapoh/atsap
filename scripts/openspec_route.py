@@ -15,6 +15,7 @@ WORK is a whole change (`pbx-voicemail`) or one task of it (`pbx-voicemail/2.7`)
   auditors MODEL                  audit models of a different family
   lock WORK TIER AGENT MODEL MODE print a new lock as JSON
   touch REF WORK [STATUS]         print the lock with a new heartbeat (and status)
+  handoff REF WORK AGENT MODEL    print the lock with a new owner and heartbeat
   field REF WORK NAME             print one field of the lock
   board REF LOCKJSON STATE [MIGRATIONS PROTO]
                                   print docs/WORKBOARD.md with the lock's row set to
@@ -390,13 +391,15 @@ def main(argv):
                           "tier": tier, "owner_agent": agent, "model": model,
                           "branch": branch(work), "worktree": f"../atsap-{key(work)}", "mode": mode,
                           "claimed_at": now, "heartbeat_at": now, "status": "in_progress"}, indent=2))
-    elif cmd in ("touch", "field"):
+    elif cmd in ("touch", "field", "handoff"):
         lk = lock(args[0], args[1]) or die(f"{args[1]} has no lock on {args[0]}")
         if cmd == "field":
             print(lk[args[2]])
         else:
             lk["heartbeat_at"] = now
-            if len(args) > 2:
+            if cmd == "handoff":
+                lk["owner_agent"], lk["model"] = args[2:]
+            elif len(args) > 2:
                 lk["status"] = args[2]
             print(json.dumps(lk, indent=2))
     elif cmd == "board":

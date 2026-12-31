@@ -133,6 +133,10 @@ heartbeat), and creates the worktree. The commands are in
 - **`solo` mode merges its own PR**, the owner's exception to rule 6 in §1. It
   requires green CI and refuses while another agent has a live lock or a
   workboard row.
+- **Quota:** `claim` refuses an agent below the reserve or with too many live
+  locks; `claim <work> auto` picks by quota left. The limits, plan weights and
+  start commands are under `quota` in routing.yaml. A pool without a usage
+  record counts as unknown: picked last, never refused.
 - **Lost the lock?** `ship` works only from the worktree whose claim still
   holds it.
 - Lock and workboard pushes do not deploy staging; heartbeats do not run CI.

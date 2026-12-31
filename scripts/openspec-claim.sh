@@ -2,10 +2,11 @@
 # Claim work: check the tier, push the lock and its docs/WORKBOARD.md row in one
 # commit, create the worktree.
 # Usage: scripts/openspec-claim.sh <work> <agent-name> <model-name> [solo|multi] [options]
+#        scripts/openspec-claim.sh <work> auto [solo|multi] [options]   picks by quota left
 #        scripts/openspec-claim.sh <work> <agent-name> --heartbeat
 # <work> is a change nobody holds (pbx-parking), or one task of a change that
 # is already claimed on the workboard (pbx-voicemail/2.7).
-#   --force             override the tier guardrail (never another agent's lock)
+#   --force             override the tier and quota guardrails (never another agent's lock)
 #   --arranged          the change's owner agreed to hand you this task
 #   --migrations "NNNN" reserve migration numbers (whole change only)
 #   --proto "pbx.proto" name the contract files you will touch (whole change only)
@@ -26,7 +27,9 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-[ "${#args[@]}" -eq $((3 - heartbeat)) ] || die "usage: openspec-claim.sh <change-id>[/<task>] <agent-name> <model-name> [solo|multi] [--force]" 2
+auto=0
+[ "${args[1]:-}" != auto ] || [ "$heartbeat" -eq 1 ] || auto=1
+[ "${#args[@]}" -eq $((3 - heartbeat - auto)) ] || die "usage: openspec-claim.sh <change-id>[/<task>] <agent-name> <model-name> | auto [solo|multi] [--force]" 2
 agent="${args[1]}" model="${args[2]:-}"
 set_names "${args[0]}"
 if [ "$work" != "$key" ] && [ "$migrations$proto" != nonenone ]; then
@@ -42,6 +45,8 @@ if [ "$heartbeat" -eq 1 ]; then
     status="$(route field "$BASE_REF" "$work" status)"
     update_lock "$status" keep "lock: heartbeat $work ($agent)"
     echo "Heartbeat refreshed: $work"
+    quota low "$agent" "$(route field "$BASE_REF" "$work" model)" \
+        || echo "Finish up, or run: ./scripts/openspec-handoff.sh $work auto"
     exit 0
 fi
 
@@ -49,10 +54,17 @@ fi
 before="$(git -C "$ROOT" rev-parse "$BASE_REF")"
 tier="$(route tier "$before" "$work")"
 note=""
+if [ "$auto" -eq 1 ]; then
+    choice="$(quota pick "$tier" "$before")" || exit $?
+    read -r agent model <<<"$choice"
+    echo "Picked $agent ($model): most quota left for $tier work"
+fi
 if [ "$force" -eq 1 ]; then
     route check "$tier" "$agent" "$model" 2>/dev/null || note=", tier check forced"
+    quota check "$before" "$agent" "$model" || note+=", quota check forced"
 else
     route check "$tier" "$agent" "$model"
+    [ "$auto" -eq 1 ] || quota check "$before" "$agent" "$model"
 fi
 route available "$before" "$work" "$agent" "$arranged"
 [ ! -e "$wt" ] || die "$wt already exists; nothing was claimed. Look at it before removing it."
@@ -101,4 +113,6 @@ fi
 
 echo "Claimed $work ($tier, $mode) for $agent ($model)"
 echo "Worktree: $wt (branch $branch)"
-echo "Start a fresh session there. When done: ./scripts/openspec-ship.sh $work $mode"
+start="$(quota launch "$tier" "$agent" "$model")"
+echo "Start a fresh session there${start:+ with: $start}"
+echo "When done: ./scripts/openspec-ship.sh $work $mode"
