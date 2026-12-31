@@ -11,7 +11,7 @@ DECISIONS or `openspec/specs/` disagree, **they** win; fix this file.
 > destination kind, the dispatcher, announcements, overflow and queue
 > status all ship. **Pending the owner:** the handset UAT
 > [`docs/uat/queues.md`](uat/queues.md). Next: §1 row 2 (`pbx-voicemail`).
-> Antigravity has `ivr-menu-shortcuts` in draft PR #9. The new rig traps
+> `ivr-menu-shortcuts` is done and archived (2026-12-31). The new rig traps
 > are in §6.
 >
 > **2026-12-25: nothing in flight.** `pbx-ivr-flow-graph`,
@@ -44,7 +44,7 @@ before-pilot item is closed; see PROGRESS). Phase B is in progress.
 | 3 | **`reporting-cdr-ledger`**: an event-fed, INSERT-only CDR replaces the read over telephony tables | Flagged (D-92) | Before the R1.0 gate |
 | 4 | **Call control**: hold, transfer, conference (FBR-R1-01; park dropped per D-107); `HoldParticipant` and `TransferParticipant` are stubs | Not ordered by the owner yet | Ask the owner where it goes |
 | ✓ | **`calls-role-scoping`**: `ListCalls`/`GetCall` follow Reports' role rule (PROGRESS R3) | **Done** 2026-12-26; archived 2026-12-26 | `/opsx:archive calls-role-scoping` |
-| 5b | **`ivr-menu-shortcuts`**: "Repeat this menu" and "Back to previous menu" editor shortcuts compiling to `goto` nodes (F2), and an optional per-menu direct-dial allow list (F4); D-104 | **Antigravity**, draft PR #9 (proposal) | Review Antigravity's PRs (proposal and first code approved at f597d33; PR #7 merged, rebased) |
+| ✓ | **`ivr-menu-shortcuts`**: "Repeat this menu" and "Back to previous menu" editor shortcuts compiling to `menu.options` edges (F2), and an optional per-menu direct-dial allow list (F4); D-104 amended | **Done** 2026-12-31; archived (PR #74) | A carrier or handset check of the allow list (owner step) |
 | 6 | **MFA and company-domain SSO** (LLD-02 revision 4) | Designed | Before GA |
 
 **Follow-ups found 2026-12-25** (none is proposed yet):

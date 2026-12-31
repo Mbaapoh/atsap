@@ -123,13 +123,18 @@ missing entry, a menu without a prompt, an unreachable node, a dead end
 (a node with no next step that is not a destination or a hang-up), a
 reference to a missing node, a cycle that can be taken without caller
 input, menu nesting deeper than five (counting flow hops), an unknown
-destination kind or one reserved for a later change, a missing extension,
-flow, schedule or queue, a disabled queue, a queue priority outside 0–9,
-a reference to another tenant's object (refused as not found, revealing
-nothing of it), or an external number the tenant's outbound policy
-refuses. Each refusal SHALL name the node. A published revision SHALL be
-immutable, a publish SHALL apply to the next call, and a call in progress
-SHALL keep the revision it started on.
+destination kind or one reserved for a later change, an invalid
+`direct_dial_allow` entry or more than 64 entries on a menu node, a
+missing extension, flow, schedule or queue, a disabled queue, a queue
+priority outside 0–9, a reference to another tenant's object (refused as
+not found, revealing nothing of it), or an external number the tenant's
+outbound policy refuses. Each refusal SHALL name the node. A published
+revision SHALL be immutable, a publish SHALL apply to the next call, and
+a call in progress SHALL keep the revision it started on.
+
+#### Scenario: Invalid direct-dial allow-list entry is refused
+- **WHEN** an administrator publishes a menu with `"300-200"`, `"90-110"`, `"abc"`, or an empty entry in `direct_dial_allow`
+- **THEN** the publish is refused naming the menu node, and the previous revision remains active
 
 #### Scenario: A bad destination is refused
 - **WHEN** an administrator publishes an option to a missing extension
@@ -184,16 +189,20 @@ SHALL keep the revision it started on.
 The console SHALL open an existing flow's editor with the whole graph of
 its active revision: the entry, every schedule, menu, play, goto and
 hangup node, and for each menu its prompt, options for every key
-(0–9, `*`, `#`), timeout, retries, direct dial and the no-input and
-invalid branches, at every menu level. Publishing without edits SHALL
-produce a revision whose graph equals the active one, including a
-revision written before the graph and read as one. A create or publish
-refusal SHALL be shown inside the open editor, and the editor SHALL stay
-open with the administrator's input.
+(0–9, `*`, `#`), timeout, retries, direct dial, `direct_dial_allow` and
+the no-input and invalid branches, at every menu level. Publishing
+without edits SHALL produce a revision whose graph equals the active one,
+including a revision written before the graph and read as one. A create
+or publish refusal SHALL be shown inside the open editor, and the editor
+SHALL stay open with the administrator's input.
 
 #### Scenario: Republishing without edits keeps the menu
 - **WHEN** an administrator opens Publish on a flow whose active revision has a menu, and publishes without changing anything
 - **THEN** the new revision has the same graph as the previous one: every menu's prompt, options, timeout, retries, direct dial and fallback branches
+
+#### Scenario: Republishing without edits keeps the direct-dial allow list
+- **WHEN** an administrator opens Publish on a flow whose active revision has a menu with `direct_dial_allow`, and publishes without changing anything
+- **THEN** the new revision keeps the same `direct_dial_allow` entries on that menu
 
 #### Scenario: Republishing a multi-level flow keeps every level
 - **WHEN** an administrator republishes unchanged a flow whose menu option leads to a second menu with `*` and `#` options
@@ -330,3 +339,34 @@ naming the referring flows.
 #### Scenario: Deleting a queue a flow uses
 - **WHEN** an administrator deletes a queue that a `goto` node of an active revision enters
 - **THEN** the deletion is refused, the response names the referring flow, and the queue remains
+
+### Requirement: Optional direct-dial allow list per IVR menu
+
+An IVR menu node SHALL accept an optional `direct_dial_allow` list (at most 64 entries) of single numeric extension numbers (`^[0-9]{1,16}$`, leading zeros preserved) or ascending inclusive same-length numeric ranges (`^[0-9]{1,16}-[0-9]{1,16}$` with `len(start) == len(end)` and `start <= end`). When empty or omitted, all tenant extensions SHALL remain reachable by direct dial. When non-empty and `direct_dial` is enabled, only matching extension numbers SHALL be collected or dialled; a disallowed existing extension SHALL fail with the same behavior and timing as an unknown extension (no existence oracle). When `direct_dial` is disabled, the allow list SHALL still be validated on publish and ignored at runtime.
+
+#### Scenario: Empty allow list allows all tenant extensions
+- **WHEN** a menu has `direct_dial = true` and `direct_dial_allow` empty or omitted
+- **THEN** any valid tenant extension number can be direct-dialled
+
+#### Scenario: Allow list restricts direct dial to listed extensions and ranges
+- **WHEN** a menu has `direct_dial = true` and `direct_dial_allow = ["100", "200-299"]`
+- **THEN** dialling `100` or `250` routes to the extension
+- **AND** dialling `300` fails at the same prefix/invalid-input step as an unknown extension
+
+#### Scenario: Leading-zero same-length range matches unambiguously
+- **WHEN** a menu has `direct_dial = true` and `direct_dial_allow = ["0200-0299"]`
+- **THEN** dialling `0250` routes to `0250`
+- **AND** dialling `250` fails as invalid input
+
+#### Scenario: Disallowed existing extension is indistinguishable from an unknown extension
+- **WHEN** tenant extension `300` exists and a menu has `direct_dial = true` and `direct_dial_allow = ["200-299"]`
+- **THEN** pressing `3` does not collect further digits and takes the same invalid-input path as a number no extension starts with
+
+#### Scenario: Allow list configured with direct dial disabled is validated and ignored at runtime
+- **WHEN** a menu has `direct_dial = false` and `direct_dial_allow = ["200-299"]`
+- **THEN** publish validation accepts the valid list and runtime ignores it
+- **AND** a menu with `direct_dial = false` and `direct_dial_allow = ["bad"]` is refused on publish
+
+#### Scenario: More than 64 allow-list entries is refused on publish
+- **WHEN** a menu specifies 65 entries in `direct_dial_allow`
+- **THEN** publish validation refuses the graph naming the menu node
