@@ -211,6 +211,35 @@ func (s *Service) ivrDestination(ctx context.Context, tenantID shareddomain.Tena
 	}
 }
 
+// deskPhoneInternalDecision connects a desk phone to another extension,
+// with that extension's no-answer fallback (pbx-voicemail 3.5) unless the
+// call is emergency. Split out of resolveDeskPhoneCall to keep its
+// cognitive complexity bounded.
+func (s *Service) deskPhoneInternalDecision(ctx context.Context, tenantID shareddomain.TenantID, caller domain.Extension,
+	callerPrincipal *shareddomain.PrincipalID, res domain.Resolution) telephonyports.InboundDecision {
+	destID := *res.Destination.ExtensionID
+	var (
+		noAnswer *telephonyports.IVRTarget
+		ringSec  int
+	)
+	if !res.Emergency {
+		noAnswer, ringSec = s.extensionNoAnswer(ctx, tenantID, destID)
+	}
+	return telephonyports.InboundDecision{
+		DestinationURI:         s.inbound.Addresser.ExtensionAddress(destID),
+		Direction:              telephonydomain.Internal,
+		BypassScreening:        res.Emergency,
+		CallerNumber:           caller.Number,
+		CallerName:             caller.DisplayName,
+		CallerExtensionID:      &caller.ID,
+		CallerPrincipalID:      callerPrincipal,
+		DestinationExtensionID: &destID,
+		DestinationPrincipalID: s.principalForExtension(ctx, tenantID, destID),
+		NoAnswer:               noAnswer,
+		RingSeconds:            ringSec,
+	}
+}
+
 // resolveDeskPhoneCall runs a registered phone's dialling through the
 // same dial plan PlaceCall uses: emergency first, then internal, then
 // routes — with the trunk's channel limit reserved and the health
@@ -289,27 +318,7 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 		return s.deskPhoneVoicemailDecision(req.TenantID, caller, callerPrincipal, vmMatch), nil
 	}
 	if res.Destination.Kind == domain.DestinationExtension {
-		destID := *res.Destination.ExtensionID
-		var (
-			noAnswer *telephonyports.IVRTarget
-			ringSec  int
-		)
-		if !res.Emergency {
-			noAnswer, ringSec = s.extensionNoAnswer(ctx, req.TenantID, destID)
-		}
-		return telephonyports.InboundDecision{
-			DestinationURI:         addresser.ExtensionAddress(destID),
-			Direction:              telephonydomain.Internal,
-			BypassScreening:        res.Emergency,
-			CallerNumber:           caller.Number,
-			CallerName:             caller.DisplayName,
-			CallerExtensionID:      &caller.ID,
-			CallerPrincipalID:      callerPrincipal,
-			DestinationExtensionID: &destID,
-			DestinationPrincipalID: s.principalForExtension(ctx, req.TenantID, destID),
-			NoAnswer:               noAnswer,
-			RingSeconds:            ringSec,
-		}, nil
+		return s.deskPhoneInternalDecision(ctx, req.TenantID, caller, callerPrincipal, res), nil
 	}
 
 	// A desk phone is screened like click-to-call, before any channel is
