@@ -286,6 +286,17 @@ your trial" (`FailedPrecondition`). The fraud-guard row was already
 written at creation by task 1.2 (`TestCreateTrialTenant_CreatesAllRecords`
 asserts cap 0 and 5 calls in 600 s).
 
+*Every path to a trunk (2.4 follow-up, PR #69 review).* The same rule
+(`trialRouting`) also runs on a desk phone dialling out (refused
+`RefusalForbidden`) and on a flow's external destination (refused
+`ivr_external_refused`), each in its own resolution transaction and
+before any reservation. `CreateTrunk`'s refusal is therefore not the only
+control: a trunk a platform administrator puts into a trial, or an
+approval withdrawn later, cannot open paid or international calling. The
+two signals stay what they are elsewhere: a route's cost is set by the
+tenant, and "international" means a leading `+` (D-82), so `00…` counts
+as national; both are bounded by the trial having no trunk of its own.
+
 ## D6. Concurrent calls in telephony Screening
 
 Telephony's `ScreeningPolicy` gains a `TenantCallLimit` port. It is
