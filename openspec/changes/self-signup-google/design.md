@@ -297,6 +297,19 @@ two signals stay what they are elsewhere: a route's cost is set by the
 tenant, and "international" means a leading `+` (D-82), so `00…` counts
 as national; both are bounded by the trial having no trunk of its own.
 
+*Desk phones screened like click-to-call (owner-approved, 2026-12-31).*
+Before this, a desk phone dialling out applied neither its extension's
+outbound class nor the tenant's fraud guard, and its carrier spend was
+never recorded, so the spend caps did not see it. Now `resolveDeskPhoneCall`
+runs, before any reservation, the trial rule, then `checkOutboundClass`,
+then `checkFraudGuard` (blocked prefixes, suspension, spend caps,
+anomaly counting), refusing `RefusalForbidden`; and it rates the trunk
+leg from its own answer (`watchUsage`, as flows do). Emergency passes
+all of them. Consequence for existing installations: a NATIONAL-class
+extension's desk phone can no longer dial international form, exactly as
+click-to-call already refused it; an administrator raises the class
+where needed.
+
 ## D6. Concurrent calls in telephony Screening
 
 Telephony's `ScreeningPolicy` gains a `TenantCallLimit` port. It is
