@@ -17,7 +17,7 @@
 -- delete (the mailbox is going away) or a deposit (which touches the
 -- mailbox itself), and the path's own direct publish still runs.
 
-CREATE FUNCTION voicemail_messages_touch_mailbox()
+CREATE OR REPLACE FUNCTION voicemail_messages_touch_mailbox()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SET search_path = pg_catalog, public
@@ -44,6 +44,8 @@ END
 $$;
 REVOKE ALL ON FUNCTION voicemail_messages_touch_mailbox() FROM PUBLIC;
 
+-- Re-appliable (a database forced back to an older version re-runs it).
+DROP TRIGGER IF EXISTS trg_voicemail_messages_touch_mailbox ON voicemail_messages;
 CREATE TRIGGER trg_voicemail_messages_touch_mailbox
     AFTER INSERT OR DELETE OR UPDATE OF folder, mailbox_id ON voicemail_messages
     FOR EACH ROW EXECUTE FUNCTION voicemail_messages_touch_mailbox();
