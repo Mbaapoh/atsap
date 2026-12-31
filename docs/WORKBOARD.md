@@ -24,7 +24,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
-| `self-signup-google` 2.2 (pbx extension cap min(installation, trial) in the creation transaction; carries #66 review notes: SetTenantCallLimit before SetInboundRouter, PURGE_DUE test, stronger fail-closed test) | Claude Code | `change/self-signup-google-extcap-22` | 2026-12-31T10:05Z | PR #67 |
+| `self-signup-google` 2.3 (telephony TenantCallLimit in Screening: per-tenant advisory lock, live-call count, tenant_limit reason, emergency exempt; migration 0049 calls_live_by_tenant) | Claude Code | `change/self-signup-google-calllimit-23` | 2026-12-31T11:40Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
 ## Next free numbers
