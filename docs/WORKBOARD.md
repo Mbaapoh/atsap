@@ -25,7 +25,7 @@ This file is the only one any agent may push straight to `develop`.
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
 | fix: data race in the placement fraud-guard test fake (the TestPlaceCall_FraudGuardBlocksAndSuspends flake) | Claude Code | `fix/placement-fraud-alerts-race` | 2026-12-31T07:02Z | in progress |
-| `pbx-voicemail` 4.5 (#57 bounded playback re-mint fix) | Antigravity | `change/pbx-voicemail-console-messages-45` | 2026-12-31T07:15Z | in progress |
+| `pbx-voicemail` 4.4 (#58 round-2 review fixes: Agent reload, preflight, develop merge) | Antigravity | `change/pbx-voicemail-api-44` | 2026-12-31T07:22Z | in progress |
 | `self-signup-google` 2.4 follow-up (PR #69 review note 1: the trial outbound rule on desk-phone and IVR/flow external calls; rule-order test) | Claude Code | `change/self-signup-google-outbound-24b` | 2026-12-31T07:05Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
