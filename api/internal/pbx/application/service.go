@@ -71,6 +71,7 @@ type Service struct {
 	numbers     ports.InboundNumberStore
 	emergency   ports.EmergencyStore
 	extCap      ports.ExtensionCap
+	trialLimits ports.TrialLimitsReader
 	projector   ports.EndpointProjector
 	authz       Authorizer
 	audit       AuditAppender
@@ -145,6 +146,15 @@ func NewService(
 func (s *Service) WithFlows(f ports.FlowStore) *Service {
 	clone := *s
 	clone.flows = f
+	return &clone
+}
+
+// WithTrialLimits wires the self-signed-up trial limits
+// (self-signup-google design D5). Unwired, no tenant has trial limits.
+// Production always wires it.
+func (s *Service) WithTrialLimits(r ports.TrialLimitsReader) *Service {
+	clone := *s
+	clone.trialLimits = r
 	return &clone
 }
 

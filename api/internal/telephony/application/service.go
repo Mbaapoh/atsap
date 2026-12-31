@@ -70,6 +70,7 @@ type Service struct {
 	// no pbx-core in the binary (LLD-03 DoD 15); the composition root
 	// overrides it via SetInboundRouter where pbx-core is present.
 	inboundRouter ports.InboundRouter
+	callLimit     ports.TenantCallLimit
 	attributor    ports.InboundAttributor
 	// timeoutSeconds is the alerting timeout passed to MediaGateway.Originate
 	// (PRD §11.1 Presenting; docs/hld/03-domain-model.md §2.1 default 20s).
@@ -287,6 +288,7 @@ func NewService(
 		compliance:     compliance,
 		registrar:      registrar,
 		inboundRouter:  ports.NoInboundRouter{},
+		callLimit:      ports.NoTenantCallLimit{},
 		timeoutSeconds: timeoutSeconds,
 		logger:         logger,
 		calls:          make(map[string]*domain.Call),
@@ -323,6 +325,15 @@ func (s *Service) SetInboundRouter(router ports.InboundRouter) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.inboundRouter = router
+}
+
+// SetTenantCallLimit overrides the default NoTenantCallLimit with the
+// trial limits identity holds (self-signup-google design D6). Called by
+// the composition root; telephony's own suites never call it.
+func (s *Service) SetTenantCallLimit(l ports.TenantCallLimit) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.callLimit = l
 }
 
 // SetInboundAttributor wires the attributor that names the tenant of a

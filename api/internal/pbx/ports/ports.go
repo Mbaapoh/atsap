@@ -222,6 +222,28 @@ type ExtensionCapFunc func(ctx context.Context) (int, error)
 // MaxExtensions calls f.
 func (f ExtensionCapFunc) MaxExtensions(ctx context.Context) (int, error) { return f(ctx) }
 
+// TrialLimits is what a self-signed-up tenant's trial allows pbx-core to
+// enforce (self-signup-google design D5). A tenant without a trial has
+// the zero caps and OutboundApproved true.
+type TrialLimits struct {
+	// Trial is true while the tenant's trial is not converted.
+	Trial bool
+	// MaxExtensions is the trial's extension cap; 0 means none.
+	MaxExtensions int
+	// OutboundApproved is false only for a trial whose outbound calls a
+	// platform administrator has not approved yet.
+	OutboundApproved bool
+}
+
+// TrialLimitsReader reads a tenant's trial limits inside the caller's
+// tenant transaction, holding a lock that orders a concurrent conversion
+// or approval after it. pbx-core owns this port; the composition root
+// satisfies it from identity, so pbx-core never reads identity's tables.
+// An error fails the guarded action closed.
+type TrialLimitsReader interface {
+	TrialLimits(ctx context.Context, tx pgx.Tx, tenant shareddomain.TenantID) (TrialLimits, error)
+}
+
 // CreateExtensionCommand is what a caller supplies to create an
 // extension. It carries no credential fields: the platform generates
 // both the auth username and the secret, and a caller-supplied value is
