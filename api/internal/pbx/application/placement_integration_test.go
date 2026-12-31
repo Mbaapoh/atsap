@@ -472,18 +472,31 @@ func TestDefaultPlacement_CallerTimeout(t *testing.T) {
 		"a configured caller timeout is kept")
 }
 
+// fraudAlerts records the alerts the fraud guard sends. They are sent from
+// their own goroutines while the test polls, so every access is locked.
 type fraudAlerts struct {
+	mu    sync.Mutex
 	fraud []ports.FraudAlert
 	spend int
 }
 
 func (f *fraudAlerts) OutboundSuspended(_ context.Context, a ports.FraudAlert) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.fraud = append(f.fraud, a)
 	return nil
 }
 func (f *fraudAlerts) SpendCapReached(context.Context, shareddomain.TenantID, string, time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.spend++
 	return nil
+}
+
+func (f *fraudAlerts) counts() (fraud, spend int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.fraud), f.spend
 }
 
 func (p *placer) withFraudGuard(t *testing.T) *fraudAlerts {
@@ -522,7 +535,7 @@ func TestPlaceCall_FraudGuardBlocksAndSuspends(t *testing.T) {
 	p.setPolicy(t, domain.OutboundPolicy{DailySpendCapMicros: 100, AnomalyCallThreshold: 0})
 	_, err = p.place("+442071234567")
 	assert.ErrorIs(t, err, ports.ErrSpendCapReached)
-	assert.Eventually(t, func() bool { return alerts.spend == 1 }, 2*time.Second, 10*time.Millisecond, "the cap alert is sent")
+	assert.Eventually(t, func() bool { _, spend := alerts.counts(); return spend == 1 }, 2*time.Second, 10*time.Millisecond, "the cap alert is sent")
 
 	// Anomaly: the second international attempt outside business hours
 	// suspends the tenant.
@@ -536,7 +549,7 @@ func TestPlaceCall_FraudGuardBlocksAndSuspends(t *testing.T) {
 	assert.NoError(t, err, "the first below-threshold attempt is allowed")
 	_, err = p.place("+442071234567")
 	assert.ErrorIs(t, err, ports.ErrOutboundSuspended)
-	assert.Eventually(t, func() bool { return len(alerts.fraud) == 1 }, 2*time.Second, 10*time.Millisecond)
+	assert.Eventually(t, func() bool { fraud, _ := alerts.counts(); return fraud == 1 }, 2*time.Second, 10*time.Millisecond)
 }
 
 func TestExtensionAssignment_OwnerLifecycle(t *testing.T) {
