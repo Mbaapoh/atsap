@@ -177,7 +177,7 @@ test("A4: add, replace and delete outbound routes", async ({ page, request }) =>
   await page.getByRole("menuitem", { name: "Replace…" }).click();
   await page.getByRole("dialog").getByLabel("Trunk").selectOption({ label: "Carrier R2" });
   await page.getByRole("dialog").getByLabel("Priority").fill("2");
-  await page.getByRole("dialog").getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByRole("dialog", { name: "Replace route +2376?" }).getByRole("button", { name: "Replace route" }).click();
   await expect(page.getByText("Route +2376 replaced.")).toBeVisible();
   await expect(table.getByRole("row", { name: /\+2376 Carrier R2/ })).toBeVisible();

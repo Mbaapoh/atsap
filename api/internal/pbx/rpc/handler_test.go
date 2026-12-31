@@ -965,8 +965,9 @@ func twoLevelGraph(scheduleID, extID, otherFlowID string) *atsapbxv1.FlowGraph {
 				ScheduleId: scheduleID, Open: "main", Closed: "closed", Holiday: "closed"}}},
 			"main": {Kind: &atsapbxv1.FlowNode_Menu{Menu: &atsapbxv1.FlowMenuNode{
 				Prompt: "sound:welcome", TimeoutSeconds: 7, Retries: 2, DirectDial: true,
-				Options: map[string]string{"1": "sales", "*": "sub", "#": "bye"},
-				NoInput: "bye", Invalid: "sorry"}}},
+				DirectDialAllow: []string{"100", "200-299"},
+				Options:         map[string]string{"1": "sales", "*": "sub", "#": "bye"},
+				NoInput:         "bye", Invalid: "sorry"}}},
 			"sub": {Kind: &atsapbxv1.FlowNode_Menu{Menu: &atsapbxv1.FlowMenuNode{
 				Prompt: "sound:sub", TimeoutSeconds: 5, Retries: 1,
 				Options: map[string]string{"1": "other-flow", "2": "out"}}}},
@@ -1011,6 +1012,8 @@ func TestFlows_GraphWire(t *testing.T) {
 		assert.Equal(t, domain.NodeID("sub"), stored.Nodes["main"].Menu.Options["*"])
 		assert.Equal(t, domain.NodeID("bye"), stored.Nodes["main"].Menu.Options["#"])
 		assert.True(t, stored.Nodes["main"].Menu.DirectDial)
+		assert.Equal(t, []string{"100", "200-299"}, stored.Nodes["main"].Menu.DirectDialAllow)
+		assert.Empty(t, stored.Nodes["sub"].Menu.DirectDialAllow)
 		assert.Equal(t, 2, stored.Nodes["main"].Menu.Retries)
 		assert.Equal(t, domain.FlowDestination{Kind: domain.FlowDestFlow, Ref: otherFlowID.String()},
 			stored.Nodes["other-flow"].Goto.Destination)

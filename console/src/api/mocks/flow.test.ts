@@ -120,5 +120,38 @@ describe("slice-3 flow and queue voicemail destination mocks (3.0c)", () => {
     }));
     expect(codeOf(badMain)).toBe(Code.InvalidArgument);
     expect(messageOf(badMain)).toContain('node "leave"');
+
+    const okAllow = (await c.publishFlow({
+      flowId: flowIds.main,
+      graph: create(FlowGraphSchema, {
+        entry: "main",
+        nodes: {
+          main: create(FlowNodeSchema, {
+            kind: {
+              case: "menu",
+              value: { prompt: "sound:main", timeoutSeconds: 5, retries: 1, directDial: true, directDialAllow: ["100", "200-299"], options: {} },
+            },
+          }),
+        },
+      }),
+    })).flow;
+    expect(okAllow?.activeVersion).toBe(2);
+
+    const badAllow = await fail(c.publishFlow({
+      flowId: flowIds.main,
+      graph: create(FlowGraphSchema, {
+        entry: "main",
+        nodes: {
+          main: create(FlowNodeSchema, {
+            kind: {
+              case: "menu",
+              value: { prompt: "sound:main", timeoutSeconds: 5, retries: 1, directDial: false, directDialAllow: ["300-200"], options: {} },
+            },
+          }),
+        },
+      }),
+    }));
+    expect(codeOf(badAllow)).toBe(Code.InvalidArgument);
+    expect(messageOf(badAllow)).toContain('node "main"');
   });
 });

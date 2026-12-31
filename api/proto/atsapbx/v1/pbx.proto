@@ -725,6 +725,9 @@ message FlowScheduleNode {
 // FlowMenuNode plays a prompt and branches on a key (0-9, * or #).
 // timeout_seconds is 1-60 and retries 0-5. no_input and invalid are
 // optional: without them the call ends with a stated reason.
+// direct_dial_allow optionally restricts direct-dialled extensions to up to
+// 64 entries (each a single number `^[0-9]{1,16}$` or same-length ascending
+// inclusive range `start-end`); empty allows every tenant extension.
 message FlowMenuNode {
   string prompt = 1;
   int32 timeout_seconds = 2;
@@ -734,6 +737,7 @@ message FlowMenuNode {
   bool direct_dial = 5;
   string no_input = 6;
   string invalid = 7;
+  repeated string direct_dial_allow = 8;
 }
 
 // FlowPlayNode plays a prompt, then moves to next.
