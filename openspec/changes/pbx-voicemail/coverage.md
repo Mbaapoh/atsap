@@ -439,6 +439,18 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 
 ### Task 4.3 (MWI publisher, endpoint projection migration 0051, and 60 s reconciler)
 
-- `golangci-lint run --build-tags=integration,e2e ./internal/pbx/... ./internal/telephony/... ./cmd/atsap-api/...` → `0 issues.`
+- `golangci-lint run --build-tags=integration,e2e ./internal/pbx/... ./internal/telephony/... ./cmd/atsap-api/... ./internal/postgres/...` → `0 issues.`
 - `go test -race -count=1 ./internal/pbx/... ./internal/telephony/... ./cmd/atsap-api/...` (container `golang:1.26.12-bookworm`) → all packages PASS (`ari/mailboxes_test.go`, `acl/mailbox_publisher_test.go`, `pbx/domain/...`).
-- `go test -tags=integration -count=1 -v ./internal/pbx/acl/asterisk -run 'TestProjector_WritesEndpointMailboxes|TestReconcile'` and `./internal/pbx/application -run 'TestMWI'` (scratch DB `atsapbx_test_antigravity`, with `0051_endpoint_mwi` up/down/up idempotent backfill verified) → all PASS.
+- `go test -tags=integration -count=1 -v ./internal/postgres -run TestMigration0051_BackfillsEndpointMailboxes` (scratch DB `atsapbx_test_antigravity`, running as `atsapbx_app` with `NOBYPASSRLS`: seeds 2 tenants pre-0051, migrates up to 51 verifying `ps_endpoints` + `ps_aors` backfilled and `voicemail_mailboxes` keeps `FORCE ROW LEVEL SECURITY`, migrates down to 48 verifying cleanup, migrates up to 51 verifying idempotency) → PASS.
+- `go test -tags=integration -count=1 -v ./internal/pbx/acl/asterisk -run 'TestProjector_WritesEndpointMailboxes|TestReconcile'` and `./internal/pbx/application -run 'TestMWI'` (scratch DB `atsapbx_test_antigravity`) → all PASS.
+
+### Task 4.2 (VoicemailMessageService, `/media/rec/{token}` handler, `ATSAPBX_MEDIA_SIGNING_KEY` — I, W, K)
+
+*(Task 4.1 domain + `TokenSigner` landed in PR #39; its non-malleable signature fix and purpose claim are verified below.)*
+
+- `golangci-lint run --build-tags=integration,e2e ./internal/recordingstore/... ./internal/config/... ./internal/pbx/...` — `0 issues.`
+- `go test -count=1 ./internal/recordingstore/... ./internal/config/... ./internal/pbx/...` — `ok atsap-api/internal/recordingstore 0.028s`, `ok atsap-api/internal/config 0.033s`, `ok atsap-api/internal/pbx/domain 1.602s`, `ok atsap-api/internal/pbx/rpc 0.130s`
+- `go test -count=100 -run 'TestTokenSigner_SignVerifyExpiryAndTamper|TestMediaRoute_' ./internal/recordingstore/...` — `ok atsap-api/internal/recordingstore 0.420s` (100/100 pass, deterministic payload + signature tampering and all 63 last-char padding-bit variants refused)
+- `DATABASE_URL=.../atsapbx_test_antigravity ENGINE_DATABASE_URL=.../atsapbx_test_antigravity go test -tags=integration -p 1 -count=1 -v -run 'TestListVoicemails_|TestMarkVoicemail_|TestDeleteVoicemail_|TestGetVoicemailPlaybackURL_|TestDeleteMailboxGreeting_|TestVoicemailMessages_' ./internal/pbx/application/...` — `ok atsap-api/internal/pbx/application 45.560s` (7/7 pass; note full `pbx/application` package takes >10 min on a shared loaded host so pass `-timeout 20m` for full-package runs)
+- Container `-race` (`golang:1.26.12-bookworm`): `go test -race -count=1 ./internal/recordingstore/... ./internal/config/... ./internal/pbx/...` — `ok atsap-api/internal/recordingstore 1.162s`, `ok atsap-api/internal/config 1.053s`, `ok atsap-api/internal/pbx/domain 10.153s`, `ok atsap-api/internal/pbx/rpc 1.392s`
+- Server K tests: `scripts/server/test/deploy_test.sh` (`20 passed, 0 failed`), `scripts/server/test/app_env_test.sh` (`13 passed, 0 failed`), `scripts/server/test/audit_test.sh` (`19 passed, 0 failed`)

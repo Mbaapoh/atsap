@@ -152,7 +152,7 @@ jobs:
   go-integration:
     name: Go integration (Postgres + NATS services)
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
 
     services:
       postgres:
@@ -209,7 +209,7 @@ jobs:
           cd api
           # Rig-bound packages requiring live Asterisk stay local under the rig lock (D-105).
           PKGS="$(mise exec -- go list ./... | grep -v -e '/internal/pbx/acl/sipprobe$' -e '/internal/telephony/acl/ari$')"
-          mise exec -- go test -tags integration -count=1 -p 1 $PKGS
+          mise exec -- go test -tags integration -timeout 30m -count=1 -p 1 $PKGS
 
   console:
     name: Console typecheck, lint, coverage & audit (Node 24)
