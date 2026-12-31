@@ -237,6 +237,14 @@ type TenantLimitsReader interface { TenantLimits(ctx, tx pgx.Tx, tenant TenantID
 It reads `tenant_trials` inside the caller's tenant transaction (RLS)
 with `FOR KEY SHARE`, so a concurrent conversion or approval is ordered.
 
+*Implementation note (2.1).* `FOR KEY SHARE` orders only writers that
+lock the row `FOR UPDATE` first, as the lifecycle writers in D7 do; a
+plain `UPDATE` of non-key columns does not wait for it. The port's
+comment says so, and `TestTenantLimits_LifecycleWriterWaitsForReader`
+pins it. The read also refuses a transaction whose `app.tenant_id` is
+not the tenant asked for, because under RLS such a transaction sees no
+row and would read "no limits" (fail open).
+
 - **Extensions (pbx `CreateExtension`).** Inside the existing creation
   transaction and count, `effective = min(installation MaxExtensions,
   trial MaxExtensions)`, where 0 means no cap on either side.
@@ -284,6 +292,14 @@ inbound, `ResourceExhausted` on placement), with a new reason code
 untouched. Tenants with no limit skip the lock entirely, so nothing
 changes for them (the scenario "A tenant without a limit is
 unaffected").
+
+*Implementation note (2.1).* telephony-core's application layer holds no
+database transaction (only its postgres adapter does), so its
+`TenantCallLimit` port carries none: the composition root reads the cap
+in its own short tenant transaction. A conversion only removes the cap,
+so the worst a race does is refuse one setup by a cap just lifted. The
+advisory lock, the count and the insert above stay in one transaction,
+in telephony's postgres adapter (2.3).
 
 **Risk:** the call row must be inserted in the lock's transaction. Where
 today's code inserts the call before screening, the count includes it

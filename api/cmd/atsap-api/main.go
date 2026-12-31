@@ -294,7 +294,7 @@ func run() int {
 		identitySvc,
 		identityStore,
 		cfg.SIPRealm,
-	).WithPlacement(pbxapp.Placement{
+	).WithTrialLimits(wiring.PBXTrialLimits{Reader: identityStore}).WithPlacement(pbxapp.Placement{
 		// PlaceCall originates through telephony-core's own CallService —
 		// the same one the event loop drives — so a placed call is an
 		// ordinary call from that point on (LLD-03 §4.1).
@@ -373,6 +373,8 @@ func run() int {
 	pbxSvc = pbxSvc.WithTrunkChecker(trunkProber)
 	go trunkProber.Run(ctx)
 	callService.SetInboundRouter(pbxSvc)
+	// A signed-up trial's live-call cap (self-signup-google design D6).
+	callService.SetTenantCallLimit(wiring.TelephonyCallLimit{Pool: appPool, Reader: identityStore})
 	// Calls on the shared carrier ingress name no tenant: pbx-core
 	// attributes each by its source address and the number dialled (D-77).
 	callService.SetInboundAttributor(pbxingress.NewAttributor(pbxpostgres.NewIngressStore(appPool), logger))

@@ -326,6 +326,28 @@ func (NoInboundRouter) ResolveInbound(_ context.Context, _ InboundRequest) (Inbo
 	return InboundDecision{Refuse: RefusalNotFound}, nil
 }
 
+// TenantCallLimit is the live-call cap a self-signed-up trial puts on
+// its tenant (self-signup-google design D6). telephony-core owns this
+// port and the composition root satisfies it from identity, so this
+// context never imports identity or reads its tables.
+//
+// Zero means no cap, and nothing changes for that tenant. An error fails
+// the call setup closed. The cap is read in its own short transaction,
+// not under the caller's lock: a conversion only removes the cap, so the
+// worst a race does is refuse one setup by the cap just lifted.
+type TenantCallLimit interface {
+	MaxConcurrentCalls(ctx context.Context, tenantID shareddomain.TenantID) (int, error)
+}
+
+// NoTenantCallLimit is the default: no tenant has a live-call cap. It is
+// what telephony's own suites run against.
+type NoTenantCallLimit struct{}
+
+// MaxConcurrentCalls reports no cap.
+func (NoTenantCallLimit) MaxConcurrentCalls(_ context.Context, _ shareddomain.TenantID) (int, error) {
+	return 0, nil
+}
+
 // BridgeID identifies an Asterisk bridge, ACL-internal only.
 type BridgeID string
 
