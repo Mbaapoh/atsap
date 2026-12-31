@@ -3,19 +3,23 @@ import { Alert } from "../../components/Alert";
 import { DataTable, type Column } from "../../components/DataTable";
 import { PAGE_SIZE, Pager } from "../../components/Pager";
 import { useToast } from "../../components/Toast";
+import { useSession } from "../auth/adapter";
 import { useMailboxes, useVoicemailChanges, type MailboxView, type PinState } from "./adapter";
 import { MailboxDialog } from "./MailboxDialog";
+import { MessagesPanel } from "./MessagesPanel";
 import { PinDialog } from "./PinDialog";
 
 const pinWords: Record<PinState, string> = { set: "Set", unset: "Not set", locked: "Locked" };
 
-type Open = { kind: "edit"; id: string } | { kind: "pin"; id: string };
+type Open = { kind: "edit"; id: string } | { kind: "pin"; id: string } | { kind: "messages"; id: string };
 
 // MailboxAdmin is the administrator's list of every mailbox (design D10):
-// number, owner, counts, state, limits and PIN, with an edit dialog and a
-// PIN reset per row.
+// number, owner, counts, state, limits and PIN, with edit, PIN reset and
+// message inspection (Listen with audit reason for non-owned mailboxes).
 export function MailboxAdmin() {
   const headingId = useId();
+  const session = useSession();
+  const callerId = session.access?.principalId ?? "";
   const [page, setPage] = useState(0);
   const mailboxes = useMailboxes(page * PAGE_SIZE, PAGE_SIZE);
   const { update, setPin } = useVoicemailChanges();
@@ -51,6 +55,7 @@ export function MailboxAdmin() {
             rowKey={(x) => x.id}
             rowActions={(x) => (
               <div className="row-actions">
+                <button type="button" className="button" aria-label={`Messages for ${x.number}`} onClick={() => setOpen({ kind: "messages", id: x.id })}>Messages</button>
                 <button type="button" className="button" aria-label={`Edit ${x.number}`} onClick={() => setOpen({ kind: "edit", id: x.id })}>Edit</button>
                 <button type="button" className="button" aria-label={`Set PIN for ${x.number}`} onClick={() => setOpen({ kind: "pin", id: x.id })}>Set PIN</button>
               </div>
@@ -59,6 +64,15 @@ export function MailboxAdmin() {
           />
           <Pager page={page} rowCount={rows.length} onPage={setPage} label="Mailbox pages" />
         </>
+      ) : null}
+
+      {open?.kind === "messages" && current ? (
+        <MessagesPanel
+          key={`admin-msgs:${current.id}`}
+          mailbox={current}
+          isOwner={current.ownerId !== "" && current.ownerId === callerId}
+          onClose={close}
+        />
       ) : null}
 
       {open?.kind === "edit" && current ? (

@@ -193,7 +193,7 @@ func (s *Service) resolvePlacement(ctx context.Context, cmd ports.PlaceCallComma
 		if err != nil {
 			return err
 		}
-		trial, err = s.trialOutbound(ctx, tx, cmd.TenantID)
+		trial, err = s.trialOutboundFor(ctx, tx, cmd.TenantID, res)
 		return err
 	})
 	return caller, res, trial, err

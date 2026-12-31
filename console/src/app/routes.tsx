@@ -21,6 +21,7 @@ import { FlowsPage } from "../features/flows/FlowsPage";
 import { QueuesPage } from "../features/queues/QueuesPage";
 import { SchedulesPage } from "../features/schedules/SchedulesPage";
 import { UsersPage } from "../features/users/UsersPage";
+import { VoicemailMessagePage } from "../features/voicemail/VoicemailMessagePage";
 import { VoicemailPage } from "../features/voicemail/VoicemailPage";
 import { ExtensionsPage } from "../features/extensions/ExtensionsPage";
 import { CallsPage } from "../features/calls/CallsPage";
@@ -125,6 +126,14 @@ const appRoutes: RouteObject[] = [
         element: (
           <RequireLicence area="Voicemail">
             <VoicemailPage />
+          </RequireLicence>
+        ),
+      },
+      {
+        path: "voicemail/:id",
+        element: (
+          <RequireLicence area="Voicemail">
+            <VoicemailMessagePage />
           </RequireLicence>
         ),
       },

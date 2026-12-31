@@ -438,6 +438,13 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 
 *(Filled at each slice gate and at 7.1, verbatim, as in `pbx-queues`.)*
 
+### Task 3.5 (No-answer fallback: `NoAnswer`/`RingSeconds`, narrowed `InboundRouter.Continue`, timeout/486/480 -> voicemail deposit — U, I)
+
+- `golangci-lint run --build-tags=integration,e2e ./internal/telephony/... ./internal/pbx/...` → `0 issues.`
+- `go test -count=1 ./internal/telephony/... ./internal/pbx/domain/... ./internal/pbx/ivrflow/...` → PASS (`TestNoAnswerFallback_TimeoutContinuesToVoicemailUnavailable`, `TestNoAnswerFallback_Busy486UsesBusyGreeting`, `TestNoAnswerFallback_UnreachableGoesStraightToVoicemail`, `TestNoAnswerFallback_IVRExtensionLegFallsBack`, `TestNoAnswerFallback_CallerHangupWhileRingingLeavesNothing`, `TestNoAnswerFallback_AnsweredCallNeverTriggersFallbackOnHangup`, `TestEventLoop_ChannelDestroyedCauseForwarded`)
+- `go test -tags=integration -p 1 -count=1 -v -run 'TestResolveInbound_DIDToExtensionCarriesNoAnswerWhenMailboxEnabled|TestResolveInbound_UnregisteredExtensionWithMailboxResolvesVoicemail|TestResolveInbound_DisabledMailboxCarriesNoFallback|TestIVRResolve_ExtensionResolutionCarriesNoAnswer|TestRouter_TrunkCallToAssignedDIDRingsExtension|TestRouter_DeskPhoneDialPlan' ./internal/pbx/application/...` (scratch DB `atsapbx_test_antigravity`) → PASS
+- Container `-race` (`golang:1.26.12-bookworm`): `go test -race -count=1 ./internal/telephony/... ./internal/pbx/domain/... ./internal/pbx/ivrflow/...` → PASS
+
 ### Task 3.4 (deposit session, media stager wiring, flow/queue mailbox validation & extension delete guard)
 
 - `golangci-lint run --allow-parallel-runners --build-tags=integration,e2e ./internal/pbx/... ./internal/recordingstore/... ./cmd/atsap-api/...` → `0 issues.`
@@ -458,6 +465,14 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 - `golangci-lint run --build-tags=integration,e2e ./internal/pbx/... ./cmd/atsap-api/...` → `0 issues.`
 - `go test -race -count=1 ./internal/pbx/... ./cmd/atsap-api/...` (container `golang:1.26.12-bookworm`) → all packages PASS (including `TestListVoicemails_Wire`, `TestGetVoicemail_Wire`, `TestGetVoicemailPlaybackURL_NonOwnerWithoutReasonIsInvalidArgument`, `TestGetVoicemailPlaybackURL_IsPlatformOriginOpaqueAndExpiring`, `TestListVoicemails_SupervisorNonOwnerIsPermissionDenied`, `TestGetVoicemail_OtherTenantIsNotFound`, `TestVoicemailResponses_HaveNoEngineOrStorageFields`, `TestVoicemailMessagesRPC_MarkDeleteGreetingAndErrorMapping`).
 - Server K tests: `shellcheck` + `scripts/server/test/bao_agent_test.sh` (12 cases) + `deploy_test.sh` (21 cases) + `compose_test.sh` (23 cases) + `app_env_test.sh` (13 cases) + `audit_test.sh` → all PASS.
+
+### Task 4.5 (console Voicemail page messages, greetings delete, deep link, admin Listen)
+
+- `npx tsc --noEmit`: PASS
+- `npm run lint` (oxlint `--type-aware --deny-warnings`): `0 warnings, 0 errors` (264 files)
+- `npx vitest run --coverage --maxWorkers=2`: `62 passed (62), 1014 passed (1014)` (Statements `98.02%` >= `97.8%`, Branches `92.10%` >= `91.7%`, Functions `99.27%` >= `99.1%`, Lines `99.01%` >= `98.7%` — every floor held; includes bounded playback re-mint rule + mid-stream corrupt-audio C tests in `voicemail.test.tsx`, `mailbox-settings.test.tsx`, and `boundary.test.ts`).
+- `npx playwright test --project=e2e e2e/voicemail.spec.ts`: `7 passed (7)` (including `"voicemail: save and mark new move the message"`, `"voicemail: /voicemail/:id opens the message after sign-in"`, and axe checks).
+- R specs strengthened in `console/e2e/voicemail.rig.spec.ts` (asserting real `ListVoicemails` rows, `audio.readyState >= 3`, delete verification, audit trail check; skipping only while `ListVoicemails` answers `unimplemented` or KEK is unset). Runs live at the 4.6 gate once 4.4 lands.
 
 ### Task 4.3 (MWI publisher, endpoint projection migration 0051, and 60 s reconciler)
 

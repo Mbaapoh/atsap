@@ -1,13 +1,23 @@
 import { useId, useState, type FormEvent } from "react";
 import { Alert } from "../../components/Alert";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { TextField } from "../../components/TextField";
 import { useToast } from "../../components/Toast";
-import { asRefusal, useVoicemailChanges, type Greetings, type MailboxView, type PinState, type VoicemailRefusal } from "./adapter";
+import {
+  asRefusal,
+  useVoicemailChanges,
+  type GreetingKind,
+  type Greetings,
+  type MailboxView,
+  type PinState,
+  type VoicemailRefusal,
+} from "./adapter";
+import { MessagesPanel } from "./MessagesPanel";
 import { PinDialog } from "./PinDialog";
 
 export const pinLabels: Record<PinState, string> = { set: "PIN set", unset: "No PIN set", locked: "PIN locked" };
 
-const greetingNames: [keyof Greetings, string][] = [
+const greetingNames: [GreetingKind, string][] = [
   ["unavailable", "Unavailable"],
   ["busy", "Busy"],
   ["name", "Name"],
@@ -19,9 +29,10 @@ function greetingsText(g: Greetings): string {
   return recorded.length > 0 ? recorded.join(", ") : "None";
 }
 
-// MyMailbox is the owner's mailbox settings (design D10): notify email,
-// the phone PIN and which greetings are recorded, with a chooser when the
-// person owns several extensions.
+// MyMailbox is the owner's mailbox settings and messages (design D10):
+// New/Saved messages, notify email, the phone PIN, and recorded greetings
+// (with the temporary override flag and per-greeting Delete), with a chooser
+// when the person owns several extensions.
 export function MyMailbox({ mailboxes }: { mailboxes: readonly MailboxView[] }) {
   const headingId = useId();
   const chooserId = useId();
@@ -40,18 +51,27 @@ export function MyMailbox({ mailboxes }: { mailboxes: readonly MailboxView[] }) 
       ) : null}
       {/* Keyed on the saved address too, so the field shows the server's
           answer after a save. */}
-      {mailbox ? <MailboxSettings key={`${mailbox.id}:${mailbox.notifyEmail}`} mailbox={mailbox} /> : null}
+      {mailbox ? (
+        <>
+          <MailboxSettings key={`${mailbox.id}:${mailbox.notifyEmail}`} mailbox={mailbox} />
+          <MessagesPanel key={`msgs:${mailbox.id}`} mailbox={mailbox} isOwner />
+        </>
+      ) : null}
     </section>
   );
 }
 
 function MailboxSettings({ mailbox }: { mailbox: MailboxView }) {
-  const { update, setPin } = useVoicemailChanges();
+  const { update, setPin, deleteGreeting } = useVoicemailChanges();
   const toast = useToast();
   const [email, setEmail] = useState(mailbox.notifyEmail);
   const [refused, setRefused] = useState<VoicemailRefusal | null>(null);
   const [busy, setBusy] = useState(false);
   const [pinOpen, setPinOpen] = useState(false);
+  const [deleteKind, setDeleteKind] = useState<{ kind: GreetingKind; label: string } | null>(null);
+  const [greetingError, setGreetingError] = useState<string | null>(null);
+
+  const recordedGreetings = greetingNames.filter(([k]) => mailbox.greetings[k]);
 
   async function saveEmail(ev: FormEvent) {
     ev.preventDefault();
@@ -62,6 +82,23 @@ function MailboxSettings({ mailbox }: { mailbox: MailboxView }) {
       toast.show("Notify email saved.");
     } catch (err) {
       setRefused(asRefusal(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmDeleteGreeting() {
+    if (!deleteKind) return;
+    const target = deleteKind;
+    setGreetingError(null);
+    setBusy(true);
+    try {
+      await deleteGreeting({ mailboxId: mailbox.id, kind: target.kind });
+      setDeleteKind(null);
+      toast.show(`${target.label} greeting deleted.`);
+    } catch (err) {
+      setDeleteKind(null);
+      setGreetingError(asRefusal(err).message);
     } finally {
       setBusy(false);
     }
@@ -84,6 +121,33 @@ function MailboxSettings({ mailbox }: { mailbox: MailboxView }) {
           <dd>{pinLabels[mailbox.pin]}</dd>
         </div>
       </dl>
+
+      {mailbox.greetings.temporary ? (
+        <Alert tone="info" title="Temporary greeting is active and overrides all other greetings until deleted." />
+      ) : null}
+      {greetingError ? <Alert tone="danger" title={greetingError} focusOnMount /> : null}
+      {recordedGreetings.length > 0 ? (
+        <ul className="vm-greetings" aria-label="Recorded greetings">
+          {recordedGreetings.map(([kind, label]) => (
+            <li key={kind} className="vm-greeting-row">
+              <span>
+                {label}
+                {kind === "temporary" ? " (overrides other greetings)" : ""}
+              </span>
+              <button
+                type="button"
+                className="button button-danger"
+                disabled={busy}
+                aria-label={`Delete ${label} greeting`}
+                onClick={() => setDeleteKind({ kind, label })}
+              >
+                Delete
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
       {mailbox.pin === "locked" ? (
         <p>Wrong PINs were entered five times, so the PIN is locked; it unlocks after 15 minutes. A tenant administrator can reset it sooner.</p>
       ) : null}
@@ -115,6 +179,18 @@ function MailboxSettings({ mailbox }: { mailbox: MailboxView }) {
           }}
         />
       ) : null}
+
+      <ConfirmDialog
+        open={deleteKind !== null}
+        title={deleteKind ? `Delete ${deleteKind.label} greeting?` : "Delete greeting?"}
+        confirmLabel="Delete greeting"
+        destructive
+        busy={busy}
+        onCancel={() => setDeleteKind(null)}
+        onConfirm={() => void confirmDeleteGreeting()}
+      >
+        {deleteKind ? <p>{`Remove the recorded ${deleteKind.label.toLowerCase()} greeting? You can re-record it by phone.`}</p> : null}
+      </ConfirmDialog>
     </>
   );
 }

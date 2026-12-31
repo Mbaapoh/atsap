@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -127,12 +128,57 @@ func (s *Service) resolveTrunkCall(ctx context.Context, req telephonyports.Inbou
 		// (design D3).
 		return telephonyports.InboundDecision{Flow: flow, Direction: telephonydomain.Inbound}, nil
 	}
+	noAnswer, ringSec := s.extensionNoAnswer(ctx, req.TenantID, extID)
 	return telephonyports.InboundDecision{
 		DestinationURI:         in.Addresser.ExtensionAddress(extID),
 		Direction:              telephonydomain.Inbound,
 		DestinationExtensionID: &extID,
 		DestinationPrincipalID: s.principalForExtension(ctx, req.TenantID, extID),
+		NoAnswer:               noAnswer,
+		RingSeconds:            ringSec,
 	}, nil
+}
+
+// Continue implements telephonyports.InboundRouter.Continue (pbx-voicemail
+// design D3, task 3.5): resolves a no-answer fallback target after an
+// extension leg times out, answers busy (486), or is unreachable (480).
+func (s *Service) Continue(ctx context.Context, req telephonyports.ContinueRequest) (telephonyports.IVRResolution, error) {
+	if req.Target.Kind != string(domain.FlowDestVoicemail) {
+		return telephonyports.IVRResolution{}, fmt.Errorf("%w: %q", errIVRDestinationNotRoutable, req.Target.Kind)
+	}
+	reason := domain.DepositReasonUnavailable
+	if req.Cause == telephonyports.ContinueCauseBusy {
+		reason = domain.DepositReasonBusy
+	}
+	return s.resolveIVRVoicemail(ctx, ivrCall{
+		tenantID:   req.TenantID,
+		callID:     req.CallID,
+		caller:     req.CallerNumber,
+		callerName: req.CallerName,
+	}, req.Target.Ref, reason)
+}
+
+// extensionNoAnswer returns the voicemail fallback target and alerting
+// timeout (20 s, design D1, D3) when extID has an enabled mailbox.
+// Disabled mailboxes and services wired without a MailboxStore return
+// (nil, 0) so existing unanswered behaviour is preserved.
+func (s *Service) extensionNoAnswer(ctx context.Context, tenantID shareddomain.TenantID, extID shareddomain.ExtensionID) (*telephonyports.IVRTarget, int) {
+	if s.mailboxes == nil {
+		return nil, 0
+	}
+	var mb ports.MailboxRecord
+	err := s.pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var rerr error
+		mb, rerr = s.mailboxes.GetMailboxByExtension(ctx, tx, tenantID, extID)
+		return rerr
+	})
+	if err != nil || !mb.Mailbox.Config.Enabled {
+		return nil, 0
+	}
+	return &telephonyports.IVRTarget{
+		Kind: string(domain.FlowDestVoicemail),
+		Ref:  fmt.Sprintf(`{"mailbox_id":%q}`, mb.Mailbox.ID.String()),
+	}, domain.VoicemailNoAnswerSeconds
 }
 
 // flowCalendar answers a revision's schedules with the tenant's holidays
@@ -155,10 +201,13 @@ func flowCalendar(holidays map[string]string, schedules map[string]domain.Schedu
 }
 
 func (s *Service) ivrDestination(ctx context.Context, tenantID shareddomain.TenantID, extID shareddomain.ExtensionID) telephonyports.IVRDestination {
+	noAnswer, ringSec := s.extensionNoAnswer(ctx, tenantID, extID)
 	return telephonyports.IVRDestination{
 		EndpointURI: s.inbound.Addresser.ExtensionAddress(extID),
 		ExtensionID: &extID,
 		PrincipalID: s.principalForExtension(ctx, tenantID, extID),
+		NoAnswer:    noAnswer,
+		RingSeconds: ringSec,
 	}
 }
 
@@ -219,7 +268,7 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 		if err != nil {
 			return err
 		}
-		trial, err = s.trialOutbound(ctx, tx, req.TenantID)
+		trial, err = s.trialOutboundFor(ctx, tx, req.TenantID, res)
 		return err
 	})
 	switch {
@@ -241,6 +290,13 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 	}
 	if res.Destination.Kind == domain.DestinationExtension {
 		destID := *res.Destination.ExtensionID
+		var (
+			noAnswer *telephonyports.IVRTarget
+			ringSec  int
+		)
+		if !res.Emergency {
+			noAnswer, ringSec = s.extensionNoAnswer(ctx, req.TenantID, destID)
+		}
 		return telephonyports.InboundDecision{
 			DestinationURI:         addresser.ExtensionAddress(destID),
 			Direction:              telephonydomain.Internal,
@@ -251,16 +307,20 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 			CallerPrincipalID:      callerPrincipal,
 			DestinationExtensionID: &destID,
 			DestinationPrincipalID: s.principalForExtension(ctx, req.TenantID, destID),
+			NoAnswer:               noAnswer,
+			RingSeconds:            ringSec,
 		}, nil
 	}
 
-	// An unapproved trial reaches no international number and no paid
-	// route from a desk phone either (self-signup-google design D5),
-	// before any channel is reserved. Emergency passes unchanged.
-	var refusal error
-	if res, refusal = trialRouting(trial, res, req.Dialled); errors.Is(refusal, ports.ErrTrialOutboundNotApproved) {
-		slog.Default().Info("pbx: desk-phone call refused: outbound calls need approval during the trial",
-			"tenant_id", req.TenantID, "call_id", req.CallID)
+	// A desk phone is screened like click-to-call, before any channel is
+	// reserved: an unapproved trial's routing (self-signup-google design
+	// D5), its extension's outbound class, then the tenant's fraud guard.
+	// Emergency passes all three (AC-08.3).
+	res, refused, err := s.screenDeskPhoneOutbound(ctx, req, caller, trial, res)
+	if err != nil {
+		return telephonyports.InboundDecision{}, err
+	}
+	if refused {
 		return telephonyports.InboundDecision{Refuse: telephonyports.RefusalForbidden}, nil
 	}
 
@@ -286,8 +346,14 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 		if in.ReportHealth != nil {
 			go s.watchInboundLeg(context.WithoutCancel(ctx), req.TenantID, c.Trunk.ID, req.CallID)
 		}
+		// Carrier spend is the trunk leg's, from its own answer, so the
+		// spend caps see desk-phone calls as they see placed ones.
+		legURI := addresser.TrunkAddress(c.Trunk.ID, req.Dialled)
+		if s.placement != nil {
+			go s.watchUsage(context.WithoutCancel(ctx), req.TenantID, req.CallID, legURI, c.Route.CostPerMinute)
+		}
 		return telephonyports.InboundDecision{
-			DestinationURI:    addresser.TrunkAddress(c.Trunk.ID, req.Dialled),
+			DestinationURI:    legURI,
 			Direction:         telephonydomain.Outbound,
 			BypassScreening:   res.Emergency,
 			CallerNumber:      caller.Number,
@@ -297,6 +363,35 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 		}, nil
 	}
 	return telephonyports.InboundDecision{Refuse: telephonyports.RefusalUnavailable}, nil
+}
+
+// screenDeskPhoneOutbound screens a desk phone's call as PlaceCall
+// screens click-to-call: an unapproved trial's routing narrows res (or
+// refuses), then the outbound class, then the fraud guard (blocked
+// prefixes, suspension, spend caps, anomaly). A refusal is reported as
+// refused, never as an error; any other failure is an error, so the call
+// is not placed unscreened.
+func (s *Service) screenDeskPhoneOutbound(ctx context.Context, req telephonyports.InboundRequest, caller domain.Extension,
+	trial ports.TrialLimits, res domain.Resolution) (domain.Resolution, bool, error) {
+	res, err := trialRouting(trial, res, req.Dialled)
+	if err == nil {
+		err = checkOutboundClass(caller, res, req.Dialled)
+	}
+	if err == nil {
+		err = s.checkFraudGuard(ctx, req.TenantID, res, req.Dialled)
+	}
+	switch {
+	case err == nil:
+		return res, false, nil
+	case errors.Is(err, ports.ErrTrialOutboundNotApproved), errors.Is(err, ports.ErrOutboundForbidden),
+		errors.Is(err, ports.ErrOutboundBlocked), errors.Is(err, ports.ErrOutboundSuspended),
+		errors.Is(err, ports.ErrSpendCapReached):
+		slog.Default().Info("pbx: desk-phone call refused by the outbound screen",
+			"tenant_id", req.TenantID, "call_id", req.CallID, "cause", err)
+		return res, true, nil
+	default:
+		return res, false, fmt.Errorf("screen desk-phone call: %w", err)
+	}
 }
 
 // watchInboundLeg reports a trunk-bound inbound leg's health the way
