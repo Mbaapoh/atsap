@@ -24,6 +24,7 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
+| `self-signup-google` 3.1 + 3.2 (trial domain rules; migration 0053 trial scan) | Claude Code | `change/self-signup-google-domain-31` | 2026-12-31T13:20Z | in progress |
 | `self-signup-google` 3.0c (slice-3 contract: trial admin RPCs) | Claude Code | `change/self-signup-google-contract-30c` | 2026-12-31T12:50Z | in progress |
 | `self-signup-google` 2.6 (slice-2 gate: E on a signed-up trial) | Claude Code | `change/self-signup-google-gate-26` | 2026-12-31T12:15Z | in progress |
 | `call-control` proposal (proposal, design, tasks, spec deltas) | Claude Code | `change/call-control` | 2026-12-31T11:45Z | in progress |
