@@ -48,9 +48,13 @@ describe("the administrator's mailboxes", () => {
     const { table } = await openAdmin();
     const ana = rowOf(table, "1001");
     expect(ana.getByText("Ana Ndip", { selector: "td:nth-child(3)" })).toBeInTheDocument();
+    expect(ana.getByText("2", { selector: "td:nth-child(4)" })).toBeInTheDocument();
+    expect(ana.getByText("1", { selector: "td:nth-child(5)" })).toBeInTheDocument();
     expect(ana.getByText("100 messages, 180 s")).toBeInTheDocument();
     expect(ana.getByText("Set")).toBeInTheDocument();
     const ben = rowOf(table, "1002");
+    expect(ben.getByText("0", { selector: "td:nth-child(4)" })).toBeInTheDocument();
+    expect(ben.getByText("4", { selector: "td:nth-child(5)" })).toBeInTheDocument();
     expect(ben.getByText("Locked")).toBeInTheDocument();
     expect(ben.getByText("50 messages, 180 s")).toBeInTheDocument();
     const lobby = rowOf(table, "1003");

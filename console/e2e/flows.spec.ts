@@ -26,6 +26,8 @@ interface FlowWire {
 }
 
 const QUEUE_ID = "00000000-0000-4000-8000-000000000b01";
+const MAILBOX_ANA = "00000000-0000-4000-8000-000000000c01";
+const MAILBOX_LOBBY = "00000000-0000-4000-8000-000000000c03";
 
 const goto = (kind: string, ref?: string) => ({ goto: { destination: ref === undefined ? { kind } : { kind, ref } } });
 
@@ -75,6 +77,10 @@ async function mockFlows(page: Page, flows: FlowWire[], refuse: { publish?: unkn
   await page.route("**/atsapbx.v1.PbxService/ListFlows", (r) => r.fulfill(json({ flows })));
   await page.route("**/atsapbx.v1.PbxService/ListQueues", (r) => r.fulfill(json({ queues: [
     { queueId: QUEUE_ID, etag: "1", memberCount: 2, settings: { name: "Support", strategy: "QUEUE_STRATEGY_LONGEST_IDLE", enabled: true } },
+  ] })));
+  await page.route("**/atsapbx.v1.PbxService/ListMailboxes", (r) => r.fulfill(json({ mailboxes: [
+    { mailboxId: MAILBOX_ANA, extensionId: "x1", extensionNumber: "1001", name: "Ana Ndip", enabled: true, maxMessages: 100, maxMessageSeconds: 180 },
+    { mailboxId: MAILBOX_LOBBY, extensionId: "x3", extensionNumber: "1003", name: "Lobby", enabled: false, maxMessages: 100, maxMessageSeconds: 180 },
   ] })));
   const published: Sent[] = [];
   const created: Sent[] = [];
@@ -551,6 +557,49 @@ test("flows: a disabled queue refusal is shown on the node", async ({ page }) =>
   await expect(dialog.getByRole("alert")).not.toContainText("invalid input");
   await expect(start.getByLabel("Queue")).toBeFocused();
   await expect(start.getByLabel("Queue")).toHaveAttribute("aria-invalid", "true");
+});
+
+// pbx-voicemail 3.7 (coverage.md, "A menu option opens the voicemail menu", B):
+// Voicemail menu is offered with no extra field and published with empty ref.
+test("flows: Voicemail menu is offered", async ({ page }) => {
+  const { created } = await mockFlows(page, [nightLine]);
+  await page.goto("/flows");
+  await expect(page.getByRole("button", { name: "Add flow" })).toBeEnabled();
+  await page.getByRole("button", { name: "Add flow" }).click();
+  const add = page.getByRole("dialog", { name: "Add a call flow" });
+  await add.getByLabel("DID number").fill("4461");
+  await add.getByLabel("Name").fill("Voicemail access");
+  await branch(add, "Start").getByLabel("Then", { exact: true }).selectOption({ label: "Menu" });
+  const main = steps(add).nth(0);
+  await main.getByLabel("Prompt", { exact: true }).fill("sound:demo-congrats");
+  const opt = await addOption(main, "9", "Voicemail menu");
+  await expect(opt.getByLabel("Mailbox", { exact: true })).toHaveCount(0);
+  await add.getByRole("button", { name: "Create flow" }).click();
+  await expect(add).toBeHidden();
+  expect(created).toHaveLength(1);
+  expect(shapeOf(created[0]!.graph!)).toEqual({
+    menu: "sound:demo-congrats",
+    options: { "9": { voicemail_main: undefined } },
+  });
+});
+
+// pbx-voicemail 3.7 (coverage.md, "A missing or disabled mailbox is refused", B):
+// a disabled mailbox refusal stays in the open dialog and focuses the Mailbox field.
+test("flows: a disabled mailbox refusal stays in the dialog", async ({ page }) => {
+  const vmGraph: Graph = { entry: "to", nodes: { to: goto("voicemail", JSON.stringify({ mailbox_id: MAILBOX_LOBBY })) } };
+  const { published } = await mockFlows(page, [mainLine(vmGraph), nightLine], { publish: refusal("to", "mailbox is disabled") });
+  await page.goto("/flows");
+  const dialog = await openPublish(page);
+  const start = branch(dialog, "Start");
+  await expect(start.getByLabel("Then")).toHaveValue("voicemail");
+  await expect(start.getByLabel("Mailbox")).toHaveValue(MAILBOX_LOBBY);
+  await dialog.getByRole("button", { name: "Publish version" }).click();
+  await expect.poll(() => published.length).toBe(1);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("alert")).toContainText("disabled");
+  await expect(dialog.getByRole("alert")).not.toContainText("invalid input");
+  await expect(start.getByLabel("Mailbox")).toBeFocused();
+  await expect(start.getByLabel("Mailbox")).toHaveAttribute("aria-invalid", "true");
 });
 
 // ivr-menu-shortcuts 3.4 (B): Repeat/Back shortcuts compile to option edges and
