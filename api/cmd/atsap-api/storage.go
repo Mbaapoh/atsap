@@ -284,7 +284,7 @@ func wireVoicemailRuntime(
 		DefaultRef:  recordingstore.PlatformLocal,
 		WakeHandoff: wakeHandoff,
 		Logger:      logger,
-		// MWI wired once task 4.3's ARI publisher lands.
+		MWI:         newMailboxLamp(ariClient),
 	})
 	return pbxSvc, audio, cleanup, nil
 }

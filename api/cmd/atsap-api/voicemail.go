@@ -64,9 +64,9 @@ func startVoicemailNotifier(ctx context.Context, cfg config.Config, pool *corepo
 // notices (when SMTP is configured) and retention expiry (task 6.2, 6.3).
 // audio is the recording store the sweeper deletes purged audio through;
 // it is nil when no storage KEK is set, and the purge step is then
-// skipped. MWI publishing plugs in once the ARI mailbox publisher is wired.
+// skipped. lamp publishes the mailbox's counts after an expiry.
 func startVoicemailWorkers(ctx context.Context, cfg config.Config, pool *corepostgres.Pool, identityStore *identitypostgres.Store,
-	audio pbxports.VoicemailAudioDeleter, logger *slog.Logger) error {
+	audio pbxports.VoicemailAudioDeleter, lamp pbxports.VoicemailMWIPublisher, logger *slog.Logger) error {
 	if err := startVoicemailNotifier(ctx, cfg, pool, identityStore, logger); err != nil {
 		return err
 	}
@@ -76,6 +76,7 @@ func startVoicemailWorkers(ctx context.Context, cfg config.Config, pool *corepos
 		Audit:   identityStore,
 		Outbox:  pbxpostgres.NewOutboxStore(),
 		Audio:   audio,
+		MWI:     lamp,
 		Logger:  logger,
 	})
 	logger.Info("voicemail retention sweeper started", "interval", pbxapp.VoicemailRetentionInterval.String())

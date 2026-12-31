@@ -457,12 +457,12 @@ func run() int {
 		Authz:      identitySvc,
 		Audit:      identityStore,
 	})
-	if err := startVoicemailWorkers(ctx, cfg, appPool, identityStore, voicemailAudio, logger); err != nil {
+	if err := startVoicemailWorkers(ctx, cfg, appPool, identityStore, voicemailAudio, newMailboxLamp(ariClient), logger); err != nil {
 		logger.Error("voicemail workers", "error", err)
 		return 1
 	}
 	pbxHandler := pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc).WithQueues(pbxSvc).WithMailboxes(mailboxSvc)
-	pbxHandler, err = wireVoicemailMessages(cfg, appPool, identitySvc, identityStore, pbxHandler, handlers, logger)
+	pbxHandler, err = wireVoicemailMessages(cfg, appPool, identitySvc, identityStore, pbxHandler, handlers, newMailboxLamp(ariClient), logger)
 	if err != nil {
 		logger.Error("voicemail media wiring", "error", err)
 		return 1
