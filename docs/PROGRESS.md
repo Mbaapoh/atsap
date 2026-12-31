@@ -10,10 +10,34 @@ they win and this file is wrong.
 **Continuing next week? Read [HANDOFF.md](HANDOFF.md) first.**
 
 **Last updated:** 2026-12-31 (`ivr-menu-shortcuts` done and archived:
-14/14 tasks, PRs #61, #62/#65, #63 and #74). The flow editor offers "Repeat
-this menu" and "Back to previous menu" (F2), and a menu can limit direct
-dial to an allow list (F4). Earlier, 2026-12-27: `pbx-queues` done (37/37
-tasks, migrations 0032–0035).
+14/14 tasks, PRs #9, #61, #62/#65, #63 and #74). The flow editor offers
+"Repeat this menu" and "Back to previous menu" (F2), and a menu can limit
+direct dial to an allow list (F4).
+
+Earlier, 2026-12-27: `pbx-queues` done: 37/37 tasks, migrations
+0032–0035, PR #6 merged and PR #7 open for review. Agents log in from the
+console and set their state. Queues are configured in the console and
+entered from a call flow. One dispatcher per queue offers callers by six
+strategies, and callers hear MOH with position and wait announcements. A
+caller leaves by overflow, full, join-empty or leave-empty, and a status
+panel is polled every 5 s. The owner still has to run the handset UAT
+`docs/uat/queues.md`. Earlier: 2026-12-26 (D-104 settles the open product
+questions); 2026-12-25. `pbx-ivr-flow-graph` is implemented (25/25,
+D-91, archived 2026-12-25): typed destinations, multi-level node graphs,
+schedules in an IANA zone with override, re-prompt, direct dial and delete
+guards; accepted with findings. `console-a11y-scan` is code complete
+(D-103): every console browser and rig test now runs an axe WCAG 2.2
+A/AA scan, with zero findings on the first run; the product-owner
+spot-check and the archive remain. `licensing-daily-confirmation` is done
+(7/7, archived 2026-12-25): the daily licence confirmation now runs, through
+an `EntitlementConfirmer` port with a `local` confirmer (D-102), so an
+installation no longer goes Degraded seven days after activation.
+`console-review-fixes` is done (18/18, archived 2026-12-25): the
+console review's R5 and R6 are closed and R7 is closed (the softphone keypad and ringtone were closed by `softphone-keypad-ringtone`, 2026-12-26). Republishing a call flow keeps its
+menu, flow dialogs show their refusals, and Reports, Call flows, Outbound
+protection, ownership and Google sign-in now have browser proof (rig proof
+for all but Google). Acceptance found two non-blocking findings, F-A and
+F-B (*Open gaps*).
 
 2026-12-26: `ivr-caller-feedback` is done (all tasks built and gated; archive
 pending): a wrong key is announced ("not a valid option") before the
@@ -245,7 +269,7 @@ that link.
 | 2026-12-25 | `console-a11y-scan` | 5/5 | U C B R; axe WCAG 2.0/2.1/2.2 A/AA scan on every console B and R test through `e2e/support/test.ts`, an expiring exclusion list (empty), an import guard (D-103). B 58 and R 39 green with zero findings at 1.2; at 1.4 console lint, typecheck, U/C 638/638 with coverage (console floors ratcheted), npm audit, gitleaks, OSV and govulncheck. Not re-run at 1.4: B, R (next IVR gate). Not run: console UAT, product-owner keyboard and screen-reader spot-check. Archived 2026-12-25 |
 | 2026-12-25 | `pbx-ivr-flow-graph` | 25/25 | U I E A; typed destinations, node-graph revisions (v1 converted on read), IANA-zone schedules with override, re-prompt and direct dial, delete guards for extensions, flows and schedules (D-91; migrations 0026-0029; G7 and F5 found and fixed by gates). Slice 3/4 gate: full Go I on `atsapbx_test` (41), full Go e2e (36), race, console C 676, B 64, R 43, `uat-inbound`; change end: console UAT 3, `uat-auto`, `uat-placement`, `make sca`, secrets, ratchet (Go unit 82.2%); product-owner acceptance with findings. Not run: handset steps of `docs/uat/ivr-menu.md` 9-16 and the timed AC-03.6 walk (owner steps). Archived 2026-12-25 |
 | 2026-12-27 | `pbx-queues` | 37/37 | U I W E A C B R; console agents and state, queues and members, the `queue` destination kind, a dispatcher per queue under an advisory lock with recovery, six strategies, announcements and EWT, overflow/full/join-empty/leave-empty, `queue_events`, polled `GetQueueLive` (D-104; migrations 0032-0035; PR #6 merged, PR #7). Gates found and fixed the app-restart sweep (3.7) and a live-call race (5.3, one lock per call). Change end: full Go e2e (38 ok, 2050 PASS, spare ports 5090-5093), race, I on `atsapbx_test_claude` (45), console C 873, B 94, R 54, UAT 3, `make quality`, ratchet (Go unit 85.5%), `uat-auto`, `uat-placement`, `uat-inbound`; product-owner acceptance with notes (AC-03.18 adopted). Not run: the handset UAT `docs/uat/queues.md` (owner step) |
-| 2026-12-31 | `ivr-menu-shortcuts` | 14/14 | U I C B; `FlowMenuNode.direct_dial_allow` (contract), allow-list parsing and enforcement in the interpreter, the editor's "Repeat this menu" and "Back to previous menu" (cycle-safe parent discovery), D-104 amended; no migration (JSONB flow graph). Not run: a carrier E or handset UAT of the allow list | `archive/2026-12-31-ivr-menu-shortcuts` |
+| 2026-12-31 | `ivr-menu-shortcuts` | 14/14 | U W I C B, race; `FlowMenuNode.direct_dial_allow` (contract), allow-list parsing and enforcement in the interpreter, the editor's "Repeat this menu" and "Back to previous menu" (cycle-safe parent discovery), D-104 amended; no migration (JSONB flow graph). PRs #9, #61, #62/#65, #63. Not run: a carrier E or handset UAT of the allow list. Archived 2026-12-31 (PR #74) |
 
 ## Active changes
 
