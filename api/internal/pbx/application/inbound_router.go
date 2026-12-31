@@ -34,6 +34,11 @@ type Inbound struct {
 	Legs ports.CallLegStore
 	// Status reads a call's outcome for the health watcher.
 	Status ports.CallStatus
+	// Tenants reads the called tenant's status, so a suspended
+	// tenant's DID calls are refused before any destination logic
+	// (self-signup-google design D7). Production always wires it;
+	// unwired, every tenant is taken as active.
+	Tenants ports.TenantStatusReader
 	// ReportHealth records observed trunk health. Wired to
 	// Service.ReportRouteHealth by the composition root.
 	ReportHealth func(ctx context.Context, trunkID shareddomain.TrunkID, statusCode int, latency time.Duration) error
@@ -87,12 +92,26 @@ func (s *Service) resolveTrunkCall(ctx context.Context, req telephonyports.Inbou
 	notFound := telephonyports.InboundDecision{Refuse: telephonyports.RefusalNotFound}
 	in := s.inbound
 
+	// A suspended tenant's number is refused like an unassigned one,
+	// before IVR, queues, voicemail or forwarding, so it costs no trunk
+	// money ("Suspension SHALL block new calls", design D7). Only call
+	// setup is gated: calls already up are untouched.
+	active, err := s.tenantAcceptsInbound(ctx, req.TenantID)
+	if err != nil {
+		return telephonyports.InboundDecision{}, err
+	}
+	if !active {
+		slog.Default().Info("pbx: inbound call refused, tenant is not active",
+			"tenant_id", req.TenantID, "call_id", req.CallID)
+		return notFound, nil
+	}
+
 	var (
 		extID shareddomain.ExtensionID
 		flow  telephonyports.IVRFlow
 	)
 	number := domain.NormalizeDialled(req.Dialled)
-	err := s.pool.WithTenant(ctx, req.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+	err = s.pool.WithTenant(ctx, req.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		if s.flows != nil {
 			_, version, err := s.flows.FindByNumber(ctx, tx, req.TenantID, number)
 			if err == nil {
@@ -137,6 +156,21 @@ func (s *Service) resolveTrunkCall(ctx context.Context, req telephonyports.Inbou
 		NoAnswer:               noAnswer,
 		RingSeconds:            ringSec,
 	}, nil
+}
+
+// tenantAcceptsInbound reports whether the tenant may take new arriving
+// calls (domain.TenantTakesNewCalls). A failed read is an error, as the
+// router's other lookup failures are, so telephony refuses the call
+// (Unavailable) rather than routing it unchecked: fail closed.
+func (s *Service) tenantAcceptsInbound(ctx context.Context, tenantID shareddomain.TenantID) (bool, error) {
+	if s.inbound.Tenants == nil {
+		return true, nil
+	}
+	status, err := s.inbound.Tenants.TenantStatus(ctx, tenantID)
+	if err != nil {
+		return false, fmt.Errorf("read tenant status: %w", err)
+	}
+	return domain.TenantTakesNewCalls(status), nil
 }
 
 // Continue implements telephonyports.InboundRouter.Continue (pbx-voicemail

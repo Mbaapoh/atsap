@@ -357,6 +357,9 @@ func run() int {
 			Emergency: pbxpostgres.NewEmergencyStore(),
 			Legs:      pbxpostgres.NewCallLegStore(),
 			Status:    callStatusAdapter{calls: callStore},
+			// identity's tenant status, read through pbx's own port
+			// (self-signup-google D7, D-20).
+			Tenants: identityStore,
 			// Late binding on purpose: the closure reads the
 			// variable, so health reports land on the fully wired
 			// service, not the pre-inbound clone.

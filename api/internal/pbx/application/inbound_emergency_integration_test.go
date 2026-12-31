@@ -59,6 +59,7 @@ func newInboundHarness(t *testing.T) *inboundHarness {
 		Emergency: pbxpg.NewEmergencyStore(),
 		Legs:      pbxpg.NewCallLegStore(),
 		Status:    ih.status,
+		Tenants:   h.identity,
 		ReportHealth: func(_ context.Context, trunkID shareddomain.TrunkID, _ int, _ time.Duration) error {
 			ih.mu.Lock()
 			defer ih.mu.Unlock()

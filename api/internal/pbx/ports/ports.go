@@ -604,6 +604,14 @@ type TenantZones interface {
 	TenantTimeZone(ctx context.Context, tenantID shareddomain.TenantID) (string, error)
 }
 
+// TenantStatusReader reads a tenant's status ("ACTIVE", "SUSPENDED", ...;
+// "" for a tenant that does not exist) for self-signup-google design D7.
+// identity owns the tenants table, so pbx asks through this port rather
+// than reading the column (D-20); identity's store implements it.
+type TenantStatusReader interface {
+	TenantStatus(ctx context.Context, tenantID shareddomain.TenantID) (string, error)
+}
+
 // ScheduleCommand creates or replaces a schedule. An empty Zone takes the
 // tenant's zone at the time of the save.
 type ScheduleCommand struct {
