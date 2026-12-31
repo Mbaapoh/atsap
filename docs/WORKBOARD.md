@@ -9,6 +9,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 |---|---|---|---|---|---|
 | `self-signup-google` | Claude Code | `change/self-signup-google` | 0048-0050 (0041 renumbered, D-100) | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposal merged (#22, D-111); ready for slice 0/1 |
 | `placement-fraud-alerts-race` | Claude Code | `fix/placement-fraud-alerts-race` | none | none (test-only) | PR #70 open |
+| `desk-phone-outbound-screen` | Claude Code | `fix/desk-phone-outbound-screen` | none | none | in progress |
 | `signin-duplicate-roles` | Claude Code | `fix/signin-duplicate-roles` | none | none | in progress |
 | `prod-readiness` | **Claude Code** (all slices while Antigravity is away until 2027-01-04) | `change/prod-readiness` | 0040 (endpoint NAT, 1.4b) | `pbx.proto` (IceServer.credential_expires_at) | proposal merged (#16, #18, #19); implementing: 0.x and slice 1 |
 | `staging-deploy` (D-108) | Claude Code | `fix/staging-deploy` | none | `.github/workflows/staging-deploy.yml`, `deploy/` staging overlay, `scripts/staging/` | PR #17: live at https://atsap.uat.mbaapoh.com (run 52255717798 green); awaiting review |
@@ -26,7 +27,7 @@ This file is the only one any agent may push straight to `develop`.
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
 | fix: data race in the placement fraud-guard test fake (the TestPlaceCall_FraudGuardBlocksAndSuspends flake) | Claude Code | `fix/placement-fraud-alerts-race` | 2026-12-31T07:02Z | in progress |
-| `self-signup-google` 2.4 follow-up (PR #69 review note 1: the trial outbound rule on desk-phone and IVR/flow external calls; rule-order test; owner-approved: desk phones screened by outbound class and fraud guard, spend recorded) | Claude Code | `change/self-signup-google-outbound-24b` | 2026-12-31T07:05Z | in progress |
+| desk-phone outbound screened like click-to-call (owner-approved 2026-12-31; split from #71, which merged without it) | Claude Code | `fix/desk-phone-outbound-screen` | 2026-12-31T07:43Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
 ## Next free numbers
