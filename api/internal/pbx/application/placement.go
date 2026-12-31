@@ -90,48 +90,7 @@ func (s *Service) PlaceCall(ctx context.Context, cmd ports.PlaceCallCommand) (po
 		return ports.PlacedCall{}, errors.New("call placement is not configured")
 	}
 
-	var (
-		caller domain.Extension
-		res    domain.Resolution
-	)
-	// The dial plan matches against the tenant's effective emergency set
-	// — 112 plus its country's catalogue plus its own additions — so an
-	// emergency number is recognized on every origination path (design
-	// D6). Without a configured profile the built-in default applies.
-	emergency, err := s.effectiveEmergencySet(ctx, cmd.TenantID)
-	if err != nil {
-		return ports.PlacedCall{}, err
-	}
-	err = s.pool.WithTenant(ctx, cmd.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var err error
-		if caller, err = s.store.Get(ctx, tx, cmd.TenantID, cmd.ExtensionID); err != nil {
-			return err
-		}
-		routes, err := s.routes.List(ctx, tx, ports.Page{Limit: allRoutes})
-		if err != nil {
-			return err
-		}
-		trunks, err := s.trunks.List(ctx, tx, ports.Page{Limit: allRoutes})
-		if err != nil {
-			return err
-		}
-		var lookupErr error
-		lookup := func(number string) (shareddomain.ExtensionID, bool) {
-			e, err := s.store.FindByNumber(ctx, tx, number)
-			if err != nil {
-				if !errors.Is(err, ports.ErrNotFound) {
-					lookupErr = err
-				}
-				return shareddomain.ExtensionID{}, false
-			}
-			return e.ID, true
-		}
-		res, err = domain.ResolveDestination(cmd.Destination, emergency, lookup, routes, trunks)
-		if lookupErr != nil {
-			return lookupErr
-		}
-		return err
-	})
+	caller, res, trial, err := s.resolvePlacement(ctx, cmd)
 	switch {
 	case errors.Is(err, domain.ErrDestinationInvalid):
 		return ports.PlacedCall{}, fmt.Errorf("%w: %v", ports.ErrInvalidInput, err)
@@ -148,6 +107,13 @@ func (s *Service) PlaceCall(ctx context.Context, cmd ports.PlaceCallCommand) (po
 	}
 	if statusOr(registered, caller.ID) != domain.StatusRegistered {
 		return ports.PlacedCall{}, ports.ErrCallerNotRegistered
+	}
+
+	// An unapproved trial reaches no international number and no paid
+	// route (self-signup-google design D5), before the class check and
+	// before any channel is reserved. Internal and emergency calls pass.
+	if res, err = trialRouting(trial, res, cmd.Destination); err != nil {
+		return ports.PlacedCall{}, err
 	}
 
 	// The outbound class is the toll-fraud configuration control
@@ -183,6 +149,69 @@ func (s *Service) PlaceCall(ctx context.Context, cmd ports.PlaceCallCommand) (po
 			telephonydomain.Outbound, &trunkID, c.Route.CostPerMinute, sourcePrincipal, nil, nil)
 	}
 	return ports.PlacedCall{}, ports.ErrTrunkCapacity
+}
+
+// resolvePlacement reads, in one tenant transaction, the caller, the dial
+// plan's resolution of the destination and the tenant's trial limits.
+func (s *Service) resolvePlacement(ctx context.Context, cmd ports.PlaceCallCommand) (caller domain.Extension, res domain.Resolution, trial ports.TrialLimits, err error) {
+	// The dial plan matches against the tenant's effective emergency set
+	// — 112 plus its country's catalogue plus its own additions — so an
+	// emergency number is recognized on every origination path (design
+	// D6). Without a configured profile the built-in default applies.
+	emergency, err := s.effectiveEmergencySet(ctx, cmd.TenantID)
+	if err != nil {
+		return caller, res, trial, err
+	}
+	err = s.pool.WithTenant(ctx, cmd.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		if caller, err = s.store.Get(ctx, tx, cmd.TenantID, cmd.ExtensionID); err != nil {
+			return err
+		}
+		routes, err := s.routes.List(ctx, tx, ports.Page{Limit: allRoutes})
+		if err != nil {
+			return err
+		}
+		trunks, err := s.trunks.List(ctx, tx, ports.Page{Limit: allRoutes})
+		if err != nil {
+			return err
+		}
+		var lookupErr error
+		lookup := func(number string) (shareddomain.ExtensionID, bool) {
+			e, err := s.store.FindByNumber(ctx, tx, number)
+			if err != nil {
+				if !errors.Is(err, ports.ErrNotFound) {
+					lookupErr = err
+				}
+				return shareddomain.ExtensionID{}, false
+			}
+			return e.ID, true
+		}
+		res, err = domain.ResolveDestination(cmd.Destination, emergency, lookup, routes, trunks)
+		if lookupErr != nil {
+			return lookupErr
+		}
+		if err != nil {
+			return err
+		}
+		trial, err = s.trialOutbound(ctx, tx, cmd.TenantID)
+		return err
+	})
+	return caller, res, trial, err
+}
+
+// trialRouting narrows res to the routes an unapproved trial may use,
+// or refuses the call (design D5). An approved trial and a tenant
+// without a trial keep every route.
+func trialRouting(trial ports.TrialLimits, res domain.Resolution, dialled string) (domain.Resolution, error) {
+	if !trial.Trial || trial.OutboundApproved {
+		return res, nil
+	}
+	candidates, refused := domain.TrialOutboundCandidates(res, dialled)
+	if refused {
+		return res, ports.ErrTrialOutboundNotApproved
+	}
+	res.Candidates = candidates
+	return res, nil
 }
 
 func (s *Service) newLeg(cmd ports.PlaceCallCommand, caller domain.Extension,

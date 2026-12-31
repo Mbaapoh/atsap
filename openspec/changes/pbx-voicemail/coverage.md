@@ -438,6 +438,13 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 
 *(Filled at each slice gate and at 7.1, verbatim, as in `pbx-queues`.)*
 
+### Task 3.4 (deposit session, media stager wiring, flow/queue mailbox validation & extension delete guard)
+
+- `golangci-lint run --allow-parallel-runners --build-tags=integration,e2e ./internal/pbx/... ./internal/recordingstore/... ./cmd/atsap-api/...` → `0 issues.`
+- `go test -race -count=1 ./internal/pbx/... ./internal/recordingstore/... ./cmd/atsap-api/...` (container `golang:1.26.12-bookworm`) → all packages PASS (`domain`, `ivrflow`, `rpc`, `recordingstore/...`, `cmd/atsap-api/internal/wiring`; includes `TestFlowGraph_RoutesToMailbox`, `TestQueueConfig_SendsToMailbox`, `TestGraphValidator_MailboxMissingOrDisabledRefused`, `TestDeleteExtension_MailboxInUseDetailNamesFlow`).
+- `./scripts/coverage-go.sh` → `Go coverage (unit): 85.6% of 11351 statements (floor 85.5%)`.
+- `go test -tags=integration -count=1 -v ./internal/pbx/application -run 'TestDeposit|TestPublish_MissingDisabledOrOtherTenantMailboxRefusedNamingNode|TestIVRResolve_DisabledMailboxIsRefusedVoicemailUnavailable|TestDeleteExtension_RefusedWhileAFlowNamesItsMailbox|TestSaveQueue_MissingOrOtherTenantMailboxRefusedNamingField'` (scratch DB `atsapbx_test_antigravity`, plus `TestDepositSession_RedactsSpoolAndGreetingKeyFromWarnLogs` which needs no DB and passes in ~40ms under `//go:build integration` per F5) → 9/9 PASS.
+
 ### Task 3.7 (console pickers — C, B; R authored for slice-3 gate)
 
 - `cd console && npm run typecheck` — PASS (`tsc --noEmit`)
@@ -445,6 +452,14 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 - `cd console && npx vitest run --coverage --maxWorkers=2` — PASS (`62 passed (62)`, `992 passed (992)`; Statements `98.01%` >= `97.8%`, Branches `92.25%` >= `91.7%`, Functions `99.23%` >= `99.1%`, Lines `98.94%` >= `98.7%`)
 - `cd console && npx playwright test --project=e2e e2e/flows.spec.ts e2e/queues.spec.ts` — PASS (`32 passed`, axe clean)
 - `e2e/flows.rig.spec.ts` (`"flows: publish an option to a mailbox"`) — authored; runs in `3.8` once `3.4` enables `voicemail` on the rig.
+
+### Task 5.3 (Phone retrieval session, serialized `VerifyPhonePin` lock window, `*97`/`*98`, `voicemail_main`, audit/outbox, `cmd/` wiring — I)
+
+- `golangci-lint run --allow-parallel-runners --build-tags=integration,e2e ./internal/pbx/... ./internal/recordingstore/... ./cmd/atsap-api/...` → `0 issues.`
+- `./scripts/coverage-go.sh` → `Go coverage (unit): 85.6% of 11352 statements (floor 85.5%)` (`2290 tests, 1 skipped`).
+- Container `-race` (`golang:1.26.12-bookworm`): `go test -race -count=1 ./internal/pbx/... ./internal/recordingstore/... ./cmd/atsap-api/...` → all packages PASS.
+- Scratch-DB integration (`atsapbx_test_antigravity`): `go test -tags=integration -p 1 -count=1 -v -run "TestVerifyPin|TestRetrievalSession|TestDeskPhone_Star9|TestIVRResolve_VoicemailMain|TestDeposit|TestPublish_MissingDisabledOrOtherTenantMailboxRefusedNamingNode" ./internal/pbx/application` → `ok atsap-api/internal/pbx/application 60.308s` (14/14 PASS, including `TestVerifyPin_LockWindowIsOneConditionalUpdate`, `TestRetrievalSession_PlayedToEndMarksSavedAndPublishesMWI`, `TestRetrievalSession_GreetingReplaceQueuesOldAudio`, `TestRetrievalSession_TemporaryGreetingSaveAndRemoveQueuesAudio`, `TestRetrievalSession_CallerLeftMidGreetingCleansUpHandoffAndSpool`, `TestRetrievalSession_Star97NoPinSettingStar98NeedsPinAndEmergencyFirst`, `TestRetrievalSession_CrossTenantIsolationNoHandoffRefusalAndD11Redaction`, `TestIVRResolve_VoicemailMainReturnsRetrievalSession`).
+- `./scripts/check-docs.sh` & `./scripts/check-collab.sh` → PASS.
 
 ### Task 4.2 (VoicemailMessageService, `/media/rec/{token}` handler, `ATSAPBX_MEDIA_SIGNING_KEY` — I, W, K)
 
