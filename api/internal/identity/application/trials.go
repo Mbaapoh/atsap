@@ -277,7 +277,8 @@ func (s *Service) sweepTrial(ctx context.Context, tenant shareddomain.TenantID, 
 }
 
 // applyDue is one sweeper event and its side effects, run under the lock.
-// A reminder that cannot be mailed rolls back and is retried next sweep;
+// A reminder that reached no administrator rolls back and is retried next
+// sweep (one that reached any is committed);
 // an expiry is committed even when its mail fails (the tenant must be
 // suspended on time), leaving expiry_notified_at empty as the record.
 func (s *Service) applyDue(ctx context.Context, tenant shareddomain.TenantID, cur domain.TrialLifecycle,
@@ -289,7 +290,9 @@ func (s *Service) applyDue(ctx context.Context, tenant shareddomain.TenantID, cu
 	change := &ports.TrialChange{Next: next, TenantStatus: tenantStatusChange(cur, next)}
 	switch kind {
 	case domain.TrialRemind:
-		if err := s.mailTrial(ctx, recipients, trialReminderMail(next.EndsAt, s.consoleURL)); err != nil {
+		// Committed once any administrator got it: a permanently bouncing
+		// address must not make the others receive it every sweep.
+		if err := s.mailTrialAny(ctx, tenant, recipients, trialReminderMail(next.EndsAt, s.consoleURL)); err != nil {
 			return nil, err
 		}
 		change.Audit = trialAudit(tenant, SystemActor(), ActionTrialRemind, cur, next, now)
@@ -317,6 +320,26 @@ func (s *Service) mailTrial(ctx context.Context, to []string, m trialMail) error
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// mailTrialAny sends m to every recipient and fails only when every send
+// failed; the failed recipients are logged.
+func (s *Service) mailTrialAny(ctx context.Context, tenant shareddomain.TenantID, to []string, m trialMail) error {
+	var failed []string
+	var errs []error
+	for _, addr := range to {
+		if err := s.mailer.Send(ctx, addr, m.subject, m.body); err != nil {
+			failed, errs = append(failed, addr), append(errs, err)
+		}
+	}
+	if len(failed) > 0 && len(failed) == len(to) {
+		return errors.Join(errs...)
+	}
+	if len(failed) > 0 {
+		s.logger.ErrorContext(ctx, "identity: trial mail not delivered to some administrators",
+			"tenant_id", tenant.String(), "subject", m.subject, "failed", failed, "error", errors.Join(errs...))
+	}
+	return nil
 }
 
 // trialAdminEmails lists the tenant's active administrators' emails.

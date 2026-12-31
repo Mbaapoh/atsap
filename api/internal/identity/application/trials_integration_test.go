@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -23,13 +24,17 @@ import (
 
 // countingMailer counts sends, safely across goroutines.
 type countingMailer struct {
-	mu   sync.Mutex
-	sent map[string]int
+	mu     sync.Mutex
+	sent   map[string]int
+	bounce string // an address every send to fails
 }
 
 func (m *countingMailer) Send(_ context.Context, to, _, _ string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if to == m.bounce {
+		return errors.New("550 mailbox unavailable")
+	}
 	m.sent[to]++
 	return nil
 }
@@ -145,6 +150,21 @@ func TestTrialSweep_TwoSweepersSendOneReminder(t *testing.T) {
 	assert.Equal(t, 1, l.mail.count("bob@trial.example"), "each administrator once")
 	assert.Equal(t, 1, l.audits(t, application.ActionTrialRemind))
 	assert.Equal(t, "ACTIVE", l.tenantStatus(t))
+}
+
+func TestTrialSweep_OneBouncingAdministratorDoesNotResend(t *testing.T) {
+	l := newLiveTrial(t)
+	l.exec(t, `UPDATE tenant_trials SET ends_at = NOW() + INTERVAL '2 days'`)
+	l.mail.bounce = "bob@trial.example"
+	for range 2 {
+		_, err := l.svc.SweepTrials(context.Background())
+		require.NoError(t, err)
+	}
+	assert.Equal(t, 1, l.mail.count(l.admin), "the other administrator gets one reminder, not one per sweep")
+	assert.Equal(t, 1, l.audits(t, application.ActionTrialRemind))
+	var reminded bool
+	l.query(t, `SELECT reminded_at IS NOT NULL FROM tenant_trials WHERE tenant_id = $1`, &reminded)
+	assert.True(t, reminded)
 }
 
 func TestTrialSweep_ExpirySuspendsAuditsAndKeepsActiveCall(t *testing.T) {
