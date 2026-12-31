@@ -178,15 +178,15 @@ X (an outside probe) is not used: no port or exposure changes.
   Tiers: U (fake gateway: every scenario of the hold, desk-phone hold
   and orphan requirements, and the lifecycle end-rule scenarios), I.
 - [ ] 1.5 pbx and API (implements 1.0c):
-  - authorization (`call.control` as a live party, `call.control.any`);
+  - authorization (`call.control` as a live party only, D-112);
     `NOT_FOUND` for not-mine;
-  - the audit of non-party actions;
+  - the audit of every `RemoveFromCall`;
   - `HoldCall`/`ResumeCall` with `request_id` and idempotent repeats;
   - `ListMyCalls`/`GetLiveCall` built from telephony's live snapshot and
     pbx display names;
   - identity `DefaultPermissions`: AGENT gains `call.control` and
-    `pbx.presence.read`; SUPERVISOR gains `call.control`,
-    `call.control.any` and `pbx.presence.read`;
+    `pbx.presence.read`; SUPERVISOR gains `call.control` and
+    `pbx.presence.read`;
   - refusal mapping per design D12.
 
   Tiers: U, W, I (the audit row, the permission matrix).

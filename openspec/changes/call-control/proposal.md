@@ -136,9 +136,8 @@ D-107 (no park, no lamps).
     AC-03.3's 3 s.
 
   Permissions: `call.control` for a call's live parties (AGENT,
-  SUPERVISOR, TENANT_ADMIN); `call.control.any` for SUPERVISOR and
-  TENANT_ADMIN, which is audited and is the audience of
-  `calls-role-scoping` D1; and `pbx.presence.read`. Requests are
+  SUPERVISOR, TENANT_ADMIN), with no control of a call one is not on
+  in R1.0 (D-112); and `pbx.presence.read`. Requests are
   idempotent: a client `request_id` on creating RPCs, and state-based
   idempotency on resume, complete and cancel.
 - **Console.**
@@ -166,8 +165,7 @@ D-107 (no park, no lamps).
 
 Each has a recommendation. Task 0.2 records the answers as the next
 free D-number (expected D-112). None blocks task 0.1 or the spikes.
-Answers to OQ-1 to OQ-4 must be in before the slice that implements
-them starts.
+**Answered 2026-12-31 (D-112).** The owner asked for the industry-standard answer for a 2026 PBX or UC system (Teams Phone, Zoom Phone, RingCentral, Webex Calling, 3CX, Genesys). OQ-1 to OQ-6 are answered as recommended below. OQ-7 is answered **no**: in R1.0 only a call's own parties control it; supervisor take-over comes with `pbx-supervision`, scoped to the supervisor's queues and audited, as contact-centre platforms do.
 
 | # | Question | Recommendation | Needed before |
 |---|---|---|---|
@@ -231,8 +229,8 @@ them starts.
     - `ListTransferTargets`, built from registration, `LiveCalls` and
       agent state;
     - the `transfer_handling` projection.
-  - `identity`: `DefaultPermissions` gains `call.control`,
-    `call.control.any` and `pbx.presence.read`.
+  - `identity`: `DefaultPermissions` gains `call.control` and
+    `pbx.presence.read`.
   - Proto, OpenAPI and the TS clients.
   - `console/src/features/softphone` and `features/calls`: a shared
     `CallControls`, `TransferDialog`, `ConsultPanel` and

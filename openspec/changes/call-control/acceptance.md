@@ -89,7 +89,7 @@ Every Verdict starts as `pending`. At task 6.2 the values are
 | # | Criterion | Scenarios | Proof | Verdict |
 |---|---|---|---|---|
 | 6.1 | Everything above is done through the public API (AC-10.7). | each console row's network assertion | B, W | pending |
-| 6.2 | An agent cannot control a colleague's call, and cannot learn it exists. Sam can, and every such action is audited (OQ-7). | the five authorization scenarios | W, I | pending |
+| 6.2 | An agent cannot control a colleague's call, and cannot learn it exists. Nor can Sam, the supervisor, in R1.0 (D-112). | the five authorization scenarios | W, I | pending |
 | 6.3 | A control the role lacks is not shown, and is refused by the API (AC-10.8). | no permission, no control; a role without the permission is refused | C, R, W | pending |
 | 6.4 | The console shows a change only when the platform has made it, and a refusal leaves the call as it was (AC-10.9, INV-03). | the refusal and unavailable scenarios; the step fails before anything changed | C, B, U | pending |
 | 6.5 | An engine or app restart, or a dropped event stream, never leaves a stuck "on hold" or a ghost leg. Every in-flight action is closed in the record. | the four failure scenarios | E (`E2E_DISRUPTIVE=1`), U | pending |

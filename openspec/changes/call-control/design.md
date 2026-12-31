@@ -191,12 +191,10 @@ built" note that the main bridge was unnamed.
 - In a two-party call the subject defaults to the other party. With
   three or more live parties the request must name the subject.
 - Nobody holds themselves ("Choose who to put on hold.").
-- A supervisor or tenant administrator may hold on any call of the
-  tenant (`call.control.any`, audited).
 - Only a Connected subject can be held: not Ringing, not Transferring,
   not already in an operation.
 - Resume is done by the holder's side (any live internal party of the
-  call) or by `call.control.any`.
+  call).
 
 **State.** The participant goes Connected → OnHold(`api`). A `hold`
 operation opens in state Held, and the call stays Active.
@@ -327,8 +325,7 @@ correlation registry. This is the slice's main engineering risk (Risks).
   4. `checkFraudGuard` (D-85);
   5. `reserveTrunk` (D-80).
 
-  When `call.control.any` is used by someone who is not a party, the
-  class is that of the internal party being replaced. A call with no
+  A call with no
   internal live party cannot reach an external target ("You can't
   transfer to that number.").
 - **Emergency target.** `BypassScreening` is set only in
@@ -524,7 +521,7 @@ record different from a console transfer (LLD-01 §15 item 12).
 | RPC | Request | Response |
 |---|---|---|
 | `ListMyCalls` | — | `calls[]`: `LiveCall` where the caller has a live participant |
-| `GetLiveCall` | `call_id` | `LiveCall` (party or `call.control.any`) |
+| `GetLiveCall` | `call_id` | `LiveCall` (party only) |
 | `HoldCall` | `call_id`, `participant_id?`, `request_id?` | `operation_id`, `participant_state` |
 | `ResumeCall` | `call_id`, `operation_id` | `participant_state` |
 | `BlindTransfer` | `call_id`, `participant_id?`, `destination`, `request_id?` | `operation_id` |
@@ -563,18 +560,19 @@ record different from a console transfer (LLD-01 §15 item 12).
 **Authorization (OQ-7):**
 - `call.control`: the actor has a live participant on the call
   (`call_participants.principal_id`).
-- `call.control.any`: SUPERVISOR and TENANT_ADMIN. This is the
-  `SeesTenantCalls` audience of `calls-role-scoping` D1, and its use is
-  audited.
+- No `call.control.any` in R1.0 (D-112, the owner's answer to OQ-7):
+  even a supervisor or tenant administrator controls only a call they
+  are on. Taking over another person's call comes with
+  `pbx-supervision`, scoped to the supervisor's queues and audited.
 - An actor who is neither gets `NOT_FOUND` "This call has ended or isn't
   yours.", identical to an unknown or foreign call (`calls-role-scoping`
   D3, INV-10).
 - `ListTransferTargets` needs `pbx.presence.read` (LLD-03 §3.5.3).
 - **Grants:**
   - AGENT gains `call.control` and `pbx.presence.read`;
-  - SUPERVISOR gains `call.control`, `call.control.any` and
-    `pbx.presence.read`;
-  - TENANT_ADMIN already holds the wildcard.
+  - SUPERVISOR gains `call.control` and `pbx.presence.read`;
+  - TENANT_ADMIN already holds the wildcard; the party check above
+    still applies to it.
 - *Departure:* LLD-01 §11.11 said "every role that can `call.place`",
   but AGENT has no `call.place` and is the main user.
 
@@ -642,8 +640,7 @@ are contract"; errors never carry an engine identifier):
   `origin`. The ids are platform ids only. Delivery is asynchronous
   (INV-06).
 - **Audit.** `pbx-core` writes one `audit_logs` row, in its own
-  transaction, before it calls telephony, when the actor is not a party
-  (`call.control.any`) and for every `RemoveFromCall`. Hold and transfer
+  transaction, before it calls telephony, for every `RemoveFromCall`. Hold and transfer
   of one's own call are recorded by the events and the operation rows,
   and are not audited (LLD-01 §11.10).
 - **Reporting and the CDR.** Reporting reads participants and usage per
@@ -807,8 +804,6 @@ Grandstream or Fanvil handset check is an owner step at task 6.2.
 - **Softmix with WEBRTC parties** (transcoding opus and G.711 in a
   three-party mix). *Mitigation:* the slice-4 E test measures RTP to
   each party, as the IVR carrier tests do.
-- **Supervisor breadth before `pbx-supervision` (OQ-7).**
-  *Mitigation:* every non-party action is audited.
 - **Machine instability under heavy tiers** (HANDOFF §6). The heavy
   tiers run one at a time, and a tool crash is rerun before it is
   debugged.

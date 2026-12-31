@@ -1,12 +1,11 @@
 ## ADDED Requirements
 
-### Requirement: Call control is offered through the public API to a call's parties and to tenant supervisors
+### Requirement: Call control is offered through the public API to a call's parties
 
 The system SHALL let a person hold, resume, transfer, consult, add to and remove from a call through the public API when one of these holds:
-- they have a live participant on that call and hold `call.control`;
-- they hold `call.control.any` (supervisors and tenant administrators), on any call of their tenant.
+they have a live participant on that call and hold `call.control`. In R1.0 nobody, including a supervisor or tenant administrator, may control a call they are not on (D-112): taking over another person's call comes with `pbx-supervision`, scoped to the supervisor's queues and audited.
 
-A person who may not control a call SHALL receive the same not-found answer as for a call that does not exist or belongs to another tenant. Every action taken by someone who is not a party to the call SHALL be audited, and so SHALL every removal of a party.
+A person who may not control a call SHALL receive the same not-found answer as for a call that does not exist or belongs to another tenant. Every removal of a party SHALL be audited.
 
 #### Scenario: A party controls their own call
 - **WHEN** an agent with a live participant on a call asks to hold the other party
@@ -16,16 +15,16 @@ A person who may not control a call SHALL receive the same not-found answer as f
 - **WHEN** an agent who is not a party to a call asks to hold or transfer it
 - **THEN** the request is refused as not found with "This call has ended or isn't yours.", exactly as for an unknown call id
 
-#### Scenario: A supervisor controls a call they are not on, and it is audited
-- **WHEN** a supervisor holds a caller on an agent's call
-- **THEN** the hold is performed, and one audit entry records the supervisor, the call and the action
+#### Scenario: A supervisor who is not on the call cannot control it
+- **WHEN** a supervisor or tenant administrator who is not a party to an agent's call asks to hold or transfer it
+- **THEN** the request is refused as not found with "This call has ended or isn't yours.", exactly as for an unknown call id
 
 #### Scenario: Another tenant's call is invisible
 - **WHEN** a tenant administrator asks to transfer a call of another tenant
 - **THEN** the request is refused as not found, and nothing is revealed about that call
 
 #### Scenario: A role without the permission is refused
-- **WHEN** a person whose roles grant neither `call.control` nor `call.control.any` calls any control RPC
+- **WHEN** a person whose roles do not grant `call.control` calls any control RPC
 - **THEN** the request is refused with "You don't have permission to do that."
 
 ### Requirement: A destination is resolved inside the tenant like a dialled number
