@@ -59,9 +59,11 @@ func TestScreen_TenantLimitConcurrentSetups(t *testing.T) {
 	for i := range racers {
 		racers[i] = screeningCall(t, store, tenant)
 	}
-	// Open a connection per racer first: otherwise each racer pays a fresh
-	// connection setup, which staggers them past the short transaction.
-	conns := make([]*pgxpool.Conn, len(racers))
+	// Open a connection per racer first (up to the pool's size, which
+	// follows the CPU count): otherwise each racer pays a fresh connection
+	// setup, which staggers them past the short transaction. Holding more
+	// than the pool's size would wait forever.
+	conns := make([]*pgxpool.Conn, min(len(racers), int(pool.Unwrap().Config().MaxConns)))
 	for i := range conns {
 		conns[i], err = pool.Unwrap().Acquire(ctx)
 		require.NoError(t, err)
