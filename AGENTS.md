@@ -73,7 +73,7 @@ or `[standard]` overrides it for that task. The lists are in
   and nothing to `main`.
 - **[docs/WORKBOARD.md](docs/WORKBOARD.md) shows who holds what**, by script or
   by hand, and hand-written locks count. Reserve migration numbers and proto
-  files there: `claim --migrations "0052" --proto "pbx.proto"`, or edit your row.
+  files there: `claim --migrations "NNNN" --proto "pbx.proto"`, or edit your row.
 - **Cross-agent PRs & reviews.** Agents may open PRs into `develop` (or onto
   a peer agent's `change/<name>` branch by arrangement) and review each
   other's open PRs (`gh pr list`, `gh pr diff`, `gh pr review`). Every PR

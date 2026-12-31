@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # Turn on the tracked hooks in .githooks/ (docs/COLLABORATION.md §1a).
 #
-# core.hooksPath is relative to each worktree, and git silently runs no hooks
-# where the directory is missing. So it is set for the whole clone only when
-# every worktree has .githooks/. Until then, .git/hooks gets shims that run the
-# tracked hook where there is one, and the older check-collab.sh where not.
+# .git/hooks gets shims that run the tracked hook of the worktree's branch, or
+# the older checks on a branch from before .githooks/. core.hooksPath is not
+# used: git silently runs no hooks in a worktree where that directory is missing.
 #
 # Safe to re-run. Does not overwrite hooks it did not install (marked with
 # ATSAPBX_COLLAB_HOOK).
@@ -13,15 +12,9 @@ set -euo pipefail
 
 cd "$(cd "$(dirname "$0")/.." && pwd)"
 
-missing=""
-while IFS= read -r wt; do
-    [ ! -d "$wt" ] || [ -x "$wt/.githooks/pre-commit" ] || missing+="  $wt"$'\n'
-done < <(git worktree list --porcelain | sed -n 's/^worktree //p')
-
-if [ -z "$missing" ]; then
-    git config core.hooksPath .githooks
-    echo "core.hooksPath = .githooks (whole clone)"
-    exit 0
+if [ "$(git config --local core.hooksPath || true)" = .githooks ]; then
+    git config --local --unset core.hooksPath
+    echo "Unset core.hooksPath"
 fi
 
 hooks_dir="$(git rev-parse --path-format=absolute --git-common-dir)/hooks"
@@ -45,12 +38,16 @@ if [ "$name" = pre-commit ]; then
     [ ! -x "$root/scripts/check-collab.sh" ] || exec "$root/scripts/check-collab.sh" --pre-commit
     exit 0
 fi
+zero=0000000000000000000000000000000000000000
 while read -r _ local_sha remote_ref remote_sha; do
     case "${remote_ref:-}" in
         refs/heads/main) echo "FAIL: direct push to main is forbidden." >&2; exit 1 ;;
         refs/heads/develop)
-            if git diff --name-only "$remote_sha" "$local_sha" \
-                | grep -vE '^(docs/WORKBOARD\.md|openspec/locks/[^/]+)$' >&2; then
+            [ "$local_sha" != "$zero" ] || { echo "FAIL: deleting develop is forbidden." >&2; exit 1; }
+            git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null \
+                || { echo "FAIL: not a fast-forward of the remote develop; fetch and try again." >&2; exit 1; }
+            changed="$(git diff --name-only "$remote_sha" "$local_sha")" || exit 1
+            if grep -vE '^(docs/WORKBOARD\.md|openspec/locks/[^/]+|)$' <<<"$changed" >&2; then
                 echo "FAIL: develop takes only docs/WORKBOARD.md and openspec/locks/ directly." >&2
                 exit 1
             fi ;;
@@ -61,6 +58,3 @@ SHIM
     mv "$target.new" "$target"
     echo "Installed $target"
 done
-echo "core.hooksPath not set: these worktrees are on branches without .githooks/:"
-printf '%s' "$missing"
-echo "Run this again once they are gone or rebased."

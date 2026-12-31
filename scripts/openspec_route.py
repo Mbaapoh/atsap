@@ -19,6 +19,7 @@ WORK is a whole change (`pbx-voicemail`) or one task of it (`pbx-voicemail/2.7`)
   board REF LOCKJSON STATE [MIGRATIONS PROTO]
                                   print docs/WORKBOARD.md with the lock's row set to
                                   STATE, or without it if STATE is `delete`
+  restore REF LOCKJSON OLDREF     print docs/WORKBOARD.md with the lock's row as in OLDREF
 """
 import json
 import pathlib
@@ -175,9 +176,6 @@ def blocker(ref, work, flight=None):
         who = owner(ref, change)
         # The row of a stale lock is replaced with the lock.
         return f"claimed by {who} on docs/WORKBOARD.md; take single tasks ({change}/<task>)" if who and not lk else None
-    whole = lock(ref, change)
-    if whole:
-        return f"the whole change is {held(whole)}"
     if not owner(ref, change):
         return f"nobody holds {change} yet; claim the whole change"
     row = next((r for r in tasks(ref, change) if r[0] == task), None)
@@ -225,7 +223,8 @@ def next_changes(ref, tier):
         except SystemExit:
             continue  # the reason is already on stderr
         todo = [r for r in tasks(ref, change) if not r[1]]
-        if not owner(ref, change) or lock(ref, change):
+        whole = lock(ref, change)
+        if not owner(ref, change) or whole and stale(whole):
             if meta["tier"] == tier:
                 why = blocker(ref, change)
                 if why:
@@ -259,8 +258,8 @@ def next_changes(ref, tier):
           f"({swarm['effort']}), only for {swarm['min_directories']}+ directories" if cfg["allow_swarm"] else "Swarm: not allowed")
 
 
-def edit_board(ref, lk, state, migrations="none", proto="none"):
-    """The workboard with this lock's row added, updated or removed."""
+def find_row(ref, lk):
+    """The workboard's lines, its rows in the lock's table, and the lock's own row."""
     change, task = lk["change_id"], lk.get("task", "")
     section = "Task locks" if task else "Active claims"
     label = f"`{change}` {task}" if task else f"`{change}`"
@@ -269,6 +268,43 @@ def edit_board(ref, lk, state, migrations="none", proto="none"):
     end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
     rows = [i for i in range(start, end) if lines[i].startswith("|")]
     mine = next((i for i in rows if lines[i].strip("|").split("|")[0].strip() == label), None)
+    return lines, rows, mine, label
+
+
+def restore_board(ref, lk, old_ref):
+    lines, rows, mine, _ = find_row(ref, lk)
+    old_lines, _, old, _ = find_row(old_ref, lk)
+    if mine is not None:
+        lines[mine:mine + 1] = [] if old is None else [old_lines[old]]
+    elif old is not None:
+        lines.insert(rows[-1] + 1, old_lines[old])
+    print("\n".join(lines))
+
+
+def reserve(ref, lines, others, wanted):
+    """Refuse migration numbers that are taken or shipped; move 'Next free' past the rest."""
+    wanted = set(re.findall(r"\b\d{4}\b", wanted))
+    if not wanted:
+        return
+    taken = {n for i in others if len(lines[i].split("|")) > 4
+             for n in re.findall(r"\b\d{4}\b", lines[i].split("|")[4])}
+    if wanted & taken:
+        die(f"migration {', '.join(sorted(wanted & taken))} is already reserved on docs/WORKBOARD.md", 4)
+    shipped = max(re.findall(r"^api/migrations/(\d{4})_", git("ls-tree", "-r", "--name-only", ref, "api/migrations/") or "", re.M),
+                  default="0000")
+    old = sorted(n for n in wanted if n <= shipped)
+    if old:
+        die(f"migration {', '.join(old)} is not above {shipped}, the newest on {ref}", 4)
+    for i, line in enumerate(lines):
+        m = re.match(r"(- Next free migration number: \*\*)(\d{4})(\*\*.*)", line)
+        if m and max(wanted) >= m.group(2):
+            lines[i] = f"{m.group(1)}{int(max(wanted)) + 1:04d}{m.group(3)}"
+
+
+def edit_board(ref, lk, state, migrations="none", proto="none"):
+    """The workboard with this lock's row added, updated or removed."""
+    task = lk.get("task", "")
+    lines, rows, mine, label = find_row(ref, lk)
     if state == "delete":
         if mine is not None:
             del lines[mine]
@@ -277,13 +313,11 @@ def edit_board(ref, lk, state, migrations="none", proto="none"):
         if task:
             cells = [label, lk["owner_agent"], f"`{lk['branch']}`", lk["claimed_at"][:16] + "Z", state]
         else:
-            if old:  # keep what the owner reserved since
-                migrations, proto = old[3], old[4]
-            taken = {n for i in rows if i != mine and len(lines[i].split("|")) > 4
-                     for n in re.findall(r"\b\d{4}\b", lines[i].split("|")[4])}
-            clash = taken & set(re.findall(r"\b\d{4}\b", migrations))
-            if clash:
-                die(f"migration {', '.join(sorted(clash))} is already reserved on docs/WORKBOARD.md", 4)
+            reserve(ref, lines, [i for i in rows if i != mine], migrations)
+            if old:  # keep what is reserved already, and add to it
+                migrations, proto = (
+                    had if new == "none" else new if had.startswith("none") else f"{had}, {new}"
+                    for had, new in ((old[3], migrations), (old[4], proto)))
             cells = [label, lk["owner_agent"], f"`{lk['branch']}`", migrations, proto, state]
         row = "| " + " | ".join(c.replace("|", "/") for c in cells) + " |"
         if mine is not None:
@@ -338,9 +372,12 @@ def main(argv):
                 lk = json.loads(show(ref, path))
                 if pathlib.Path(path).name != f"{change}.lock.json" and lk["status"] == "in_progress" and not stale(lk):
                     print(f"{lk['change_id']} {lk.get('task', '')} ({lk['owner_agent']})")
-        for name, who, state, _ in board(ref, "Task locks"):
-            if norm(who) != norm(agent) and not state.startswith("merged"):
-                print(f"{name} ({who}, workboard task lock)")
+        for section in ("Active claims", "Task locks"):
+            for name, who, state, _ in board(ref, section):
+                # A claim with a lock file was judged by its heartbeat above.
+                scripted = section == "Active claims" and lock(ref, name)
+                if norm(who) != norm(agent) and not state.startswith("merged") and not scripted:
+                    print(f"{name} ({who}, workboard {section.lower()})")
     elif cmd == "next":
         next_changes(*args)
     elif cmd == "auditors":
@@ -364,6 +401,8 @@ def main(argv):
             print(json.dumps(lk, indent=2))
     elif cmd == "board":
         edit_board(args[0], json.loads(args[1]), *args[2:])
+    elif cmd == "restore":
+        restore_board(args[0], json.loads(args[1]), args[2])
     else:
         die(__doc__, 2)
 

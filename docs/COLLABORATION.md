@@ -131,7 +131,10 @@ heartbeat), and creates the worktree. The commands are in
   takes over its branch. A lock that is `in_review` never goes stale. Locks
   written by hand keep the 24-hour rule of §2a.
 - **`solo` mode merges its own PR**, the owner's exception to rule 6 in §1. It
-  requires green CI and refuses while another agent has a live lock.
+  requires green CI and refuses while another agent has a live lock or a
+  workboard row.
+- **Lost the lock?** `ship` works only from the worktree whose claim still
+  holds it.
 - Lock and workboard pushes do not deploy staging; heartbeats do not run CI.
 
 ## 3. Shared things that collide, and how to avoid it

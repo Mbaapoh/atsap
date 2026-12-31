@@ -199,10 +199,13 @@ PY
         }
 
         # openspec-claim.sh pushes the lock to develop before it creates the branch.
-        lock_file="openspec/locks/${branch#feat/}.lock.json"
+        # A whole change is on feat/<change-id>, one task on change/<change-id>-<n>-<m>.
+        lock_file="openspec/locks/${branch#*/}.lock.json"
+        lock_names_branch() { grep -qF "\"branch\": \"$branch\"" <<<"$1"; }
 
         claimed=0
-        if [ "$branch" != "${branch#feat/}" ] && { [ -f "$lock_file" ] || git cat-file -e "origin/develop:$lock_file" 2>/dev/null; }; then
+        if lock_names_branch "$(cat "$lock_file" 2>/dev/null)" \
+            || lock_names_branch "$(git show "origin/develop:$lock_file" 2>/dev/null)"; then
             claimed=1
         elif is_branch_claimed "$branch" "$active_rows"; then
             claimed=1

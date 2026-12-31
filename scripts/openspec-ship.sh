@@ -39,6 +39,7 @@ main() {
     set_names "$arg"
     [ -d "$wt" ] || die "no worktree $wt; claim the change first"
     fetch
+    require_own_lock
     agent="$(route field "$BASE_REF" "$work" owner_agent)"
     model="$(route field "$BASE_REF" "$work" model)"
     mode="${mode:-$(route field "$BASE_REF" "$work" mode)}"
@@ -48,6 +49,10 @@ main() {
     if command -v gh >/dev/null; then
         read -r pr state < <(gh pr list --head "$branch" --base "$BASE" --state all --limit 1 \
             --json number,state --jq '.[] | "\(.number) \(.state)"') || true
+    fi
+    # Without gh, work that was shipped and is now in develop was merged.
+    if ! command -v gh >/dev/null && [ "$(route field "$BASE_REF" "$work" status)" = in_review ]; then
+        state=MERGED
     fi
     if [ "$state" = "MERGED" ] && git merge-base --is-ancestor HEAD "$BASE_REF"; then
         cleanup
@@ -79,8 +84,9 @@ $others" 4
         done < <(git diff --name-only "$BASE_REF...HEAD")
         [ -z "$outside" ] || printf 'warning: outside the directories in proposal.md:\n%s' "$outside"
         git rebase --quiet "$BASE_REF" || { git rebase --abort; die "rebase onto $BASE_REF conflicts; resolve it by hand"; }
-        # Only this agent writes to the branch, and the lease refuses if not.
-        git push --quiet --force-with-lease -u origin "$branch"
+        # The fetch above moved origin/$branch, so the lease alone would let this
+        # overwrite commits someone else pushed; --force-if-includes refuses.
+        git push --quiet --force-with-lease --force-if-includes -u origin "$branch"
     else
         git push --quiet -u origin "$branch"
     fi
