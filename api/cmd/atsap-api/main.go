@@ -454,7 +454,13 @@ func run() int {
 		Authz:      identitySvc,
 		Audit:      identityStore,
 	})
-	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc).WithQueues(pbxSvc).WithMailboxes(mailboxSvc),
+	pbxHandler := pbxrpc.NewPbxHandler(pbxSvc).WithAgents(agentSvc).WithQueues(pbxSvc).WithMailboxes(mailboxSvc)
+	pbxHandler, err = wireVoicemailMessages(cfg, appPool, identitySvc, identityStore, pbxHandler, handlers, logger)
+	if err != nil {
+		logger.Error("voicemail media wiring", "error", err)
+		return 1
+	}
+	pbxPath, pbxRPC := atsapbxv1connect.NewPbxServiceHandler(pbxHandler,
 		connectrpc.WithInterceptors(authInterceptor))
 	handlers[pbxPath] = pbxRPC
 

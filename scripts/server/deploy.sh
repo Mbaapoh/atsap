@@ -94,6 +94,8 @@ elif [ -f "$MIGRATED" ]; then
   for f in bao-agent.sh docker-compose.openbao-agent.yml openbao/agent/app.hcl openbao/agent/deploy.hcl; do
     [ -f "$f" ] || { echo "refused: the bundle has no ${f}" >&2; exit 1; }
   done
+  APP_AGENT_SHA="$(sha256sum openbao/agent/app.hcl | awk '{print $1}')"
+  export APP_AGENT_SHA
   export OPENBAO_RUN_DIR="$RUN_DIR" ENGINE_CONF_DIR="$RUN_DIR/engine-conf"
   # The superuser's password stays out of the postgres container's
   # environment (the shell wins over --env-file): the image reads it only
@@ -181,6 +183,33 @@ if [ "$OPENBAO" -eq 1 ]; then
   # A fresh secret_id for the app's Agent; app.env without any secret.
   bash ./bao-agent.sh app-secret-id --env "$ENV_NAME"
   bash ./render-app-env.sh --openbao --env-file .env
+
+  # Preflight: recreate the Agent if openbao/agent/app.hcl changed (via
+  # APP_AGENT_SHA label; a bind-mount edit alone does not recreate it) and
+  # confirm .ready lists every KV entry in app.hcl before pull, set-db-roles,
+  # or replacing the running app. A missing entry fails here while the old
+  # app keeps serving.
+  "${COMPOSE[@]}" up -d --no-deps --wait --wait-timeout 120 openbao-agent
+  AGENT_CID="$("${COMPOSE[@]}" ps -q openbao-agent 2>/dev/null || true)"
+  [ -n "$AGENT_CID" ] || { echo "refused: openbao-agent container not found" >&2; exit 1; }
+  EXPECTED_READY_KEYS="$(awk -F'# ' '/# (app|engine)\/[a-z0-9_]+ / { split($2, a, " "); print "# " a[1] " " }' openbao/agent/app.hcl)"
+  [ -n "$EXPECTED_READY_KEYS" ] || { echo "refused: no expected entries parsed from openbao/agent/app.hcl" >&2; exit 1; }
+  ready_ok=0
+  for _ in $(seq 1 60); do
+    ready_body="$(docker cp "$AGENT_CID:/run/atsapbx/secrets/.ready" - 2>/dev/null | tar -xO 2>/dev/null || true)"
+    if [ -n "$ready_body" ]; then
+      ready_ok=1
+      while IFS= read -r want; do
+        [ -z "$want" ] || grep -qF -- "$want" <<<"$ready_body" || ready_ok=0
+      done <<<"$EXPECTED_READY_KEYS"
+      [ "$ready_ok" -eq 1 ] && break
+    fi
+    sleep 2
+  done
+  if [ "$ready_ok" -ne 1 ]; then
+    echo "refused: openbao-agent did not render every entry in openbao/agent/app.hcl (run bao-migrate-secrets.sh --env ${ENV_NAME} --add-missing if a new secret was added)" >&2
+    exit 1
+  fi
 else
   echo "== engine configuration"
   # Generates missing secrets (0600) and renders conf.prod; refuses, before

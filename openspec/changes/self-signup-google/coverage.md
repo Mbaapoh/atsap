@@ -218,7 +218,7 @@ issuer.
 | Scenario | Tier | Test | Task |
 |---|---|---|---|
 | The sixth extension of a trial is refused | I | `TestCreateExtension_TrialLimitRefused` | 2.2 |
-| | C | `features/extensions` : it `"shows 'Your trial allows 5 extensions'"` | 2.5 |
+| | C | `features/extensions` : it `"says a trial's extension limit, not the licence text (self-signup-google 2.5)"` | 2.5 |
 | | E | `TestTrial_SixthExtensionRefused` | 2.6 |
 | Two concurrent creations cannot exceed the limit | I | `TestCreateExtension_TrialLimitConcurrent` | 2.2 |
 | Conversion lifts the trial limit | I | `TestCreateExtension_ConvertedTrialUsesInstallationCap` | 2.2 |
@@ -230,13 +230,16 @@ issuer.
 |---|---|---|---|
 | An international call from an unapproved trial is refused | U | `pbx/domain` : `TestTrialOutbound_InternationalRefused` | 2.4 |
 | | I | `TestPlaceCall_UnapprovedTrialInternationalRefusedBeforeReserve`, `TestPlaceCall_UnapprovedTrialRuleRunsBeforeTheClass`; desk phone `TestRouter_DeskPhoneUnapprovedTrialRefusedBeforeReserve`; flow `TestPlaceCall_FlowExternalUnapprovedTrialRefused` | 2.4 |
+| | C | `features/calls` : it `"says an unapproved trial's outbound refusal in the dialog (self-signup-google 2.5)"` | 2.5 |
 | | E | `TestTrial_InternationalRefusedBeforeEngine` | 2.6 |
 | A paid national route is refused | U | `TestTrialOutbound_PaidRouteRefused`, `TestTrialOutbound_FreeRouteKeptPaidSkipped` | 2.4 |
 | | I | `TestPlaceCall_UnapprovedTrialPaidRouteRefused`, `TestPlaceCall_UnapprovedTrialSkipsPaidForFreeRoute` | 2.4 |
 | Internal and emergency calls still work | U | `TestTrialOutbound_InternalAndEmergencyExempt`; I `TestPlaceCall_UnapprovedTrialInternalAndEmergencyPlaced`, `TestRouter_DeskPhoneUnapprovedTrialEmergencyPlaced` | 2.4 |
 | | E | `TestTrial_InternalAndEmergencyConnect` | 2.6 |
 | A trial cannot add a carrier trunk | I | `TestCreateTrunk_UnapprovedTrialRefused`; W `TestCreateTrunk_UnapprovedTrialRefusalText` | 2.4 |
-| | C | `features/telephony` : it `"hides Add trunk with the trial reason"` | 2.5 |
+| | C | `features/telephony` : it `"hides Add trunk for an unapproved trial and says why (self-signup-google 2.5)"`, it `"says the trial's trunk refusal in the dialog (self-signup-google 2.5)"`; banner: `features/auth/signup.test.tsx` it `"adds 'Outbound calls need approval' only while unapproved (self-signup-google 2.5)"` | 2.5 |
+| | B | `signup.spec.ts` : `"signup: an unapproved trial sees why outbound and trunks are closed (2.5)"` (axe by the shared fixture) | 2.5 |
+| | R | `signup.rig.spec.ts` : `"trial banner shows days left"` (now also asserts the outbound note and Trunks' reason) | 2.5 |
 | Approval opens the outbound policy | I | `TestPlaceCall_ApprovedTrialUsesPolicyOnly` | 2.4 |
 
 ## telephony-core/call-lifecycle (added)

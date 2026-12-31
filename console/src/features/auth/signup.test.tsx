@@ -219,6 +219,18 @@ describe("trial banner", () => {
     expect(await screen.findByText("Trial: 5 days left")).toBeInTheDocument();
   });
 
+  it("adds 'Outbound calls need approval' only while unapproved (self-signup-google 2.5)", async () => {
+    const endsAt = new Date(Date.now() + 5 * 86_400_000 - 60_000);
+    const { unmount } = renderApp(routes, "/", signedIn({ memberships: [{ ...tenantA, trial: { state: "active", endsAt, outboundApproved: false } }] }));
+    expect(await screen.findByText("Trial: 5 days left")).toBeInTheDocument();
+    expect(screen.getByText("Outbound calls need approval")).toBeInTheDocument();
+    unmount();
+
+    renderApp(routes, "/", signedIn({ memberships: [{ ...tenantA, trial: { state: "active", endsAt, outboundApproved: true } }] }));
+    expect(await screen.findByText("Trial: 5 days left")).toBeInTheDocument();
+    expect(screen.queryByText("Outbound calls need approval")).not.toBeInTheDocument();
+  });
+
   it("is absent for an ordinary tenant and after conversion", async () => {
     renderApp(routes, "/", signedIn({ memberships: [{ ...tenantA, trial: { state: "converted", endsAt: new Date(), outboundApproved: true } }] }));
     await screen.findByRole("heading", { level: 1 });

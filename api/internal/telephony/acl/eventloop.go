@@ -136,6 +136,7 @@ type channelPayload struct {
 			Number string `json:"number"`
 		} `json:"caller"`
 	} `json:"channel"`
+	Cause int `json:"cause"`
 }
 
 func (l *EventLoop) handleStasisStart(ctx context.Context, ev ari.Event) {
@@ -205,6 +206,26 @@ func sourceEndpointFromChannelName(name string) string {
 	return s
 }
 
+type participantCauseSink interface {
+	ParticipantLeftWithCause(ctx context.Context, tenantID, callID, participantID, cause string) error
+}
+
+// hangupCauseFromQ850 translates Asterisk's ISDN Q.850 hang-up cause on
+// ChannelDestroyed / ChannelHangupRequest into the engine-free cause name
+// telephony's no-answer fallback uses (pbx-voicemail design D3).
+func hangupCauseFromQ850(cause int) string {
+	switch cause {
+	case 17: // AST_CAUSE_USER_BUSY (SIP 486)
+		return "busy"
+	case 18, 19: // AST_CAUSE_NO_USER_RESPONSE, AST_CAUSE_NO_ANSWER
+		return "no_answer"
+	case 1, 20, 21, 34, 38, 41: // unallocated, subscriber absent (480), rejected, congestion, temp failure
+		return "unreachable"
+	default:
+		return ""
+	}
+}
+
 func (l *EventLoop) handleChannelGone(ctx context.Context, ev ari.Event) {
 	var payload channelPayload
 	if err := json.Unmarshal(ev.Raw, &payload); err != nil {
@@ -221,7 +242,13 @@ func (l *EventLoop) handleChannelGone(ctx context.Context, ev ari.Event) {
 	}
 	l.registry.Remove(payload.Channel.ID)
 
-	if err := l.sink.ParticipantLeft(ctx, corr.TenantID, corr.CallID, corr.ParticipantID); err != nil {
+	var err error
+	if cs, ok := l.sink.(participantCauseSink); ok {
+		err = cs.ParticipantLeftWithCause(ctx, corr.TenantID, corr.CallID, corr.ParticipantID, hangupCauseFromQ850(payload.Cause))
+	} else {
+		err = l.sink.ParticipantLeft(ctx, corr.TenantID, corr.CallID, corr.ParticipantID)
+	}
+	if err != nil {
 		l.logger.Error("acl: participant-left handler failed", "error", err,
 			"call_id", corr.CallID, "participant_id", corr.ParticipantID)
 	}

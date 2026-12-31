@@ -38,7 +38,7 @@ enters once.
 | `app/smtp` | `user`, `password` | `ATSAPBX_SMTP_USER`, `ATSAPBX_SMTP_PASSWORD` | app | owner |
 | `app/google_oidc` | `client_secret` | `GOOGLE_OIDC_CLIENT_SECRET` | app | owner |
 | `app/licence` | `token` | `ATSAPBX_LICENSE_TOKEN` | app | owner |
-| `app/media_signing` | `key` | reserved: no consumer yet (D14.4); the field is defined when one lands | app | migration |
+| `app/media_signing` | `key` | `.env` `ATSAPBX_MEDIA_SIGNING_KEY` | app | migration (2.4 / `bao-migrate-secrets.sh --add-missing`); owner |
 | `app/database` | `app_password`, `worker_password`; after the switch only `source` = `static` | `secrets/app_db_password`, `secrets/worker_db_password` | app, deploy | migration (2.4); `bao-db-static.sh --enable` (2.6) replaces the passwords with `source=static`, which points both Agents at `database/static-creds/*` |
 | `engine/ari` | `password` | `secrets/ari_password` (`ARI_PASSWORD`) | app, deploy | rotate |
 | `engine/ami` | `password` | `secrets/ami_password` (`AMI_PASSWORD`) | app, deploy | rotate |
@@ -87,6 +87,7 @@ it naming the variable and path). Directory in the app container:
 | `ATSAPBX_SMTP_USER_FILE`, `ATSAPBX_SMTP_PASSWORD_FILE` | `smtp_user`, `smtp_password` | `app/smtp` |
 | `GOOGLE_OIDC_CLIENT_SECRET_FILE` | `google_oidc_client_secret` | `app/google_oidc` |
 | `ATSAPBX_LICENSE_TOKEN_FILE` | `licence_token` | `app/licence` |
+| `ATSAPBX_MEDIA_SIGNING_KEY_FILE` | `media_signing_key` | `app/media_signing` `key` |
 | `ARI_PASSWORD_FILE` | `ari_password` | `engine/ari` |
 | `AMI_PASSWORD_FILE` | `ami_password` | `engine/ami` |
 | `TURN_SHARED_SECRET_FILE` | `turn_shared_secret` | `coturn/turn` (slice 4) |

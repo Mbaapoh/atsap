@@ -4,9 +4,9 @@ import react from "@vitejs/plugin-react";
 import floors from "../quality/coverage-floors.json" with { type: "json" };
 
 // The API is reached by relative URLs on the console's own origin (D-69).
-// In development the dev server forwards the public ConnectRPC paths to the
-// local API, so the HttpOnly refresh cookie behaves exactly as it does
-// behind the production reverse proxy.
+// In development the dev server forwards the public ConnectRPC paths and
+// /media/rec playback streams to the local API, so the HttpOnly refresh
+// cookie and same-origin audio behave exactly as behind the production proxy.
 const apiTarget = "http://localhost:8080";
 
 export default defineConfig({
@@ -16,6 +16,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       "/atsapbx.v1.": { target: apiTarget, changeOrigin: false },
+      "/media/rec": { target: apiTarget, changeOrigin: false },
     },
   },
   preview: {
@@ -23,6 +24,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       "/atsapbx.v1.": { target: apiTarget, changeOrigin: false },
+      "/media/rec": { target: apiTarget, changeOrigin: false },
     },
   },
   build: {

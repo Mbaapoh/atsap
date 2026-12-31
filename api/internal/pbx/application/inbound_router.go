@@ -128,12 +128,57 @@ func (s *Service) resolveTrunkCall(ctx context.Context, req telephonyports.Inbou
 		// (design D3).
 		return telephonyports.InboundDecision{Flow: flow, Direction: telephonydomain.Inbound}, nil
 	}
+	noAnswer, ringSec := s.extensionNoAnswer(ctx, req.TenantID, extID)
 	return telephonyports.InboundDecision{
 		DestinationURI:         in.Addresser.ExtensionAddress(extID),
 		Direction:              telephonydomain.Inbound,
 		DestinationExtensionID: &extID,
 		DestinationPrincipalID: s.principalForExtension(ctx, req.TenantID, extID),
+		NoAnswer:               noAnswer,
+		RingSeconds:            ringSec,
 	}, nil
+}
+
+// Continue implements telephonyports.InboundRouter.Continue (pbx-voicemail
+// design D3, task 3.5): resolves a no-answer fallback target after an
+// extension leg times out, answers busy (486), or is unreachable (480).
+func (s *Service) Continue(ctx context.Context, req telephonyports.ContinueRequest) (telephonyports.IVRResolution, error) {
+	if req.Target.Kind != string(domain.FlowDestVoicemail) {
+		return telephonyports.IVRResolution{}, fmt.Errorf("%w: %q", errIVRDestinationNotRoutable, req.Target.Kind)
+	}
+	reason := domain.DepositReasonUnavailable
+	if req.Cause == telephonyports.ContinueCauseBusy {
+		reason = domain.DepositReasonBusy
+	}
+	return s.resolveIVRVoicemail(ctx, ivrCall{
+		tenantID:   req.TenantID,
+		callID:     req.CallID,
+		caller:     req.CallerNumber,
+		callerName: req.CallerName,
+	}, req.Target.Ref, reason)
+}
+
+// extensionNoAnswer returns the voicemail fallback target and alerting
+// timeout (20 s, design D1, D3) when extID has an enabled mailbox.
+// Disabled mailboxes and services wired without a MailboxStore return
+// (nil, 0) so existing unanswered behaviour is preserved.
+func (s *Service) extensionNoAnswer(ctx context.Context, tenantID shareddomain.TenantID, extID shareddomain.ExtensionID) (*telephonyports.IVRTarget, int) {
+	if s.mailboxes == nil {
+		return nil, 0
+	}
+	var mb ports.MailboxRecord
+	err := s.pool.WithTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var rerr error
+		mb, rerr = s.mailboxes.GetMailboxByExtension(ctx, tx, tenantID, extID)
+		return rerr
+	})
+	if err != nil || !mb.Mailbox.Config.Enabled {
+		return nil, 0
+	}
+	return &telephonyports.IVRTarget{
+		Kind: string(domain.FlowDestVoicemail),
+		Ref:  fmt.Sprintf(`{"mailbox_id":%q}`, mb.Mailbox.ID.String()),
+	}, domain.VoicemailNoAnswerSeconds
 }
 
 // flowCalendar answers a revision's schedules with the tenant's holidays
@@ -156,10 +201,42 @@ func flowCalendar(holidays map[string]string, schedules map[string]domain.Schedu
 }
 
 func (s *Service) ivrDestination(ctx context.Context, tenantID shareddomain.TenantID, extID shareddomain.ExtensionID) telephonyports.IVRDestination {
+	noAnswer, ringSec := s.extensionNoAnswer(ctx, tenantID, extID)
 	return telephonyports.IVRDestination{
 		EndpointURI: s.inbound.Addresser.ExtensionAddress(extID),
 		ExtensionID: &extID,
 		PrincipalID: s.principalForExtension(ctx, tenantID, extID),
+		NoAnswer:    noAnswer,
+		RingSeconds: ringSec,
+	}
+}
+
+// deskPhoneInternalDecision connects a desk phone to another extension,
+// with that extension's no-answer fallback (pbx-voicemail 3.5) unless the
+// call is emergency. Split out of resolveDeskPhoneCall to keep its
+// cognitive complexity bounded.
+func (s *Service) deskPhoneInternalDecision(ctx context.Context, tenantID shareddomain.TenantID, caller domain.Extension,
+	callerPrincipal *shareddomain.PrincipalID, res domain.Resolution) telephonyports.InboundDecision {
+	destID := *res.Destination.ExtensionID
+	var (
+		noAnswer *telephonyports.IVRTarget
+		ringSec  int
+	)
+	if !res.Emergency {
+		noAnswer, ringSec = s.extensionNoAnswer(ctx, tenantID, destID)
+	}
+	return telephonyports.InboundDecision{
+		DestinationURI:         s.inbound.Addresser.ExtensionAddress(destID),
+		Direction:              telephonydomain.Internal,
+		BypassScreening:        res.Emergency,
+		CallerNumber:           caller.Number,
+		CallerName:             caller.DisplayName,
+		CallerExtensionID:      &caller.ID,
+		CallerPrincipalID:      callerPrincipal,
+		DestinationExtensionID: &destID,
+		DestinationPrincipalID: s.principalForExtension(ctx, tenantID, destID),
+		NoAnswer:               noAnswer,
+		RingSeconds:            ringSec,
 	}
 }
 
@@ -220,7 +297,7 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 		if err != nil {
 			return err
 		}
-		trial, err = s.trialOutbound(ctx, tx, req.TenantID)
+		trial, err = s.trialOutboundFor(ctx, tx, req.TenantID, res)
 		return err
 	})
 	switch {
@@ -241,18 +318,7 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 		return s.deskPhoneVoicemailDecision(req.TenantID, caller, callerPrincipal, vmMatch), nil
 	}
 	if res.Destination.Kind == domain.DestinationExtension {
-		destID := *res.Destination.ExtensionID
-		return telephonyports.InboundDecision{
-			DestinationURI:         addresser.ExtensionAddress(destID),
-			Direction:              telephonydomain.Internal,
-			BypassScreening:        res.Emergency,
-			CallerNumber:           caller.Number,
-			CallerName:             caller.DisplayName,
-			CallerExtensionID:      &caller.ID,
-			CallerPrincipalID:      callerPrincipal,
-			DestinationExtensionID: &destID,
-			DestinationPrincipalID: s.principalForExtension(ctx, req.TenantID, destID),
-		}, nil
+		return s.deskPhoneInternalDecision(ctx, req.TenantID, caller, callerPrincipal, res), nil
 	}
 
 	// A desk phone is screened like click-to-call, before any channel is

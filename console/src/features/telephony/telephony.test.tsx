@@ -9,6 +9,7 @@ import { renderApp, signedIn, tenantA } from "../../test/session";
 import { NumberTakenSchema, TrunkHealth } from "../../api/gen/atsapbx/v1/pbx_pb";
 import { healthRefreshMs } from "./adapter";
 import { checkedAt } from "./copy";
+import { TRIAL_TRUNK_REASON } from "../signup/copy";
 
 // console-admin-screens task 4.1: trunks (HLD-18 A4).
 
@@ -105,6 +106,33 @@ describe("trunks", () => {
     expect(body).toEqual({ tenantId: tenantA.tenantId, name: "Carrier C", host: "carrier-c.example", authUsername: "acct-9", secret: TRUNK_SECRET, channelLimit: 8 });
     expect(document.body.textContent).not.toContain(TRUNK_SECRET);
     expect(JSON.stringify(queryClient.getMutationCache().getAll().map((m) => m.state.variables))).not.toContain(TRUNK_SECRET);
+  });
+
+  it("hides Add trunk for an unapproved trial and says why (self-signup-google 2.5)", async () => {
+    server.use(trunks([]));
+    const trialOf = (outboundApproved: boolean) =>
+      signedIn({ memberships: [{ ...tenantA, trial: { state: "active", endsAt: new Date(Date.now() + 5 * 86_400_000), outboundApproved } }] });
+    const { unmount } = renderApp(routes, "/trunks", trialOf(false));
+    expect(await screen.findByText(TRIAL_TRUNK_REASON)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add trunk" })).not.toBeInTheDocument();
+    unmount();
+
+    renderApp(routes, "/trunks", trialOf(true));
+    expect(await screen.findByRole("button", { name: "Add trunk" })).toBeInTheDocument();
+    expect(screen.queryByText(TRIAL_TRUNK_REASON)).not.toBeInTheDocument();
+  });
+
+  it("says the trial's trunk refusal in the dialog (self-signup-google 2.5)", async () => {
+    server.use(trunks([]), http.post(api("CreateTrunk"), () => HttpResponse.json({ code: "failed_precondition", message: "Carrier trunks need approval during your trial" }, { status: 400 })));
+    const user = userEvent.setup();
+    renderApp(routes, "/trunks");
+    await user.click(await screen.findByRole("button", { name: "Add trunk" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Add a trunk" }));
+    await user.type(dialog.getByLabelText("Name"), "Carrier C");
+    await user.type(dialog.getByLabelText("Host"), "carrier-c.example");
+    await user.type(dialog.getByLabelText("Channel limit"), "8");
+    await user.click(dialog.getByRole("button", { name: "Add trunk" }));
+    expect(await dialog.findByText(TRIAL_TRUNK_REASON)).toBeInTheDocument();
   });
 
   it("editing with an empty secret keeps the stored one (it is not sent)", async () => {

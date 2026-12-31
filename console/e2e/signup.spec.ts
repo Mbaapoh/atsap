@@ -77,3 +77,25 @@ test("signup: existing account is signed in with the notice", async ({ page }) =
   await expect(page.getByText("You already have an account, so we signed you in")).toBeVisible();
   await expect(page.getByText(/Trial:/)).toHaveCount(0);
 });
+
+test("signup: an unapproved trial sees why outbound and trunks are closed (2.5)", async ({ page }) => {
+  const endsAt = new Date(Date.now() + 14 * 86_400_000).toISOString();
+  await signUpOn(page, {
+    access: { token: "e2e-signup-token", tenantId: NEW_TENANT, principalId: "p", expiresAt: "2030-01-01T00:00:00Z" },
+    memberships: [{
+      tenantId: NEW_TENANT, tenantName: "Acme Dental", principalId: "p", roles: ["TENANT_ADMIN"],
+      trial: true, trialEndsAt: endsAt, trialState: "TRIAL_STATE_ACTIVE", trialOutboundApproved: false,
+    }],
+    signupOutcome: "SIGN_UP_OUTCOME_TENANT_CREATED",
+  });
+
+  await signUpThroughThePage(page);
+
+  await expect(page.getByText("Trial: 14 days left")).toBeVisible();
+  await expect(page.getByText("Outbound calls need approval", { exact: true })).toBeVisible();
+
+  await page.getByRole("link", { name: "Trunks & routes" }).first().click();
+  await expect(page.getByRole("heading", { name: "Trunks", exact: true })).toBeVisible();
+  await expect(page.getByText(/Carrier trunks need approval during your trial/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add trunk" })).toHaveCount(0);
+});

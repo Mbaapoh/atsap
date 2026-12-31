@@ -535,3 +535,40 @@ func TestEventLoop_PlaybackFinishedIgnoresNonChannelTargets(t *testing.T) {
 	}
 	assert.Empty(t, sink.playbacks)
 }
+
+type causeRecordingSink struct {
+	recordingSink
+	leftCauses []string
+}
+
+func (s *causeRecordingSink) ParticipantLeftWithCause(_ context.Context, _, _, _, cause string) error {
+	s.leftCauses = append(s.leftCauses, cause)
+	return nil
+}
+
+// pbx-voicemail 3.5: ChannelDestroyed / ChannelHangupRequest Q.850 cause codes
+// are translated at the ACL boundary into engine-free causes for no-answer fallback.
+func TestEventLoop_ChannelDestroyedCauseForwarded(t *testing.T) {
+	cases := []struct {
+		name  string
+		raw   string
+		event string
+		want  string
+	}{
+		{name: "busy 486 (Q.850 17)", event: "ChannelDestroyed", raw: `{"type":"ChannelDestroyed","cause":17,"channel":{"id":"c1"}}`, want: "busy"},
+		{name: "no answer (Q.850 19)", event: "ChannelDestroyed", raw: `{"type":"ChannelDestroyed","cause":19,"channel":{"id":"c2"}}`, want: "no_answer"},
+		{name: "subscriber absent 480 (Q.850 20)", event: "ChannelDestroyed", raw: `{"type":"ChannelDestroyed","cause":20,"channel":{"id":"c3"}}`, want: "unreachable"},
+		{name: "hangup request without cause", event: "ChannelHangupRequest", raw: `{"type":"ChannelHangupRequest","channel":{"id":"c4"}}`, want: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			reg := acl.NewCorrelationRegistry()
+			chID := tc.raw[len(tc.raw)-5 : len(tc.raw)-3]
+			reg.Register(chID, acl.Correlation{TenantID: "t1", CallID: "call-1", ParticipantID: "p1"})
+			sink := &causeRecordingSink{}
+			loop := acl.NewEventLoop(reg, sink, discardLogger())
+			loop.Handle(context.Background(), ari.Event{Type: tc.event, Raw: []byte(tc.raw)})
+			require.Equal(t, []string{tc.want}, sink.leftCauses)
+		})
+	}
+}
