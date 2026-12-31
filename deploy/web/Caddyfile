@@ -7,7 +7,12 @@
 		format json
 	}
 
-	encode zstd gzip
+	# Compress API and console responses; leave /media/rec/* uncompressed
+	# because decrypted WAV streams use HTTP Range requests.
+	@compressible {
+		not path /media/rec/*
+	}
+	encode @compressible zstd gzip
 
 	header {
 		# Set by Caddy so it holds whatever proxy is in front.
@@ -20,6 +25,12 @@
 	# ConnectRPC services (the console's API).
 	@api path /atsapbx.v1.*
 	handle @api {
+		reverse_proxy app:8080
+	}
+
+	# Signed recording playback (/media/rec/<token>): Caddy's JSON access log
+	# records only opaque <= 5 min tokens, never storage keys or credentials.
+	handle /media/rec/* {
 		reverse_proxy app:8080
 	}
 

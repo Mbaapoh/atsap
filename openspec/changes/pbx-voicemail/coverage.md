@@ -460,6 +460,12 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 - `cd console && npx playwright test --project=e2e e2e/flows.spec.ts e2e/queues.spec.ts` — PASS (`32 passed`, axe clean)
 - `e2e/flows.rig.spec.ts` (`"flows: publish an option to a mailbox"`) — authored; runs in `3.8` once `3.4` enables `voicemail` on the rig.
 
+### Task 4.4 (slice-4 ConnectRPC handlers, /media/rec/{token} mount, and OpenBao app/media_signing)
+
+- `golangci-lint run --build-tags=integration,e2e ./internal/pbx/... ./cmd/atsap-api/...` → `0 issues.`
+- `go test -race -count=1 ./internal/pbx/... ./cmd/atsap-api/...` (container `golang:1.26.12-bookworm`) → all packages PASS (including `TestListVoicemails_Wire`, `TestGetVoicemail_Wire`, `TestGetVoicemailPlaybackURL_NonOwnerWithoutReasonIsInvalidArgument`, `TestGetVoicemailPlaybackURL_IsPlatformOriginOpaqueAndExpiring`, `TestListVoicemails_SupervisorNonOwnerIsPermissionDenied`, `TestGetVoicemail_OtherTenantIsNotFound`, `TestVoicemailResponses_HaveNoEngineOrStorageFields`, `TestVoicemailMessagesRPC_MarkDeleteGreetingAndErrorMapping`).
+- Server K tests: `shellcheck` + `scripts/server/test/bao_agent_test.sh` (12 cases) + `deploy_test.sh` (21 cases) + `compose_test.sh` (23 cases) + `app_env_test.sh` (13 cases) + `audit_test.sh` → all PASS.
+
 ### Task 4.5 (console Voicemail page messages, greetings delete, deep link, admin Listen)
 
 - `npx tsc --noEmit`: PASS

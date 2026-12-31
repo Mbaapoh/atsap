@@ -70,6 +70,7 @@ for f in ari_password ami_password engine_db_password app_db_password worker_db_
 done
 s() { cat "$STACK/secrets/$1"; }
 JWT_FIXTURE="$(gen)" # generated per run: no key-shaped literal in the tree
+MEDIA_SIGNING_FIXTURE="$(openssl rand -hex 32)"
 cat > "$STACK/.env" <<EOF
 POSTGRES_USER=asterisk
 POSTGRES_PASSWORD=$(s postgres_password)
@@ -82,6 +83,7 @@ DATABASE_WORKER_URL=postgres://atsap_outbox_worker:$(s worker_db_password)@postg
 ATSAPBX_JWT_KEY=${JWT_FIXTURE}
 ATSAPBX_JWT_PREVIOUS_KEYS=
 ATSAPBX_LICENSE_TOKEN=licence-k-tier-token
+ATSAPBX_MEDIA_SIGNING_KEY=${MEDIA_SIGNING_FIXTURE}
 EOF
 bash scripts/server/bootstrap.sh --env staging --print-host-env \
   | sed -e "s|^STACK_DIR=.*|STACK_DIR=$STACK|" -e "s|^OPENBAO_TLS_DIR=.*|OPENBAO_TLS_DIR=$W/tls|" > "$ETC/staging/host.env"
@@ -113,7 +115,7 @@ agent() { # <bao-agent.sh args>
     BAO_ISSUER_TOKEN_FILE="$W/issuer.token" BAO_AGENT_CONFIG_DIR="$ROOT/deploy/openbao/agent" \
     bash scripts/server/bao-agent.sh "$@"
 }
-secret_values() { cat "$STACK"/secrets/* "$W/issuer.token"; grep -E '^(ATSAPBX_JWT_KEY|ATSAPBX_LICENSE_TOKEN)=' "$STACK/.env" | cut -d= -f2-; }
+secret_values() { cat "$STACK"/secrets/* "$W/issuer.token"; grep -E '^(ATSAPBX_JWT_KEY|ATSAPBX_LICENSE_TOKEN|ATSAPBX_MEDIA_SIGNING_KEY)=' "$STACK/.env" | cut -d= -f2-; }
 assert_no_secret_in() { # <file>
   local v
   while IFS= read -r v; do [ -z "$v" ] || assert_not_contains "$1" "$v"; done < <(secret_values)
@@ -130,6 +132,7 @@ test_migrate_copies_unchanged_and_prints_no_value() {
   assert_eq "$(kv app/jwt private_key)" "$JWT_FIXTURE" "app/jwt"
   assert_eq "$(kv app/jwt previous_keys)" "" "app/jwt previous (empty field)"
   assert_eq "$(kv app/licence token)" licence-k-tier-token "app/licence"
+  assert_eq "$(kv app/media_signing key)" "$MEDIA_SIGNING_FIXTURE" "app/media_signing"
   assert_eq "$(kv app/smtp user)" "" "app/smtp user (empty field)"
   assert_eq "$(kv app/google_oidc client_secret)" "" "google (empty field)"
   assert_contains "$ETC/staging/openbao-migrated" "migrated "
@@ -204,9 +207,10 @@ test_app_agent_renders_every_file() {
   assert_eq "$(rd database_worker_password)" "$(s worker_db_password)" "database_worker_password"
   assert_eq "$(rd jwt_key)" "$JWT_FIXTURE" "jwt_key"
   assert_eq "$(rd licence_token)" licence-k-tier-token "licence_token"
+  assert_eq "$(rd media_signing_key)" "$MEDIA_SIGNING_FIXTURE" "media_signing_key"
   assert_eq "$(rd smtp_user)" "" "smtp_user (empty: unset)"
   docker cp "$ID-agent:/run/atsapbx/secrets" "$T/" >/dev/null
-  for f in jwt_key jwt_previous_keys smtp_user smtp_password google_oidc_client_secret licence_token \
+  for f in jwt_key jwt_previous_keys smtp_user smtp_password google_oidc_client_secret licence_token media_signing_key \
     ari_password ami_password database_password database_worker_password; do
     [ -f "$T/secrets/$f" ] || fail "$f not rendered"
     assert_eq "$(mode_of "$T/secrets/$f")" 400 "$f mode"
@@ -220,6 +224,76 @@ test_app_agent_renders_every_file() {
   assert_eq "$(jq -r .data.type "$T/proxy")" aes256-gcm96 "Transit key read through the proxy"
   docker rm -f "$ID-agent" >/dev/null
   docker volume rm "$ID-secrets" >/dev/null 2>&1 || true
+}
+
+# pbx-voicemail 4.4: an already-migrated stack (secrets/ shredded, marker
+# present, no app/media_signing in KV yet) seeds app/media_signing without
+# overwriting any existing KV entry, and the app's Agent then renders
+# media_signing_key and .ready.
+test_migrate_add_missing_on_already_migrated_stack() {
+  local ari_v1 ari_v2 gen_key ms_v1 ms_v2 i ok=0
+  ari_v1="$(rootbao kv metadata get -format=json -mount=atsapbx engine/ari | jq -r .data.current_version)"
+
+  # Simulate a stack migrated before pbx-voicemail 4.4: secrets/ shredded,
+  # ATSAPBX_MEDIA_SIGNING_KEY stripped from .env, app/media_signing absent.
+  mv "$STACK/secrets" "$T/secrets.saved"
+  cp "$STACK/.env" "$T/env.saved"
+  grep -v '^ATSAPBX_MEDIA_SIGNING_KEY=' "$T/env.saved" > "$STACK/.env"
+  rootbao kv metadata delete -mount=atsapbx app/media_signing >/dev/null
+  if rootbao kv get -format=json -mount=atsapbx app/media_signing >/dev/null 2>&1; then
+    fail "app/media_signing was not deleted for the migrated-stack fixture"
+  fi
+
+  BAO_TOKEN="$ROOT_TOKEN" BAO_CONTAINER="$CTR" BAO_STACK_DIR="$STACK" ATSAPBX_ETC_DIR="$ETC" \
+    bash scripts/server/bao-migrate-secrets.sh --env staging --add-missing --keep-root-token > "$T/out" 2>&1 \
+    || { cat "$T/out" >&2; fail "bao-migrate-secrets --add-missing"; }
+  assert_contains "$T/out" "atsapbx/app/media_signing: written (generated)"
+  gen_key="$(kv app/media_signing key)"
+  [[ "$gen_key" =~ ^[0-9a-f]{64}$ ]] || fail "generated app/media_signing key is not 64 hex chars"
+  assert_not_contains "$T/out" "$gen_key"
+
+  ari_v2="$(rootbao kv metadata get -format=json -mount=atsapbx engine/ari | jq -r .data.current_version)"
+  assert_eq "$ari_v2" "$ari_v1" "existing KV entries untouched"
+
+  # Idempotent both with --add-missing and when re-run on an already-migrated stack.
+  ms_v1="$(rootbao kv metadata get -format=json -mount=atsapbx app/media_signing | jq -r .data.current_version)"
+  BAO_TOKEN="$ROOT_TOKEN" BAO_CONTAINER="$CTR" BAO_STACK_DIR="$STACK" ATSAPBX_ETC_DIR="$ETC" \
+    bash scripts/server/bao-migrate-secrets.sh --env staging --add-missing --keep-root-token > "$T/out2" 2>&1 \
+    || { cat "$T/out2" >&2; fail "second --add-missing"; }
+  assert_contains "$T/out2" "atsapbx/app/media_signing: unchanged"
+  migrate > "$T/out3" 2>&1 || { cat "$T/out3" >&2; fail "re-run migrate without secrets/"; }
+  assert_contains "$T/out3" "atsapbx/app/media_signing: unchanged"
+  ms_v2="$(rootbao kv metadata get -format=json -mount=atsapbx app/media_signing | jq -r .data.current_version)"
+  assert_eq "$ms_v2" "$ms_v1" "app/media_signing version unchanged on re-run"
+  assert_eq "$(kv app/media_signing key)" "$gen_key" "app/media_signing value preserved"
+
+  # The app's Agent renders media_signing_key and .ready from the seeded entry.
+  docker volume rm "$ID-secrets" >/dev/null 2>&1 || true
+  docker volume create --driver local --opt type=tmpfs --opt device=tmpfs \
+    --opt o=uid=65532,gid=65532,mode=0700,size=1m "$ID-secrets" >/dev/null
+  docker run -d --name "$ID-agent" --network "$NET" --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+    --group-add "$(id -g)" -e BAO_ADDR=https://openbao.internal:8200 -e BAO_CACERT=/openbao/tls/ca.crt \
+    -v "$ROOT/deploy/openbao/agent/app.hcl:/openbao/agent/app.hcl:ro" -v "$W/tls/ca.crt:/openbao/tls/ca.crt:ro" \
+    -v "$RUN/app-agent:/run/atsapbx/agent-auth:ro" \
+    -v "$ID-secrets:/run/atsapbx/secrets" \
+    "$IMAGE" agent -config=/openbao/agent/app.hcl >/dev/null
+  for i in $(seq 1 30); do
+    docker exec "$ID-agent" /usr/bin/bao policy fmt /run/atsapbx/secrets/.ready >/dev/null 2>&1 && { ok=1; break; }
+    sleep 1
+  done
+  [ "$ok" -eq 1 ] || { docker logs "$ID-agent" 2>&1 | tail -20 >&2; fail "Agent never became healthy after --add-missing"; }
+  rd() { docker cp "$ID-agent:/run/atsapbx/secrets/$1" - | tar -xO; }
+  assert_eq "$(rd media_signing_key)" "$gen_key" "rendered media_signing_key matches seeded KV"
+  docker cp "$ID-agent:/run/atsapbx/secrets" "$T/" >/dev/null
+  assert_eq "$(mode_of "$T/secrets/media_signing_key")" 400 "media_signing_key mode"
+  assert_contains "$T/secrets/.ready" "# app/media_signing 1"
+  docker rm -f "$ID-agent" >/dev/null
+  docker volume rm "$ID-secrets" >/dev/null 2>&1 || true
+
+  # Restore stack files and original fixture value for remaining tests.
+  mv "$T/secrets.saved" "$STACK/secrets"
+  mv "$T/env.saved" "$STACK/.env"
+  SAVED="$MEDIA_SIGNING_FIXTURE" jq -cn '{key: env.SAVED}' | rootbao kv put -mount=atsapbx app/media_signing - >/dev/null
 }
 
 test_render_deploy_one_shot() {
@@ -399,6 +473,7 @@ run_test test_migrate_refuses_a_conflict_and_writes_nothing
 run_test test_migrate_refuses_env_and_files_disagreeing
 run_test test_app_secret_id_and_previous_destroyed
 run_test test_app_agent_renders_every_file
+run_test test_migrate_add_missing_on_already_migrated_stack
 run_test test_render_deploy_one_shot
 run_test test_render_deploy_fails_on_a_missing_field_and_leaves_nothing
 run_test test_render_deploy_with_an_unreadable_tls_dir

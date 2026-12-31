@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -48,10 +49,12 @@ const (
 
 // PbxHandler implements atsapbxv1connect.PbxServiceHandler.
 type PbxHandler struct {
-	svc       ports.ConfigService
-	agents    ports.AgentService
-	queues    ports.QueueService
-	mailboxes ports.MailboxService
+	svc               ports.ConfigService
+	agents            ports.AgentService
+	queues            ports.QueueService
+	mailboxes         ports.MailboxService
+	voicemailMessages ports.VoicemailMessageService
+	logger            *slog.Logger
 
 	atsapbxv1connect.UnimplementedPbxServiceHandler
 }
@@ -61,6 +64,20 @@ var _ atsapbxv1connect.PbxServiceHandler = (*PbxHandler)(nil)
 // NewPbxHandler returns a handler backed by svc.
 func NewPbxHandler(svc ports.ConfigService) *PbxHandler {
 	return &PbxHandler{svc: svc}
+}
+
+// WithLogger returns a copy of the handler logging internal errors to l.
+func (h *PbxHandler) WithLogger(l *slog.Logger) *PbxHandler {
+	clone := *h
+	clone.logger = l
+	return &clone
+}
+
+func (h *PbxHandler) log() *slog.Logger {
+	if h.logger != nil {
+		return h.logger
+	}
+	return slog.Default()
 }
 
 func (h *PbxHandler) CreateExtension(ctx context.Context, req *connect.Request[atsapbxv1.CreateExtensionRequest]) (*connect.Response[atsapbxv1.CreateExtensionResponse], error) {
