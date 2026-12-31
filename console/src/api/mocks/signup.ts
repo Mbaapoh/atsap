@@ -36,7 +36,7 @@ const httpStatus: Record<ConnectRefusal["code"], number> = {
   resource_exhausted: 429,
 };
 
-function handler<I extends DescMessage, O extends DescMessage>(
+export function handler<I extends DescMessage, O extends DescMessage>(
   service: DescService,
   method: DescMethodUnary<I, O>,
   answer: (req: MessageShape<I>) => MessageInitShape<O> | ConnectRefusal,

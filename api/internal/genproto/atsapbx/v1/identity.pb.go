@@ -2523,12 +2523,713 @@ func (x *UpdateSignUpSettingsResponse) GetUpdatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+// Trial is a signed-up tenant's trial as a platform administrator sees it
+// (design D3, D4). A timestamp that has not happened is unset.
+type Trial struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	TenantId   string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	TenantName string                 `protobuf:"bytes,2,opt,name=tenant_name,json=tenantName,proto3" json:"tenant_name,omitempty"`
+	State      TrialState             `protobuf:"varint,3,opt,name=state,proto3,enum=atsapbx.v1.TrialState" json:"state,omitempty"`
+	StartedAt  *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	// Unset once CONVERTED.
+	EndsAt      *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=ends_at,json=endsAt,proto3" json:"ends_at,omitempty"`
+	ExpiredAt   *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expired_at,json=expiredAt,proto3" json:"expired_at,omitempty"`
+	PurgeDueAt  *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=purge_due_at,json=purgeDueAt,proto3" json:"purge_due_at,omitempty"`
+	ConvertedAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=converted_at,json=convertedAt,proto3" json:"converted_at,omitempty"`
+	// The trial's limits, taken from the settings when it was created; 0
+	// once CONVERTED (no trial limit; the licence still applies).
+	MaxExtensions      int32 `protobuf:"varint,9,opt,name=max_extensions,json=maxExtensions,proto3" json:"max_extensions,omitempty"`
+	MaxConcurrentCalls int32 `protobuf:"varint,10,opt,name=max_concurrent_calls,json=maxConcurrentCalls,proto3" json:"max_concurrent_calls,omitempty"`
+	// The tenant's extensions now, for "used out of the limit".
+	ExtensionsUsed int32 `protobuf:"varint,11,opt,name=extensions_used,json=extensionsUsed,proto3" json:"extensions_used,omitempty"`
+	// Unset while outbound calling is not approved.
+	OutboundApprovedAt *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=outbound_approved_at,json=outboundApprovedAt,proto3" json:"outbound_approved_at,omitempty"`
+	// The email of the administrator the sign-up created, for the
+	// platform administrator to contact.
+	AdminEmail string `protobuf:"bytes,13,opt,name=admin_email,json=adminEmail,proto3" json:"admin_email,omitempty"`
+	// The trial's current etag, for the next mutation.
+	Etag          string `protobuf:"bytes,14,opt,name=etag,proto3" json:"etag,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Trial) Reset() {
+	*x = Trial{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Trial) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Trial) ProtoMessage() {}
+
+func (x *Trial) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Trial.ProtoReflect.Descriptor instead.
+func (*Trial) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *Trial) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *Trial) GetTenantName() string {
+	if x != nil {
+		return x.TenantName
+	}
+	return ""
+}
+
+func (x *Trial) GetState() TrialState {
+	if x != nil {
+		return x.State
+	}
+	return TrialState_TRIAL_STATE_UNSPECIFIED
+}
+
+func (x *Trial) GetStartedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartedAt
+	}
+	return nil
+}
+
+func (x *Trial) GetEndsAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EndsAt
+	}
+	return nil
+}
+
+func (x *Trial) GetExpiredAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiredAt
+	}
+	return nil
+}
+
+func (x *Trial) GetPurgeDueAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PurgeDueAt
+	}
+	return nil
+}
+
+func (x *Trial) GetConvertedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ConvertedAt
+	}
+	return nil
+}
+
+func (x *Trial) GetMaxExtensions() int32 {
+	if x != nil {
+		return x.MaxExtensions
+	}
+	return 0
+}
+
+func (x *Trial) GetMaxConcurrentCalls() int32 {
+	if x != nil {
+		return x.MaxConcurrentCalls
+	}
+	return 0
+}
+
+func (x *Trial) GetExtensionsUsed() int32 {
+	if x != nil {
+		return x.ExtensionsUsed
+	}
+	return 0
+}
+
+func (x *Trial) GetOutboundApprovedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.OutboundApprovedAt
+	}
+	return nil
+}
+
+func (x *Trial) GetAdminEmail() string {
+	if x != nil {
+		return x.AdminEmail
+	}
+	return ""
+}
+
+func (x *Trial) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
+type ListTrialsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// TRIAL_STATE_UNSPECIFIED lists every state.
+	State         TrialState `protobuf:"varint,1,opt,name=state,proto3,enum=atsapbx.v1.TrialState" json:"state,omitempty"`
+	Limit         int32      `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	Offset        int32      `protobuf:"varint,3,opt,name=offset,proto3" json:"offset,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTrialsRequest) Reset() {
+	*x = ListTrialsRequest{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTrialsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTrialsRequest) ProtoMessage() {}
+
+func (x *ListTrialsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTrialsRequest.ProtoReflect.Descriptor instead.
+func (*ListTrialsRequest) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *ListTrialsRequest) GetState() TrialState {
+	if x != nil {
+		return x.State
+	}
+	return TrialState_TRIAL_STATE_UNSPECIFIED
+}
+
+func (x *ListTrialsRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *ListTrialsRequest) GetOffset() int32 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+type ListTrialsResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Trials []*Trial               `protobuf:"bytes,1,rep,name=trials,proto3" json:"trials,omitempty"`
+	// Purge-due trials across the installation, whatever the filter.
+	PurgeDueCount int32 `protobuf:"varint,2,opt,name=purge_due_count,json=purgeDueCount,proto3" json:"purge_due_count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTrialsResponse) Reset() {
+	*x = ListTrialsResponse{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTrialsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTrialsResponse) ProtoMessage() {}
+
+func (x *ListTrialsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTrialsResponse.ProtoReflect.Descriptor instead.
+func (*ListTrialsResponse) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *ListTrialsResponse) GetTrials() []*Trial {
+	if x != nil {
+		return x.Trials
+	}
+	return nil
+}
+
+func (x *ListTrialsResponse) GetPurgeDueCount() int32 {
+	if x != nil {
+		return x.PurgeDueCount
+	}
+	return 0
+}
+
+type ApproveTrialOutboundRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	Etag          string                 `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApproveTrialOutboundRequest) Reset() {
+	*x = ApproveTrialOutboundRequest{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApproveTrialOutboundRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApproveTrialOutboundRequest) ProtoMessage() {}
+
+func (x *ApproveTrialOutboundRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApproveTrialOutboundRequest.ProtoReflect.Descriptor instead.
+func (*ApproveTrialOutboundRequest) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *ApproveTrialOutboundRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *ApproveTrialOutboundRequest) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
+type ApproveTrialOutboundResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Trial *Trial                 `protobuf:"bytes,1,opt,name=trial,proto3" json:"trial,omitempty"`
+	// Equal to trial.etag.
+	Etag          string `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApproveTrialOutboundResponse) Reset() {
+	*x = ApproveTrialOutboundResponse{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApproveTrialOutboundResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApproveTrialOutboundResponse) ProtoMessage() {}
+
+func (x *ApproveTrialOutboundResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApproveTrialOutboundResponse.ProtoReflect.Descriptor instead.
+func (*ApproveTrialOutboundResponse) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{44}
+}
+
+func (x *ApproveTrialOutboundResponse) GetTrial() *Trial {
+	if x != nil {
+		return x.Trial
+	}
+	return nil
+}
+
+func (x *ApproveTrialOutboundResponse) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
+type ExtendTrialRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	TenantId string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	Etag     string                 `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	// 1-30.
+	Days          int32 `protobuf:"varint,3,opt,name=days,proto3" json:"days,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExtendTrialRequest) Reset() {
+	*x = ExtendTrialRequest{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExtendTrialRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExtendTrialRequest) ProtoMessage() {}
+
+func (x *ExtendTrialRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExtendTrialRequest.ProtoReflect.Descriptor instead.
+func (*ExtendTrialRequest) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *ExtendTrialRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *ExtendTrialRequest) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
+func (x *ExtendTrialRequest) GetDays() int32 {
+	if x != nil {
+		return x.Days
+	}
+	return 0
+}
+
+type ExtendTrialResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Trial *Trial                 `protobuf:"bytes,1,opt,name=trial,proto3" json:"trial,omitempty"`
+	// Equal to trial.etag.
+	Etag          string `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExtendTrialResponse) Reset() {
+	*x = ExtendTrialResponse{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExtendTrialResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExtendTrialResponse) ProtoMessage() {}
+
+func (x *ExtendTrialResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExtendTrialResponse.ProtoReflect.Descriptor instead.
+func (*ExtendTrialResponse) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{46}
+}
+
+func (x *ExtendTrialResponse) GetTrial() *Trial {
+	if x != nil {
+		return x.Trial
+	}
+	return nil
+}
+
+func (x *ExtendTrialResponse) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
+type EndTrialRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	Etag          string                 `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EndTrialRequest) Reset() {
+	*x = EndTrialRequest{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EndTrialRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EndTrialRequest) ProtoMessage() {}
+
+func (x *EndTrialRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EndTrialRequest.ProtoReflect.Descriptor instead.
+func (*EndTrialRequest) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *EndTrialRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *EndTrialRequest) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
+type EndTrialResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Trial *Trial                 `protobuf:"bytes,1,opt,name=trial,proto3" json:"trial,omitempty"`
+	// Equal to trial.etag.
+	Etag          string `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EndTrialResponse) Reset() {
+	*x = EndTrialResponse{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EndTrialResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EndTrialResponse) ProtoMessage() {}
+
+func (x *EndTrialResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EndTrialResponse.ProtoReflect.Descriptor instead.
+func (*EndTrialResponse) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *EndTrialResponse) GetTrial() *Trial {
+	if x != nil {
+		return x.Trial
+	}
+	return nil
+}
+
+func (x *EndTrialResponse) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
+type ConvertTrialRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	Etag          string                 `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConvertTrialRequest) Reset() {
+	*x = ConvertTrialRequest{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConvertTrialRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConvertTrialRequest) ProtoMessage() {}
+
+func (x *ConvertTrialRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConvertTrialRequest.ProtoReflect.Descriptor instead.
+func (*ConvertTrialRequest) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *ConvertTrialRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *ConvertTrialRequest) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
+type ConvertTrialResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Trial *Trial                 `protobuf:"bytes,1,opt,name=trial,proto3" json:"trial,omitempty"`
+	// Equal to trial.etag.
+	Etag          string `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConvertTrialResponse) Reset() {
+	*x = ConvertTrialResponse{}
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConvertTrialResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConvertTrialResponse) ProtoMessage() {}
+
+func (x *ConvertTrialResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_identity_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConvertTrialResponse.ProtoReflect.Descriptor instead.
+func (*ConvertTrialResponse) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_identity_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *ConvertTrialResponse) GetTrial() *Trial {
+	if x != nil {
+		return x.Trial
+	}
+	return nil
+}
+
+func (x *ConvertTrialResponse) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
 var File_atsapbx_v1_identity_proto protoreflect.FileDescriptor
 
 const file_atsapbx_v1_identity_proto_rawDesc = "" +
 	"\n" +
 	"\x19atsapbx/v1/identity.proto\x12\n" +
-	"atsapbx.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xcd\x01\n" +
+	"atsapbx.v1\x1a\x15atsapbx/v1/auth.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xcd\x01\n" +
 	"\x06Tenant\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x120\n" +
@@ -2693,7 +3394,60 @@ const file_atsapbx_v1_identity_proto_rawDesc = "" +
 	"\bsettings\x18\x01 \x01(\v2\x1a.atsapbx.v1.SignUpSettingsR\bsettings\x12\x12\n" +
 	"\x04etag\x18\x02 \x01(\tR\x04etag\x129\n" +
 	"\n" +
-	"updated_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt*d\n" +
+	"updated_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\xa0\x05\n" +
+	"\x05Trial\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1f\n" +
+	"\vtenant_name\x18\x02 \x01(\tR\n" +
+	"tenantName\x12,\n" +
+	"\x05state\x18\x03 \x01(\x0e2\x16.atsapbx.v1.TrialStateR\x05state\x129\n" +
+	"\n" +
+	"started_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x123\n" +
+	"\aends_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x06endsAt\x129\n" +
+	"\n" +
+	"expired_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\texpiredAt\x12<\n" +
+	"\fpurge_due_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"purgeDueAt\x12=\n" +
+	"\fconverted_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\vconvertedAt\x12%\n" +
+	"\x0emax_extensions\x18\t \x01(\x05R\rmaxExtensions\x120\n" +
+	"\x14max_concurrent_calls\x18\n" +
+	" \x01(\x05R\x12maxConcurrentCalls\x12'\n" +
+	"\x0fextensions_used\x18\v \x01(\x05R\x0eextensionsUsed\x12L\n" +
+	"\x14outbound_approved_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\x12outboundApprovedAt\x12\x1f\n" +
+	"\vadmin_email\x18\r \x01(\tR\n" +
+	"adminEmail\x12\x12\n" +
+	"\x04etag\x18\x0e \x01(\tR\x04etag\"o\n" +
+	"\x11ListTrialsRequest\x12,\n" +
+	"\x05state\x18\x01 \x01(\x0e2\x16.atsapbx.v1.TrialStateR\x05state\x12\x14\n" +
+	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\x16\n" +
+	"\x06offset\x18\x03 \x01(\x05R\x06offset\"g\n" +
+	"\x12ListTrialsResponse\x12)\n" +
+	"\x06trials\x18\x01 \x03(\v2\x11.atsapbx.v1.TrialR\x06trials\x12&\n" +
+	"\x0fpurge_due_count\x18\x02 \x01(\x05R\rpurgeDueCount\"N\n" +
+	"\x1bApproveTrialOutboundRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x12\n" +
+	"\x04etag\x18\x02 \x01(\tR\x04etag\"[\n" +
+	"\x1cApproveTrialOutboundResponse\x12'\n" +
+	"\x05trial\x18\x01 \x01(\v2\x11.atsapbx.v1.TrialR\x05trial\x12\x12\n" +
+	"\x04etag\x18\x02 \x01(\tR\x04etag\"Y\n" +
+	"\x12ExtendTrialRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x12\n" +
+	"\x04etag\x18\x02 \x01(\tR\x04etag\x12\x12\n" +
+	"\x04days\x18\x03 \x01(\x05R\x04days\"R\n" +
+	"\x13ExtendTrialResponse\x12'\n" +
+	"\x05trial\x18\x01 \x01(\v2\x11.atsapbx.v1.TrialR\x05trial\x12\x12\n" +
+	"\x04etag\x18\x02 \x01(\tR\x04etag\"B\n" +
+	"\x0fEndTrialRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x12\n" +
+	"\x04etag\x18\x02 \x01(\tR\x04etag\"O\n" +
+	"\x10EndTrialResponse\x12'\n" +
+	"\x05trial\x18\x01 \x01(\v2\x11.atsapbx.v1.TrialR\x05trial\x12\x12\n" +
+	"\x04etag\x18\x02 \x01(\tR\x04etag\"F\n" +
+	"\x13ConvertTrialRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x12\n" +
+	"\x04etag\x18\x02 \x01(\tR\x04etag\"S\n" +
+	"\x14ConvertTrialResponse\x12'\n" +
+	"\x05trial\x18\x01 \x01(\v2\x11.atsapbx.v1.TrialR\x05trial\x12\x12\n" +
+	"\x04etag\x18\x02 \x01(\tR\x04etag*d\n" +
 	"\fTenantStatus\x12\x1d\n" +
 	"\x19TENANT_STATUS_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14TENANT_STATUS_ACTIVE\x10\x01\x12\x1b\n" +
@@ -2706,7 +3460,7 @@ const file_atsapbx_v1_identity_proto_rawDesc = "" +
 	"UserStatus\x12\x1b\n" +
 	"\x17USER_STATUS_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12USER_STATUS_ACTIVE\x10\x01\x12\x18\n" +
-	"\x14USER_STATUS_DISABLED\x10\x022\xa7\f\n" +
+	"\x14USER_STATUS_DISABLED\x10\x022\xc9\x0f\n" +
 	"\x0fIdentityService\x12]\n" +
 	"\x10AuthenticateUser\x12#.atsapbx.v1.AuthenticateUserRequest\x1a$.atsapbx.v1.AuthenticateUserResponse\x12Z\n" +
 	"\x0fProvisionTenant\x12\".atsapbx.v1.ProvisionTenantRequest\x1a#.atsapbx.v1.ProvisionTenantResponse\x12c\n" +
@@ -2725,7 +3479,13 @@ const file_atsapbx_v1_identity_proto_rawDesc = "" +
 	"\x11GetTenantTimeZone\x12$.atsapbx.v1.GetTenantTimeZoneRequest\x1a%.atsapbx.v1.GetTenantTimeZoneResponse\x12`\n" +
 	"\x11SetTenantTimeZone\x12$.atsapbx.v1.SetTenantTimeZoneRequest\x1a%.atsapbx.v1.SetTenantTimeZoneResponse\x12`\n" +
 	"\x11GetSignUpSettings\x12$.atsapbx.v1.GetSignUpSettingsRequest\x1a%.atsapbx.v1.GetSignUpSettingsResponse\x12i\n" +
-	"\x14UpdateSignUpSettings\x12'.atsapbx.v1.UpdateSignUpSettingsRequest\x1a(.atsapbx.v1.UpdateSignUpSettingsResponseB2Z0atsap-api/internal/genproto/atsapbx/v1;atsapbxv1b\x06proto3"
+	"\x14UpdateSignUpSettings\x12'.atsapbx.v1.UpdateSignUpSettingsRequest\x1a(.atsapbx.v1.UpdateSignUpSettingsResponse\x12K\n" +
+	"\n" +
+	"ListTrials\x12\x1d.atsapbx.v1.ListTrialsRequest\x1a\x1e.atsapbx.v1.ListTrialsResponse\x12i\n" +
+	"\x14ApproveTrialOutbound\x12'.atsapbx.v1.ApproveTrialOutboundRequest\x1a(.atsapbx.v1.ApproveTrialOutboundResponse\x12N\n" +
+	"\vExtendTrial\x12\x1e.atsapbx.v1.ExtendTrialRequest\x1a\x1f.atsapbx.v1.ExtendTrialResponse\x12E\n" +
+	"\bEndTrial\x12\x1b.atsapbx.v1.EndTrialRequest\x1a\x1c.atsapbx.v1.EndTrialResponse\x12Q\n" +
+	"\fConvertTrial\x12\x1f.atsapbx.v1.ConvertTrialRequest\x1a .atsapbx.v1.ConvertTrialResponseB2Z0atsap-api/internal/genproto/atsapbx/v1;atsapbxv1b\x06proto3"
 
 var (
 	file_atsapbx_v1_identity_proto_rawDescOnce sync.Once
@@ -2740,7 +3500,7 @@ func file_atsapbx_v1_identity_proto_rawDescGZIP() []byte {
 }
 
 var file_atsapbx_v1_identity_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_atsapbx_v1_identity_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
+var file_atsapbx_v1_identity_proto_msgTypes = make([]protoimpl.MessageInfo, 51)
 var file_atsapbx_v1_identity_proto_goTypes = []any{
 	(TenantStatus)(0),                      // 0: atsapbx.v1.TenantStatus
 	(PrincipalStatus)(0),                   // 1: atsapbx.v1.PrincipalStatus
@@ -2785,72 +3545,107 @@ var file_atsapbx_v1_identity_proto_goTypes = []any{
 	(*GetSignUpSettingsResponse)(nil),      // 40: atsapbx.v1.GetSignUpSettingsResponse
 	(*UpdateSignUpSettingsRequest)(nil),    // 41: atsapbx.v1.UpdateSignUpSettingsRequest
 	(*UpdateSignUpSettingsResponse)(nil),   // 42: atsapbx.v1.UpdateSignUpSettingsResponse
-	(*timestamppb.Timestamp)(nil),          // 43: google.protobuf.Timestamp
+	(*Trial)(nil),                          // 43: atsapbx.v1.Trial
+	(*ListTrialsRequest)(nil),              // 44: atsapbx.v1.ListTrialsRequest
+	(*ListTrialsResponse)(nil),             // 45: atsapbx.v1.ListTrialsResponse
+	(*ApproveTrialOutboundRequest)(nil),    // 46: atsapbx.v1.ApproveTrialOutboundRequest
+	(*ApproveTrialOutboundResponse)(nil),   // 47: atsapbx.v1.ApproveTrialOutboundResponse
+	(*ExtendTrialRequest)(nil),             // 48: atsapbx.v1.ExtendTrialRequest
+	(*ExtendTrialResponse)(nil),            // 49: atsapbx.v1.ExtendTrialResponse
+	(*EndTrialRequest)(nil),                // 50: atsapbx.v1.EndTrialRequest
+	(*EndTrialResponse)(nil),               // 51: atsapbx.v1.EndTrialResponse
+	(*ConvertTrialRequest)(nil),            // 52: atsapbx.v1.ConvertTrialRequest
+	(*ConvertTrialResponse)(nil),           // 53: atsapbx.v1.ConvertTrialResponse
+	(*timestamppb.Timestamp)(nil),          // 54: google.protobuf.Timestamp
+	(TrialState)(0),                        // 55: atsapbx.v1.TrialState
 }
 var file_atsapbx_v1_identity_proto_depIdxs = []int32{
 	0,  // 0: atsapbx.v1.Tenant.status:type_name -> atsapbx.v1.TenantStatus
-	43, // 1: atsapbx.v1.Tenant.created_at:type_name -> google.protobuf.Timestamp
+	54, // 1: atsapbx.v1.Tenant.created_at:type_name -> google.protobuf.Timestamp
 	1,  // 2: atsapbx.v1.Principal.status:type_name -> atsapbx.v1.PrincipalStatus
-	43, // 3: atsapbx.v1.Principal.created_at:type_name -> google.protobuf.Timestamp
-	43, // 4: atsapbx.v1.AuthenticateUserResponse.expires_at:type_name -> google.protobuf.Timestamp
+	54, // 3: atsapbx.v1.Principal.created_at:type_name -> google.protobuf.Timestamp
+	54, // 4: atsapbx.v1.AuthenticateUserResponse.expires_at:type_name -> google.protobuf.Timestamp
 	3,  // 5: atsapbx.v1.ProvisionTenantResponse.tenant:type_name -> atsapbx.v1.Tenant
 	4,  // 6: atsapbx.v1.ProvisionPrincipalResponse.principal:type_name -> atsapbx.v1.Principal
 	0,  // 7: atsapbx.v1.SetTenantStatusRequest.status:type_name -> atsapbx.v1.TenantStatus
 	3,  // 8: atsapbx.v1.SetTenantStatusResponse.tenant:type_name -> atsapbx.v1.Tenant
 	1,  // 9: atsapbx.v1.SetPrincipalStatusRequest.status:type_name -> atsapbx.v1.PrincipalStatus
 	4,  // 10: atsapbx.v1.SetPrincipalStatusResponse.principal:type_name -> atsapbx.v1.Principal
-	43, // 11: atsapbx.v1.IssueApiKeyRequest.expires_at:type_name -> google.protobuf.Timestamp
-	43, // 12: atsapbx.v1.IssueApiKeyResponse.expires_at:type_name -> google.protobuf.Timestamp
-	43, // 13: atsapbx.v1.AuditRecord.created_at:type_name -> google.protobuf.Timestamp
+	54, // 11: atsapbx.v1.IssueApiKeyRequest.expires_at:type_name -> google.protobuf.Timestamp
+	54, // 12: atsapbx.v1.IssueApiKeyResponse.expires_at:type_name -> google.protobuf.Timestamp
+	54, // 13: atsapbx.v1.AuditRecord.created_at:type_name -> google.protobuf.Timestamp
 	21, // 14: atsapbx.v1.ListAuditResponse.records:type_name -> atsapbx.v1.AuditRecord
 	4,  // 15: atsapbx.v1.ListedPrincipal.principal:type_name -> atsapbx.v1.Principal
 	24, // 16: atsapbx.v1.ListedPrincipal.role_bindings:type_name -> atsapbx.v1.RoleBinding
 	25, // 17: atsapbx.v1.ListPrincipalsResponse.principals:type_name -> atsapbx.v1.ListedPrincipal
 	2,  // 18: atsapbx.v1.SetUserStatusRequest.status:type_name -> atsapbx.v1.UserStatus
 	38, // 19: atsapbx.v1.GetSignUpSettingsResponse.settings:type_name -> atsapbx.v1.SignUpSettings
-	43, // 20: atsapbx.v1.GetSignUpSettingsResponse.updated_at:type_name -> google.protobuf.Timestamp
+	54, // 20: atsapbx.v1.GetSignUpSettingsResponse.updated_at:type_name -> google.protobuf.Timestamp
 	38, // 21: atsapbx.v1.UpdateSignUpSettingsRequest.settings:type_name -> atsapbx.v1.SignUpSettings
 	38, // 22: atsapbx.v1.UpdateSignUpSettingsResponse.settings:type_name -> atsapbx.v1.SignUpSettings
-	43, // 23: atsapbx.v1.UpdateSignUpSettingsResponse.updated_at:type_name -> google.protobuf.Timestamp
-	5,  // 24: atsapbx.v1.IdentityService.AuthenticateUser:input_type -> atsapbx.v1.AuthenticateUserRequest
-	7,  // 25: atsapbx.v1.IdentityService.ProvisionTenant:input_type -> atsapbx.v1.ProvisionTenantRequest
-	9,  // 26: atsapbx.v1.IdentityService.ProvisionPrincipal:input_type -> atsapbx.v1.ProvisionPrincipalRequest
-	11, // 27: atsapbx.v1.IdentityService.SetTenantStatus:input_type -> atsapbx.v1.SetTenantStatusRequest
-	13, // 28: atsapbx.v1.IdentityService.SetPrincipalStatus:input_type -> atsapbx.v1.SetPrincipalStatusRequest
-	15, // 29: atsapbx.v1.IdentityService.GrantRole:input_type -> atsapbx.v1.GrantRoleRequest
-	17, // 30: atsapbx.v1.IdentityService.IssueApiKey:input_type -> atsapbx.v1.IssueApiKeyRequest
-	19, // 31: atsapbx.v1.IdentityService.RevokeApiKey:input_type -> atsapbx.v1.RevokeApiKeyRequest
-	22, // 32: atsapbx.v1.IdentityService.ListAudit:input_type -> atsapbx.v1.ListAuditRequest
-	26, // 33: atsapbx.v1.IdentityService.ListPrincipals:input_type -> atsapbx.v1.ListPrincipalsRequest
-	28, // 34: atsapbx.v1.IdentityService.RevokeRole:input_type -> atsapbx.v1.RevokeRoleRequest
-	30, // 35: atsapbx.v1.IdentityService.ResetPrincipalPassword:input_type -> atsapbx.v1.ResetPrincipalPasswordRequest
-	32, // 36: atsapbx.v1.IdentityService.SetUserStatus:input_type -> atsapbx.v1.SetUserStatusRequest
-	34, // 37: atsapbx.v1.IdentityService.GetTenantTimeZone:input_type -> atsapbx.v1.GetTenantTimeZoneRequest
-	36, // 38: atsapbx.v1.IdentityService.SetTenantTimeZone:input_type -> atsapbx.v1.SetTenantTimeZoneRequest
-	39, // 39: atsapbx.v1.IdentityService.GetSignUpSettings:input_type -> atsapbx.v1.GetSignUpSettingsRequest
-	41, // 40: atsapbx.v1.IdentityService.UpdateSignUpSettings:input_type -> atsapbx.v1.UpdateSignUpSettingsRequest
-	6,  // 41: atsapbx.v1.IdentityService.AuthenticateUser:output_type -> atsapbx.v1.AuthenticateUserResponse
-	8,  // 42: atsapbx.v1.IdentityService.ProvisionTenant:output_type -> atsapbx.v1.ProvisionTenantResponse
-	10, // 43: atsapbx.v1.IdentityService.ProvisionPrincipal:output_type -> atsapbx.v1.ProvisionPrincipalResponse
-	12, // 44: atsapbx.v1.IdentityService.SetTenantStatus:output_type -> atsapbx.v1.SetTenantStatusResponse
-	14, // 45: atsapbx.v1.IdentityService.SetPrincipalStatus:output_type -> atsapbx.v1.SetPrincipalStatusResponse
-	16, // 46: atsapbx.v1.IdentityService.GrantRole:output_type -> atsapbx.v1.GrantRoleResponse
-	18, // 47: atsapbx.v1.IdentityService.IssueApiKey:output_type -> atsapbx.v1.IssueApiKeyResponse
-	20, // 48: atsapbx.v1.IdentityService.RevokeApiKey:output_type -> atsapbx.v1.RevokeApiKeyResponse
-	23, // 49: atsapbx.v1.IdentityService.ListAudit:output_type -> atsapbx.v1.ListAuditResponse
-	27, // 50: atsapbx.v1.IdentityService.ListPrincipals:output_type -> atsapbx.v1.ListPrincipalsResponse
-	29, // 51: atsapbx.v1.IdentityService.RevokeRole:output_type -> atsapbx.v1.RevokeRoleResponse
-	31, // 52: atsapbx.v1.IdentityService.ResetPrincipalPassword:output_type -> atsapbx.v1.ResetPrincipalPasswordResponse
-	33, // 53: atsapbx.v1.IdentityService.SetUserStatus:output_type -> atsapbx.v1.SetUserStatusResponse
-	35, // 54: atsapbx.v1.IdentityService.GetTenantTimeZone:output_type -> atsapbx.v1.GetTenantTimeZoneResponse
-	37, // 55: atsapbx.v1.IdentityService.SetTenantTimeZone:output_type -> atsapbx.v1.SetTenantTimeZoneResponse
-	40, // 56: atsapbx.v1.IdentityService.GetSignUpSettings:output_type -> atsapbx.v1.GetSignUpSettingsResponse
-	42, // 57: atsapbx.v1.IdentityService.UpdateSignUpSettings:output_type -> atsapbx.v1.UpdateSignUpSettingsResponse
-	41, // [41:58] is the sub-list for method output_type
-	24, // [24:41] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	54, // 23: atsapbx.v1.UpdateSignUpSettingsResponse.updated_at:type_name -> google.protobuf.Timestamp
+	55, // 24: atsapbx.v1.Trial.state:type_name -> atsapbx.v1.TrialState
+	54, // 25: atsapbx.v1.Trial.started_at:type_name -> google.protobuf.Timestamp
+	54, // 26: atsapbx.v1.Trial.ends_at:type_name -> google.protobuf.Timestamp
+	54, // 27: atsapbx.v1.Trial.expired_at:type_name -> google.protobuf.Timestamp
+	54, // 28: atsapbx.v1.Trial.purge_due_at:type_name -> google.protobuf.Timestamp
+	54, // 29: atsapbx.v1.Trial.converted_at:type_name -> google.protobuf.Timestamp
+	54, // 30: atsapbx.v1.Trial.outbound_approved_at:type_name -> google.protobuf.Timestamp
+	55, // 31: atsapbx.v1.ListTrialsRequest.state:type_name -> atsapbx.v1.TrialState
+	43, // 32: atsapbx.v1.ListTrialsResponse.trials:type_name -> atsapbx.v1.Trial
+	43, // 33: atsapbx.v1.ApproveTrialOutboundResponse.trial:type_name -> atsapbx.v1.Trial
+	43, // 34: atsapbx.v1.ExtendTrialResponse.trial:type_name -> atsapbx.v1.Trial
+	43, // 35: atsapbx.v1.EndTrialResponse.trial:type_name -> atsapbx.v1.Trial
+	43, // 36: atsapbx.v1.ConvertTrialResponse.trial:type_name -> atsapbx.v1.Trial
+	5,  // 37: atsapbx.v1.IdentityService.AuthenticateUser:input_type -> atsapbx.v1.AuthenticateUserRequest
+	7,  // 38: atsapbx.v1.IdentityService.ProvisionTenant:input_type -> atsapbx.v1.ProvisionTenantRequest
+	9,  // 39: atsapbx.v1.IdentityService.ProvisionPrincipal:input_type -> atsapbx.v1.ProvisionPrincipalRequest
+	11, // 40: atsapbx.v1.IdentityService.SetTenantStatus:input_type -> atsapbx.v1.SetTenantStatusRequest
+	13, // 41: atsapbx.v1.IdentityService.SetPrincipalStatus:input_type -> atsapbx.v1.SetPrincipalStatusRequest
+	15, // 42: atsapbx.v1.IdentityService.GrantRole:input_type -> atsapbx.v1.GrantRoleRequest
+	17, // 43: atsapbx.v1.IdentityService.IssueApiKey:input_type -> atsapbx.v1.IssueApiKeyRequest
+	19, // 44: atsapbx.v1.IdentityService.RevokeApiKey:input_type -> atsapbx.v1.RevokeApiKeyRequest
+	22, // 45: atsapbx.v1.IdentityService.ListAudit:input_type -> atsapbx.v1.ListAuditRequest
+	26, // 46: atsapbx.v1.IdentityService.ListPrincipals:input_type -> atsapbx.v1.ListPrincipalsRequest
+	28, // 47: atsapbx.v1.IdentityService.RevokeRole:input_type -> atsapbx.v1.RevokeRoleRequest
+	30, // 48: atsapbx.v1.IdentityService.ResetPrincipalPassword:input_type -> atsapbx.v1.ResetPrincipalPasswordRequest
+	32, // 49: atsapbx.v1.IdentityService.SetUserStatus:input_type -> atsapbx.v1.SetUserStatusRequest
+	34, // 50: atsapbx.v1.IdentityService.GetTenantTimeZone:input_type -> atsapbx.v1.GetTenantTimeZoneRequest
+	36, // 51: atsapbx.v1.IdentityService.SetTenantTimeZone:input_type -> atsapbx.v1.SetTenantTimeZoneRequest
+	39, // 52: atsapbx.v1.IdentityService.GetSignUpSettings:input_type -> atsapbx.v1.GetSignUpSettingsRequest
+	41, // 53: atsapbx.v1.IdentityService.UpdateSignUpSettings:input_type -> atsapbx.v1.UpdateSignUpSettingsRequest
+	44, // 54: atsapbx.v1.IdentityService.ListTrials:input_type -> atsapbx.v1.ListTrialsRequest
+	46, // 55: atsapbx.v1.IdentityService.ApproveTrialOutbound:input_type -> atsapbx.v1.ApproveTrialOutboundRequest
+	48, // 56: atsapbx.v1.IdentityService.ExtendTrial:input_type -> atsapbx.v1.ExtendTrialRequest
+	50, // 57: atsapbx.v1.IdentityService.EndTrial:input_type -> atsapbx.v1.EndTrialRequest
+	52, // 58: atsapbx.v1.IdentityService.ConvertTrial:input_type -> atsapbx.v1.ConvertTrialRequest
+	6,  // 59: atsapbx.v1.IdentityService.AuthenticateUser:output_type -> atsapbx.v1.AuthenticateUserResponse
+	8,  // 60: atsapbx.v1.IdentityService.ProvisionTenant:output_type -> atsapbx.v1.ProvisionTenantResponse
+	10, // 61: atsapbx.v1.IdentityService.ProvisionPrincipal:output_type -> atsapbx.v1.ProvisionPrincipalResponse
+	12, // 62: atsapbx.v1.IdentityService.SetTenantStatus:output_type -> atsapbx.v1.SetTenantStatusResponse
+	14, // 63: atsapbx.v1.IdentityService.SetPrincipalStatus:output_type -> atsapbx.v1.SetPrincipalStatusResponse
+	16, // 64: atsapbx.v1.IdentityService.GrantRole:output_type -> atsapbx.v1.GrantRoleResponse
+	18, // 65: atsapbx.v1.IdentityService.IssueApiKey:output_type -> atsapbx.v1.IssueApiKeyResponse
+	20, // 66: atsapbx.v1.IdentityService.RevokeApiKey:output_type -> atsapbx.v1.RevokeApiKeyResponse
+	23, // 67: atsapbx.v1.IdentityService.ListAudit:output_type -> atsapbx.v1.ListAuditResponse
+	27, // 68: atsapbx.v1.IdentityService.ListPrincipals:output_type -> atsapbx.v1.ListPrincipalsResponse
+	29, // 69: atsapbx.v1.IdentityService.RevokeRole:output_type -> atsapbx.v1.RevokeRoleResponse
+	31, // 70: atsapbx.v1.IdentityService.ResetPrincipalPassword:output_type -> atsapbx.v1.ResetPrincipalPasswordResponse
+	33, // 71: atsapbx.v1.IdentityService.SetUserStatus:output_type -> atsapbx.v1.SetUserStatusResponse
+	35, // 72: atsapbx.v1.IdentityService.GetTenantTimeZone:output_type -> atsapbx.v1.GetTenantTimeZoneResponse
+	37, // 73: atsapbx.v1.IdentityService.SetTenantTimeZone:output_type -> atsapbx.v1.SetTenantTimeZoneResponse
+	40, // 74: atsapbx.v1.IdentityService.GetSignUpSettings:output_type -> atsapbx.v1.GetSignUpSettingsResponse
+	42, // 75: atsapbx.v1.IdentityService.UpdateSignUpSettings:output_type -> atsapbx.v1.UpdateSignUpSettingsResponse
+	45, // 76: atsapbx.v1.IdentityService.ListTrials:output_type -> atsapbx.v1.ListTrialsResponse
+	47, // 77: atsapbx.v1.IdentityService.ApproveTrialOutbound:output_type -> atsapbx.v1.ApproveTrialOutboundResponse
+	49, // 78: atsapbx.v1.IdentityService.ExtendTrial:output_type -> atsapbx.v1.ExtendTrialResponse
+	51, // 79: atsapbx.v1.IdentityService.EndTrial:output_type -> atsapbx.v1.EndTrialResponse
+	53, // 80: atsapbx.v1.IdentityService.ConvertTrial:output_type -> atsapbx.v1.ConvertTrialResponse
+	59, // [59:81] is the sub-list for method output_type
+	37, // [37:59] is the sub-list for method input_type
+	37, // [37:37] is the sub-list for extension type_name
+	37, // [37:37] is the sub-list for extension extendee
+	0,  // [0:37] is the sub-list for field type_name
 }
 
 func init() { file_atsapbx_v1_identity_proto_init() }
@@ -2858,13 +3653,14 @@ func file_atsapbx_v1_identity_proto_init() {
 	if File_atsapbx_v1_identity_proto != nil {
 		return
 	}
+	file_atsapbx_v1_auth_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_atsapbx_v1_identity_proto_rawDesc), len(file_atsapbx_v1_identity_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   40,
+			NumMessages:   51,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

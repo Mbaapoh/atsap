@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package atsapbx.v1;
 
+import "atsapbx/v1/auth.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "atsap-api/internal/genproto/atsapbx/v1;atsapbxv1";
@@ -110,6 +111,58 @@ service IdentityService {
   // domain, or enabled with an empty terms_url or terms_version; ABORTED
   // "Someone else changed these settings; reload" when etag is stale.
   rpc UpdateSignUpSettings(UpdateSignUpSettingsRequest) returns (UpdateSignUpSettingsResponse);
+
+  // The trial RPCs (D-111, design D4 and D10) are for platform
+  // administrators only (system scope). Anyone else, a trial's own tenant
+  // administrator included, is PERMISSION_DENIED and the trial is
+  // unchanged; a tenant's members see their own trial through
+  // Membership.trial*. No trial message carries an engine identifier.
+  //
+  // Every mutation takes the trial's tenant_id and its current etag,
+  // returns the updated Trial with its new etag, and is audited in the
+  // trial's tenant with the actor and the before and after values. Errors
+  // shared by all four mutations:
+  // - INVALID_ARGUMENT for a missing or malformed tenant_id or an empty
+  //   etag;
+  // - NOT_FOUND "No trial for this tenant" for a tenant that is not, and
+  //   never was, a trial;
+  // - FAILED_PRECONDITION "This trial has been converted" for a CONVERTED
+  //   trial (design D4: a converted trial refuses every event);
+  // - ABORTED "Someone else changed this trial; reload" when etag is stale.
+
+  // ListTrials returns a page of trials across tenants, the soonest to
+  // end first, filtered by state (TRIAL_STATE_UNSPECIFIED lists every
+  // state), with the number of purge-due trials for the console's count.
+  // limit is 1-200 (0 means 50); offset skips that many. INVALID_ARGUMENT
+  // for a limit or offset out of range.
+  rpc ListTrials(ListTrialsRequest) returns (ListTrialsResponse);
+
+  // ApproveTrialOutbound lets an ACTIVE or EXPIRED trial dial national and
+  // international destinations, within its outbound class and the tenant's
+  // outbound policy, and records who approved it. Approving an approved
+  // trial changes nothing and is not audited again. FAILED_PRECONDITION
+  // "Extend this trial before approving outbound calls" for a PURGE_DUE
+  // trial.
+  rpc ApproveTrialOutbound(ApproveTrialOutboundRequest) returns (ApproveTrialOutboundResponse);
+
+  // ExtendTrial moves the end to max(now, ends_at) + days, from ACTIVE,
+  // EXPIRED or PURGE_DUE, and makes the trial ACTIVE: the tenant is active
+  // again, its members can sign in, and the reminder and purge marks are
+  // cleared. INVALID_ARGUMENT "Extend by 1 to 30 days" for days outside
+  // 1-30.
+  rpc ExtendTrial(ExtendTrialRequest) returns (ExtendTrialResponse);
+
+  // EndTrial ends an ACTIVE trial now, as its end passing would: the trial
+  // is EXPIRED and the tenant suspended; calls in progress continue.
+  // FAILED_PRECONDITION "This trial has already ended" for an EXPIRED or
+  // PURGE_DUE trial.
+  rpc EndTrial(EndTrialRequest) returns (EndTrialResponse);
+
+  // ConvertTrial makes an ACTIVE, EXPIRED or PURGE_DUE trial a normal
+  // tenant: CONVERTED, no end, no trial limits, outbound calling as for
+  // any tenant, and the tenant active. Its data, members and extensions
+  // are unchanged.
+  rpc ConvertTrial(ConvertTrialRequest) returns (ConvertTrialResponse);
 }
 
 // TenantStatus mirrors the domain's tenant lifecycle.
@@ -394,4 +447,90 @@ message UpdateSignUpSettingsResponse {
   SignUpSettings settings = 1;
   string etag = 2;
   google.protobuf.Timestamp updated_at = 3;
+}
+
+// Trial is a signed-up tenant's trial as a platform administrator sees it
+// (design D3, D4). A timestamp that has not happened is unset.
+message Trial {
+  string tenant_id = 1;
+  string tenant_name = 2;
+  TrialState state = 3;
+  google.protobuf.Timestamp started_at = 4;
+  // Unset once CONVERTED.
+  google.protobuf.Timestamp ends_at = 5;
+  google.protobuf.Timestamp expired_at = 6;
+  google.protobuf.Timestamp purge_due_at = 7;
+  google.protobuf.Timestamp converted_at = 8;
+  // The trial's limits, taken from the settings when it was created; 0
+  // once CONVERTED (no trial limit; the licence still applies).
+  int32 max_extensions = 9;
+  int32 max_concurrent_calls = 10;
+  // The tenant's extensions now, for "used out of the limit".
+  int32 extensions_used = 11;
+  // Unset while outbound calling is not approved.
+  google.protobuf.Timestamp outbound_approved_at = 12;
+  // The email of the administrator the sign-up created, for the
+  // platform administrator to contact.
+  string admin_email = 13;
+  // The trial's current etag, for the next mutation.
+  string etag = 14;
+}
+
+message ListTrialsRequest {
+  // TRIAL_STATE_UNSPECIFIED lists every state.
+  TrialState state = 1;
+  int32 limit = 2;
+  int32 offset = 3;
+}
+
+message ListTrialsResponse {
+  repeated Trial trials = 1;
+  // Purge-due trials across the installation, whatever the filter.
+  int32 purge_due_count = 2;
+}
+
+message ApproveTrialOutboundRequest {
+  string tenant_id = 1;
+  string etag = 2;
+}
+
+message ApproveTrialOutboundResponse {
+  Trial trial = 1;
+  // Equal to trial.etag.
+  string etag = 2;
+}
+
+message ExtendTrialRequest {
+  string tenant_id = 1;
+  string etag = 2;
+  // 1-30.
+  int32 days = 3;
+}
+
+message ExtendTrialResponse {
+  Trial trial = 1;
+  // Equal to trial.etag.
+  string etag = 2;
+}
+
+message EndTrialRequest {
+  string tenant_id = 1;
+  string etag = 2;
+}
+
+message EndTrialResponse {
+  Trial trial = 1;
+  // Equal to trial.etag.
+  string etag = 2;
+}
+
+message ConvertTrialRequest {
+  string tenant_id = 1;
+  string etag = 2;
+}
+
+message ConvertTrialResponse {
+  Trial trial = 1;
+  // Equal to trial.etag.
+  string etag = 2;
 }
