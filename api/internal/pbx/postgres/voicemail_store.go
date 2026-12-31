@@ -81,8 +81,46 @@ func (s *MailboxStore) GetMailboxForUpdate(ctx context.Context, tx pgx.Tx, tenan
 	return s.getOne(ctx, tx, mailboxSelect+` WHERE m.tenant_id = $1 AND m.id = $2 FOR UPDATE OF m`, tenantID.String(), id)
 }
 
+func (s *MailboxStore) GetMailboxForKeyShare(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (ports.MailboxRecord, error) {
+	return s.getOne(ctx, tx, mailboxSelect+` WHERE m.tenant_id = $1 AND m.id = $2 FOR KEY SHARE OF m`, tenantID.String(), id)
+}
+
 func (s *MailboxStore) GetMailboxByExtension(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, ext shareddomain.ExtensionID) (ports.MailboxRecord, error) {
 	return s.getOne(ctx, tx, mailboxSelect+` WHERE m.tenant_id = $1 AND m.extension_id = $2`, tenantID.String(), ext.String())
+}
+
+// GetMailboxGreetings reads the storage keys and store refs of recorded
+// greetings for mailbox id under the caller's tenant RLS transaction.
+func (s *MailboxStore) GetMailboxGreetings(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id uuid.UUID) (domain.MailboxGreetingRefs, map[string]string, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT kind, storage_key, store_ref
+		FROM voicemail_greetings
+		WHERE tenant_id = $1 AND mailbox_id = $2`,
+		tenantID.String(), id)
+	if err != nil {
+		return domain.MailboxGreetingRefs{}, nil, fmt.Errorf("read mailbox greetings: %w", err)
+	}
+	defer rows.Close()
+	var refs domain.MailboxGreetingRefs
+	storeRefs := make(map[string]string)
+	for rows.Next() {
+		var kind, key, storeRef string
+		if err := rows.Scan(&kind, &key, &storeRef); err != nil {
+			return domain.MailboxGreetingRefs{}, nil, fmt.Errorf("scan mailbox greeting: %w", err)
+		}
+		storeRefs[key] = storeRef
+		switch kind {
+		case "temporary":
+			refs.Temporary = key
+		case "unavailable":
+			refs.Unavailable = key
+		case "busy":
+			refs.Busy = key
+		case "name":
+			refs.Name = key
+		}
+	}
+	return refs, storeRefs, rows.Err()
 }
 
 func (s *MailboxStore) getOne(ctx context.Context, tx pgx.Tx, query string, args ...any) (ports.MailboxRecord, error) {

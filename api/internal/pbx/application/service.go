@@ -7,6 +7,7 @@ package application
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -95,7 +96,10 @@ type Service struct {
 	zones        ports.TenantZones
 	// mailboxes is set by WithMailboxes: every extension has a mailbox,
 	// created and renamed with it (pbx-voicemail design D2).
-	mailboxes  ports.MailboxStore
+	mailboxes ports.MailboxStore
+	// vmDeposit is set by WithVoicemailDeposit: enables deposit sessions
+	// when a flow or queue resolves a voicemail destination (task 3.4).
+	vmDeposit  *VoicemailDepositDeps
 	flowGraphs ivrflow.GraphValidator
 	rand       io.Reader
 	now        func() time.Time
@@ -145,13 +149,36 @@ func (s *Service) WithFlows(f ports.FlowStore) *Service {
 }
 
 // WithMailboxes wires the voicemail mailbox store: CreateExtension then
-// inserts the extension's mailbox in its own transaction and
-// UpdateExtension keeps its name in step (pbx-voicemail design D2).
-// Production always wires it.
+// inserts the extension's mailbox in its own transaction, UpdateExtension
+// keeps its name in step, and the `voicemail` flow destination kind is
+// enabled (pbx-voicemail design D2, D3; task 3.4). `voicemail_main` stays
+// disabled until task 5.3 enables it.
 func (s *Service) WithMailboxes(m ports.MailboxStore) *Service {
 	clone := *s
 	clone.mailboxes = m
+	clone.rebuildFlowGraphs()
 	return &clone
+}
+
+// WithVoicemailDeposit wires the voicemail deposit session dependencies
+// (message counts, hand-off journal, engine spool) used when a flow or
+// queue routes a caller to a mailbox (pbx-voicemail task 3.4).
+func (s *Service) WithVoicemailDeposit(d VoicemailDepositDeps) *Service {
+	clone := *s
+	cp := d
+	clone.vmDeposit = &cp
+	return &clone
+}
+
+func (s *Service) rebuildFlowGraphs() {
+	reg := domain.NewDestinationRegistry()
+	if s.queues != nil {
+		reg.Enable(domain.FlowDestQueue)
+	}
+	if s.mailboxes != nil {
+		reg.Enable(domain.FlowDestVoicemail)
+	}
+	s.flowGraphs = ivrflow.NewGraphValidator(reg)
 }
 
 // WithAssignments wires extension ownership (D-65).
@@ -379,8 +406,10 @@ func (s *Service) DeleteExtension(ctx context.Context, tenantID shareddomain.Ten
 // refuseIfInUse returns an *ports.ExtensionInUseError naming every flow
 // whose active revision routes to the extension (design D7) and every
 // queue whose overflow, no-agents or full destination is it (pbx-queues
-// D3). A v1 revision is read converted (D5), so its branches count too;
-// inactive revisions are not consulted.
+// D3), or a *ports.MailboxInUseError when an active flow or queue routes
+// to the extension's voicemail mailbox (pbx-voicemail design D3). A v1
+// revision is read converted (D5), so its branches count too; inactive
+// revisions are not consulted.
 func (s *Service) refuseIfInUse(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, id shareddomain.ExtensionID) error {
 	target := domain.FlowDestination{Kind: domain.FlowDestExtension, Ref: id.String()}
 	flows, err := s.activeFlowsWhere(ctx, tx, tenantID, func(_ shareddomain.FlowID, g domain.FlowGraph) bool { return g.RoutesTo(target) })
@@ -388,10 +417,38 @@ func (s *Service) refuseIfInUse(ctx context.Context, tx pgx.Tx, tenantID sharedd
 		return err
 	}
 	queues, err := s.queuesRoutingTo(ctx, tx, tenantID, target)
-	if err != nil || len(flows)+len(queues) == 0 {
+	if err != nil {
 		return err
 	}
-	return &ports.ExtensionInUseError{Flows: flows, Queues: queues}
+	if len(flows)+len(queues) > 0 {
+		return &ports.ExtensionInUseError{Flows: flows, Queues: queues}
+	}
+	if s.mailboxes == nil {
+		return nil
+	}
+	mb, err := s.mailboxes.GetMailboxByExtension(ctx, tx, tenantID, id)
+	if errors.Is(err, ports.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// Lock the mailbox row FOR UPDATE so a concurrent flow publish or queue
+	// save holding FOR KEY SHARE on it commits before we check references.
+	if _, err := s.mailboxes.GetMailboxForUpdate(ctx, tx, tenantID, mb.Mailbox.ID); err != nil {
+		return err
+	}
+	mbFlows, err := s.activeFlowsWhere(ctx, tx, tenantID, func(_ shareddomain.FlowID, g domain.FlowGraph) bool {
+		return g.RoutesToMailbox(mb.Mailbox.ID)
+	})
+	if err != nil {
+		return err
+	}
+	mbQueues, err := s.queuesRoutingToMailbox(ctx, tx, tenantID, mb.Mailbox.ID)
+	if err != nil || len(mbFlows)+len(mbQueues) == 0 {
+		return err
+	}
+	return &ports.MailboxInUseError{Flows: mbFlows, Queues: mbQueues}
 }
 
 // GetExtension reads one extension, with its live registration state.

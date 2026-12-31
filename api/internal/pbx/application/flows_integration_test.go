@@ -829,6 +829,141 @@ func TestCreateFlowAndInboundNumber_SameNumberSerializeOnTheNumberLock(t *testin
 	})
 }
 
+// pbx-voicemail 3.4 (coverage.md, "A missing or disabled mailbox is refused"):
+// missing, disabled, and other-tenant mailboxes are refused naming the node
+// (another tenant's identically to a missing one); an enabled mailbox publishes
+// and holds FOR KEY SHARE on the mailbox row until the publish commits.
+func TestPublish_MissingDisabledOrOtherTenantMailboxRefusedNamingNode(t *testing.T) {
+	h := newFlowHarness(t)
+	f := h.createFlow(t, "4520")
+	ext := h.createExtension(t, "2520")
+	mbStore := pbxpg.NewMailboxStore()
+
+	var mb ports.MailboxRecord
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		mb, err = mbStore.GetMailboxByExtension(ctx, tx, h.tenant, ext.Extension.ID)
+		return err
+	}))
+
+	// Enabled mailbox publishes cleanly.
+	vmRef := domain.VoicemailRef{MailboxID: mb.Mailbox.ID}.String()
+	require.NoError(t, h.publishCandidate(t, f.ID, graphDoc("main", map[string]string{
+		"main":  menuNode(`"1":"leave"`),
+		"leave": gotoNode("voicemail", vmRef),
+	})))
+
+	// Missing mailbox refused naming node "leave".
+	missingRef := domain.VoicemailRef{MailboxID: uuid.New()}.String()
+	err := h.publishCandidate(t, f.ID, graphDoc("main", map[string]string{
+		"main":  menuNode(`"1":"leave"`),
+		"leave": gotoNode("voicemail", missingRef),
+	}))
+	h.requireRefusedKeepingPrevious(t, err, domain.ErrGraphMailboxNotFound, "leave", f.ID, 2)
+
+	// Other tenant's mailbox refused identically as ErrGraphMailboxNotFound.
+	otherID, otherCtx := h.otherTenant(t)
+	theirExt, err := h.svc.CreateExtension(otherCtx, ports.CreateExtensionCommand{
+		TenantID: otherID, Number: "1521", DisplayName: "Other", DeviceType: domain.DeviceSIP,
+	})
+	require.NoError(t, err)
+	var theirMB ports.MailboxRecord
+	require.NoError(t, h.pool.WithTenant(context.Background(), otherID, func(ctx context.Context, tx pgx.Tx) error {
+		var rerr error
+		theirMB, rerr = mbStore.GetMailboxByExtension(ctx, tx, otherID, theirExt.Extension.ID)
+		return rerr
+	}))
+	err = h.publishCandidate(t, f.ID, graphDoc("main", map[string]string{
+		"main":  menuNode(`"1":"leave"`),
+		"leave": gotoNode("voicemail", domain.VoicemailRef{MailboxID: theirMB.Mailbox.ID}.String()),
+	}))
+	h.requireRefusedKeepingPrevious(t, err, domain.ErrGraphMailboxNotFound, "leave", f.ID, 2)
+
+	// Disabled mailbox refused naming node "leave" with ErrGraphMailboxDisabled.
+	disabledCfg := mb.Mailbox.Config
+	disabledCfg.Enabled = false
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		return mbStore.UpdateMailboxConfig(ctx, tx, h.tenant, mb.Mailbox.ID, disabledCfg, time.Now().UTC())
+	}))
+	err = h.publishCandidate(t, f.ID, graphDoc("main", map[string]string{
+		"main":  menuNode(`"1":"leave"`),
+		"leave": gotoNode("voicemail", vmRef),
+	}))
+	h.requireRefusedKeepingPrevious(t, err, domain.ErrGraphMailboxDisabled, "leave", f.ID, 2)
+
+	// voicemail_main stays disabled until task 5.3 enables it.
+	err = h.publishCandidate(t, f.ID, graphDoc("main", map[string]string{
+		"main": menuNode(`"9":"vmm"`),
+		"vmm":  gotoNode("voicemail_main", ""),
+	}))
+	h.requireRefusedKeepingPrevious(t, err, domain.ErrDestinationKindNotAvailable, "vmm", f.ID, 2)
+}
+
+// pbx-voicemail 3.4 (coverage.md, "A mailbox disabled after publish ends the
+// call with a stated reason"): resolving a voicemail goto whose mailbox was
+// disabled after publish returns Refused: "voicemail_unavailable".
+func TestIVRResolve_DisabledMailboxIsRefusedVoicemailUnavailable(t *testing.T) {
+	h := newFlowHarness(t)
+	f := h.createFlow(t, "4522")
+	ext := h.createExtension(t, "2522")
+	mbStore := pbxpg.NewMailboxStore()
+
+	var mb ports.MailboxRecord
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		mb, err = mbStore.GetMailboxByExtension(ctx, tx, h.tenant, ext.Extension.ID)
+		return err
+	}))
+	require.NoError(t, h.publishCandidate(t, f.ID, graphDoc("leave", map[string]string{
+		"leave": gotoNode("voicemail", domain.VoicemailRef{MailboxID: mb.Mailbox.ID}.String()),
+	})))
+
+	// Disable the mailbox after publish.
+	disabledCfg := mb.Mailbox.Config
+	disabledCfg.Enabled = false
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		return mbStore.UpdateMailboxConfig(ctx, tx, h.tenant, mb.Mailbox.ID, disabledCfg, time.Now().UTC())
+	}))
+
+	flow, target := h.arriveAt(t, f.Number, shareddomain.NewCallID())
+	res, err := flow.Resolve(context.Background(), target)
+	require.NoError(t, err)
+	assert.Equal(t, domain.ReasonVoicemailUnavailable, res.Refused)
+	assert.Nil(t, res.Voicemail)
+}
+
+// pbx-voicemail 3.4 (coverage.md, "Deleting an extension whose mailbox a flow
+// uses"): DeleteExtension refuses with *ports.MailboxInUseError listing the
+// flow while an active revision names its mailbox, and succeeds once removed.
+func TestDeleteExtension_RefusedWhileAFlowNamesItsMailbox(t *testing.T) {
+	h := newFlowHarness(t)
+	f := h.createFlow(t, "4523")
+	ext := h.createExtension(t, "2523")
+	mbStore := pbxpg.NewMailboxStore()
+
+	var mb ports.MailboxRecord
+	require.NoError(t, h.pool.WithTenant(context.Background(), h.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		mb, err = mbStore.GetMailboxByExtension(ctx, tx, h.tenant, ext.Extension.ID)
+		return err
+	}))
+	require.NoError(t, h.publishCandidate(t, f.ID, graphDoc("leave", map[string]string{
+		"leave": gotoNode("voicemail", domain.VoicemailRef{MailboxID: mb.Mailbox.ID}.String()),
+	})))
+
+	err := h.svc.DeleteExtension(h.ctx, h.tenant, ext.Extension.ID)
+	require.ErrorIs(t, err, ports.ErrMailboxInUse)
+	var inUse *ports.MailboxInUseError
+	require.ErrorAs(t, err, &inUse)
+	assert.Equal(t, []string{f.Name}, inUse.Flows)
+
+	// Repoint the flow to hangup; DeleteExtension now succeeds.
+	require.NoError(t, h.publishCandidate(t, f.ID, graphDoc("bye", map[string]string{
+		"bye": `{"kind":"hangup","hangup":{"reason":"done"}}`,
+	})))
+	require.NoError(t, h.svc.DeleteExtension(h.ctx, h.tenant, ext.Extension.ID))
+}
+
 // ivr-menu-shortcuts 1.3: PublishFlow validates direct_dial_allow even when
 // direct_dial is false and persists valid entries end-to-end.
 func TestPublishFlow_DirectDialAllowValidatedAndPersisted(t *testing.T) {

@@ -438,6 +438,13 @@ The spool free-space guard is `TestHandoff_LowSpoolRefusesNewDeposit` (U, 2.4).
 
 *(Filled at each slice gate and at 7.1, verbatim, as in `pbx-queues`.)*
 
+### Task 3.4 (deposit session, media stager wiring, flow/queue mailbox validation & extension delete guard)
+
+- `golangci-lint run --allow-parallel-runners --build-tags=integration,e2e ./internal/pbx/... ./internal/recordingstore/... ./cmd/atsap-api/...` → `0 issues.`
+- `go test -race -count=1 ./internal/pbx/... ./internal/recordingstore/... ./cmd/atsap-api/...` (container `golang:1.26.12-bookworm`) → all packages PASS (`domain`, `ivrflow`, `rpc`, `recordingstore/...`, `cmd/atsap-api/internal/wiring`; includes `TestFlowGraph_RoutesToMailbox`, `TestQueueConfig_SendsToMailbox`, `TestGraphValidator_MailboxMissingOrDisabledRefused`, `TestDeleteExtension_MailboxInUseDetailNamesFlow`).
+- `./scripts/coverage-go.sh` → `Go coverage (unit): 85.6% of 11351 statements (floor 85.5%)`.
+- `go test -tags=integration -count=1 -v ./internal/pbx/application -run 'TestDeposit|TestPublish_MissingDisabledOrOtherTenantMailboxRefusedNamingNode|TestIVRResolve_DisabledMailboxIsRefusedVoicemailUnavailable|TestDeleteExtension_RefusedWhileAFlowNamesItsMailbox|TestSaveQueue_MissingOrOtherTenantMailboxRefusedNamingField'` (scratch DB `atsapbx_test_antigravity`, plus `TestDepositSession_RedactsSpoolAndGreetingKeyFromWarnLogs` which needs no DB and passes in ~40ms under `//go:build integration` per F5) → 9/9 PASS.
+
 ### Task 3.7 (console pickers — C, B; R authored for slice-3 gate)
 
 - `cd console && npm run typecheck` — PASS (`tsc --noEmit`)

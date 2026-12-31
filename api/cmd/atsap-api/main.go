@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -178,18 +179,7 @@ func run() int {
 	eventLoop := acl.NewEventLoop(registry, callService, logger)
 	eventLoop.SetChannelVariableReader(ariClient)
 
-	go func() {
-		for {
-			if err := amiClient.Connect(ctx); err != nil {
-				if ctx.Err() != nil {
-					return
-				}
-				logger.Warn("ami: connection lost, retrying", "error", err)
-				time.Sleep(5 * time.Second)
-				continue
-			}
-		}
-	}()
+	go connectAMI(ctx, amiClient, logger)
 
 	// The startup sweep (LLD-01 §22 "App restarted, engine alive", no
 	// FL-04 re-adoption): before the app takes any ARI event, and before
@@ -316,6 +306,13 @@ func run() int {
 	// Every extension has a mailbox, created and renamed with it
 	// (pbx-voicemail design D2).
 	pbxSvc = pbxSvc.WithMailboxes(pbxpostgres.NewMailboxStore())
+	var closeStager func()
+	pbxSvc, closeStager, err = wireVoicemailRuntime(ctx, cfg, appPool, ariClient, callService, pbxSvc, logger)
+	if err != nil {
+		logger.Error("failed to start voicemail runtime", "error", err)
+		return 1
+	}
+	defer closeStager()
 	pbxSvc = pbxSvc.WithFlows(pbxpostgres.NewFlowStore())
 	// Queues and their members (pbx-queues design D3); this also enables
 	// the `queue` flow destination kind.
@@ -561,4 +558,17 @@ func wireFraudGuard(svc *pbxapp.Service, alerter pbxports.CarrierAlerter) *pbxap
 	}
 	return svc.WithFraudGuard(
 		pbxpostgres.NewOutboundPolicyStore(), pbxpostgres.NewSpendStore(), pbxpostgres.NewAttemptStore(), fraudAlerter)
+}
+
+func connectAMI(ctx context.Context, client interface{ Connect(context.Context) error }, logger *slog.Logger) {
+	for {
+		if err := client.Connect(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			logger.Warn("ami: connection lost, retrying", "error", err)
+			time.Sleep(5 * time.Second)
+			continue
+		}
+	}
 }

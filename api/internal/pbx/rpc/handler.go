@@ -642,6 +642,8 @@ func mapErr(err error) error {
 		return numberTaken(err)
 	case errors.Is(err, ports.ErrExtensionInUse):
 		return extensionInUse(err)
+	case errors.Is(err, ports.ErrMailboxInUse):
+		return mailboxInUse(err)
 	case errors.Is(err, ports.ErrFlowInUse):
 		return flowInUse(err)
 	case errors.Is(err, ports.ErrScheduleInUse):
@@ -672,6 +674,19 @@ func extensionInUse(err error) error {
 	msg := byFlow
 	if len(inUse.Flows) == 0 && len(inUse.Queues) > 0 {
 		msg = "extension is used by a queue"
+	}
+	return inUseRefusal(msg, &atsapbxv1.ExtensionInUse{FlowNames: inUse.Flows, QueueNames: inUse.Queues})
+}
+
+func mailboxInUse(err error) error {
+	const byFlow = "extension's mailbox is used by an active IVR flow"
+	var inUse *ports.MailboxInUseError
+	if !errors.As(err, &inUse) {
+		return inUseRefusal(byFlow, nil)
+	}
+	msg := byFlow
+	if len(inUse.Flows) == 0 && len(inUse.Queues) > 0 {
+		msg = "extension's mailbox is used by a queue"
 	}
 	return inUseRefusal(msg, &atsapbxv1.ExtensionInUse{FlowNames: inUse.Flows, QueueNames: inUse.Queues})
 }

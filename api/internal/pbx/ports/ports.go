@@ -84,6 +84,11 @@ var (
 	// *ExtensionInUseError naming the flows and queues.
 	ErrExtensionInUse = errors.New("extension is in use")
 
+	// ErrMailboxInUse is deleting an extension whose voicemail mailbox an
+	// active flow revision or queue destination still names (pbx-voicemail
+	// design D3). Reported as a *MailboxInUseError naming the flows and queues.
+	ErrMailboxInUse = errors.New("mailbox is in use")
+
 	// ErrFlowInUse is deleting a flow another flow's active revision still
 	// enters (design D7), or a queue's destination names (pbx-queues D3),
 	// reported as a *FlowInUseError.
@@ -154,6 +159,20 @@ func (e *ExtensionInUseError) Error() string {
 
 // Unwrap lets callers branch on ErrExtensionInUse.
 func (e *ExtensionInUseError) Unwrap() error { return ErrExtensionInUse }
+
+// MailboxInUseError refuses an extension delete while active flow revisions
+// or queues still route to the extension's mailbox (pbx-voicemail design D3).
+type MailboxInUseError struct {
+	Flows  []string
+	Queues []string
+}
+
+func (e *MailboxInUseError) Error() string {
+	return fmt.Sprintf("%v: flows [%s], queues [%s]", ErrMailboxInUse, strings.Join(e.Flows, ", "), strings.Join(e.Queues, ", "))
+}
+
+// Unwrap lets callers branch on ErrMailboxInUse.
+func (e *MailboxInUseError) Unwrap() error { return ErrMailboxInUse }
 
 // FlowInUseError refuses a flow delete, naming the other flows (of the
 // caller's own tenant) whose active revision enters it and the queues
