@@ -222,6 +222,7 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 		res       domain.Resolution
 		emergency domain.EmergencyNumberSet
 		caller    domain.Extension
+		vmMatch   domain.VoicemailCodeMatch
 	)
 	err := s.pool.WithTenant(ctx, req.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		// The phone presents its engine endpoint as its caller number;
@@ -241,6 +242,13 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 		}
 		emergency, _ = domain.EffectiveEmergencySet(country, additions)
 
+		// Voicemail feature codes (*97/*98) are matched after the emergency
+		// matcher and before extensions (INV-01, pbx-voicemail design D1).
+		if m, matched := matchNonEmergencyVoicemail(req.Dialled, emergency); matched {
+			vmMatch = m
+			return nil
+		}
+
 		routes, err := s.routes.List(ctx, tx, ports.Page{Limit: allRoutes})
 		if err != nil {
 			return err
@@ -250,16 +258,7 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 			return err
 		}
 		var lookupErr error
-		lookup := func(number string) (shareddomain.ExtensionID, bool) {
-			e, err := s.store.FindByNumber(ctx, tx, number)
-			if err != nil {
-				if !errors.Is(err, ports.ErrNotFound) {
-					lookupErr = err
-				}
-				return shareddomain.ExtensionID{}, false
-			}
-			return e.ID, true
-		}
+		lookup := s.extensionNumberLookup(ctx, tx, &lookupErr)
 		res, err = domain.ResolveDestination(req.Dialled, emergency, lookup, routes, trunks)
 		if lookupErr != nil {
 			return lookupErr
@@ -280,6 +279,9 @@ func (s *Service) resolveDeskPhoneCall(ctx context.Context, req telephonyports.I
 
 	addresser := in.Addresser
 	callerPrincipal := s.principalForExtension(ctx, req.TenantID, caller.ID)
+	if vmMatch.Matched {
+		return s.deskPhoneVoicemailDecision(req.TenantID, caller, callerPrincipal, vmMatch), nil
+	}
 	if res.Destination.Kind == domain.DestinationExtension {
 		destID := *res.Destination.ExtensionID
 		var (

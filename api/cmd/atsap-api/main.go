@@ -284,7 +284,7 @@ func run() int {
 		identitySvc,
 		identityStore,
 		cfg.SIPRealm,
-	).WithPlacement(pbxapp.Placement{
+	).WithTrialLimits(wiring.PBXTrialLimits{Reader: identityStore}).WithPlacement(pbxapp.Placement{
 		// PlaceCall originates through telephony-core's own CallService —
 		// the same one the event loop drives — so a placed call is an
 		// ordinary call from that point on (LLD-03 §4.1).
@@ -307,7 +307,7 @@ func run() int {
 	// (pbx-voicemail design D2).
 	pbxSvc = pbxSvc.WithMailboxes(pbxpostgres.NewMailboxStore())
 	var closeStager func()
-	pbxSvc, closeStager, err = wireVoicemailRuntime(ctx, cfg, appPool, ariClient, callService, pbxSvc, logger)
+	pbxSvc, closeStager, err = wireVoicemailRuntime(ctx, cfg, appPool, identityStore, ariClient, callService, pbxSvc, logger)
 	if err != nil {
 		logger.Error("failed to start voicemail runtime", "error", err)
 		return 1
@@ -369,6 +369,10 @@ func run() int {
 		WithCarrierAlerter(carrierAlerter)
 	pbxSvc = pbxSvc.WithTrunkChecker(trunkProber)
 	go trunkProber.Run(ctx)
+	// A signed-up trial's live-call cap (self-signup-google design D6). Set
+	// before the router, so no routed call is ever screened uncapped.
+	callService.SetTenantCallLimit(wiring.TelephonyCallLimit{Pool: appPool, Reader: identityStore})
+	callService.SetCallAdmissions(callStore)
 	callService.SetInboundRouter(pbxSvc)
 	// Calls on the shared carrier ingress name no tenant: pbx-core
 	// attributes each by its source address and the number dialled (D-77).

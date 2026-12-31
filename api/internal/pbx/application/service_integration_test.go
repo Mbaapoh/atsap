@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -52,12 +53,17 @@ func migrationsDir(t *testing.T) string {
 // fakeAuthorizer records what was asked and can be told to refuse, so a
 // test can prove authorization happens BEFORE anything is written rather
 // than inferring it from a happy path.
+// fakeAuthorizer is safe for concurrent use: the concurrency suites call
+// the service from several goroutines.
 type fakeAuthorizer struct {
+	mu    sync.Mutex
 	deny  error
 	calls []string
 }
 
 func (f *fakeAuthorizer) AuthorizeAction(_ context.Context, _ shareddomain.PrincipalID, action, resource string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls = append(f.calls, action+" on "+resource)
 	return f.deny
 }
