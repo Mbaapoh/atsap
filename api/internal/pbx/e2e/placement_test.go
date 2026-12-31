@@ -70,9 +70,15 @@ func hostAddr(t *testing.T) string {
 // hangupAnswered ends a call this agent answered. Dialog state for both
 // directions is tracked so either end can hang up.
 type agent struct {
-	host     string
-	port     int
-	user     string
+	host string
+	port int
+	user string
+	// ua owns the agent's listening socket. Registration goes out through
+	// it, so the REGISTER leaves from the agent's own port as a phone's
+	// does: the engine rewrites a contact to the request's source
+	// (rewrite_contact, prod-readiness 1.4b), and a REGISTER from a
+	// throwaway socket left the engine dialling a port nobody listens on.
+	ua       *sipgo.UserAgent
 	ringOnly atomic.Bool
 	// answerDelay holds the caller ringing before this endpoint answers
 	// (nanoseconds), so a test can prove the destination is not dialled
@@ -103,6 +109,7 @@ func startAgent(t *testing.T, host string, port int, user string) *agent {
 	a := &agent{host: host, port: port, user: user, answered: map[string]*uasDialog{}}
 	ua, err := sipgo.NewUA(sipgo.WithUserAgent(user))
 	require.NoError(t, err)
+	a.ua = ua
 	srv, err := sipgo.NewServer(ua)
 	require.NoError(t, err)
 
@@ -239,10 +246,14 @@ func registerAgentExpires(t *testing.T, a *agent, user, secret, expires string) 
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	ua, err := sipgo.NewUA()
-	require.NoError(t, err)
-	defer func() { _ = ua.Close() }()
-	client, err := sipgo.NewClient(ua, sipgo.WithClientHostname(localIP))
+	ua := a.ua
+	if ua == nil {
+		var err error
+		ua, err = sipgo.NewUA()
+		require.NoError(t, err)
+		defer func() { _ = ua.Close() }()
+	}
+	client, err := sipgo.NewClient(ua, sipgo.WithClientHostname(localIP), sipgo.WithClientPort(a.port))
 	require.NoError(t, err)
 	defer func() { _ = client.Close() }()
 
