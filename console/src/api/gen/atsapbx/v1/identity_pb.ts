@@ -4,6 +4,8 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { TrialState } from "./auth_pb";
+import { file_atsapbx_v1_auth } from "./auth_pb";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
@@ -12,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file atsapbx/v1/identity.proto.
  */
 export const file_atsapbx_v1_identity: GenFile = /*@__PURE__*/
-  fileDesc("ChlhdHNhcGJ4L3YxL2lkZW50aXR5LnByb3RvEgphdHNhcGJ4LnYxIpsBCgZUZW5hbnQSEQoJdGVuYW50X2lkGAEgASgJEgwKBG5hbWUYAiABKAkSKAoGc3RhdHVzGAMgASgOMhguYXRzYXBieC52MS5UZW5hbnRTdGF0dXMSFgoOcmVzaWRlbmN5X3pvbmUYBCABKAkSLgoKY3JlYXRlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAi6wEKCVByaW5jaXBhbBIUCgxwcmluY2lwYWxfaWQYASABKAkSEQoJdGVuYW50X2lkGAIgASgJEhQKCHVzZXJuYW1lGAMgASgJQgIYARINCgVlbWFpbBgEIAEoCRIMCgRyb2xlGAUgASgJEisKBnN0YXR1cxgGIAEoDjIbLmF0c2FwYngudjEuUHJpbmNpcGFsU3RhdHVzEi4KCmNyZWF0ZWRfYXQYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3VzZXJfaWQYCCABKAkSFAoMZGlzcGxheV9uYW1lGAkgASgJIlAKF0F1dGhlbnRpY2F0ZVVzZXJSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRIQCgh1c2VybmFtZRgCIAEoCRIQCghwYXNzd29yZBgDIAEoCSKCAQoYQXV0aGVudGljYXRlVXNlclJlc3BvbnNlEg0KBXRva2VuGAEgASgJEi4KCmV4cGlyZXNfYXQYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCXRlbmFudF9pZBgDIAEoCRIUCgxwcmluY2lwYWxfaWQYBCABKAkiPgoWUHJvdmlzaW9uVGVuYW50UmVxdWVzdBIMCgRuYW1lGAEgASgJEhYKDnJlc2lkZW5jeV96b25lGAIgASgJIj0KF1Byb3Zpc2lvblRlbmFudFJlc3BvbnNlEiIKBnRlbmFudBgBIAEoCzISLmF0c2FwYngudjEuVGVuYW50IokBChlQcm92aXNpb25QcmluY2lwYWxSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRIUCgh1c2VybmFtZRgCIAEoCUICGAESDQoFZW1haWwYAyABKAkSEAoIcGFzc3dvcmQYBCABKAkSDAoEcm9sZRgFIAEoCRIUCgxkaXNwbGF5X25hbWUYBiABKAkiRgoaUHJvdmlzaW9uUHJpbmNpcGFsUmVzcG9uc2USKAoJcHJpbmNpcGFsGAEgASgLMhUuYXRzYXBieC52MS5QcmluY2lwYWwiVQoWU2V0VGVuYW50U3RhdHVzUmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSKAoGc3RhdHVzGAIgASgOMhguYXRzYXBieC52MS5UZW5hbnRTdGF0dXMiPQoXU2V0VGVuYW50U3RhdHVzUmVzcG9uc2USIgoGdGVuYW50GAEgASgLMhIuYXRzYXBieC52MS5UZW5hbnQicQoZU2V0UHJpbmNpcGFsU3RhdHVzUmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSFAoMcHJpbmNpcGFsX2lkGAIgASgJEisKBnN0YXR1cxgDIAEoDjIbLmF0c2FwYngudjEuUHJpbmNpcGFsU3RhdHVzIkYKGlNldFByaW5jaXBhbFN0YXR1c1Jlc3BvbnNlEigKCXByaW5jaXBhbBgBIAEoCzIVLmF0c2FwYngudjEuUHJpbmNpcGFsIlgKEEdyYW50Um9sZVJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEhQKDHByaW5jaXBhbF9pZBgCIAEoCRIMCgRyb2xlGAMgASgJEg0KBXNjb3BlGAQgASgJIhMKEUdyYW50Um9sZVJlc3BvbnNlIm0KEklzc3VlQXBpS2V5UmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSFAoMcHJpbmNpcGFsX2lkGAIgASgJEi4KCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wImoKE0lzc3VlQXBpS2V5UmVzcG9uc2USEgoKYXBpX2tleV9pZBgBIAEoCRIPCgdyYXdfa2V5GAIgASgJEi4KCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIjwKE1Jldm9rZUFwaUtleVJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEhIKCmFwaV9rZXlfaWQYAiABKAkiFgoUUmV2b2tlQXBpS2V5UmVzcG9uc2Ui8wEKC0F1ZGl0UmVjb3JkEgoKAmlkGAEgASgDEhEKCXRlbmFudF9pZBgCIAEoCRIQCghhY3Rvcl9pZBgDIAEoCRISCgphY3Rvcl90eXBlGAQgASgJEg4KBmFjdGlvbhgFIAEoCRIVCg1yZXNvdXJjZV90eXBlGAYgASgJEhMKC3Jlc291cmNlX2lkGAcgASgJEhkKEWJlZm9yZV9zdGF0ZV9qc29uGAggASgJEhgKEGFmdGVyX3N0YXRlX2pzb24YCSABKAkSLgoKY3JlYXRlZF9hdBgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiNAoQTGlzdEF1ZGl0UmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSDQoFbGltaXQYAiABKAUiPQoRTGlzdEF1ZGl0UmVzcG9uc2USKAoHcmVjb3JkcxgBIAMoCzIXLmF0c2FwYngudjEuQXVkaXRSZWNvcmQiKgoLUm9sZUJpbmRpbmcSDAoEcm9sZRgBIAEoCRINCgVzY29wZRgCIAEoCSJrCg9MaXN0ZWRQcmluY2lwYWwSKAoJcHJpbmNpcGFsGAEgASgLMhUuYXRzYXBieC52MS5QcmluY2lwYWwSLgoNcm9sZV9iaW5kaW5ncxgCIAMoCzIXLmF0c2FwYngudjEuUm9sZUJpbmRpbmciSQoVTGlzdFByaW5jaXBhbHNSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRINCgVsaW1pdBgCIAEoBRIOCgZvZmZzZXQYAyABKAUiSQoWTGlzdFByaW5jaXBhbHNSZXNwb25zZRIvCgpwcmluY2lwYWxzGAEgAygLMhsuYXRzYXBieC52MS5MaXN0ZWRQcmluY2lwYWwiWQoRUmV2b2tlUm9sZVJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEhQKDHByaW5jaXBhbF9pZBgCIAEoCRIMCgRyb2xlGAMgASgJEg0KBXNjb3BlGAQgASgJIhQKElJldm9rZVJvbGVSZXNwb25zZSJkCh1SZXNldFByaW5jaXBhbFBhc3N3b3JkUmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSFAoMcHJpbmNpcGFsX2lkGAIgASgJEhoKEnRlbXBvcmFyeV9wYXNzd29yZBgDIAEoCSIgCh5SZXNldFByaW5jaXBhbFBhc3N3b3JkUmVzcG9uc2UiTwoUU2V0VXNlclN0YXR1c1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRImCgZzdGF0dXMYAiABKA4yFi5hdHNhcGJ4LnYxLlVzZXJTdGF0dXMiFwoVU2V0VXNlclN0YXR1c1Jlc3BvbnNlIi0KGEdldFRlbmFudFRpbWVab25lUmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkiLgoZR2V0VGVuYW50VGltZVpvbmVSZXNwb25zZRIRCgl0aW1lX3pvbmUYASABKAkiQAoYU2V0VGVuYW50VGltZVpvbmVSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRIRCgl0aW1lX3pvbmUYAiABKAkiLgoZU2V0VGVuYW50VGltZVpvbmVSZXNwb25zZRIRCgl0aW1lX3pvbmUYASABKAkiqAMKDlNpZ25VcFNldHRpbmdzEg8KB2VuYWJsZWQYASABKAgSFgoOcmVzaWRlbmN5X3pvbmUYAiABKAkSEgoKdHJpYWxfZGF5cxgDIAEoBRIcChR0cmlhbF9tYXhfZXh0ZW5zaW9ucxgEIAEoBRIiChp0cmlhbF9tYXhfY29uY3VycmVudF9jYWxscxgFIAEoBRIXCg9hbGxvd2VkX2RvbWFpbnMYBiADKAkSFwoPYmxvY2tlZF9kb21haW5zGAcgAygJEhkKEXVuYmxvY2tlZF9kb21haW5zGAggAygJEiMKG3Blcl9hZGRyZXNzX2JlZ2luc19wZXJfaG91chgJIAEoBRIiChpwZXJfYWRkcmVzc190cmlhbHNfcGVyX2RheRgKIAEoBRIeChZnbG9iYWxfdHJpYWxzX3Blcl9ob3VyGAsgASgFEh0KFWdsb2JhbF90cmlhbHNfcGVyX2RheRgMIAEoBRIRCgl0ZXJtc191cmwYDSABKAkSFQoNdGVybXNfdmVyc2lvbhgOIAEoCRIYChBvcGVyYXRvcl9jb250YWN0GA8gASgJIhoKGEdldFNpZ25VcFNldHRpbmdzUmVxdWVzdCKHAQoZR2V0U2lnblVwU2V0dGluZ3NSZXNwb25zZRIsCghzZXR0aW5ncxgBIAEoCzIaLmF0c2FwYngudjEuU2lnblVwU2V0dGluZ3MSDAoEZXRhZxgCIAEoCRIuCgp1cGRhdGVkX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJZChtVcGRhdGVTaWduVXBTZXR0aW5nc1JlcXVlc3QSLAoIc2V0dGluZ3MYASABKAsyGi5hdHNhcGJ4LnYxLlNpZ25VcFNldHRpbmdzEgwKBGV0YWcYAiABKAkiigEKHFVwZGF0ZVNpZ25VcFNldHRpbmdzUmVzcG9uc2USLAoIc2V0dGluZ3MYASABKAsyGi5hdHNhcGJ4LnYxLlNpZ25VcFNldHRpbmdzEgwKBGV0YWcYAiABKAkSLgoKdXBkYXRlZF9hdBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAqZAoMVGVuYW50U3RhdHVzEh0KGVRFTkFOVF9TVEFUVVNfVU5TUEVDSUZJRUQQABIYChRURU5BTlRfU1RBVFVTX0FDVElWRRABEhsKF1RFTkFOVF9TVEFUVVNfU1VTUEVOREVEEAIqbwoPUHJpbmNpcGFsU3RhdHVzEiAKHFBSSU5DSVBBTF9TVEFUVVNfVU5TUEVDSUZJRUQQABIbChdQUklOQ0lQQUxfU1RBVFVTX0FDVElWRRABEh0KGVBSSU5DSVBBTF9TVEFUVVNfRElTQUJMRUQQAipbCgpVc2VyU3RhdHVzEhsKF1VTRVJfU1RBVFVTX1VOU1BFQ0lGSUVEEAASFgoSVVNFUl9TVEFUVVNfQUNUSVZFEAESGAoUVVNFUl9TVEFUVVNfRElTQUJMRUQQAjKnDAoPSWRlbnRpdHlTZXJ2aWNlEl0KEEF1dGhlbnRpY2F0ZVVzZXISIy5hdHNhcGJ4LnYxLkF1dGhlbnRpY2F0ZVVzZXJSZXF1ZXN0GiQuYXRzYXBieC52MS5BdXRoZW50aWNhdGVVc2VyUmVzcG9uc2USWgoPUHJvdmlzaW9uVGVuYW50EiIuYXRzYXBieC52MS5Qcm92aXNpb25UZW5hbnRSZXF1ZXN0GiMuYXRzYXBieC52MS5Qcm92aXNpb25UZW5hbnRSZXNwb25zZRJjChJQcm92aXNpb25QcmluY2lwYWwSJS5hdHNhcGJ4LnYxLlByb3Zpc2lvblByaW5jaXBhbFJlcXVlc3QaJi5hdHNhcGJ4LnYxLlByb3Zpc2lvblByaW5jaXBhbFJlc3BvbnNlEloKD1NldFRlbmFudFN0YXR1cxIiLmF0c2FwYngudjEuU2V0VGVuYW50U3RhdHVzUmVxdWVzdBojLmF0c2FwYngudjEuU2V0VGVuYW50U3RhdHVzUmVzcG9uc2USYwoSU2V0UHJpbmNpcGFsU3RhdHVzEiUuYXRzYXBieC52MS5TZXRQcmluY2lwYWxTdGF0dXNSZXF1ZXN0GiYuYXRzYXBieC52MS5TZXRQcmluY2lwYWxTdGF0dXNSZXNwb25zZRJICglHcmFudFJvbGUSHC5hdHNhcGJ4LnYxLkdyYW50Um9sZVJlcXVlc3QaHS5hdHNhcGJ4LnYxLkdyYW50Um9sZVJlc3BvbnNlEk4KC0lzc3VlQXBpS2V5Eh4uYXRzYXBieC52MS5Jc3N1ZUFwaUtleVJlcXVlc3QaHy5hdHNhcGJ4LnYxLklzc3VlQXBpS2V5UmVzcG9uc2USUQoMUmV2b2tlQXBpS2V5Eh8uYXRzYXBieC52MS5SZXZva2VBcGlLZXlSZXF1ZXN0GiAuYXRzYXBieC52MS5SZXZva2VBcGlLZXlSZXNwb25zZRJICglMaXN0QXVkaXQSHC5hdHNhcGJ4LnYxLkxpc3RBdWRpdFJlcXVlc3QaHS5hdHNhcGJ4LnYxLkxpc3RBdWRpdFJlc3BvbnNlElcKDkxpc3RQcmluY2lwYWxzEiEuYXRzYXBieC52MS5MaXN0UHJpbmNpcGFsc1JlcXVlc3QaIi5hdHNhcGJ4LnYxLkxpc3RQcmluY2lwYWxzUmVzcG9uc2USSwoKUmV2b2tlUm9sZRIdLmF0c2FwYngudjEuUmV2b2tlUm9sZVJlcXVlc3QaHi5hdHNhcGJ4LnYxLlJldm9rZVJvbGVSZXNwb25zZRJvChZSZXNldFByaW5jaXBhbFBhc3N3b3JkEikuYXRzYXBieC52MS5SZXNldFByaW5jaXBhbFBhc3N3b3JkUmVxdWVzdBoqLmF0c2FwYngudjEuUmVzZXRQcmluY2lwYWxQYXNzd29yZFJlc3BvbnNlElQKDVNldFVzZXJTdGF0dXMSIC5hdHNhcGJ4LnYxLlNldFVzZXJTdGF0dXNSZXF1ZXN0GiEuYXRzYXBieC52MS5TZXRVc2VyU3RhdHVzUmVzcG9uc2USYAoRR2V0VGVuYW50VGltZVpvbmUSJC5hdHNhcGJ4LnYxLkdldFRlbmFudFRpbWVab25lUmVxdWVzdBolLmF0c2FwYngudjEuR2V0VGVuYW50VGltZVpvbmVSZXNwb25zZRJgChFTZXRUZW5hbnRUaW1lWm9uZRIkLmF0c2FwYngudjEuU2V0VGVuYW50VGltZVpvbmVSZXF1ZXN0GiUuYXRzYXBieC52MS5TZXRUZW5hbnRUaW1lWm9uZVJlc3BvbnNlEmAKEUdldFNpZ25VcFNldHRpbmdzEiQuYXRzYXBieC52MS5HZXRTaWduVXBTZXR0aW5nc1JlcXVlc3QaJS5hdHNhcGJ4LnYxLkdldFNpZ25VcFNldHRpbmdzUmVzcG9uc2USaQoUVXBkYXRlU2lnblVwU2V0dGluZ3MSJy5hdHNhcGJ4LnYxLlVwZGF0ZVNpZ25VcFNldHRpbmdzUmVxdWVzdBooLmF0c2FwYngudjEuVXBkYXRlU2lnblVwU2V0dGluZ3NSZXNwb25zZUIyWjBhdHNhcC1hcGkvaW50ZXJuYWwvZ2VucHJvdG8vYXRzYXBieC92MTthdHNhcGJ4djFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("ChlhdHNhcGJ4L3YxL2lkZW50aXR5LnByb3RvEgphdHNhcGJ4LnYxIpsBCgZUZW5hbnQSEQoJdGVuYW50X2lkGAEgASgJEgwKBG5hbWUYAiABKAkSKAoGc3RhdHVzGAMgASgOMhguYXRzYXBieC52MS5UZW5hbnRTdGF0dXMSFgoOcmVzaWRlbmN5X3pvbmUYBCABKAkSLgoKY3JlYXRlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAi6wEKCVByaW5jaXBhbBIUCgxwcmluY2lwYWxfaWQYASABKAkSEQoJdGVuYW50X2lkGAIgASgJEhQKCHVzZXJuYW1lGAMgASgJQgIYARINCgVlbWFpbBgEIAEoCRIMCgRyb2xlGAUgASgJEisKBnN0YXR1cxgGIAEoDjIbLmF0c2FwYngudjEuUHJpbmNpcGFsU3RhdHVzEi4KCmNyZWF0ZWRfYXQYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3VzZXJfaWQYCCABKAkSFAoMZGlzcGxheV9uYW1lGAkgASgJIlAKF0F1dGhlbnRpY2F0ZVVzZXJSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRIQCgh1c2VybmFtZRgCIAEoCRIQCghwYXNzd29yZBgDIAEoCSKCAQoYQXV0aGVudGljYXRlVXNlclJlc3BvbnNlEg0KBXRva2VuGAEgASgJEi4KCmV4cGlyZXNfYXQYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCXRlbmFudF9pZBgDIAEoCRIUCgxwcmluY2lwYWxfaWQYBCABKAkiPgoWUHJvdmlzaW9uVGVuYW50UmVxdWVzdBIMCgRuYW1lGAEgASgJEhYKDnJlc2lkZW5jeV96b25lGAIgASgJIj0KF1Byb3Zpc2lvblRlbmFudFJlc3BvbnNlEiIKBnRlbmFudBgBIAEoCzISLmF0c2FwYngudjEuVGVuYW50IokBChlQcm92aXNpb25QcmluY2lwYWxSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRIUCgh1c2VybmFtZRgCIAEoCUICGAESDQoFZW1haWwYAyABKAkSEAoIcGFzc3dvcmQYBCABKAkSDAoEcm9sZRgFIAEoCRIUCgxkaXNwbGF5X25hbWUYBiABKAkiRgoaUHJvdmlzaW9uUHJpbmNpcGFsUmVzcG9uc2USKAoJcHJpbmNpcGFsGAEgASgLMhUuYXRzYXBieC52MS5QcmluY2lwYWwiVQoWU2V0VGVuYW50U3RhdHVzUmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSKAoGc3RhdHVzGAIgASgOMhguYXRzYXBieC52MS5UZW5hbnRTdGF0dXMiPQoXU2V0VGVuYW50U3RhdHVzUmVzcG9uc2USIgoGdGVuYW50GAEgASgLMhIuYXRzYXBieC52MS5UZW5hbnQicQoZU2V0UHJpbmNpcGFsU3RhdHVzUmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSFAoMcHJpbmNpcGFsX2lkGAIgASgJEisKBnN0YXR1cxgDIAEoDjIbLmF0c2FwYngudjEuUHJpbmNpcGFsU3RhdHVzIkYKGlNldFByaW5jaXBhbFN0YXR1c1Jlc3BvbnNlEigKCXByaW5jaXBhbBgBIAEoCzIVLmF0c2FwYngudjEuUHJpbmNpcGFsIlgKEEdyYW50Um9sZVJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEhQKDHByaW5jaXBhbF9pZBgCIAEoCRIMCgRyb2xlGAMgASgJEg0KBXNjb3BlGAQgASgJIhMKEUdyYW50Um9sZVJlc3BvbnNlIm0KEklzc3VlQXBpS2V5UmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSFAoMcHJpbmNpcGFsX2lkGAIgASgJEi4KCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wImoKE0lzc3VlQXBpS2V5UmVzcG9uc2USEgoKYXBpX2tleV9pZBgBIAEoCRIPCgdyYXdfa2V5GAIgASgJEi4KCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIjwKE1Jldm9rZUFwaUtleVJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEhIKCmFwaV9rZXlfaWQYAiABKAkiFgoUUmV2b2tlQXBpS2V5UmVzcG9uc2Ui8wEKC0F1ZGl0UmVjb3JkEgoKAmlkGAEgASgDEhEKCXRlbmFudF9pZBgCIAEoCRIQCghhY3Rvcl9pZBgDIAEoCRISCgphY3Rvcl90eXBlGAQgASgJEg4KBmFjdGlvbhgFIAEoCRIVCg1yZXNvdXJjZV90eXBlGAYgASgJEhMKC3Jlc291cmNlX2lkGAcgASgJEhkKEWJlZm9yZV9zdGF0ZV9qc29uGAggASgJEhgKEGFmdGVyX3N0YXRlX2pzb24YCSABKAkSLgoKY3JlYXRlZF9hdBgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiNAoQTGlzdEF1ZGl0UmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSDQoFbGltaXQYAiABKAUiPQoRTGlzdEF1ZGl0UmVzcG9uc2USKAoHcmVjb3JkcxgBIAMoCzIXLmF0c2FwYngudjEuQXVkaXRSZWNvcmQiKgoLUm9sZUJpbmRpbmcSDAoEcm9sZRgBIAEoCRINCgVzY29wZRgCIAEoCSJrCg9MaXN0ZWRQcmluY2lwYWwSKAoJcHJpbmNpcGFsGAEgASgLMhUuYXRzYXBieC52MS5QcmluY2lwYWwSLgoNcm9sZV9iaW5kaW5ncxgCIAMoCzIXLmF0c2FwYngudjEuUm9sZUJpbmRpbmciSQoVTGlzdFByaW5jaXBhbHNSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRINCgVsaW1pdBgCIAEoBRIOCgZvZmZzZXQYAyABKAUiSQoWTGlzdFByaW5jaXBhbHNSZXNwb25zZRIvCgpwcmluY2lwYWxzGAEgAygLMhsuYXRzYXBieC52MS5MaXN0ZWRQcmluY2lwYWwiWQoRUmV2b2tlUm9sZVJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEhQKDHByaW5jaXBhbF9pZBgCIAEoCRIMCgRyb2xlGAMgASgJEg0KBXNjb3BlGAQgASgJIhQKElJldm9rZVJvbGVSZXNwb25zZSJkCh1SZXNldFByaW5jaXBhbFBhc3N3b3JkUmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkSFAoMcHJpbmNpcGFsX2lkGAIgASgJEhoKEnRlbXBvcmFyeV9wYXNzd29yZBgDIAEoCSIgCh5SZXNldFByaW5jaXBhbFBhc3N3b3JkUmVzcG9uc2UiTwoUU2V0VXNlclN0YXR1c1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRImCgZzdGF0dXMYAiABKA4yFi5hdHNhcGJ4LnYxLlVzZXJTdGF0dXMiFwoVU2V0VXNlclN0YXR1c1Jlc3BvbnNlIi0KGEdldFRlbmFudFRpbWVab25lUmVxdWVzdBIRCgl0ZW5hbnRfaWQYASABKAkiLgoZR2V0VGVuYW50VGltZVpvbmVSZXNwb25zZRIRCgl0aW1lX3pvbmUYASABKAkiQAoYU2V0VGVuYW50VGltZVpvbmVSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRIRCgl0aW1lX3pvbmUYAiABKAkiLgoZU2V0VGVuYW50VGltZVpvbmVSZXNwb25zZRIRCgl0aW1lX3pvbmUYASABKAkiqAMKDlNpZ25VcFNldHRpbmdzEg8KB2VuYWJsZWQYASABKAgSFgoOcmVzaWRlbmN5X3pvbmUYAiABKAkSEgoKdHJpYWxfZGF5cxgDIAEoBRIcChR0cmlhbF9tYXhfZXh0ZW5zaW9ucxgEIAEoBRIiChp0cmlhbF9tYXhfY29uY3VycmVudF9jYWxscxgFIAEoBRIXCg9hbGxvd2VkX2RvbWFpbnMYBiADKAkSFwoPYmxvY2tlZF9kb21haW5zGAcgAygJEhkKEXVuYmxvY2tlZF9kb21haW5zGAggAygJEiMKG3Blcl9hZGRyZXNzX2JlZ2luc19wZXJfaG91chgJIAEoBRIiChpwZXJfYWRkcmVzc190cmlhbHNfcGVyX2RheRgKIAEoBRIeChZnbG9iYWxfdHJpYWxzX3Blcl9ob3VyGAsgASgFEh0KFWdsb2JhbF90cmlhbHNfcGVyX2RheRgMIAEoBRIRCgl0ZXJtc191cmwYDSABKAkSFQoNdGVybXNfdmVyc2lvbhgOIAEoCRIYChBvcGVyYXRvcl9jb250YWN0GA8gASgJIhoKGEdldFNpZ25VcFNldHRpbmdzUmVxdWVzdCKHAQoZR2V0U2lnblVwU2V0dGluZ3NSZXNwb25zZRIsCghzZXR0aW5ncxgBIAEoCzIaLmF0c2FwYngudjEuU2lnblVwU2V0dGluZ3MSDAoEZXRhZxgCIAEoCRIuCgp1cGRhdGVkX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJZChtVcGRhdGVTaWduVXBTZXR0aW5nc1JlcXVlc3QSLAoIc2V0dGluZ3MYASABKAsyGi5hdHNhcGJ4LnYxLlNpZ25VcFNldHRpbmdzEgwKBGV0YWcYAiABKAkiigEKHFVwZGF0ZVNpZ25VcFNldHRpbmdzUmVzcG9uc2USLAoIc2V0dGluZ3MYASABKAsyGi5hdHNhcGJ4LnYxLlNpZ25VcFNldHRpbmdzEgwKBGV0YWcYAiABKAkSLgoKdXBkYXRlZF9hdBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAi8wMKBVRyaWFsEhEKCXRlbmFudF9pZBgBIAEoCRITCgt0ZW5hbnRfbmFtZRgCIAEoCRIlCgVzdGF0ZRgDIAEoDjIWLmF0c2FwYngudjEuVHJpYWxTdGF0ZRIuCgpzdGFydGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIrCgdlbmRzX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpleHBpcmVkX2F0GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIwCgxwdXJnZV9kdWVfYXQYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjAKDGNvbnZlcnRlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFgoObWF4X2V4dGVuc2lvbnMYCSABKAUSHAoUbWF4X2NvbmN1cnJlbnRfY2FsbHMYCiABKAUSFwoPZXh0ZW5zaW9uc191c2VkGAsgASgFEjgKFG91dGJvdW5kX2FwcHJvdmVkX2F0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBITCgthZG1pbl9lbWFpbBgNIAEoCRIMCgRldGFnGA4gASgJIlkKEUxpc3RUcmlhbHNSZXF1ZXN0EiUKBXN0YXRlGAEgASgOMhYuYXRzYXBieC52MS5UcmlhbFN0YXRlEg0KBWxpbWl0GAIgASgFEg4KBm9mZnNldBgDIAEoBSJQChJMaXN0VHJpYWxzUmVzcG9uc2USIQoGdHJpYWxzGAEgAygLMhEuYXRzYXBieC52MS5UcmlhbBIXCg9wdXJnZV9kdWVfY291bnQYAiABKAUiPgobQXBwcm92ZVRyaWFsT3V0Ym91bmRSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRIMCgRldGFnGAIgASgJIk4KHEFwcHJvdmVUcmlhbE91dGJvdW5kUmVzcG9uc2USIAoFdHJpYWwYASABKAsyES5hdHNhcGJ4LnYxLlRyaWFsEgwKBGV0YWcYAiABKAkiQwoSRXh0ZW5kVHJpYWxSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRIMCgRldGFnGAIgASgJEgwKBGRheXMYAyABKAUiRQoTRXh0ZW5kVHJpYWxSZXNwb25zZRIgCgV0cmlhbBgBIAEoCzIRLmF0c2FwYngudjEuVHJpYWwSDAoEZXRhZxgCIAEoCSIyCg9FbmRUcmlhbFJlcXVlc3QSEQoJdGVuYW50X2lkGAEgASgJEgwKBGV0YWcYAiABKAkiQgoQRW5kVHJpYWxSZXNwb25zZRIgCgV0cmlhbBgBIAEoCzIRLmF0c2FwYngudjEuVHJpYWwSDAoEZXRhZxgCIAEoCSI2ChNDb252ZXJ0VHJpYWxSZXF1ZXN0EhEKCXRlbmFudF9pZBgBIAEoCRIMCgRldGFnGAIgASgJIkYKFENvbnZlcnRUcmlhbFJlc3BvbnNlEiAKBXRyaWFsGAEgASgLMhEuYXRzYXBieC52MS5UcmlhbBIMCgRldGFnGAIgASgJKmQKDFRlbmFudFN0YXR1cxIdChlURU5BTlRfU1RBVFVTX1VOU1BFQ0lGSUVEEAASGAoUVEVOQU5UX1NUQVRVU19BQ1RJVkUQARIbChdURU5BTlRfU1RBVFVTX1NVU1BFTkRFRBACKm8KD1ByaW5jaXBhbFN0YXR1cxIgChxQUklOQ0lQQUxfU1RBVFVTX1VOU1BFQ0lGSUVEEAASGwoXUFJJTkNJUEFMX1NUQVRVU19BQ1RJVkUQARIdChlQUklOQ0lQQUxfU1RBVFVTX0RJU0FCTEVEEAIqWwoKVXNlclN0YXR1cxIbChdVU0VSX1NUQVRVU19VTlNQRUNJRklFRBAAEhYKElVTRVJfU1RBVFVTX0FDVElWRRABEhgKFFVTRVJfU1RBVFVTX0RJU0FCTEVEEAIyyQ8KD0lkZW50aXR5U2VydmljZRJdChBBdXRoZW50aWNhdGVVc2VyEiMuYXRzYXBieC52MS5BdXRoZW50aWNhdGVVc2VyUmVxdWVzdBokLmF0c2FwYngudjEuQXV0aGVudGljYXRlVXNlclJlc3BvbnNlEloKD1Byb3Zpc2lvblRlbmFudBIiLmF0c2FwYngudjEuUHJvdmlzaW9uVGVuYW50UmVxdWVzdBojLmF0c2FwYngudjEuUHJvdmlzaW9uVGVuYW50UmVzcG9uc2USYwoSUHJvdmlzaW9uUHJpbmNpcGFsEiUuYXRzYXBieC52MS5Qcm92aXNpb25QcmluY2lwYWxSZXF1ZXN0GiYuYXRzYXBieC52MS5Qcm92aXNpb25QcmluY2lwYWxSZXNwb25zZRJaCg9TZXRUZW5hbnRTdGF0dXMSIi5hdHNhcGJ4LnYxLlNldFRlbmFudFN0YXR1c1JlcXVlc3QaIy5hdHNhcGJ4LnYxLlNldFRlbmFudFN0YXR1c1Jlc3BvbnNlEmMKElNldFByaW5jaXBhbFN0YXR1cxIlLmF0c2FwYngudjEuU2V0UHJpbmNpcGFsU3RhdHVzUmVxdWVzdBomLmF0c2FwYngudjEuU2V0UHJpbmNpcGFsU3RhdHVzUmVzcG9uc2USSAoJR3JhbnRSb2xlEhwuYXRzYXBieC52MS5HcmFudFJvbGVSZXF1ZXN0Gh0uYXRzYXBieC52MS5HcmFudFJvbGVSZXNwb25zZRJOCgtJc3N1ZUFwaUtleRIeLmF0c2FwYngudjEuSXNzdWVBcGlLZXlSZXF1ZXN0Gh8uYXRzYXBieC52MS5Jc3N1ZUFwaUtleVJlc3BvbnNlElEKDFJldm9rZUFwaUtleRIfLmF0c2FwYngudjEuUmV2b2tlQXBpS2V5UmVxdWVzdBogLmF0c2FwYngudjEuUmV2b2tlQXBpS2V5UmVzcG9uc2USSAoJTGlzdEF1ZGl0EhwuYXRzYXBieC52MS5MaXN0QXVkaXRSZXF1ZXN0Gh0uYXRzYXBieC52MS5MaXN0QXVkaXRSZXNwb25zZRJXCg5MaXN0UHJpbmNpcGFscxIhLmF0c2FwYngudjEuTGlzdFByaW5jaXBhbHNSZXF1ZXN0GiIuYXRzYXBieC52MS5MaXN0UHJpbmNpcGFsc1Jlc3BvbnNlEksKClJldm9rZVJvbGUSHS5hdHNhcGJ4LnYxLlJldm9rZVJvbGVSZXF1ZXN0Gh4uYXRzYXBieC52MS5SZXZva2VSb2xlUmVzcG9uc2USbwoWUmVzZXRQcmluY2lwYWxQYXNzd29yZBIpLmF0c2FwYngudjEuUmVzZXRQcmluY2lwYWxQYXNzd29yZFJlcXVlc3QaKi5hdHNhcGJ4LnYxLlJlc2V0UHJpbmNpcGFsUGFzc3dvcmRSZXNwb25zZRJUCg1TZXRVc2VyU3RhdHVzEiAuYXRzYXBieC52MS5TZXRVc2VyU3RhdHVzUmVxdWVzdBohLmF0c2FwYngudjEuU2V0VXNlclN0YXR1c1Jlc3BvbnNlEmAKEUdldFRlbmFudFRpbWVab25lEiQuYXRzYXBieC52MS5HZXRUZW5hbnRUaW1lWm9uZVJlcXVlc3QaJS5hdHNhcGJ4LnYxLkdldFRlbmFudFRpbWVab25lUmVzcG9uc2USYAoRU2V0VGVuYW50VGltZVpvbmUSJC5hdHNhcGJ4LnYxLlNldFRlbmFudFRpbWVab25lUmVxdWVzdBolLmF0c2FwYngudjEuU2V0VGVuYW50VGltZVpvbmVSZXNwb25zZRJgChFHZXRTaWduVXBTZXR0aW5ncxIkLmF0c2FwYngudjEuR2V0U2lnblVwU2V0dGluZ3NSZXF1ZXN0GiUuYXRzYXBieC52MS5HZXRTaWduVXBTZXR0aW5nc1Jlc3BvbnNlEmkKFFVwZGF0ZVNpZ25VcFNldHRpbmdzEicuYXRzYXBieC52MS5VcGRhdGVTaWduVXBTZXR0aW5nc1JlcXVlc3QaKC5hdHNhcGJ4LnYxLlVwZGF0ZVNpZ25VcFNldHRpbmdzUmVzcG9uc2USSwoKTGlzdFRyaWFscxIdLmF0c2FwYngudjEuTGlzdFRyaWFsc1JlcXVlc3QaHi5hdHNhcGJ4LnYxLkxpc3RUcmlhbHNSZXNwb25zZRJpChRBcHByb3ZlVHJpYWxPdXRib3VuZBInLmF0c2FwYngudjEuQXBwcm92ZVRyaWFsT3V0Ym91bmRSZXF1ZXN0GiguYXRzYXBieC52MS5BcHByb3ZlVHJpYWxPdXRib3VuZFJlc3BvbnNlEk4KC0V4dGVuZFRyaWFsEh4uYXRzYXBieC52MS5FeHRlbmRUcmlhbFJlcXVlc3QaHy5hdHNhcGJ4LnYxLkV4dGVuZFRyaWFsUmVzcG9uc2USRQoIRW5kVHJpYWwSGy5hdHNhcGJ4LnYxLkVuZFRyaWFsUmVxdWVzdBocLmF0c2FwYngudjEuRW5kVHJpYWxSZXNwb25zZRJRCgxDb252ZXJ0VHJpYWwSHy5hdHNhcGJ4LnYxLkNvbnZlcnRUcmlhbFJlcXVlc3QaIC5hdHNhcGJ4LnYxLkNvbnZlcnRUcmlhbFJlc3BvbnNlQjJaMGF0c2FwLWFwaS9pbnRlcm5hbC9nZW5wcm90by9hdHNhcGJ4L3YxO2F0c2FwYnh2MWIGcHJvdG8z", [file_atsapbx_v1_auth, file_google_protobuf_timestamp]);
 
 /**
  * Tenant is a partner organisation.
@@ -1107,6 +1109,349 @@ export const UpdateSignUpSettingsResponseSchema: GenMessage<UpdateSignUpSettings
   messageDesc(file_atsapbx_v1_identity, 39);
 
 /**
+ * Trial is a signed-up tenant's trial as a platform administrator sees it
+ * (design D3, D4). A timestamp that has not happened is unset.
+ *
+ * @generated from message atsapbx.v1.Trial
+ */
+export type Trial = Message<"atsapbx.v1.Trial"> & {
+  /**
+   * @generated from field: string tenant_id = 1;
+   */
+  tenantId: string;
+
+  /**
+   * @generated from field: string tenant_name = 2;
+   */
+  tenantName: string;
+
+  /**
+   * @generated from field: atsapbx.v1.TrialState state = 3;
+   */
+  state: TrialState;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp started_at = 4;
+   */
+  startedAt?: Timestamp | undefined;
+
+  /**
+   * Unset once CONVERTED.
+   *
+   * @generated from field: google.protobuf.Timestamp ends_at = 5;
+   */
+  endsAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp expired_at = 6;
+   */
+  expiredAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp purge_due_at = 7;
+   */
+  purgeDueAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp converted_at = 8;
+   */
+  convertedAt?: Timestamp | undefined;
+
+  /**
+   * The trial's limits, taken from the settings when it was created; 0
+   * once CONVERTED (no trial limit; the licence still applies).
+   *
+   * @generated from field: int32 max_extensions = 9;
+   */
+  maxExtensions: number;
+
+  /**
+   * @generated from field: int32 max_concurrent_calls = 10;
+   */
+  maxConcurrentCalls: number;
+
+  /**
+   * The tenant's extensions now, for "used out of the limit".
+   *
+   * @generated from field: int32 extensions_used = 11;
+   */
+  extensionsUsed: number;
+
+  /**
+   * Unset while outbound calling is not approved.
+   *
+   * @generated from field: google.protobuf.Timestamp outbound_approved_at = 12;
+   */
+  outboundApprovedAt?: Timestamp | undefined;
+
+  /**
+   * The email of the administrator the sign-up created, for the
+   * platform administrator to contact.
+   *
+   * @generated from field: string admin_email = 13;
+   */
+  adminEmail: string;
+
+  /**
+   * The trial's current etag, for the next mutation.
+   *
+   * @generated from field: string etag = 14;
+   */
+  etag: string;
+};
+
+/**
+ * Describes the message atsapbx.v1.Trial.
+ * Use `create(TrialSchema)` to create a new message.
+ */
+export const TrialSchema: GenMessage<Trial> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_identity, 40);
+
+/**
+ * @generated from message atsapbx.v1.ListTrialsRequest
+ */
+export type ListTrialsRequest = Message<"atsapbx.v1.ListTrialsRequest"> & {
+  /**
+   * TRIAL_STATE_UNSPECIFIED lists every state.
+   *
+   * @generated from field: atsapbx.v1.TrialState state = 1;
+   */
+  state: TrialState;
+
+  /**
+   * @generated from field: int32 limit = 2;
+   */
+  limit: number;
+
+  /**
+   * @generated from field: int32 offset = 3;
+   */
+  offset: number;
+};
+
+/**
+ * Describes the message atsapbx.v1.ListTrialsRequest.
+ * Use `create(ListTrialsRequestSchema)` to create a new message.
+ */
+export const ListTrialsRequestSchema: GenMessage<ListTrialsRequest> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_identity, 41);
+
+/**
+ * @generated from message atsapbx.v1.ListTrialsResponse
+ */
+export type ListTrialsResponse = Message<"atsapbx.v1.ListTrialsResponse"> & {
+  /**
+   * @generated from field: repeated atsapbx.v1.Trial trials = 1;
+   */
+  trials: Trial[];
+
+  /**
+   * Purge-due trials across the installation, whatever the filter.
+   *
+   * @generated from field: int32 purge_due_count = 2;
+   */
+  purgeDueCount: number;
+};
+
+/**
+ * Describes the message atsapbx.v1.ListTrialsResponse.
+ * Use `create(ListTrialsResponseSchema)` to create a new message.
+ */
+export const ListTrialsResponseSchema: GenMessage<ListTrialsResponse> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_identity, 42);
+
+/**
+ * @generated from message atsapbx.v1.ApproveTrialOutboundRequest
+ */
+export type ApproveTrialOutboundRequest = Message<"atsapbx.v1.ApproveTrialOutboundRequest"> & {
+  /**
+   * @generated from field: string tenant_id = 1;
+   */
+  tenantId: string;
+
+  /**
+   * @generated from field: string etag = 2;
+   */
+  etag: string;
+};
+
+/**
+ * Describes the message atsapbx.v1.ApproveTrialOutboundRequest.
+ * Use `create(ApproveTrialOutboundRequestSchema)` to create a new message.
+ */
+export const ApproveTrialOutboundRequestSchema: GenMessage<ApproveTrialOutboundRequest> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_identity, 43);
+
+/**
+ * @generated from message atsapbx.v1.ApproveTrialOutboundResponse
+ */
+export type ApproveTrialOutboundResponse = Message<"atsapbx.v1.ApproveTrialOutboundResponse"> & {
+  /**
+   * @generated from field: atsapbx.v1.Trial trial = 1;
+   */
+  trial?: Trial | undefined;
+
+  /**
+   * Equal to trial.etag.
+   *
+   * @generated from field: string etag = 2;
+   */
+  etag: string;
+};
+
+/**
+ * Describes the message atsapbx.v1.ApproveTrialOutboundResponse.
+ * Use `create(ApproveTrialOutboundResponseSchema)` to create a new message.
+ */
+export const ApproveTrialOutboundResponseSchema: GenMessage<ApproveTrialOutboundResponse> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_identity, 44);
+
+/**
+ * @generated from message atsapbx.v1.ExtendTrialRequest
+ */
+export type ExtendTrialRequest = Message<"atsapbx.v1.ExtendTrialRequest"> & {
+  /**
+   * @generated from field: string tenant_id = 1;
+   */
+  tenantId: string;
+
+  /**
+   * @generated from field: string etag = 2;
+   */
+  etag: string;
+
+  /**
+   * 1-30.
+   *
+   * @generated from field: int32 days = 3;
+   */
+  days: number;
+};
+
+/**
+ * Describes the message atsapbx.v1.ExtendTrialRequest.
+ * Use `create(ExtendTrialRequestSchema)` to create a new message.
+ */
+export const ExtendTrialRequestSchema: GenMessage<ExtendTrialRequest> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_identity, 45);
+
+/**
+ * @generated from message atsapbx.v1.ExtendTrialResponse
+ */
+export type ExtendTrialResponse = Message<"atsapbx.v1.ExtendTrialResponse"> & {
+  /**
+   * @generated from field: atsapbx.v1.Trial trial = 1;
+   */
+  trial?: Trial | undefined;
+
+  /**
+   * Equal to trial.etag.
+   *
+   * @generated from field: string etag = 2;
+   */
+  etag: string;
+};
+
+/**
+ * Describes the message atsapbx.v1.ExtendTrialResponse.
+ * Use `create(ExtendTrialResponseSchema)` to create a new message.
+ */
+export const ExtendTrialResponseSchema: GenMessage<ExtendTrialResponse> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_identity, 46);
+
+/**
+ * @generated from message atsapbx.v1.EndTrialRequest
+ */
+export type EndTrialRequest = Message<"atsapbx.v1.EndTrialRequest"> & {
+  /**
+   * @generated from field: string tenant_id = 1;
+   */
+  tenantId: string;
+
+  /**
+   * @generated from field: string etag = 2;
+   */
+  etag: string;
+};
+
+/**
+ * Describes the message atsapbx.v1.EndTrialRequest.
+ * Use `create(EndTrialRequestSchema)` to create a new message.
+ */
+export const EndTrialRequestSchema: GenMessage<EndTrialRequest> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_identity, 47);
+
+/**
+ * @generated from message atsapbx.v1.EndTrialResponse
+ */
+export type EndTrialResponse = Message<"atsapbx.v1.EndTrialResponse"> & {
+  /**
+   * @generated from field: atsapbx.v1.Trial trial = 1;
+   */
+  trial?: Trial | undefined;
+
+  /**
+   * Equal to trial.etag.
+   *
+   * @generated from field: string etag = 2;
+   */
+  etag: string;
+};
+
+/**
+ * Describes the message atsapbx.v1.EndTrialResponse.
+ * Use `create(EndTrialResponseSchema)` to create a new message.
+ */
+export const EndTrialResponseSchema: GenMessage<EndTrialResponse> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_identity, 48);
+
+/**
+ * @generated from message atsapbx.v1.ConvertTrialRequest
+ */
+export type ConvertTrialRequest = Message<"atsapbx.v1.ConvertTrialRequest"> & {
+  /**
+   * @generated from field: string tenant_id = 1;
+   */
+  tenantId: string;
+
+  /**
+   * @generated from field: string etag = 2;
+   */
+  etag: string;
+};
+
+/**
+ * Describes the message atsapbx.v1.ConvertTrialRequest.
+ * Use `create(ConvertTrialRequestSchema)` to create a new message.
+ */
+export const ConvertTrialRequestSchema: GenMessage<ConvertTrialRequest> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_identity, 49);
+
+/**
+ * @generated from message atsapbx.v1.ConvertTrialResponse
+ */
+export type ConvertTrialResponse = Message<"atsapbx.v1.ConvertTrialResponse"> & {
+  /**
+   * @generated from field: atsapbx.v1.Trial trial = 1;
+   */
+  trial?: Trial | undefined;
+
+  /**
+   * Equal to trial.etag.
+   *
+   * @generated from field: string etag = 2;
+   */
+  etag: string;
+};
+
+/**
+ * Describes the message atsapbx.v1.ConvertTrialResponse.
+ * Use `create(ConvertTrialResponseSchema)` to create a new message.
+ */
+export const ConvertTrialResponseSchema: GenMessage<ConvertTrialResponse> = /*@__PURE__*/
+  messageDesc(file_atsapbx_v1_identity, 50);
+
+/**
  * TenantStatus mirrors the domain's tenant lifecycle.
  *
  * @generated from enum atsapbx.v1.TenantStatus
@@ -1417,6 +1762,75 @@ export const IdentityService: GenService<{
     methodKind: "unary";
     input: typeof UpdateSignUpSettingsRequestSchema;
     output: typeof UpdateSignUpSettingsResponseSchema;
+  },
+  /**
+   * ListTrials returns a page of trials across tenants, the soonest to
+   * end first, filtered by state (TRIAL_STATE_UNSPECIFIED lists every
+   * state), with the number of purge-due trials for the console's count.
+   * limit is 1-200 (0 means 50); offset skips that many. INVALID_ARGUMENT
+   * for a limit or offset out of range.
+   *
+   * @generated from rpc atsapbx.v1.IdentityService.ListTrials
+   */
+  listTrials: {
+    methodKind: "unary";
+    input: typeof ListTrialsRequestSchema;
+    output: typeof ListTrialsResponseSchema;
+  },
+  /**
+   * ApproveTrialOutbound lets an ACTIVE or EXPIRED trial dial national and
+   * international destinations, within its outbound class and the tenant's
+   * outbound policy, and records who approved it. Approving an approved
+   * trial changes nothing and is not audited again. FAILED_PRECONDITION
+   * "Extend this trial before approving outbound calls" for a PURGE_DUE
+   * trial.
+   *
+   * @generated from rpc atsapbx.v1.IdentityService.ApproveTrialOutbound
+   */
+  approveTrialOutbound: {
+    methodKind: "unary";
+    input: typeof ApproveTrialOutboundRequestSchema;
+    output: typeof ApproveTrialOutboundResponseSchema;
+  },
+  /**
+   * ExtendTrial moves the end to max(now, ends_at) + days, from ACTIVE,
+   * EXPIRED or PURGE_DUE, and makes the trial ACTIVE: the tenant is active
+   * again, its members can sign in, and the reminder and purge marks are
+   * cleared. INVALID_ARGUMENT "Extend by 1 to 30 days" for days outside
+   * 1-30.
+   *
+   * @generated from rpc atsapbx.v1.IdentityService.ExtendTrial
+   */
+  extendTrial: {
+    methodKind: "unary";
+    input: typeof ExtendTrialRequestSchema;
+    output: typeof ExtendTrialResponseSchema;
+  },
+  /**
+   * EndTrial ends an ACTIVE trial now, as its end passing would: the trial
+   * is EXPIRED and the tenant suspended; calls in progress continue.
+   * FAILED_PRECONDITION "This trial has already ended" for an EXPIRED or
+   * PURGE_DUE trial.
+   *
+   * @generated from rpc atsapbx.v1.IdentityService.EndTrial
+   */
+  endTrial: {
+    methodKind: "unary";
+    input: typeof EndTrialRequestSchema;
+    output: typeof EndTrialResponseSchema;
+  },
+  /**
+   * ConvertTrial makes an ACTIVE, EXPIRED or PURGE_DUE trial a normal
+   * tenant: CONVERTED, no end, no trial limits, outbound calling as for
+   * any tenant, and the tenant active. Its data, members and extensions
+   * are unchanged.
+   *
+   * @generated from rpc atsapbx.v1.IdentityService.ConvertTrial
+   */
+  convertTrial: {
+    methodKind: "unary";
+    input: typeof ConvertTrialRequestSchema;
+    output: typeof ConvertTrialResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_atsapbx_v1_identity, 0);

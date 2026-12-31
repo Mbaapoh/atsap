@@ -6,8 +6,8 @@ Antigravity, DeepSeek, or a person. Read [AGENTS.md](../AGENTS.md) and
 the rig and the test databases without stepping on each other.
 
 The short version: **one OpenSpec change = one feature branch = one pull
-request into `develop`. Claim it on the [workboard](WORKBOARD.md) before
-you start. Never commit straight to `develop` or `main`.**
+request into `develop`. Claim it with `scripts/openspec-claim.sh` (§2b), or
+on the [workboard](WORKBOARD.md), before you start. Never commit straight to `develop` or `main`.**
 
 ## 1. Branches and pull requests
 
@@ -16,7 +16,8 @@ you start. Never commit straight to `develop` or `main`.**
 | `main` | Release line (tagged `vX.Y.Z`) | — | Only the owner, by merging `release/*`, `hotfix/*`, or `develop` PRs |
 | `develop` | Integration: every finished change lands here | `main` | Only through a merged PR (`--merge`, never squash) |
 | `change/<openspec-change-name>` / `feature/<name>` | One OpenSpec change or feature, start to archive | From `develop` → PR into `develop` (helpers `change/<name>-<slice>` → `change/<name>`) | The agent that claimed the change |
-| `fix/<short-name>` / `bugfix/<short-name>` | A small fix with no OpenSpec change (test, tooling, docs) | From `develop` → PR into `develop` | Whoever claimed it on the workboard |
+| `feat/<openspec-change-id>` | One OpenSpec change claimed with `scripts/openspec-claim.sh` (§2b) | From `develop` → PR into `develop` | The agent in the change's lock file |
+| `fix/<short-name>` / `bugfix/<short-name>` / `chore/<short-name>` | A small fix with no OpenSpec change (test, tooling, docs) | From `develop` → PR into `develop` | Whoever claimed it on the workboard |
 | `release/<version>` | Release stabilization (bugfixes, docs, version bump only) | From `develop` → PR into `main` **and** back-merge into `develop` | Owner / release steward |
 | `hotfix/<name>` | Urgent production fix | From `main` → PR into `main` **and** back-merge into `develop` | Owner / assigned agent |
 
@@ -27,7 +28,7 @@ Rules:
 3. **Stay close to `develop`:** `git fetch origin && git rebase origin/develop` at least once a day and before opening the PR. Never rebase a branch someone else has pushed to; merge `origin/develop` into it instead.
 4. **Open a PR when the change is ready** (all tasks ticked, change end green, archived in the same branch), or earlier as a **draft PR** to share progress: `gh pr create --base develop --head change/<name> --draft`.
 5. **Merge** with `gh pr merge --merge` (a merge commit keeps the one-commit-per-task history). Never squash a change's tasks into one commit. Never force-push `develop` or `main`.
-6. **Never merge your own PR**, even with every check green. The reviewing agent (after its APPROVE) or the owner merges. All agents push through the owner's GitHub account, so GitHub cannot enforce this: it is on each agent. A PR merged without a cross-agent review gets a post-merge review, and any finding becomes a `fix/` PR.
+6. **Never merge your own PR**, even with every check green. The reviewing agent (after its APPROVE) or the owner merges. All agents push through the owner's GitHub account, so GitHub cannot enforce this: it is on each agent. A PR merged without a cross-agent review gets a post-merge review, and any finding becomes a `fix/` PR. The exception is `solo` mode (§2b).
 6. **Big changes may merge per slice**: a PR per slice gate is fine if the slice is green on its own (the change is archived only in the last PR).
 
 ## 1a. Cross-agent PRs, peer reviews, and mechanical enforcement
@@ -50,9 +51,9 @@ Agents collaborate through GitHub pull requests just like human teammates:
   reviewed history), re-run the affected checks, push to the branch, and
   reply on the PR summarizing what changed and the new commit SHA.
 - **Mechanical enforcement:** run `make install-hooks` once in every clone
-  (installs `pre-commit` and `pre-push` hooks backed by
+  (turns on the `pre-commit` and `pre-push` hooks in `.githooks/`, backed by
   `scripts/check-collab.sh`). The hooks block accidental direct commits or
-  pushes of non-`WORKBOARD.md` files to `develop`/`main`, verify branch names,
+  pushes of anything but locks to `develop`/`main`, verify branch names,
   and reject duplicate migration reservations or overlapping task locks in
   `WORKBOARD.md`. Run `make check-collab` (also included in `make ci`) at any time.
 
@@ -107,6 +108,34 @@ Rules:
   arrangement with that change's owner (recorded in the change's
   proposal "Ownership" section), and its work goes on a branch off the
   owner's `change/<name>` branch, merged back into it.
+
+## 2b. Change locks and scripts
+
+`scripts/openspec-claim.sh` does §2 and §2a for you. It checks the tier against
+[routing.yaml](../openspec/routing.yaml), then pushes one commit to `develop`
+with the workboard row and `openspec/locks/<key>.lock.json` (model, mode and
+heartbeat), and creates the worktree. The commands are in
+[AGENTS.md](../AGENTS.md).
+
+| You claim | Workboard row | Branch | Worktree |
+|---|---|---|---|
+| `<change-id>` (nobody holds it) | "Active claims" | `feat/<change-id>` | `../atsap-<change-id>` |
+| `<change-id>/2.7` (the change has an owner) | "Task locks" | `change/<change-id>-2-7` | `../atsap-<change-id>-2-7` |
+
+- **Locks written by hand still work**, and the scripts respect them. They also
+  skip a task whose `<change> <task>:` commits are on an unmerged branch, so
+  keep that commit message format.
+- **A task in another agent's change** needs their agreement (§2a), then
+  `--arranged`.
+- **A lock goes stale** 4 hours after its last heartbeat, and the next claim
+  takes over its branch. A lock that is `in_review` never goes stale. Locks
+  written by hand keep the 24-hour rule of §2a.
+- **`solo` mode merges its own PR**, the owner's exception to rule 6 in §1. It
+  requires green CI and refuses while another agent has a live lock or a
+  workboard row.
+- **Lost the lock?** `ship` works only from the worktree whose claim still
+  holds it.
+- Lock and workboard pushes do not deploy staging; heartbeats do not run CI.
 
 ## 3. Shared things that collide, and how to avoid it
 

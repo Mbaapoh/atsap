@@ -84,6 +84,21 @@ const (
 	// IdentityServiceUpdateSignUpSettingsProcedure is the fully-qualified name of the IdentityService's
 	// UpdateSignUpSettings RPC.
 	IdentityServiceUpdateSignUpSettingsProcedure = "/atsapbx.v1.IdentityService/UpdateSignUpSettings"
+	// IdentityServiceListTrialsProcedure is the fully-qualified name of the IdentityService's
+	// ListTrials RPC.
+	IdentityServiceListTrialsProcedure = "/atsapbx.v1.IdentityService/ListTrials"
+	// IdentityServiceApproveTrialOutboundProcedure is the fully-qualified name of the IdentityService's
+	// ApproveTrialOutbound RPC.
+	IdentityServiceApproveTrialOutboundProcedure = "/atsapbx.v1.IdentityService/ApproveTrialOutbound"
+	// IdentityServiceExtendTrialProcedure is the fully-qualified name of the IdentityService's
+	// ExtendTrial RPC.
+	IdentityServiceExtendTrialProcedure = "/atsapbx.v1.IdentityService/ExtendTrial"
+	// IdentityServiceEndTrialProcedure is the fully-qualified name of the IdentityService's EndTrial
+	// RPC.
+	IdentityServiceEndTrialProcedure = "/atsapbx.v1.IdentityService/EndTrial"
+	// IdentityServiceConvertTrialProcedure is the fully-qualified name of the IdentityService's
+	// ConvertTrial RPC.
+	IdentityServiceConvertTrialProcedure = "/atsapbx.v1.IdentityService/ConvertTrial"
 )
 
 // IdentityServiceClient is a client for the atsapbx.v1.IdentityService service.
@@ -156,6 +171,35 @@ type IdentityServiceClient interface {
 	// domain, or enabled with an empty terms_url or terms_version; ABORTED
 	// "Someone else changed these settings; reload" when etag is stale.
 	UpdateSignUpSettings(context.Context, *connect.Request[v1.UpdateSignUpSettingsRequest]) (*connect.Response[v1.UpdateSignUpSettingsResponse], error)
+	// ListTrials returns a page of trials across tenants, the soonest to
+	// end first, filtered by state (TRIAL_STATE_UNSPECIFIED lists every
+	// state), with the number of purge-due trials for the console's count.
+	// limit is 1-200 (0 means 50); offset skips that many. INVALID_ARGUMENT
+	// for a limit or offset out of range.
+	ListTrials(context.Context, *connect.Request[v1.ListTrialsRequest]) (*connect.Response[v1.ListTrialsResponse], error)
+	// ApproveTrialOutbound lets an ACTIVE or EXPIRED trial dial national and
+	// international destinations, within its outbound class and the tenant's
+	// outbound policy, and records who approved it. Approving an approved
+	// trial changes nothing and is not audited again. FAILED_PRECONDITION
+	// "Extend this trial before approving outbound calls" for a PURGE_DUE
+	// trial.
+	ApproveTrialOutbound(context.Context, *connect.Request[v1.ApproveTrialOutboundRequest]) (*connect.Response[v1.ApproveTrialOutboundResponse], error)
+	// ExtendTrial moves the end to max(now, ends_at) + days, from ACTIVE,
+	// EXPIRED or PURGE_DUE, and makes the trial ACTIVE: the tenant is active
+	// again, its members can sign in, and the reminder and purge marks are
+	// cleared. INVALID_ARGUMENT "Extend by 1 to 30 days" for days outside
+	// 1-30.
+	ExtendTrial(context.Context, *connect.Request[v1.ExtendTrialRequest]) (*connect.Response[v1.ExtendTrialResponse], error)
+	// EndTrial ends an ACTIVE trial now, as its end passing would: the trial
+	// is EXPIRED and the tenant suspended; calls in progress continue.
+	// FAILED_PRECONDITION "This trial has already ended" for an EXPIRED or
+	// PURGE_DUE trial.
+	EndTrial(context.Context, *connect.Request[v1.EndTrialRequest]) (*connect.Response[v1.EndTrialResponse], error)
+	// ConvertTrial makes an ACTIVE, EXPIRED or PURGE_DUE trial a normal
+	// tenant: CONVERTED, no end, no trial limits, outbound calling as for
+	// any tenant, and the tenant active. Its data, members and extensions
+	// are unchanged.
+	ConvertTrial(context.Context, *connect.Request[v1.ConvertTrialRequest]) (*connect.Response[v1.ConvertTrialResponse], error)
 }
 
 // NewIdentityServiceClient constructs a client for the atsapbx.v1.IdentityService service. By
@@ -271,6 +315,36 @@ func NewIdentityServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(identityServiceMethods.ByName("UpdateSignUpSettings")),
 			connect.WithClientOptions(opts...),
 		),
+		listTrials: connect.NewClient[v1.ListTrialsRequest, v1.ListTrialsResponse](
+			httpClient,
+			baseURL+IdentityServiceListTrialsProcedure,
+			connect.WithSchema(identityServiceMethods.ByName("ListTrials")),
+			connect.WithClientOptions(opts...),
+		),
+		approveTrialOutbound: connect.NewClient[v1.ApproveTrialOutboundRequest, v1.ApproveTrialOutboundResponse](
+			httpClient,
+			baseURL+IdentityServiceApproveTrialOutboundProcedure,
+			connect.WithSchema(identityServiceMethods.ByName("ApproveTrialOutbound")),
+			connect.WithClientOptions(opts...),
+		),
+		extendTrial: connect.NewClient[v1.ExtendTrialRequest, v1.ExtendTrialResponse](
+			httpClient,
+			baseURL+IdentityServiceExtendTrialProcedure,
+			connect.WithSchema(identityServiceMethods.ByName("ExtendTrial")),
+			connect.WithClientOptions(opts...),
+		),
+		endTrial: connect.NewClient[v1.EndTrialRequest, v1.EndTrialResponse](
+			httpClient,
+			baseURL+IdentityServiceEndTrialProcedure,
+			connect.WithSchema(identityServiceMethods.ByName("EndTrial")),
+			connect.WithClientOptions(opts...),
+		),
+		convertTrial: connect.NewClient[v1.ConvertTrialRequest, v1.ConvertTrialResponse](
+			httpClient,
+			baseURL+IdentityServiceConvertTrialProcedure,
+			connect.WithSchema(identityServiceMethods.ByName("ConvertTrial")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -293,6 +367,11 @@ type identityServiceClient struct {
 	setTenantTimeZone      *connect.Client[v1.SetTenantTimeZoneRequest, v1.SetTenantTimeZoneResponse]
 	getSignUpSettings      *connect.Client[v1.GetSignUpSettingsRequest, v1.GetSignUpSettingsResponse]
 	updateSignUpSettings   *connect.Client[v1.UpdateSignUpSettingsRequest, v1.UpdateSignUpSettingsResponse]
+	listTrials             *connect.Client[v1.ListTrialsRequest, v1.ListTrialsResponse]
+	approveTrialOutbound   *connect.Client[v1.ApproveTrialOutboundRequest, v1.ApproveTrialOutboundResponse]
+	extendTrial            *connect.Client[v1.ExtendTrialRequest, v1.ExtendTrialResponse]
+	endTrial               *connect.Client[v1.EndTrialRequest, v1.EndTrialResponse]
+	convertTrial           *connect.Client[v1.ConvertTrialRequest, v1.ConvertTrialResponse]
 }
 
 // AuthenticateUser calls atsapbx.v1.IdentityService.AuthenticateUser.
@@ -380,6 +459,31 @@ func (c *identityServiceClient) UpdateSignUpSettings(ctx context.Context, req *c
 	return c.updateSignUpSettings.CallUnary(ctx, req)
 }
 
+// ListTrials calls atsapbx.v1.IdentityService.ListTrials.
+func (c *identityServiceClient) ListTrials(ctx context.Context, req *connect.Request[v1.ListTrialsRequest]) (*connect.Response[v1.ListTrialsResponse], error) {
+	return c.listTrials.CallUnary(ctx, req)
+}
+
+// ApproveTrialOutbound calls atsapbx.v1.IdentityService.ApproveTrialOutbound.
+func (c *identityServiceClient) ApproveTrialOutbound(ctx context.Context, req *connect.Request[v1.ApproveTrialOutboundRequest]) (*connect.Response[v1.ApproveTrialOutboundResponse], error) {
+	return c.approveTrialOutbound.CallUnary(ctx, req)
+}
+
+// ExtendTrial calls atsapbx.v1.IdentityService.ExtendTrial.
+func (c *identityServiceClient) ExtendTrial(ctx context.Context, req *connect.Request[v1.ExtendTrialRequest]) (*connect.Response[v1.ExtendTrialResponse], error) {
+	return c.extendTrial.CallUnary(ctx, req)
+}
+
+// EndTrial calls atsapbx.v1.IdentityService.EndTrial.
+func (c *identityServiceClient) EndTrial(ctx context.Context, req *connect.Request[v1.EndTrialRequest]) (*connect.Response[v1.EndTrialResponse], error) {
+	return c.endTrial.CallUnary(ctx, req)
+}
+
+// ConvertTrial calls atsapbx.v1.IdentityService.ConvertTrial.
+func (c *identityServiceClient) ConvertTrial(ctx context.Context, req *connect.Request[v1.ConvertTrialRequest]) (*connect.Response[v1.ConvertTrialResponse], error) {
+	return c.convertTrial.CallUnary(ctx, req)
+}
+
 // IdentityServiceHandler is an implementation of the atsapbx.v1.IdentityService service.
 type IdentityServiceHandler interface {
 	// AuthenticateUser exchanges an email and password for a short-lived
@@ -450,6 +554,35 @@ type IdentityServiceHandler interface {
 	// domain, or enabled with an empty terms_url or terms_version; ABORTED
 	// "Someone else changed these settings; reload" when etag is stale.
 	UpdateSignUpSettings(context.Context, *connect.Request[v1.UpdateSignUpSettingsRequest]) (*connect.Response[v1.UpdateSignUpSettingsResponse], error)
+	// ListTrials returns a page of trials across tenants, the soonest to
+	// end first, filtered by state (TRIAL_STATE_UNSPECIFIED lists every
+	// state), with the number of purge-due trials for the console's count.
+	// limit is 1-200 (0 means 50); offset skips that many. INVALID_ARGUMENT
+	// for a limit or offset out of range.
+	ListTrials(context.Context, *connect.Request[v1.ListTrialsRequest]) (*connect.Response[v1.ListTrialsResponse], error)
+	// ApproveTrialOutbound lets an ACTIVE or EXPIRED trial dial national and
+	// international destinations, within its outbound class and the tenant's
+	// outbound policy, and records who approved it. Approving an approved
+	// trial changes nothing and is not audited again. FAILED_PRECONDITION
+	// "Extend this trial before approving outbound calls" for a PURGE_DUE
+	// trial.
+	ApproveTrialOutbound(context.Context, *connect.Request[v1.ApproveTrialOutboundRequest]) (*connect.Response[v1.ApproveTrialOutboundResponse], error)
+	// ExtendTrial moves the end to max(now, ends_at) + days, from ACTIVE,
+	// EXPIRED or PURGE_DUE, and makes the trial ACTIVE: the tenant is active
+	// again, its members can sign in, and the reminder and purge marks are
+	// cleared. INVALID_ARGUMENT "Extend by 1 to 30 days" for days outside
+	// 1-30.
+	ExtendTrial(context.Context, *connect.Request[v1.ExtendTrialRequest]) (*connect.Response[v1.ExtendTrialResponse], error)
+	// EndTrial ends an ACTIVE trial now, as its end passing would: the trial
+	// is EXPIRED and the tenant suspended; calls in progress continue.
+	// FAILED_PRECONDITION "This trial has already ended" for an EXPIRED or
+	// PURGE_DUE trial.
+	EndTrial(context.Context, *connect.Request[v1.EndTrialRequest]) (*connect.Response[v1.EndTrialResponse], error)
+	// ConvertTrial makes an ACTIVE, EXPIRED or PURGE_DUE trial a normal
+	// tenant: CONVERTED, no end, no trial limits, outbound calling as for
+	// any tenant, and the tenant active. Its data, members and extensions
+	// are unchanged.
+	ConvertTrial(context.Context, *connect.Request[v1.ConvertTrialRequest]) (*connect.Response[v1.ConvertTrialResponse], error)
 }
 
 // NewIdentityServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -561,6 +694,36 @@ func NewIdentityServiceHandler(svc IdentityServiceHandler, opts ...connect.Handl
 		connect.WithSchema(identityServiceMethods.ByName("UpdateSignUpSettings")),
 		connect.WithHandlerOptions(opts...),
 	)
+	identityServiceListTrialsHandler := connect.NewUnaryHandler(
+		IdentityServiceListTrialsProcedure,
+		svc.ListTrials,
+		connect.WithSchema(identityServiceMethods.ByName("ListTrials")),
+		connect.WithHandlerOptions(opts...),
+	)
+	identityServiceApproveTrialOutboundHandler := connect.NewUnaryHandler(
+		IdentityServiceApproveTrialOutboundProcedure,
+		svc.ApproveTrialOutbound,
+		connect.WithSchema(identityServiceMethods.ByName("ApproveTrialOutbound")),
+		connect.WithHandlerOptions(opts...),
+	)
+	identityServiceExtendTrialHandler := connect.NewUnaryHandler(
+		IdentityServiceExtendTrialProcedure,
+		svc.ExtendTrial,
+		connect.WithSchema(identityServiceMethods.ByName("ExtendTrial")),
+		connect.WithHandlerOptions(opts...),
+	)
+	identityServiceEndTrialHandler := connect.NewUnaryHandler(
+		IdentityServiceEndTrialProcedure,
+		svc.EndTrial,
+		connect.WithSchema(identityServiceMethods.ByName("EndTrial")),
+		connect.WithHandlerOptions(opts...),
+	)
+	identityServiceConvertTrialHandler := connect.NewUnaryHandler(
+		IdentityServiceConvertTrialProcedure,
+		svc.ConvertTrial,
+		connect.WithSchema(identityServiceMethods.ByName("ConvertTrial")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/atsapbx.v1.IdentityService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case IdentityServiceAuthenticateUserProcedure:
@@ -597,6 +760,16 @@ func NewIdentityServiceHandler(svc IdentityServiceHandler, opts ...connect.Handl
 			identityServiceGetSignUpSettingsHandler.ServeHTTP(w, r)
 		case IdentityServiceUpdateSignUpSettingsProcedure:
 			identityServiceUpdateSignUpSettingsHandler.ServeHTTP(w, r)
+		case IdentityServiceListTrialsProcedure:
+			identityServiceListTrialsHandler.ServeHTTP(w, r)
+		case IdentityServiceApproveTrialOutboundProcedure:
+			identityServiceApproveTrialOutboundHandler.ServeHTTP(w, r)
+		case IdentityServiceExtendTrialProcedure:
+			identityServiceExtendTrialHandler.ServeHTTP(w, r)
+		case IdentityServiceEndTrialProcedure:
+			identityServiceEndTrialHandler.ServeHTTP(w, r)
+		case IdentityServiceConvertTrialProcedure:
+			identityServiceConvertTrialHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -672,4 +845,24 @@ func (UnimplementedIdentityServiceHandler) GetSignUpSettings(context.Context, *c
 
 func (UnimplementedIdentityServiceHandler) UpdateSignUpSettings(context.Context, *connect.Request[v1.UpdateSignUpSettingsRequest]) (*connect.Response[v1.UpdateSignUpSettingsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.IdentityService.UpdateSignUpSettings is not implemented"))
+}
+
+func (UnimplementedIdentityServiceHandler) ListTrials(context.Context, *connect.Request[v1.ListTrialsRequest]) (*connect.Response[v1.ListTrialsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.IdentityService.ListTrials is not implemented"))
+}
+
+func (UnimplementedIdentityServiceHandler) ApproveTrialOutbound(context.Context, *connect.Request[v1.ApproveTrialOutboundRequest]) (*connect.Response[v1.ApproveTrialOutboundResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.IdentityService.ApproveTrialOutbound is not implemented"))
+}
+
+func (UnimplementedIdentityServiceHandler) ExtendTrial(context.Context, *connect.Request[v1.ExtendTrialRequest]) (*connect.Response[v1.ExtendTrialResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.IdentityService.ExtendTrial is not implemented"))
+}
+
+func (UnimplementedIdentityServiceHandler) EndTrial(context.Context, *connect.Request[v1.EndTrialRequest]) (*connect.Response[v1.EndTrialResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.IdentityService.EndTrial is not implemented"))
+}
+
+func (UnimplementedIdentityServiceHandler) ConvertTrial(context.Context, *connect.Request[v1.ConvertTrialRequest]) (*connect.Response[v1.ConvertTrialResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.IdentityService.ConvertTrial is not implemented"))
 }

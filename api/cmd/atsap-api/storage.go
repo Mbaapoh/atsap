@@ -222,9 +222,10 @@ func wireVoicemailRuntime(
 		audio = recStore
 
 		depositCompleter := pbxapp.NewVoicemailDepositCompleter(pool, pbxapp.VoicemailDepositCompleterDeps{
-			Store:    pbxpostgres.NewVoicemailDepositAdapter(msgStore),
-			Settings: settingsStore,
-			Outbox:   outboxStore,
+			Store:       pbxpostgres.NewVoicemailDepositAdapter(msgStore),
+			Settings:    settingsStore,
+			Outbox:      outboxStore,
+			OnDeposited: depositLampHook(newMailboxLamp(ariClient), logger),
 		})
 		greetingCompleter := pbxapp.NewVoicemailGreetingCompleter(pool, msgStore, nil)
 		worker := handoff.NewWorker(handoff.Config{
@@ -284,7 +285,7 @@ func wireVoicemailRuntime(
 		DefaultRef:  recordingstore.PlatformLocal,
 		WakeHandoff: wakeHandoff,
 		Logger:      logger,
-		// MWI wired once task 4.3's ARI publisher lands.
+		MWI:         newMailboxLamp(ariClient),
 	})
 	return pbxSvc, audio, cleanup, nil
 }

@@ -2,16 +2,20 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
 	"atsap-api/internal/config"
 	identityoidc "atsap-api/internal/identity/acl/oidc"
 	identityapp "atsap-api/internal/identity/application"
+	identitydomain "atsap-api/internal/identity/domain"
 	identityports "atsap-api/internal/identity/ports"
 	identitypostgres "atsap-api/internal/identity/postgres"
 	"atsap-api/internal/mail"
+	pbxapp "atsap-api/internal/pbx/application"
 	corepostgres "atsap-api/internal/postgres"
+	shareddomain "atsap-api/internal/shared/domain"
 )
 
 // newIdentity builds the identity service the same way for the server,
@@ -71,7 +75,22 @@ func newIdentity(ctx context.Context, cfg config.Config, pool *corepostgres.Pool
 	// Self sign-up (D-111) is off until a platform administrator turns it
 	// on in Settings; without Google it stays unavailable.
 	svc = svc.WithSignUp(store, store, store)
+	// The trial lifecycle and its sweeper (self-signup-google design D4).
+	svc = svc.WithTrials(store)
 	return svc, store, nil
+}
+
+// tenantStatusRelay tells pbx when a tenant's status changes, so a
+// suspended tenant's endpoints are projected as disabled (design D7).
+// pbx is wired after identity, so the relay is set once it exists, before
+// anything serves.
+type tenantStatusRelay struct{ pbx *pbxapp.Service }
+
+func (r *tenantStatusRelay) TenantStatusChanged(ctx context.Context, tenant shareddomain.TenantID, _ identitydomain.TenantStatus) error {
+	if r.pbx == nil {
+		return errors.New("pbx is not wired yet")
+	}
+	return r.pbx.ReprojectTenant(ctx, tenant)
 }
 
 // noTenantCap is for operator commands that never provision past the

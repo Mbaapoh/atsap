@@ -1,3 +1,8 @@
+---
+tier: heavy
+directories: [api, console, deploy]
+---
+
 # Recording store on S3: the `s3` adapter and bring your own bucket
 
 ## Ownership

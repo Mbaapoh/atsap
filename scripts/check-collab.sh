@@ -2,13 +2,16 @@
 # Enforce multi-agent collaboration rules (docs/COLLABORATION.md):
 #
 #   1. No direct commits to `main` or `develop` unless the ONLY changed file
-#      is `docs/WORKBOARD.md` (the optimistic task-lock file, COLLABORATION.md §2a).
-#   2. Feature branches follow Gitflow: `change/<name>`, `feature/<name>`,
-#      `fix/<name>`, `bugfix/<name>`, `release/<version>`, or `hotfix/<name>`.
+#      is `docs/WORKBOARD.md` (the optimistic task-lock file, COLLABORATION.md §2a)
+#      or a change lock in `openspec/locks/`.
+#   2. Feature branches follow Gitflow: `feat/<change-id>`, `change/<name>`,
+#      `feature/<name>`, `fix/<name>`, `bugfix/<name>`, `chore/<name>`,
+#      `release/<version>`, or `hotfix/<name>`.
 #   3. `docs/WORKBOARD.md` has no duplicate migration reservations across active
 #      claims and no duplicate task locks.
-#   4. On a `change/<name>` or `fix/<name>` branch, the branch is claimed in
-#      `docs/WORKBOARD.md` (when --require-claim is passed, or during --pre-commit).
+#   4. On a feature branch, the branch is claimed in `docs/WORKBOARD.md` or by
+#      `openspec/locks/<change-id>.lock.json` (when --require-claim is passed,
+#      or during --pre-commit).
 #
 # Modes:
 #   --pre-commit     Check staged files + branch policy + workboard integrity.
@@ -33,7 +36,7 @@ for arg in "$@"; do
             REQUIRE_CLAIM=1
             ;;
         -h|--help)
-            sed -n '2,16p' "$0"
+            sed -n '2,19p' "$0"
             exit 0
             ;;
         *)
@@ -55,6 +58,7 @@ else
     branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || echo "DETACHED")"
 fi
 workboard="docs/WORKBOARD.md"
+lock_files='^(docs/WORKBOARD\.md|openspec/locks/(\.gitkeep|[^/]+\.lock\.json))$'
 
 echo "== 1. Branch & direct-commit policy (branch: $branch) =="
 
@@ -62,27 +66,27 @@ if [ "$branch" = "main" ] || [ "$branch" = "develop" ]; then
     if [ "$PRE_COMMIT" -eq 1 ]; then
         staged="$(git diff --cached --name-only)"
         if [ -n "$staged" ]; then
-            non_wb="$(printf '%s\n' "$staged" | grep -vx "$workboard" || true)"
+            non_wb="$(printf '%s\n' "$staged" | grep -vE "$lock_files" || true)"
             if [ -n "$non_wb" ]; then
-                note_fail "direct commit to '$branch' is forbidden for files other than $workboard (docs/COLLABORATION.md §1, §2a). Offending files:
+                note_fail "direct commit to '$branch' is forbidden for files other than $workboard and openspec/locks/ (docs/COLLABORATION.md §1, §2a). Offending files:
 $non_wb
-Switch to a feature branch: git switch -c change/<name> origin/develop (or fix/<name>)."
+Claim the change with ./scripts/openspec-claim.sh, or: git switch -c fix/<name> origin/develop."
             fi
         fi
     else
         changed="$(git status --porcelain | awk '$1 != "??" {print $NF}')"
         if [ -n "$changed" ]; then
-            non_wb="$(printf '%s\n' "$changed" | grep -vx "$workboard" || true)"
+            non_wb="$(printf '%s\n' "$changed" | grep -vE "$lock_files" || true)"
             if [ -n "$non_wb" ]; then
-                note_fail "working tree on '$branch' modifies files other than $workboard (docs/COLLABORATION.md §1). Use a change/<name> or fix/<name> branch."
+                note_fail "working tree on '$branch' modifies files other than $workboard and openspec/locks/ (docs/COLLABORATION.md §1). Use a feat/<change-id> or fix/<name> branch."
             fi
         fi
     fi
 elif [ "$branch" != "DETACHED" ]; then
     case "$branch" in
-        change/*|feature/*|fix/*|bugfix/*|release/*|hotfix/*) ;;
+        feat/*|change/*|feature/*|fix/*|bugfix/*|chore/*|release/*|hotfix/*) ;;
         *)
-            note_fail "branch '$branch' does not match Gitflow naming: change/<name>, feature/<name>, fix/<name>, bugfix/<name>, release/<version>, or hotfix/<name> (docs/COLLABORATION.md §1)."
+            note_fail "branch '$branch' does not match Gitflow naming: feat/<change-id>, fix/<name>, change/<name>, feature/<name>, bugfix/<name>, chore/<name>, release/<version>, or hotfix/<name> (docs/COLLABORATION.md §1)."
             ;;
     esac
 fi
@@ -168,7 +172,7 @@ PY
             local target="$1"
             local claims_text="$2"
             local claimed_branches
-            claimed_branches="$(printf '%s\n' "$claims_text" | awk -F'|' '{print $4}' | grep -oE '`(change|feature|fix|bugfix|release|hotfix)/[^`]+`' | tr -d '`' || true)"
+            claimed_branches="$(printf '%s\n' "$claims_text" | awk -F'|' '{print $4}' | grep -oE '`(feat|change|feature|fix|bugfix|chore|release|hotfix)/[^`]+`' | tr -d '`' || true)"
             local cb
             for cb in $claimed_branches; do
                 if [ "$target" = "$cb" ]; then
@@ -194,8 +198,16 @@ PY
             '
         }
 
+        # openspec-claim.sh pushes the lock to develop before it creates the branch.
+        # A whole change is on feat/<change-id>, one task on change/<change-id>-<n>-<m>.
+        lock_file="openspec/locks/${branch#*/}.lock.json"
+        lock_names_branch() { grep -qF "\"branch\": \"$branch\"" <<<"$1"; }
+
         claimed=0
-        if is_branch_claimed "$branch" "$active_rows"; then
+        if lock_names_branch "$(cat "$lock_file" 2>/dev/null)" \
+            || lock_names_branch "$(git show "origin/develop:$lock_file" 2>/dev/null)"; then
+            claimed=1
+        elif is_branch_claimed "$branch" "$active_rows"; then
             claimed=1
         elif orig_rows="$(git show "origin/develop:$workboard" 2>/dev/null | extract_active_claims)" && is_branch_claimed "$branch" "$orig_rows"; then
             claimed=1
@@ -203,7 +215,7 @@ PY
             claimed=1
         fi
         if [ "$claimed" -eq 0 ]; then
-            note_fail "branch '$branch' is not claimed in $workboard (or origin/develop:$workboard). Claim it first per docs/COLLABORATION.md §2."
+            note_fail "branch '$branch' has no lock in openspec/locks/ and no claim in $workboard (here or on origin/develop). Claim it first: ./scripts/openspec-claim.sh, or docs/COLLABORATION.md §2."
         fi
     fi
 fi

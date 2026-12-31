@@ -4,6 +4,7 @@ import { agentHandlers } from "../api/mocks/agent";
 import { queueHandlers } from "../api/mocks/queue";
 import { voicemailHandlers } from "../api/mocks/voicemail";
 import { signUpHandlers } from "../api/mocks/signup";
+import { trialHandlers } from "../api/mocks/trial";
 
 // LICENCE_STATUS_URL is the call the shell makes on every page (the
 // top-bar licence pill).
@@ -81,4 +82,6 @@ export const server = setupServer(
   ...voicemailHandlers,
   // The sign-up and sign-up settings contract (self-signup-google 1.2c).
   ...signUpHandlers,
+  // The trial administration contract (self-signup-google 3.0c).
+  ...trialHandlers,
 );

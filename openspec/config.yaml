@@ -53,8 +53,10 @@ context: |
 
 rules:
   proposal:
+    - "Start proposal.md with YAML frontmatter: 'tier: heavy' or 'tier: standard', and 'directories: [...]' (the top-level directories the change touches). heavy = ARI/AMI state machines, dialer pacing, race fixes, multi-service refactors, or two or more decoupled directories; everything else is standard (openspec/routing.yaml)."
     - "Include an '## Ownership' section: the agent that owns the change, its branch (change/<name>), the migration numbers it reserves and the proto files it changes; keep it in step with docs/WORKBOARD.md (docs/COLLABORATION.md)."
   tasks:
+    - "Tag a task whose tier differs from its change's with [heavy] or [standard] after the number, e.g. '- [ ] 2.3 [standard] ...'."
     - "One task = one commit on the change's branch; slices with a public API start with a contract task (proto, regenerated code, docs/API.md) before backend and console work run in parallel (see the pbx-queues design, section Delivery: contract first)."
 
 # Per-artifact rules (optional)

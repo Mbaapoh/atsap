@@ -15,7 +15,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 | `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes, shipped), 0044 (tenant keys, hand-off journal), 0045 (messages, shipped), 0051 (endpoint MWI, renumbered from 0047 per D-100) | `api/proto/atsapbx/v1/pbx.proto` (new Voicemail* messages and RPCs only; not FlowMenuNode) | 2.1 (#35), 2.3 (#36, 0044), 2.4–2.6 (#37), 3.1–3.2 (#38, 0045), 4.1/5.1/6.1 (#39), 3.3/5.2 (#42), 3.0c/4.0c (#46), 4.2 (#43), 3.6 (#47), 3.7 (#50), 3.4 (#55), 5.3 (#60) merged; PRs #40 (6.2–6.3), #45 (4.3, 0051), #57 (4.5), #58 (4.4), #59 (3.5) open |
 | `recording-store-s3` | Claude Code | `change/recording-store-s3` | 0046 (tenant buckets) | none yet (BYO-bucket RPCs added by its own contract task) | draft PR #12 (proposal approved); minio-go v7 + MinIO image approved by the owner 2026-12-27; starts after pbx-voicemail slice 2 (renumbered from 0039 per D-100) |
 | `call-control` | Claude Code | `change/call-control` | none yet (reserved by its contract task if needed) | `api/proto/atsapbx/v1/` (call-control RPCs, by its 0c contract task) | proposing (owner chose call control 2026-12-31): hold/resume, blind and announced transfer, 3-way conference |
-| `voicemail-mwi-wiring` | Claude Code (Antigravity away until Monday) | `fix/voicemail-mwi-wiring` | 0052 (mailbox `updated_at` follows its messages) | none | parked by the owner 2026-12-31: draft PR #77 (needs a fresh review); phone lamp follows every count change (4.6 prerequisite) |
+| `openspec-multi-agent-orchestration` | Claude Code | `chore/openspec-multi-agent-orchestration` | none | none (`openspec/routing.yaml`, `scripts/openspec-*`, `.githooks/`, AGENTS, COLLABORATION, CI branch names) | ready for review |
 
 ## Task locks
 
@@ -25,12 +25,13 @@ This file is the only one any agent may push straight to `develop`.
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
+| `self-signup-google` 3.3a (refuse inbound calls to a suspended tenant) | Claude Code | `change/self-signup-google-inbound-33a` | 2026-12-31T16:50Z | in progress |
 | `call-control` proposal (proposal, design, tasks, spec deltas) | Claude Code | `change/call-control` | 2026-12-31T11:45Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
 ## Next free numbers
 
-- Next free migration number: **0054** (0036 shipped, 0040 shipped, 0044–0045 shipped, 0048, 0049, 0053 `self-signup-google` (0048, 0049 shipped; 0050 left unused), 0052 `voicemail-mwi-wiring`, 0051 `pbx-voicemail` (renumbered from 0047 per D-100), 0046 `recording-store-s3` (needs renumber above 0051 before shipping); 0041–0043, 0047 below develop's 0048 must not be used, D-100)
+- Next free migration number: **0054** (0036 shipped, 0040 shipped, 0044–0045 shipped, 0048, 0049, 0053 `self-signup-google` (0048, 0049 shipped; 0050 left unused), 0052 `voicemail-mwi-wiring` (shipped, #77), 0051 `pbx-voicemail` (renumbered from 0047 per D-100), 0046 `recording-store-s3` (needs renumber above 0051 before shipping); 0041–0043, 0047 below develop's 0048 must not be used, D-100)
 - Highest migration on `develop`: see `ls api/migrations | tail -1`.
 
 ## Temporary merge exception (owner, 2026-12-28 until 2027-01-04)

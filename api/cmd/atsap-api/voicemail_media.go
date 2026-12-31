@@ -12,6 +12,7 @@ import (
 	identityapp "atsap-api/internal/identity/application"
 	identitypostgres "atsap-api/internal/identity/postgres"
 	pbxapp "atsap-api/internal/pbx/application"
+	pbxports "atsap-api/internal/pbx/ports"
 	pbxpostgres "atsap-api/internal/pbx/postgres"
 	pbxrpc "atsap-api/internal/pbx/rpc"
 	corepostgres "atsap-api/internal/postgres"
@@ -35,6 +36,7 @@ func wireVoicemailMessages(
 	identityStore *identitypostgres.Store,
 	pbxHandler *pbxrpc.PbxHandler,
 	handlers map[string]http.Handler,
+	lamp pbxports.VoicemailMWISetter,
 	logger *slog.Logger,
 ) (*pbxrpc.PbxHandler, error) {
 	if strings.TrimSpace(os.Getenv("ATSAPBX_STORAGE_KEK")) == "" {
@@ -75,6 +77,7 @@ func wireVoicemailMessages(
 		Authz:     identitySvc,
 		Audit:     identityStore,
 		Outbox:    pbxpostgres.NewOutboxStore(),
+		MWI:       lamp,
 		Logger:    logger,
 	})
 	mediaHandler := recordingstore.NewMediaHandler(

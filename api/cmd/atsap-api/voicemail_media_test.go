@@ -39,7 +39,7 @@ func TestWireVoicemailMessages(t *testing.T) {
 
 		base := pbxrpc.NewPbxHandler(nil)
 		handlers := map[string]http.Handler{}
-		got, err := wireVoicemailMessages(config.Config{}, &corepostgres.Pool{}, nil, nil, base, handlers, discard)
+		got, err := wireVoicemailMessages(config.Config{}, &corepostgres.Pool{}, nil, nil, base, handlers, nil, discard)
 		require.NoError(t, err)
 		assert.Same(t, base, got)
 		_, mounted := handlers[recordingstore.MediaRoutePrefix]
@@ -58,7 +58,7 @@ func TestWireVoicemailMessages(t *testing.T) {
 		handlers := map[string]http.Handler{}
 		_, err := wireVoicemailMessages(config.Config{
 			RecordingLocalDir: t.TempDir(),
-		}, &corepostgres.Pool{}, nil, nil, base, handlers, discard)
+		}, &corepostgres.Pool{}, nil, nil, base, handlers, nil, discard)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "voicemail media signing key")
 		_, mounted := handlers[recordingstore.MediaRoutePrefix]
@@ -79,7 +79,7 @@ func TestWireVoicemailMessages(t *testing.T) {
 			_, err := wireVoicemailMessages(config.Config{
 				RecordingLocalDir:  t.TempDir(),
 				MediaSigningKeyHex: bad,
-			}, &corepostgres.Pool{}, nil, nil, base, handlers, discard)
+			}, &corepostgres.Pool{}, nil, nil, base, handlers, nil, discard)
 			require.Error(t, err, "bad key %q must fail startup", bad)
 			assert.Contains(t, err.Error(), "voicemail media signing key")
 			_, mounted := handlers[recordingstore.MediaRoutePrefix]
@@ -96,7 +96,7 @@ func TestWireVoicemailMessages(t *testing.T) {
 		got, err := wireVoicemailMessages(config.Config{
 			RecordingLocalDir:  t.TempDir(),
 			MediaSigningKeyHex: validMediaKey,
-		}, &corepostgres.Pool{}, nil, nil, base, handlers, discard)
+		}, &corepostgres.Pool{}, nil, nil, base, handlers, nil, discard)
 		require.NoError(t, err)
 		require.NotNil(t, got)
 
