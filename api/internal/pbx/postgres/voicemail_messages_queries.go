@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -143,6 +144,33 @@ func (s *VoicemailMessageStore) DeleteGreeting(ctx context.Context, tx pgx.Tx, t
 		return false, fmt.Errorf("delete mailbox greeting: %w", err)
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+// ReplaceGreeting saves a newly recorded greeting of kind for mailboxID.
+// Deleting any existing row first fires migration 0045's AFTER DELETE
+// trigger so the replaced greeting's encrypted audio is queued in
+// voicemail_purge_queue (pbx-voicemail design D6, task 5.3).
+func (s *VoicemailMessageStore) ReplaceGreeting(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, mailboxID uuid.UUID, kind, storageKey, storeRef string, durationMS int, at time.Time) error {
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM voicemail_greetings
+		WHERE tenant_id = $1 AND mailbox_id = $2 AND kind = $3`,
+		tenantID.String(), mailboxID, kind); err != nil {
+		return fmt.Errorf("remove previous mailbox greeting: %w", err)
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO voicemail_greetings (tenant_id, mailbox_id, kind, storage_key, store_ref, duration_ms, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		tenantID.String(), mailboxID, kind, storageKey, storeRef, durationMS, at)
+	if isCheckViolation(err) {
+		return fmt.Errorf("save mailbox greeting: %w", ports.ErrInvalidInput)
+	}
+	if isForeignKeyViolation(err) {
+		return fmt.Errorf("save mailbox greeting: %w", ports.ErrNotFound)
+	}
+	if err != nil {
+		return fmt.Errorf("save mailbox greeting: %w", err)
+	}
+	return nil
 }
 
 func scanVoicemailRecord(row pgx.Row, tenantID shareddomain.TenantID) (ports.VoicemailMessageRecord, error) {

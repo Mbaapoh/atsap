@@ -280,6 +280,10 @@ func destinationCauseText(cause error) string {
 		return "the queue is disabled"
 	case errors.Is(cause, domain.ErrGraphQueueNotFound):
 		return "no such queue"
+	case errors.Is(cause, domain.ErrGraphMailboxDisabled):
+		return "the mailbox is disabled"
+	case errors.Is(cause, domain.ErrGraphMailboxNotFound):
+		return "no such mailbox"
 	case errors.Is(cause, domain.ErrGraphExtensionNotFound):
 		return "no such extension"
 	case errors.Is(cause, domain.ErrGraphFlowNotFound):

@@ -8,6 +8,7 @@ import {
   CORRUPT_AUDIO_TEXT,
   formatCaller,
   formatDuration,
+  shouldRemintPlayback,
   useVoicemailMessageActions,
   useVoicemailMessages,
   type MailboxView,
@@ -28,7 +29,8 @@ interface ActivePlayback {
   callerLabel: string;
   grant: PlaybackGrant;
   reason?: string;
-  reminted: boolean;
+  loaded: boolean;
+  remintCount: number;
   attempt: number;
   error: string | null;
 }
@@ -98,7 +100,8 @@ export function MessagesPanel({ mailbox, isOwner, onClose }: Props) {
         callerLabel: formatCaller(msg),
         grant,
         reason,
-        reminted: false,
+        loaded: false,
+        remintCount: 0,
         attempt: 0,
         error: null,
       });
@@ -118,18 +121,18 @@ export function MessagesPanel({ mailbox, isOwner, onClose }: Props) {
     await startPlayback(msg);
   }
 
-  function resetReminted() {
-    setPlayback((prev) => (prev && prev.reminted ? { ...prev, reminted: false } : prev));
+  function markAudioLoaded() {
+    setPlayback((prev) => (prev && !prev.loaded ? { ...prev, loaded: true } : prev));
   }
 
   async function handleAudioError() {
     if (!playback) return;
-    if (!playback.reminted) {
+    if (shouldRemintPlayback(playback.grant, playback.loaded, playback.remintCount)) {
       try {
         const fresh = await mintPlaybackUrl({ messageId: playback.messageId, reason: playback.reason });
         setPlayback((prev) =>
           prev && prev.messageId === playback.messageId
-            ? { ...prev, grant: fresh, reminted: true, attempt: prev.attempt + 1, error: null }
+            ? { ...prev, grant: fresh, loaded: false, remintCount: prev.remintCount + 1, attempt: prev.attempt + 1, error: null }
             : prev,
         );
         return;
@@ -230,8 +233,8 @@ export function MessagesPanel({ mailbox, isOwner, onClose }: Props) {
               controls
               src={playback.grant.url}
               aria-label={`Audio from ${playback.callerLabel}`}
-              onCanPlay={resetReminted}
-              onLoadedData={resetReminted}
+              onCanPlay={markAudioLoaded}
+              onLoadedData={markAudioLoaded}
               onError={() => void handleAudioError()}
             >
               <track kind="captions" />

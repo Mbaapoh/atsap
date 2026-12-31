@@ -68,6 +68,14 @@ var (
 	ErrOutboundSuspended = errors.New("outbound calling is suspended for this tenant")
 	// ErrSpendCapReached is a tenant's daily or monthly spend cap.
 	ErrSpendCapReached = errors.New("outbound spend cap reached")
+	// ErrTrialOutboundNotApproved is a trunk-bound call of a trial whose
+	// outbound calling is not approved yet, to an international number or
+	// over paid routes only (self-signup-google design D5). Internal and
+	// emergency calls never reach it.
+	ErrTrialOutboundNotApproved = errors.New("outbound calls need approval during the trial")
+	// ErrTrialTrunkNotApproved is a carrier trunk created by a trial whose
+	// outbound calling is not approved yet (self-signup-google design D5).
+	ErrTrialTrunkNotApproved = errors.New("carrier trunks need approval during the trial")
 
 	// ErrInboundNumberTaken is a number already used in the tenant by a
 	// flow or an inbound number, reported as a *NumberTakenError.
@@ -83,6 +91,11 @@ var (
 	// destination names (pbx-queues D3). It is reported as an
 	// *ExtensionInUseError naming the flows and queues.
 	ErrExtensionInUse = errors.New("extension is in use")
+
+	// ErrMailboxInUse is deleting an extension whose voicemail mailbox an
+	// active flow revision or queue destination still names (pbx-voicemail
+	// design D3). Reported as a *MailboxInUseError naming the flows and queues.
+	ErrMailboxInUse = errors.New("mailbox is in use")
 
 	// ErrFlowInUse is deleting a flow another flow's active revision still
 	// enters (design D7), or a queue's destination names (pbx-queues D3),
@@ -155,6 +168,20 @@ func (e *ExtensionInUseError) Error() string {
 // Unwrap lets callers branch on ErrExtensionInUse.
 func (e *ExtensionInUseError) Unwrap() error { return ErrExtensionInUse }
 
+// MailboxInUseError refuses an extension delete while active flow revisions
+// or queues still route to the extension's mailbox (pbx-voicemail design D3).
+type MailboxInUseError struct {
+	Flows  []string
+	Queues []string
+}
+
+func (e *MailboxInUseError) Error() string {
+	return fmt.Sprintf("%v: flows [%s], queues [%s]", ErrMailboxInUse, strings.Join(e.Flows, ", "), strings.Join(e.Queues, ", "))
+}
+
+// Unwrap lets callers branch on ErrMailboxInUse.
+func (e *MailboxInUseError) Unwrap() error { return ErrMailboxInUse }
+
 // FlowInUseError refuses a flow delete, naming the other flows (of the
 // caller's own tenant) whose active revision enters it and the queues
 // whose overflow, no-agents or full destination is it, each sorted.
@@ -202,6 +229,44 @@ type ExtensionCapFunc func(ctx context.Context) (int, error)
 
 // MaxExtensions calls f.
 func (f ExtensionCapFunc) MaxExtensions(ctx context.Context) (int, error) { return f(ctx) }
+
+// TrialLimits is what a self-signed-up tenant's trial allows pbx-core to
+// enforce (self-signup-google design D5). A tenant without a trial has
+// the zero caps and OutboundApproved true.
+type TrialLimits struct {
+	// Trial is true while the tenant's trial is not converted.
+	Trial bool
+	// MaxExtensions is the trial's extension cap; 0 means none.
+	MaxExtensions int
+	// OutboundApproved is false only for a trial whose outbound calls a
+	// platform administrator has not approved yet.
+	OutboundApproved bool
+}
+
+// TrialExtensionLimitError is the refusal of an extension the tenant's
+// trial does not allow (self-signup-google design D5). It is an
+// entitlement refusal: errors.Is(err, ErrEntitlementExceeded) holds, so
+// every caller that handles the licence cap handles this too, and the
+// RPC layer names the limit ("Your trial allows N extensions").
+type TrialExtensionLimitError struct {
+	Max int
+}
+
+func (e *TrialExtensionLimitError) Error() string {
+	return fmt.Sprintf("trial extension cap %d reached", e.Max)
+}
+
+// Unwrap makes the refusal an ErrEntitlementExceeded.
+func (e *TrialExtensionLimitError) Unwrap() error { return ErrEntitlementExceeded }
+
+// TrialLimitsReader reads a tenant's trial limits inside the caller's
+// tenant transaction, holding a lock that orders a concurrent conversion
+// or approval after it. pbx-core owns this port; the composition root
+// satisfies it from identity, so pbx-core never reads identity's tables.
+// An error fails the guarded action closed.
+type TrialLimitsReader interface {
+	TrialLimits(ctx context.Context, tx pgx.Tx, tenant shareddomain.TenantID) (TrialLimits, error)
+}
 
 // CreateExtensionCommand is what a caller supplies to create an
 // extension. It carries no credential fields: the platform generates

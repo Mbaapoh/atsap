@@ -30,6 +30,9 @@ type GraphRefs interface {
 	// Queue reports whether the queue is enabled (pbx-queues design D3),
 	// holding a key-share lock on it until the write commits.
 	Queue(ctx context.Context, id uuid.UUID) (enabled bool, err error)
+	// Mailbox reports whether the mailbox is enabled (pbx-voicemail design D3),
+	// holding a key-share lock on it until the write commits.
+	Mailbox(ctx context.Context, id uuid.UUID) (enabled bool, err error)
 }
 
 // MaxFlowLookups caps the active-flow lookups one validation makes while
@@ -132,6 +135,25 @@ func (v GraphValidator) checkDestination(ctx context.Context, refs GraphRefs, ho
 		}
 	case domain.FlowDestQueue:
 		return checkQueue(ctx, refs, d.Ref)
+	case domain.FlowDestVoicemail:
+		return checkMailbox(ctx, refs, d.Ref)
+	}
+	return nil
+}
+
+// checkMailbox requires the target mailbox to be the tenant's and enabled
+// (pbx-voicemail design D3). The registry has already parsed the ref.
+func checkMailbox(ctx context.Context, refs GraphRefs, raw string) error {
+	ref, err := domain.ParseVoicemailRef(raw)
+	if err != nil {
+		return refusal{err}
+	}
+	enabled, err := refs.Mailbox(ctx, ref.MailboxID)
+	if err != nil {
+		return notFoundAs(err, domain.ErrGraphMailboxNotFound)
+	}
+	if !enabled {
+		return refusal{domain.ErrGraphMailboxDisabled}
 	}
 	return nil
 }
@@ -186,6 +208,8 @@ func CheckQueueDestination(ctx context.Context, refs GraphRefs, d domain.FlowDes
 		}
 	case domain.FlowDestQueue:
 		err = checkQueue(ctx, refs, d.Ref)
+	case domain.FlowDestVoicemail:
+		err = checkMailbox(ctx, refs, d.Ref)
 	}
 	var cause refusal
 	if errors.As(err, &cause) {

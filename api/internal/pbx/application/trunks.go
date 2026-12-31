@@ -66,6 +66,16 @@ func (s *Service) CreateTrunk(ctx context.Context, cmd ports.CreateTrunkCommand)
 	}
 
 	err = s.pool.WithTenant(ctx, cmd.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// An unapproved trial adds no carrier trunk (self-signup-google
+		// design D5); read in this transaction, so an approval racing it
+		// is ordered.
+		trial, err := s.trialOutbound(ctx, tx, cmd.TenantID)
+		if err != nil {
+			return err
+		}
+		if trial.Trial && !trial.OutboundApproved {
+			return ports.ErrTrialTrunkNotApproved
+		}
 		if err := s.trunks.Insert(ctx, tx, t); err != nil {
 			return err
 		}

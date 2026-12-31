@@ -14,7 +14,17 @@ import {
 import { routes } from "../../app/routes";
 import { server } from "../../test/msw";
 import { renderApp, signedIn, tenantA } from "../../test/session";
-import { CORRUPT_AUDIO_TEXT, EXPIRED_LINK_TEXT, formatCaller, formatDuration, mailboxLabel, parseVoicemailRef, voicemailRef } from "./adapter";
+import {
+  CORRUPT_AUDIO_TEXT,
+  EXPIRED_LINK_TEXT,
+  formatCaller,
+  formatDuration,
+  mailboxLabel,
+  MAX_PLAYBACK_REMINTS,
+  parseVoicemailRef,
+  shouldRemintPlayback,
+  voicemailRef,
+} from "./adapter";
 
 // pbx-voicemail tasks 1.5 and 4.5: navigation gating, New/Saved message list,
 // inline <audio> player with expiry re-mint and corrupt-audio handling, Save /
@@ -108,7 +118,7 @@ describe("Voicemail messages (task 4.5)", () => {
     expect(mailboxLabel({ number: "1001", name: "" })).toBe("1001");
   });
 
-  it("plays through an audio element and re-mints an expired URL", async () => {
+  it("plays through an audio element and re-mints an expired URL up to the cap", async () => {
     let calls = 0;
     server.use(...voicemailHandlersAs("owner"));
     server.use(
@@ -116,7 +126,7 @@ describe("Voicemail messages (task 4.5)", () => {
         calls++;
         return {
           url: `/media/rec/tok-attempt-${String(calls)}`,
-          expiresAt: tsOffset(5 * 60_000),
+          expiresAt: tsOffset(-5_000),
         };
       }),
     );
@@ -132,24 +142,60 @@ describe("Voicemail messages (task 4.5)", () => {
     expect(firstAudio).toHaveAttribute("src", "/media/rec/tok-attempt-1");
     expect(calls).toBe(1);
 
-    // Media error triggers automatic re-mint even without client-clock expiry.
+    // Pre-load error allows one unconditional re-mint (covers clock skew).
     fireEvent.error(firstAudio);
     await waitFor(() => {
-      const nextAudio = within(player).getByLabelText(/Audio from Marie Tchoumi/);
-      expect(nextAudio).toHaveAttribute("src", "/media/rec/tok-attempt-2");
+      expect(within(player).getByLabelText(/Audio from Marie Tchoumi/)).toHaveAttribute("src", "/media/rec/tok-attempt-2");
     });
     expect(calls).toBe(2);
 
-    // Successful playback (canPlay / loadedData) resets the re-mint guard so
-    // pausing past the TTL a second time re-mints again.
+    // Post-load error on an expired grant re-mints once more (up to MAX_PLAYBACK_REMINTS = 2).
     fireEvent.canPlay(within(player).getByLabelText(/Audio from Marie Tchoumi/));
     fireEvent.error(within(player).getByLabelText(/Audio from Marie Tchoumi/));
     await waitFor(() => {
-      const thirdAudio = within(player).getByLabelText(/Audio from Marie Tchoumi/);
-      expect(thirdAudio).toHaveAttribute("src", "/media/rec/tok-attempt-3");
+      expect(within(player).getByLabelText(/Audio from Marie Tchoumi/)).toHaveAttribute("src", "/media/rec/tok-attempt-3");
     });
-    expect(calls).toBe(3);
+    expect(calls).toBe(1 + MAX_PLAYBACK_REMINTS);
+
+    // A further error after hitting the cap shows corrupt-audio copy instead of looping.
     fireEvent.loadedData(within(player).getByLabelText(/Audio from Marie Tchoumi/));
+    fireEvent.error(within(player).getByLabelText(/Audio from Marie Tchoumi/));
+    expect(await within(player).findByRole("alert")).toHaveTextContent(CORRUPT_AUDIO_TEXT);
+    expect(calls).toBe(1 + MAX_PLAYBACK_REMINTS);
+
+    // Direct helper edge checks.
+    const now = 1_000_000;
+    expect(shouldRemintPlayback({ url: "/media/rec/x", expiresAt: new Date(now + 60_000) }, true, 0, now)).toBe(false);
+    expect(shouldRemintPlayback({ url: "/media/rec/x", expiresAt: new Date(now + 10_000) }, true, 0, now)).toBe(true);
+    expect(shouldRemintPlayback({ url: "/media/rec/x", expiresAt: null }, true, 0, now)).toBe(false);
+    expect(shouldRemintPlayback({ url: "/media/rec/x", expiresAt: new Date(now - 10_000) }, false, 1, now)).toBe(false);
+    expect(shouldRemintPlayback({ url: "/media/rec/x", expiresAt: new Date(now - 10_000) }, true, MAX_PLAYBACK_REMINTS, now)).toBe(false);
+  });
+
+  it("shows corrupt-audio copy immediately without re-minting when a loaded non-expired stream fails", async () => {
+    let calls = 0;
+    server.use(...voicemailHandlersAs("owner"));
+    server.use(
+      pbxHandler(m.getVoicemailPlaybackURL, () => {
+        calls++;
+        return {
+          url: `/media/rec/tok-corrupt-mid-${String(calls)}`,
+          expiresAt: tsOffset(5 * 60_000),
+        };
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(routes, "/voicemail", as("AGENT"));
+
+    await user.click(await screen.findByRole("button", { name: /Play message from Marie Tchoumi/ }));
+    const player = await screen.findByRole("region", { name: "Voicemail player" });
+    const audio = within(player).getByLabelText(/Audio from Marie Tchoumi/);
+    expect(calls).toBe(1);
+
+    fireEvent.canPlay(audio);
+    fireEvent.error(audio);
+    expect(await within(player).findByRole("alert")).toHaveTextContent(CORRUPT_AUDIO_TEXT);
+    expect(calls).toBe(1);
   });
 
   it("shows 'This message's audio could not be read' when playback fails", async () => {
@@ -434,7 +480,7 @@ describe("Voicemail messages (task 4.5)", () => {
         if (urlCalls === 1) {
           return { url: "/media/rec/tok-ben-expired", expiresAt: tsOffset(-5_000) };
         }
-        return { url: "/media/rec/tok-ben-fresh", expiresAt: tsOffset(5 * 60_000) };
+        return { url: "/media/rec/tok-ben-fresh", expiresAt: tsOffset(-5_000) };
       }),
       pbxHandler(m.markVoicemail, () => new ConnectRefusal("not_found", t.messageNotFound)),
       pbxHandler(m.deleteVoicemail, () => new ConnectRefusal("not_found", t.messageNotFound)),
@@ -456,8 +502,8 @@ describe("Voicemail messages (task 4.5)", () => {
 
     const firstAudio = await screen.findByLabelText(/Audio from Denis Kamga/);
     expect(firstAudio).toHaveAttribute("src", "/media/rec/tok-ben-expired");
-    // Error triggers re-mint; canPlay resets reminted so a later expiry re-mints
-    // again, and two consecutive errors without canPlay show corrupt-audio copy.
+    // Pre-load error triggers 1st re-mint; post-load error on an expired grant
+    // triggers 2nd (final) re-mint; a 3rd error shows corrupt-audio copy.
     fireEvent.error(firstAudio);
     await waitFor(() => expect(screen.getByLabelText(/Audio from Denis Kamga/)).toHaveAttribute("src", "/media/rec/tok-ben-fresh"));
     fireEvent.canPlay(screen.getByLabelText(/Audio from Denis Kamga/));

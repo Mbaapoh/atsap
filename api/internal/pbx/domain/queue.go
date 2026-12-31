@@ -346,6 +346,21 @@ func (c QueueConfig) SendsTo(id uuid.UUID) bool {
 	return false
 }
 
+// SendsToMailbox reports whether any destination of the config deposits to
+// voicemail mailbox id (pbx-voicemail design D3).
+func (c QueueConfig) SendsToMailbox(id uuid.UUID) bool {
+	for _, slot := range c.destinations() {
+		if slot.dest.Kind != FlowDestVoicemail {
+			continue
+		}
+		ref, err := ParseVoicemailRef(slot.dest.Ref)
+		if err == nil && ref.MailboxID == id {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckQueueOverflow refuses the queue graph targets (each queue's
 // QueueTargets, self's as about to be saved) when self overflows to
 // itself, when a chain through self cycles, or when the longest chain of

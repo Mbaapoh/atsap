@@ -149,6 +149,9 @@ func (h *PbxHandler) DeleteRoute(ctx context.Context, req *connect.Request[atsap
 // else maps exactly as for extensions, including the fixed text for
 // internal failures.
 func mapConfigErr(err error) error {
+	if errors.Is(err, ports.ErrTrialTrunkNotApproved) {
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New("Carrier trunks need approval during your trial")) //nolint:staticcheck // user-facing refusal text
+	}
 	if errors.Is(err, ports.ErrInvalidInput) {
 		msg := strings.TrimPrefix(err.Error(), ports.ErrInvalidInput.Error()+": ")
 		return connect.NewError(connect.CodeInvalidArgument, errors.New(msg))

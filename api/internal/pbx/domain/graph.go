@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+
+	"github.com/google/uuid"
 )
 
 // NodeID names a node, unique within one revision (design D1).
@@ -119,6 +121,8 @@ var (
 	ErrGraphFlowCycle         = errors.New("flow destinations form a cycle")
 	ErrGraphQueueNotFound     = errors.New("queue not found")
 	ErrGraphQueueDisabled     = errors.New("queue is disabled")
+	ErrGraphMailboxNotFound   = errors.New("mailbox not found")
+	ErrGraphMailboxDisabled   = errors.New("mailbox is disabled")
 )
 
 // GraphError is a structural refusal naming the node at fault.
@@ -393,6 +397,22 @@ func sortedKeys(m map[string]NodeID) []string {
 func (g FlowGraph) RoutesTo(d FlowDestination) bool {
 	for _, n := range g.Nodes {
 		if n.Kind == NodeGoto && n.Goto != nil && n.Goto.Destination == d {
+			return true
+		}
+	}
+	return false
+}
+
+// RoutesToMailbox reports whether any goto node of the revision hands the
+// call to mailbox id (pbx-voicemail design D3). Parses the JSON ref so
+// formatting differences cannot hide a reference.
+func (g FlowGraph) RoutesToMailbox(id uuid.UUID) bool {
+	for _, n := range g.Nodes {
+		if n.Kind != NodeGoto || n.Goto == nil || n.Goto.Destination.Kind != FlowDestVoicemail {
+			continue
+		}
+		ref, err := ParseVoicemailRef(n.Goto.Destination.Ref)
+		if err == nil && ref.MailboxID == id {
 			return true
 		}
 	}

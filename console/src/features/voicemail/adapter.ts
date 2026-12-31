@@ -88,6 +88,25 @@ export interface MailboxPatch {
 export const CORRUPT_AUDIO_TEXT = "This message's audio could not be read";
 export const EXPIRED_LINK_TEXT = "This link has expired; open Voicemail";
 export const LISTEN_REASON_REQUIRED_TEXT = "Give a reason to listen to someone else's voicemail";
+export const MAX_PLAYBACK_REMINTS = 2;
+export const PLAYBACK_EXPIRY_SKEW_MS = 15_000;
+
+// shouldRemintPlayback decides whether a media error on <audio> should mint
+// a fresh short-lived URL or surface CORRUPT_AUDIO_TEXT:
+// - Bounded at MAX_PLAYBACK_REMINTS per Play press (never reset by canPlay/loadedData).
+// - Before any data loads (!loaded): allow 1 unconditional re-mint (covers clock skew / pre-load expiry).
+// - After data loads (loaded): re-mint ONLY when at or past grant.expiresAt (minus skew margin),
+//   so a mid-stream ErrCorrupt on a non-expired grant immediately shows CORRUPT_AUDIO_TEXT.
+export function shouldRemintPlayback(
+  grant: PlaybackGrant,
+  loaded: boolean,
+  remintCount: number,
+  nowMs: number = Date.now(),
+): boolean {
+  if (remintCount >= MAX_PLAYBACK_REMINTS) return false;
+  if (!loaded) return remintCount === 0;
+  return grant.expiresAt !== null && nowMs >= grant.expiresAt.getTime() - PLAYBACK_EXPIRY_SKEW_MS;
+}
 
 // voicemailRef builds a voicemail destination's JSON ref (pbx-voicemail design D3).
 export function voicemailRef(mailboxId: string): string {

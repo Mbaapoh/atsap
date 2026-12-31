@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -228,4 +229,18 @@ func TestFlowGraph_UsesSchedule(t *testing.T) {
 	assert.True(t, g.UsesSchedule("s1"))
 	assert.False(t, g.UsesSchedule("s2"))
 	assert.False(t, domain.FlowGraph{}.UsesSchedule("s1"), "an empty revision uses nothing")
+}
+
+// pbx-voicemail 3.4: extension delete asks whether any active revision
+// routes to its mailbox (parsing the JSON VoicemailRef).
+func TestFlowGraph_RoutesToMailbox(t *testing.T) {
+	mb1, mb2 := uuid.New(), uuid.New()
+	g := domain.FlowGraph{SchemaVersion: 2, Entry: "vm", Nodes: nodes{
+		"vm": {Kind: domain.NodeGoto, Goto: &domain.GotoNode{
+			Destination: domain.FlowDestination{Kind: domain.FlowDestVoicemail, Ref: domain.VoicemailRef{MailboxID: mb1}.String()},
+		}},
+	}}
+	assert.True(t, g.RoutesToMailbox(mb1))
+	assert.False(t, g.RoutesToMailbox(mb2))
+	assert.False(t, domain.FlowGraph{}.RoutesToMailbox(mb1))
 }

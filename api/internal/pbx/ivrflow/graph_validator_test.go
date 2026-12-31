@@ -25,6 +25,7 @@ type fakeRefs struct {
 	schedules map[uuid.UUID]bool
 	flows     map[shareddomain.FlowID]domain.FlowGraph
 	queues    map[uuid.UUID]bool // queue id -> enabled
+	mailboxes map[uuid.UUID]bool // mailbox id -> enabled
 	blocked   []string           // external prefixes the outbound policy refuses
 	fail      error              // an infrastructure failure on every lookup
 	lookups   int                // ActiveFlow calls made
@@ -32,7 +33,18 @@ type fakeRefs struct {
 
 func newFakeRefs() *fakeRefs {
 	return &fakeRefs{exts: map[shareddomain.ExtensionID]bool{}, schedules: map[uuid.UUID]bool{},
-		flows: map[shareddomain.FlowID]domain.FlowGraph{}, queues: map[uuid.UUID]bool{}}
+		flows: map[shareddomain.FlowID]domain.FlowGraph{}, queues: map[uuid.UUID]bool{}, mailboxes: map[uuid.UUID]bool{}}
+}
+
+func (f *fakeRefs) Mailbox(_ context.Context, id uuid.UUID) (bool, error) {
+	if f.fail != nil {
+		return false, f.fail
+	}
+	enabled, ok := f.mailboxes[id]
+	if !ok {
+		return false, ports.ErrNotFound
+	}
+	return enabled, nil
 }
 
 func (f *fakeRefs) Queue(_ context.Context, id uuid.UUID) (bool, error) {
@@ -440,6 +452,45 @@ func TestCheckQueueDestination_SameChecksAsAGoto(t *testing.T) {
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, domain.ErrGraphQueueNotFound)
 	assert.Error(t, ivrflow.CheckQueueDestination(ctx, refs, domain.FlowDestination{Kind: domain.FlowDestExternal, Ref: "+237670000000"}))
+}
+
+// pbx-voicemail 3.4 (design D3): with the voicemail kind enabled, a goto
+// or queue destination into a missing (or other tenant's) mailbox is
+// refused as not found without echoing the id, and a disabled mailbox is
+// refused as disabled; an enabled mailbox is accepted.
+func TestGraphValidator_MailboxMissingOrDisabledRefused(t *testing.T) {
+	reg := domain.NewDestinationRegistry()
+	reg.Enable(domain.FlowDestVoicemail)
+	v := ivrflow.NewGraphValidator(reg)
+	refs := newFakeRefs()
+	open, closed := uuid.New(), uuid.New()
+	refs.mailboxes[open], refs.mailboxes[closed] = true, false
+	into := func(id uuid.UUID) domain.FlowGraph {
+		return vgraph("vm", vnodes{"vm": vgoto(domain.FlowDestVoicemail, domain.VoicemailRef{MailboxID: id}.String())})
+	}
+	vmDest := func(id uuid.UUID) domain.FlowDestination {
+		return domain.FlowDestination{Kind: domain.FlowDestVoicemail, Ref: domain.VoicemailRef{MailboxID: id}.String()}
+	}
+	ctx := context.Background()
+	require.NoError(t, v.Validate(ctx, refs, shareddomain.NewFlowID(), into(open)))
+	require.NoError(t, ivrflow.CheckQueueDestination(ctx, refs, vmDest(open)))
+
+	missing := uuid.New()
+	err := v.Validate(ctx, refs, shareddomain.NewFlowID(), into(missing))
+	requireRefusal(t, err, domain.ErrGraphMailboxNotFound, "vm")
+	assert.NotContains(t, err.Error(), missing.String())
+	assert.ErrorIs(t, ivrflow.CheckQueueDestination(ctx, refs, vmDest(missing)), domain.ErrGraphMailboxNotFound)
+
+	requireRefusal(t, v.Validate(ctx, refs, shareddomain.NewFlowID(), into(closed)), domain.ErrGraphMailboxDisabled, "vm")
+	assert.ErrorIs(t, ivrflow.CheckQueueDestination(ctx, refs, vmDest(closed)), domain.ErrGraphMailboxDisabled)
+
+	bad := vgraph("vm", vnodes{"vm": vgoto(domain.FlowDestVoicemail, `{"mailbox_id":"nope"}`)})
+	requireRefusal(t, v.Validate(ctx, refs, shareddomain.NewFlowID(), bad), domain.ErrDestinationRefInvalid, "vm")
+
+	refs.fail = errors.New("database down")
+	err = v.Validate(ctx, refs, shareddomain.NewFlowID(), into(open))
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ports.ErrInvalidInput)
 }
 
 // ivr-menu-shortcuts 1.3: GraphValidator validates direct_dial_allow even when

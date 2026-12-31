@@ -623,6 +623,17 @@ func mapErr(err error) error {
 		return connect.NewError(connect.CodeNotFound, errors.New("not found"))
 	case errors.Is(err, ports.ErrNumberTaken):
 		return connect.NewError(connect.CodeAlreadyExists, errors.New("extension number already exists in this tenant"))
+	case errors.As(err, new(*ports.TrialExtensionLimitError)):
+		// The tenant's own trial limit, which it can lift by converting
+		// (self-signup-google design D5). Checked before the licence case,
+		// which it also matches.
+		var te *ports.TrialExtensionLimitError
+		errors.As(err, &te)
+		noun := "extensions"
+		if te.Max == 1 {
+			noun = "extension"
+		}
+		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("Your trial allows %d %s", te.Max, noun)) //nolint:staticcheck // user-facing refusal text
 	case errors.Is(err, ports.ErrEntitlementExceeded):
 		// FAILED_PRECONDITION, never PERMISSION_DENIED: the caller holds
 		// the permission, the installation lacks the licence (AC-06.14).
@@ -642,6 +653,8 @@ func mapErr(err error) error {
 		return numberTaken(err)
 	case errors.Is(err, ports.ErrExtensionInUse):
 		return extensionInUse(err)
+	case errors.Is(err, ports.ErrMailboxInUse):
+		return mailboxInUse(err)
 	case errors.Is(err, ports.ErrFlowInUse):
 		return flowInUse(err)
 	case errors.Is(err, ports.ErrScheduleInUse):
@@ -672,6 +685,19 @@ func extensionInUse(err error) error {
 	msg := byFlow
 	if len(inUse.Flows) == 0 && len(inUse.Queues) > 0 {
 		msg = "extension is used by a queue"
+	}
+	return inUseRefusal(msg, &atsapbxv1.ExtensionInUse{FlowNames: inUse.Flows, QueueNames: inUse.Queues})
+}
+
+func mailboxInUse(err error) error {
+	const byFlow = "extension's mailbox is used by an active IVR flow"
+	var inUse *ports.MailboxInUseError
+	if !errors.As(err, &inUse) {
+		return inUseRefusal(byFlow, nil)
+	}
+	msg := byFlow
+	if len(inUse.Flows) == 0 && len(inUse.Queues) > 0 {
+		msg = "extension's mailbox is used by a queue"
 	}
 	return inUseRefusal(msg, &atsapbxv1.ExtensionInUse{FlowNames: inUse.Flows, QueueNames: inUse.Queues})
 }

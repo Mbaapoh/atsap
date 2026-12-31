@@ -11,6 +11,7 @@ import {
   EXPIRED_LINK_TEXT,
   formatCaller,
   formatDuration,
+  shouldRemintPlayback,
   useOwnedMailboxes,
   useVoicemailMessage,
   useVoicemailMessageActions,
@@ -32,7 +33,8 @@ export function VoicemailMessagePage() {
 
   const [grant, setGrant] = useState<PlaybackGrant | null>(null);
   const [listenReason, setListenReason] = useState<string | undefined>(undefined);
-  const [reminted, setReminted] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [remintCount, setRemintCount] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [audioError, setAudioError] = useState<string | null>(null);
   const [listenOpen, setListenOpen] = useState(false);
@@ -85,7 +87,8 @@ export function VoicemailMessagePage() {
       const next = await mintPlaybackUrl({ messageId: msg.id, reason });
       setGrant(next);
       setListenReason(reason);
-      setReminted(false);
+      setLoaded(false);
+      setRemintCount(0);
       setAttempt(0);
     } catch (err) {
       if (reason !== undefined) throw err;
@@ -95,17 +98,18 @@ export function VoicemailMessagePage() {
     }
   }
 
-  function resetReminted() {
-    setReminted(false);
+  function markAudioLoaded() {
+    setLoaded(true);
   }
 
   async function onAudioError() {
     if (!grant) return;
-    if (!reminted) {
+    if (shouldRemintPlayback(grant, loaded, remintCount)) {
       try {
         const fresh = await mintPlaybackUrl({ messageId: msg.id, reason: listenReason });
         setGrant(fresh);
-        setReminted(true);
+        setLoaded(false);
+        setRemintCount((n) => n + 1);
         setAttempt((n) => n + 1);
         return;
       } catch {
@@ -199,8 +203,8 @@ export function VoicemailMessagePage() {
               controls
               src={grant.url}
               aria-label={`Audio from ${caller}`}
-              onCanPlay={resetReminted}
-              onLoadedData={resetReminted}
+              onCanPlay={markAudioLoaded}
+              onLoadedData={markAudioLoaded}
               onError={() => void onAudioError()}
             >
               <track kind="captions" />
