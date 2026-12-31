@@ -26,7 +26,6 @@ This file is the only one any agent may push straight to `develop`.
 |---|---|---|---|---|
 | `self-signup-google` 2.1 (identity TenantLimitsReader port, postgres FOR KEY SHARE, wired into pbx and telephony through narrow interfaces) | Claude Code | `change/self-signup-google-limits-21` | 2026-12-31T08:30Z | in progress |
 | `ivr-menu-shortcuts` 4.1 (#63 review fixes: D-104 append-only amendment, coverage.md scenario rows & republish test, gate evidence) | Antigravity | `change/ivr-menu-shortcuts-docs-41` | 2026-12-30T21:30Z | in progress |
-| `pbx-voicemail` 3.4 (#55 CI coverage fix) | Antigravity | `change/pbx-voicemail-deposit-34` | 2026-12-31T02:42Z | in progress |
 | `pbx-voicemail` 4.4 (#58 review fixes) | Antigravity | `change/pbx-voicemail-api-44` | 2026-12-31T02:42Z | in progress |
 | `pbx-voicemail` 4.5 (#57 review fixes) | Antigravity | `change/pbx-voicemail-console-messages-45` | 2026-12-31T02:42Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
