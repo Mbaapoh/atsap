@@ -48,6 +48,7 @@ tiers:
       - gemini-helium           # standalone, medium or low effort only
       - gemini-helium-medium
       - gemini-helium-low
+      - codex-medium
       - deepseek-chat
       - kimi-k2
     denied:
@@ -68,3 +69,59 @@ tiers:
     recommended: "deepseek-reasoner, claude-sonnet-5.5 or gemini-helium"
     require_different_family: true   # from the PR author's model
     allow_swarm: false
+
+# Which agent takes new work, by the quota it has left (scripts/openspec_quota.py).
+# Each pool is one subscription or balance. Its score is the share left in its
+# tightest window compared with the time until that window resets, times `weight`.
+quota:
+  max_age_minutes: 15     # older numbers are fetched again
+  reserve_percent: 10     # below this a pool gets no new work; what is left finishes current work
+  max_active_total: 4     # live locks of all agents together
+  pools:
+    claude:
+      usage: claude       # the record's name in ~/.local/state/omarchy/agents/usage/
+      agents: [claude, claude-code]
+      weight: 1.0         # size of the plan: 10% of a small plan is less than 10% of a big one
+      max_active: 2
+      tiers:
+        heavy: {agent: claude-code, model: claude-opus-5.5, launch: claude --model opus}
+        standard: {agent: claude-code, model: claude-sonnet-5.5, launch: claude --model sonnet}
+    antigravity:
+      usage: agy
+      agents: [agy, agy-orchestrator, antigravity]
+      weight: 1.0
+      max_active: 2
+      tiers:
+        heavy: {agent: agy-orchestrator, model: gemini-4-neon, launch: agy --model gemini-pro-orchestrator-neon}
+        standard: {agent: agy, model: gemini-helium, launch: agy --model gemini-helium-medium}
+    codex:
+      usage: codex
+      agents: [codex]
+      weight: 0.3         # Free plan
+      max_active: 1
+      tiers:
+        heavy: {agent: codex, model: codex-high, launch: codex -c model_reasoning_effort=high}
+        standard: {agent: codex, model: codex-medium, launch: codex -c model_reasoning_effort=medium}
+    deepseek:
+      usage: deepseek
+      agents: [deepseek]
+      weight: 1.0
+      max_active: 2
+      min_balance: 0.50   # prepaid: in the account's currency
+      full_balance: 5.00  # counts as 100% left
+      tiers:
+        standard: {agent: deepseek, model: deepseek-chat, launch: opencode --model deepseek/deepseek-v4-flash}
+    grok:
+      usage: grok
+      agents: [grok]
+      weight: 1.0
+      max_active: 1
+      tiers:
+        heavy: {agent: grok, model: grok-reasoning, launch: grok --reasoning-effort high}
+    kimi:
+      usage: kimi
+      agents: [kimi]
+      weight: 1.0
+      max_active: 1
+      tiers:
+        standard: {agent: kimi, model: kimi-k2, launch: kimi}

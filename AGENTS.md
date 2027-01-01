@@ -21,6 +21,8 @@ platform built on Asterisk (Go API in `api/`, React console in
 
 ```sh
 ./scripts/openspec-next.sh <heavy|standard>       # what is free, and who should take it
+./scripts/openspec-quota.sh                       # how much quota every agent has left
+./scripts/openspec-claim.sh <work> auto           # the agent with the most quota left, or:
 ./scripts/openspec-claim.sh <work> <agent> <model> [solo|multi]
 cd ../atsap-<work>                                # as printed by claim; start a FRESH session
 ./scripts/openspec-verify.sh <work>               # never the raw, verbose test suites
@@ -33,11 +35,15 @@ change that is already claimed (`<change-id>/<task>`, e.g. `pbx-voicemail/2.7`).
 you. A task in another agent's change needs their agreement and `--arranged`.
 
 - **Claim refused? Take another change.** Exit 3 is the wrong tier for your
-  model, 4 is held by someone, 5 is a lost push race. Never edit a lock file
-  by hand, and use `--force` (tier only) only when the owner tells you to.
+  model, 4 is held by someone, 5 is a lost push race, 6 is out of quota or too many
+  active locks. Never edit a lock file by hand, and use `--force` (tier and
+  quota) only when the owner tells you to.
 - **Keep the lock alive** on long work:
   `./scripts/openspec-claim.sh <work> <agent> --heartbeat`. After 4 hours
   without one, another agent may take the work over.
+- **Running out of quota?** The heartbeat warns you. Commit, then
+  `./scripts/openspec-handoff.sh <work> auto` gives the lock, branch and
+  worktree to the next agent and prints how to start it.
 - **`multi`** (default): `ship` opens the PR, and an agent of a *different
   model family* audits the diff against `proposal.md` and `tasks.md`, then
   merges.
@@ -55,7 +61,7 @@ or `[standard]` overrides it for that task. The lists are in
 | Tier | Work | Who |
 |---|---|---|
 | `heavy` | ARI/AMI state machines, dialer pacing, races, multi-service refactors, two or more decoupled directories | agy Orchestrator (Gemini Neon + Helium), Claude Opus, Codex high, Grok reasoning |
-| `standard` | CRUD, wiring, one-component UI, dialplan config, test scaffolding, docs | Claude Sonnet, Gemini Helium (standalone, medium or low), DeepSeek chat, Kimi K2 |
+| `standard` | CRUD, wiring, one-component UI, dialplan config, test scaffolding, docs | Claude Sonnet, Gemini Helium (standalone, medium or low), Codex medium, DeepSeek chat, Kimi K2 |
 | `audit` | Reviewing a PR against its spec | DeepSeek reasoner, Claude Sonnet, Gemini Helium; never the author's family |
 
 **agy token and swarm policy**
