@@ -6,6 +6,7 @@ import { voicemailHandlers } from "../api/mocks/voicemail";
 import { signUpHandlers } from "../api/mocks/signup";
 import { trialHandlers } from "../api/mocks/trial";
 import { userHandlers } from "../api/mocks/users";
+import { googleLinkHandlers } from "../api/mocks/googleLink";
 
 // LICENCE_STATUS_URL is the call the shell makes on every page (the
 // top-bar licence pill).
@@ -87,4 +88,7 @@ export const server = setupServer(
   ...trialHandlers,
   // Add user with its invitation outcome (fix/identity-mail-secret-gaps).
   ...userHandlers,
+  // The Google link state and unlink contract (fix/account-google-link):
+  // no link by default.
+  ...googleLinkHandlers,
 );

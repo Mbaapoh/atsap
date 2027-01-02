@@ -536,6 +536,8 @@ func mapErr(err error) error {
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New("no licence is applied: apply one before provisioning tenants"))
 	case errors.Is(err, ports.ErrLastAdministrator):
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot revoke the last tenant administrator"))
+	case errors.Is(err, ports.ErrOnlySignInMethod):
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New("set a password before unlinking Google: it is your only way to sign in"))
 	case errors.Is(err, ports.ErrAlreadyMember):
 		return connect.NewError(connect.CodeAlreadyExists, errors.New("already a member of this tenant"))
 	case errors.Is(err, ports.ErrAlreadyLinked):

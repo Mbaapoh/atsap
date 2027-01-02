@@ -7,7 +7,6 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `account-google-link` (fix) | Claude Code | `fix/account-google-link` | — | `api/proto/atsapbx/v1/auth.proto` (Google link state + unlink, additive) | in progress: Account page linked state and Unlink (PROGRESS gap) |
 | `identity-mail-secret-gaps` (fix) | Claude Code | `fix/identity-mail-secret-gaps` | — | `api/proto/atsapbx/v1/identity.proto` (invitation delivery result, additive) | in progress: no silent invite drop, Google secret reload, TRIAL_ENDED auth event, observer retry (PROGRESS gaps) |
 | `self-signup-google` | Claude Code | `change/self-signup-google` | 0048, 0049, 0053 (0041 renumbered; 3.2 moved off 0050 because pbx-voicemail's migration landed first, then up one place for `voicemail-mwi-wiring`, D-100) | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposal merged (#22, D-111); ready for slice 0/1 |
 | `signin-duplicate-roles` | Claude Code | `fix/signin-duplicate-roles` | none | none | in progress |

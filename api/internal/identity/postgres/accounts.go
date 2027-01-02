@@ -772,6 +772,18 @@ func (s *Store) FederatedIdentityForUser(ctx context.Context, issuer string, use
 	return e, nil
 }
 
+// UnlinkFederatedIdentity removes the person's link for one issuer.
+func (s *Store) UnlinkFederatedIdentity(ctx context.Context, issuer string, user domain.UserID) error {
+	tag, err := s.pool.Unwrap().Exec(ctx, `DELETE FROM federated_identities WHERE issuer = $1 AND user_id = $2`, issuer, user.String())
+	if err != nil {
+		return fmt.Errorf("unlink federated identity: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ports.ErrNotFound
+	}
+	return nil
+}
+
 // --- OIDC state (D-67) --------------------------------------------------------
 
 // CreateOAuthState stores one authorization request's server-side state.

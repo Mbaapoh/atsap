@@ -88,7 +88,7 @@ describe("Google entry points", () => {
     server.use(http.post(BEGIN_GOOGLE_LINK_URL, () => HttpResponse.json({ code: "unauthenticated", message: "no" }, { status: 401 })));
     const user = userEvent.setup();
     renderApp(routes, "/account", signedIn());
-    await user.type(screen.getByLabelText("Your password"), "wrong-password");
+    await user.type(await screen.findByLabelText("Your password"), "wrong-password");
     await user.click(screen.getByRole("button", { name: "Link Google account" }));
     expect(await screen.findByText("That password is not correct.")).toBeInTheDocument();
   });
@@ -112,7 +112,7 @@ describe("Google failure paths", () => {
       HttpResponse.json({ code: "permission_denied", message: "no" }, { status: 403 })));
     const user = userEvent.setup();
     renderApp(routes, "/account", signedIn());
-    await user.type(screen.getByLabelText("Your password"), "a-password");
+    await user.type(await screen.findByLabelText("Your password"), "a-password");
     await user.click(screen.getByRole("button", { name: "Link Google account" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("You do not have permission to do this.");
   });
