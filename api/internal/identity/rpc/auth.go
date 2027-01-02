@@ -141,6 +141,43 @@ func (h *AuthHandler) CompleteGoogleLink(ctx context.Context, req *connect.Reque
 	return connect.NewResponse(&atsapbxv1.CompleteGoogleLinkResponse{Email: email}), nil
 }
 
+// GetGoogleLink reports the caller's own link: the token's person, never
+// one named in the request.
+func (h *AuthHandler) GetGoogleLink(ctx context.Context, _ *connect.Request[atsapbxv1.GetGoogleLinkRequest]) (*connect.Response[atsapbxv1.GetGoogleLinkResponse], error) {
+	tc, err := requireContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st, err := h.svc.GoogleLink(ctx, tc)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	out := &atsapbxv1.GetGoogleLinkResponse{Linked: st.Linked, PasswordSet: st.PasswordSet}
+	if st.Linked {
+		out.Email, out.LinkedAt = st.Email, timestamppb.New(st.LinkedAt)
+	}
+	return connect.NewResponse(out), nil
+}
+
+// UnlinkGoogle removes the caller's own link after the current password.
+func (h *AuthHandler) UnlinkGoogle(ctx context.Context, req *connect.Request[atsapbxv1.UnlinkGoogleRequest]) (*connect.Response[atsapbxv1.UnlinkGoogleResponse], error) {
+	tc, err := requireContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	actor := application.PrincipalActor(tc.PrincipalID, clientIP(req.Peer()))
+	err = h.svc.UnlinkGoogle(h.withSource(ctx, req), tc, actor, req.Msg.GetCurrentPassword())
+	if errors.Is(err, ports.ErrInvalidCredentials) {
+		// INVALID_ARGUMENT, as for BeginGoogleLink: the session is fine,
+		// the confirmation password is not.
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("current password is not correct"))
+	}
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return connect.NewResponse(&atsapbxv1.UnlinkGoogleResponse{}), nil
+}
+
 // signInResponse is the one shape SignIn and CompleteGoogleSignIn return.
 func signInResponse(res application.SessionResult) *atsapbxv1.SignInResponse {
 	return &atsapbxv1.SignInResponse{
