@@ -17,7 +17,7 @@ exist today. Task 0.1 reviews this file against the final specs.
 | E | Go e2e on the rig after `rig-restore`, under the rig lock: `api/internal/identity/e2e/signup_test.go` *(new)*, against the local OIDC test issuer the D-83 adapter tests use |
 | C | console component (vitest + Testing Library + MSW) |
 | B | Playwright mocked transport (`console/e2e/signup.spec.ts`, `trials.spec.ts` *(new)*); imports `test` from `./support/test` (axe, D-103) |
-| R | Playwright on the rig API (`signup.rig.spec.ts`, `trials.rig.spec.ts` *(new)*) |
+| R | Playwright on the rig API (`signup.rig.spec.ts`, `trials.rig.spec.ts`) |
 | K | `cscli hubtest` in CI's ephemeral job (`deploy/crowdsec/tests/atsapbx-signup-abuse/` *(new)*) |
 | A | UAT `docs/uat/self-signup.md` *(new, task 5.1)* with live Google on staging |
 
@@ -195,10 +195,10 @@ issuer.
 | Approving outbound calling | U | `TestNextTrialState_ApproveOutbound` | 3.1 |
 | | I | `TestApproveTrialOutbound_Audited` | 3.3 |
 | | E | `TestTrial_ApprovedInternationalReachesCarrier` | 3.6 |
-| | R | `"platform admin approves outbound"` | 3.5 |
+| | R | `trials.rig.spec.ts` : `"platform admin approves outbound and extends a trial from the Trials view"` | 3.5 |
 | Extending a trial | U | `TestNextTrialState_ExtendFromExpired` | 3.1 |
 | | E | `TestTrial_ExtendReactivates` | 3.6 |
-| | R | `"platform admin extends a trial"` | 3.5 |
+| | R | `trials.rig.spec.ts` : `"platform admin approves outbound and extends a trial from the Trials view"` | 3.5 |
 | An extension beyond the bound is refused | U | `TestNextTrialState_ExtendBounds` | 3.1 |
 | | W | `TestTrialWire_LifecycleThroughTheRPCs` (0, 31 and -1 days) | 3.4 |
 | Converting a trial | U | `TestNextTrialState_Convert` | 3.1 |
