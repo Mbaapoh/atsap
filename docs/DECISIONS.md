@@ -4564,6 +4564,19 @@ under `MaxTenants` before sign-up is switched on there (UAT's licence has
 no tenant limit).
 ---
 
+**D-113 · CrowdSec never bans Cameroonian addresses for web scenarios
+(owner, 2027-01-02).**
+
+The owner, testers and first customers are in Cameroon. A Playwright run
+that hit failed sign-ins tripped `LePresidente/http-generic-403-bf` and
+banned the owner's home address for 4 hours, cutting off the console,
+SSH and ping. A postoverflow allowlist now drops any ban on a CM address
+for a non-SSH scenario (`bootstrap.sh`; host-wide, as CrowdSec is). SSH
+brute force stays banned everywhere. *Trade-off:* an attacker on a
+Cameroonian address can keep guessing console passwords without a
+firewall ban; the app's own sign-in throttle and generic refusal still
+apply.
+
 ## Known and accepted limitations
 
 - A call already in progress on a failed carrier route cannot be moved. External

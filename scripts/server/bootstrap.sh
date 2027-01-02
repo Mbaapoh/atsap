@@ -600,6 +600,19 @@ cscli collections install crowdsecurity/linux crowdsecurity/sshd crowdsecurity/t
 printf '%s\n' 'source: docker' 'container_name:' '  - traefik' 'labels:' '  type: traefik' \
   > /etc/crowdsec/acquis.d/atsapbx-traefik.yaml
 acquis_conf > "$ACQUIS_FILE"
+# Cameroon web allowlist (owner, D-113): never ban a Cameroonian (CM)
+# address for a web (HTTP) scenario, so the owner, testers and customers
+# cannot lock themselves out of the console by mistyping. SSH brute force
+# from anywhere, Cameroon included, stays banned. Host-wide, as CrowdSec is.
+install -d /etc/crowdsec/postoverflows/s01-whitelist
+cat > /etc/crowdsec/postoverflows/s01-whitelist/atsapbx-cameroon-web.yaml <<'ALLOW'
+name: atsapbx/cameroon-web-allowlist
+description: "Owner decision D-113: never ban Cameroon (CM) addresses for web (HTTP) scenarios; SSH brute force stays banned"
+whitelist:
+  reason: "Cameroon web allowlist (owner, D-113)"
+  expression:
+    - evt.Overflow.Alert.Source.Cn == "CM" && !(evt.Overflow.Alert.Scenario contains "ssh")
+ALLOW
 BOUNCER=/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
 # CrowdSec's local API defaults to 127.0.0.1:8080, which Keycloak already
 # holds on this host; move it to 8095 (engine, its client and the bouncer).
