@@ -40,8 +40,10 @@ export type SessionStatus = "restoring" | "signed-out" | "choosing-tenant" | "no
 //  - expired: the server would no longer renew it (idle or absolute
 //    limit reached, signed out elsewhere, or a password change);
 //  - signed-out: the person signed out;
-//  - unavailable: the server could not be reached to restore it.
-export type EndedReason = "expired" | "signed-out" | "unavailable";
+//  - unavailable: the server could not be reached to restore it;
+//  - trial-ended: the person authenticated, but every company they belong
+//    to is a trial that has ended (self-signup-google design D4).
+export type EndedReason = "expired" | "signed-out" | "unavailable" | "trial-ended";
 
 export interface SessionState {
   status: SessionStatus;
@@ -50,6 +52,9 @@ export interface SessionState {
   passwordChangeRequired: boolean;
   sessionExpiresAt: Date | null;
   endedReason: EndedReason | null;
+  // operatorContact is who to contact about an ended trial, as the server
+  // sent it with TRIAL_ENDED; empty otherwise.
+  operatorContact: string;
 }
 
 export const initialSession: SessionState = {
@@ -59,6 +64,7 @@ export const initialSession: SessionState = {
   passwordChangeRequired: false,
   sessionExpiresAt: null,
   endedReason: null,
+  operatorContact: "",
 };
 
 // SessionStore is a minimal external store for useSyncExternalStore.
@@ -86,8 +92,8 @@ export class SessionStore {
   }
 
   // clear drops every credential held in memory.
-  clear(endedReason: EndedReason | null = null): void {
-    this.set({ ...initialSession, status: "signed-out", endedReason });
+  clear(endedReason: EndedReason | null = null, operatorContact = ""): void {
+    this.set({ ...initialSession, status: "signed-out", endedReason, operatorContact });
   }
 
   currentMembership(): Membership | undefined {

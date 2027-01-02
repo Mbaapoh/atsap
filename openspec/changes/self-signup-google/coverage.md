@@ -171,8 +171,9 @@ issuer.
 | A call in progress survives expiry | I | `TestTrialSweep_ActiveCallRowUntouched` | 3.3 |
 | | E | `TestTrial_ExpiryKeepsActiveCall` (browser-phone call between two trial extensions, from the rig) | 3.6 |
 | Signing in to an ended trial explains itself | U | `TestSignIn_EndedTrialAnswersTrialEnded` | 3.3 |
-| | W | `TestSignIn_TrialEndedReason` | 3.4 |
-| | B | `trials.spec.ts` : `"trial-ended page shows the contact"` | 3.5 |
+| | W | `identity/rpc/trials_test.go` : `TestTrialWire_EndedTrialSignInAnswersTrialEnded` (SignIn, CompleteGoogleSignIn, RefreshSession) | 3.4 |
+| | C | `features/trials/trials.test.tsx` : `"Your trial has ended"` (Google, password, restore) | 3.5 |
+| | B | `trials.spec.ts` : `"trials: signing in to an ended trial opens 'Your trial has ended' with the contact"` | 3.5 |
 
 ### Requirement: An ended trial is kept for 30 days and then marked for purge
 
@@ -187,8 +188,9 @@ issuer.
 | Scenario | Tier | Test | Task |
 |---|---|---|---|
 | The Trials view lists every trial | I | `postgres/trial_scan_integration_test.go` *(new)* : `TestTrialScan_FlagGatedAndCleared` | 3.2 |
-| | W | `TestListTrials_PlatformAdmin` | 3.4 |
-| | C | `features/trials/trials.test.tsx` *(new)* : it `"lists trials with days left and usage"` | 3.5 |
+| | W | `TestTrialWire_ListShowsTheTrialForPlatformAdministratorsOnly`; I: `TestTrialListings_EveryTrialWithNameAndAdminEmail` | 3.4 |
+| | C | `features/trials/trials.test.tsx` : `"lists every trial with state, days left, extensions used of the limit, outbound approval and the purge-due count"` | 3.5 |
+| | B | `trials.spec.ts` : `"trials: a platform administrator sees every trial and the purge-due count"` | 3.5 |
 | | R | `trials.rig.spec.ts` : `"platform admin lists trials"` | 3.5 |
 | Approving outbound calling | U | `TestNextTrialState_ApproveOutbound` | 3.1 |
 | | I | `TestApproveTrialOutbound_Audited` | 3.3 |
@@ -198,10 +200,10 @@ issuer.
 | | E | `TestTrial_ExtendReactivates` | 3.6 |
 | | R | `"platform admin extends a trial"` | 3.5 |
 | An extension beyond the bound is refused | U | `TestNextTrialState_ExtendBounds` | 3.1 |
-| | W | `TestExtendTrial_OutOfRange` | 3.4 |
+| | W | `TestTrialWire_LifecycleThroughTheRPCs` (0, 31 and -1 days) | 3.4 |
 | Converting a trial | U | `TestNextTrialState_Convert` | 3.1 |
 | | E | `TestTrial_ConvertLiftsExtensionLimit` | 3.6 |
-| A tenant administrator cannot approve their own trial | W | `TestTrialRPCs_TenantAdminDenied` (table over the four mutations) | 3.4 |
+| A tenant administrator cannot approve their own trial | W | `TestTrialWire_TrialAdministratorIsRefusedAndNothingChanges` (the four mutations) | 3.4 |
 | Trial operations are audited | I | `TestTrialOperations_OneAuditEntryEach` | 3.3 |
 
 ## identity/authentication (modified)
