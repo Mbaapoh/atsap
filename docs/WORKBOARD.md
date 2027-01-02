@@ -24,6 +24,7 @@ This file and `openspec/locks/` are the only paths any agent may push straight t
 
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
+| `self-signup-google` 4.1 (CrowdSec signup-abuse cscli 20 vs 21 container/CI replay) | Antigravity | `change/self-signup-google-s12-41` | 2027-01-02T12:44Z | in progress |
 
 ## Next free numbers
 
