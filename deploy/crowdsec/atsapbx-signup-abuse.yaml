@@ -1,0 +1,20 @@
+# CrowdSec leaky-bucket scenario watching POST /atsapbx.v1.AuthService/BeginGoogleSignUp
+# from Traefik's JSON access log (self-signup-google task 4.1, design D9/D10).
+# Capacity 20, leak 30 s, ban 4 h. D-113's Cameroonian postoverflow allowlist
+# (scripts/server/bootstrap.sh) continues to exempt CM addresses from web bans.
+type: leaky
+name: atsapbx/signup-abuse
+description: "Detect repeated Google trial sign-up attempts from one source IP"
+filter: >-
+  evt.Meta.log_type == 'http_access-log'
+  && evt.Meta.http_verb == 'POST'
+  && evt.Meta.http_path == '/atsapbx.v1.AuthService/BeginGoogleSignUp'
+groupby: evt.Meta.source_ip
+capacity: 20
+leakspeed: 30s
+blackhole: 5m
+labels:
+  service: http
+  type: abuse
+  remediation: true
+  duration: 4h
