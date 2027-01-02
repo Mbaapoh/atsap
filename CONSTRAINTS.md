@@ -13,7 +13,7 @@ changes, change the linked file, not this one.
 | Test tiers green before a task is ticked | [AGENTS.md](AGENTS.md) "Non-negotiables" and [docs/COLLABORATION.md](docs/COLLABORATION.md) §4-§6 |
 | Accessibility (axe WCAG 2.2 A/AA on every console browser spec) | D-103 in [docs/DECISIONS.md](docs/DECISIONS.md) |
 | Secrets and supply chain | gitleaks ([quality/gitleaks.toml](quality/gitleaks.toml), `make secrets`), `make sca`, and the Trivy image scan in [CI](.github/workflows/collab-checks.yml) and the [Jenkinsfile](Jenkinsfile) |
-| Migrations | D-100 in [docs/DECISIONS.md](docs/DECISIONS.md) (re-appliable; numbers reserved on the workboard) |
+| Migrations | D-100 in [docs/DECISIONS.md](docs/DECISIONS.md): next free number at proposal, reserved on the workboard ([COLLABORATION.md §3](docs/COLLABORATION.md)) |
 | Docs wiring | `./scripts/check-docs.sh` |
 | The whole hermetic gate | `make quality` and `make ci` in the [Makefile](Makefile) |
 

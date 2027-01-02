@@ -225,7 +225,7 @@ the skills installed still applies the checklists by hand.
 | Proposal, owner questions | `interview-me`, `idea-refine` | One question at a time until the intent is clear; options before converging |
 | UI-heavy design | impeccable `shape` | UX and UI plan before code |
 | N.0c contract tasks | `api-and-interface-design` | Contract stability and boundary checks |
-| Migrations | `deprecation-and-migration` | Expand/contract steps; our re-appliable rule is D-100 |
+| Migrations | `deprecation-and-migration` | Expand/contract steps; numbering stays per D-100 (next free number at proposal, reserved on the workboard) |
 | Console tasks, before ticking C/B/R | impeccable `critique`, `audit`, `polish`; `clarify` for refusal and error texts; `accessibility-engineering` | A heuristic UX review and a manual WCAG walk that complement axe (D-103), not replace it. The console mode is **Operate**: no `bolder`, `overdrive` or `delight` unless the owner asks |
 | Reviewer agents | `code-review-and-quality`, `security-and-hardening`; plus `doubt-driven-development` on heavy tier (ARI/AMI state machines, auth, OpenBao, money paths) | Multi-axis review, a threat list, adversarial checking of each decision |
 | Debugging | `debugging-and-error-recovery` | Root cause before a fix |

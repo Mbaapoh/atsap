@@ -372,7 +372,6 @@ design; *accepted* = no fix planned.
 | A TRIAL_ENDED refusal writes no auth event; a failed tenant-status observer call is not retried (the reconciler is manual) | review 2027-01 | Low — *hardening* |
 | The CrowdSec Cameroon allowlist (D-113) is host-wide on a shared host; revisit per-service scoping | D-113 review | Low — revisit |
 | `docs/CONSOLE-DESIGN.md` is a Phase A admin brief (updated 2026-10-11): no agent/supervisor audience, nothing on the built queue, IVR and browser-phone screens, and no PRODUCT.md for impeccable | skills-dev-flow (impeccable pointer) | Low — update the brief with the owner; do not invent it |
-| Faulty RAM on the owner's dev machine makes local runs unreliable (btrfs checksum errors) | owner machine | Environment — replace the stick |
 
 ## Architecture review 2026-11-07
 
