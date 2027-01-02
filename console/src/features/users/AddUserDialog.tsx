@@ -12,7 +12,10 @@ const EMAIL = /^[^\s@]+@[^\s@]+$/;
 
 // AddUserDialog adds a person to this tenant with one role. The copy never
 // says whether the email already has an account elsewhere: the same
-// words, and the same confirmation, apply either way (D-61).
+// words, and the same confirmation, apply either way (D-61). When the
+// server has no mail configured, the dialog stays open and says the
+// invitation was not sent and how to give the person a password instead,
+// rather than confirming as if it had gone out.
 export function AddUserDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const titleId = useId();
   const roleId = useId();
@@ -26,6 +29,9 @@ export function AddUserDialog({ open, onClose }: { open: boolean; onClose: () =>
   const [errors, setErrors] = useState<{ email?: string; name?: string; password?: string }>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // notSent is the added person's name when their invitation could not be
+  // emailed; the dialog then shows what to do instead.
+  const [notSent, setNotSent] = useState<string | null>(null);
 
   function reset() {
     setEmail("");
@@ -34,6 +40,7 @@ export function AddUserDialog({ open, onClose }: { open: boolean; onClose: () =>
     setPassword("");
     setErrors({});
     setFailure(null);
+    setNotSent(null);
   }
 
   async function onSubmit(ev: FormEvent) {
@@ -48,7 +55,11 @@ export function AddUserDialog({ open, onClose }: { open: boolean; onClose: () =>
     if (found.email || found.name || found.password) return;
     setBusy(true);
     try {
-      await add({ email: email.trim(), displayName: name.trim(), role, initialPassword: password });
+      const invitation = await add({ email: email.trim(), displayName: name.trim(), role, initialPassword: password });
+      if (invitation === "not-sent") {
+        setNotSent(name.trim());
+        return;
+      }
       toast.show(`${name.trim()} added to this tenant.`);
       reset();
       onClose();
@@ -77,6 +88,32 @@ export function AddUserDialog({ open, onClose }: { open: boolean; onClose: () =>
       <h2 id={titleId} className="modal-title">
         Add a user
       </h2>
+      {notSent !== null ? (
+        <>
+          <div className="modal-body">
+            <Alert tone="warning" title={`${notSent} was added, but no invitation email was sent`} focusOnMount>
+              <p>This installation has no mail server set up, so the invitation could not be emailed.</p>
+              <p>
+                To let them sign in, open the actions for {notSent} in the list, choose Reset password…, and give them the temporary
+                password it shows. If they already have an AtsaPBX account, they can sign in with it.
+              </p>
+              <p>Next time, you can enter an initial password instead. A platform administrator can set up mail so invitations are sent.</p>
+            </Alert>
+          </div>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={() => {
+                reset();
+                onClose();
+              }}
+            >
+              Done
+            </button>
+          </div>
+        </>
+      ) : (
       <form onSubmit={(e) => void onSubmit(e)} noValidate>
         <div className="modal-body">
           {failure ? <Alert tone="danger" title={failure} focusOnMount /> : null}
@@ -121,6 +158,7 @@ export function AddUserDialog({ open, onClose }: { open: boolean; onClose: () =>
           </button>
         </div>
       </form>
+      )}
     </Modal>
   );
 }

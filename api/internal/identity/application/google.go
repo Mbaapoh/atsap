@@ -32,8 +32,18 @@ func (s *Service) WithGoogle(a ports.GoogleAuthenticator, issuer string) *Servic
 	return &clone
 }
 
-// GoogleEnabled reports whether the installation has a Google client.
-func (s *Service) GoogleEnabled() bool { return s.google != nil }
+// GoogleEnabled reports whether the installation has a Google client that
+// can serve now. A client whose secret is a rendered file becomes ready
+// once the file appears, without a restart.
+func (s *Service) GoogleEnabled() bool {
+	if s.google == nil {
+		return false
+	}
+	if r, ok := s.google.(ports.GoogleReadiness); ok {
+		return r.Ready()
+	}
+	return true
+}
 
 // GoogleRedirect is where the browser must be sent, and the state Google
 // will return. State is not secret; the verifier and nonce stay server-
@@ -115,7 +125,12 @@ func (s *Service) beginGoogleState(ctx context.Context, st ports.OAuthState, ret
 	if err := s.oauth.CreateOAuthState(ctx, st); err != nil {
 		return GoogleRedirect{}, err
 	}
-	return GoogleRedirect{URL: s.google.AuthCodeURL(state, nonce, verifier, returnTo), State: state}, nil
+	redirect := s.google.AuthCodeURL(state, nonce, verifier, returnTo)
+	if redirect == "" {
+		// The client went unavailable after the check above.
+		return GoogleRedirect{}, ports.ErrNotConfigured
+	}
+	return GoogleRedirect{URL: redirect, State: state}, nil
 }
 
 // GoogleResult is the outcome of an external sign-in. Linked reports

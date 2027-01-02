@@ -121,6 +121,63 @@ func TestProvision_ExistingAndNewPersonLookAlike(t *testing.T) {
 	}
 }
 
+// TestProvision_InvitationOutcomeNeverRevealsAnAccount: the invitation
+// outcome follows the request and the mail settings, so a new and an
+// existing person get the same answer (D-61), and a missing mail server
+// is reported rather than dropped silently.
+func TestProvision_InvitationOutcomeNeverRevealsAnAccount(t *testing.T) {
+	ctx := context.Background()
+	t.Run("mail configured", func(t *testing.T) {
+		a := newAcct(t)
+		other := a.newTenant(t, "Other")
+		a.member(t, other, "ana@example.com", "anas-own-password", "AGENT")
+
+		_, existing, err := a.svc.ProvisionPrincipalInvited(ctx, application.SystemActor(), a.tenant.ID, "ana@example.com", "Ana", "", "AGENT")
+		require.NoError(t, err)
+		_, fresh, err := a.svc.ProvisionPrincipalInvited(ctx, application.SystemActor(), a.tenant.ID, "bob@example.com", "Bob", "", "AGENT")
+		require.NoError(t, err)
+		assert.Equal(t, application.InvitationEmailed, fresh)
+		assert.Equal(t, fresh, existing, "the same outcome for an existing person")
+		require.Len(t, a.mail.Sent, 1, "only the new person is mailed")
+
+		_, withPassword, err := a.svc.ProvisionPrincipalInvited(ctx, application.SystemActor(), a.tenant.ID, "cara@example.com", "Cara", "admin-chosen-pw", "AGENT")
+		require.NoError(t, err)
+		assert.Equal(t, application.InvitationNotNeeded, withPassword)
+		assert.NotContains(t, a.logs.String(), "invitation_not_sent")
+	})
+
+	t.Run("no mail server", func(t *testing.T) {
+		st := memstore.New()
+		_, priv, err := ed25519.GenerateKey(nil)
+		require.NoError(t, err)
+		issuer, err := application.NewTokenIssuer(priv, application.DefaultTokenLifetime)
+		require.NoError(t, err)
+		logs := &bytes.Buffer{}
+		svc := application.NewService(application.StoresOf(st), st, application.NewPasswordHasher(), issuer,
+			slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))).
+			WithMailer(nil, "https://console.example.test")
+		tenant, err := svc.ProvisionTenant(ctx, application.SystemActor(), "Acme", "EU")
+		require.NoError(t, err)
+		other, err := svc.ProvisionTenant(ctx, application.SystemActor(), "Other", "EU")
+		require.NoError(t, err)
+		_, err = svc.ProvisionPrincipal(ctx, application.SystemActor(), other.ID, "ana@example.com", "", "anas-own-password", "AGENT")
+		require.NoError(t, err)
+
+		_, fresh, err := svc.ProvisionPrincipalInvited(ctx, application.SystemActor(), tenant.ID, "new@example.com", "New", "", "AGENT")
+		require.NoError(t, err)
+		assert.Equal(t, application.InvitationMailNotConfigured, fresh)
+		_, existing, err := svc.ProvisionPrincipalInvited(ctx, application.SystemActor(), tenant.ID, "ana@example.com", "Ana", "", "AGENT")
+		require.NoError(t, err)
+		assert.Equal(t, fresh, existing, "the same outcome for an existing person")
+		assert.Equal(t, 2, strings.Count(logs.String(), `"event":"invitation_not_sent"`), "a warning for every add, new or not")
+		assert.NotContains(t, logs.String(), "new@example.com", "the warning carries no address")
+
+		_, withPassword, err := svc.ProvisionPrincipalInvited(ctx, application.SystemActor(), tenant.ID, "cara@example.com", "Cara", "admin-chosen-pw", "AGENT")
+		require.NoError(t, err)
+		assert.Equal(t, application.InvitationNotNeeded, withPassword, "a password needs no mail")
+	})
+}
+
 func TestProvision_SecondMembershipRefused(t *testing.T) {
 	a := newAcct(t)
 	a.member(t, a.tenant, "ana@example.com", "anas-own-password", "AGENT")

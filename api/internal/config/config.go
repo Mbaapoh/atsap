@@ -76,6 +76,12 @@ type Config struct {
 	GoogleOIDCClientSecret string
 	GoogleOIDCRedirectURL  string
 	GoogleOIDCIssuer       string
+	// GoogleOIDCClientSecretFile is GOOGLE_OIDC_CLIENT_SECRET_FILE, the
+	// secret rendered by OpenBao's Agent. It is not read at startup: the
+	// Google client reads it on use, so a file rendered after the app
+	// starts, or rotated, takes effect without a restart. With it set,
+	// GoogleOIDCClientSecret is empty.
+	GoogleOIDCClientSecretFile string
 	// SMTPAddr (host:port), SMTPFrom, SMTPUser and SMTPPassword configure
 	// outbound mail. With SMTPAddr empty, mail is not sent and a warning
 	// is logged instead — administrator reset still works without mail.
@@ -207,32 +213,32 @@ func Load() (Config, error) {
 		// "asterisk" is PJSIP's own default realm, so the default here
 		// matches an unconfigured engine rather than silently disagreeing
 		// with one.
-		SIPRealm:               env.get("SIP_REALM", "asterisk"),
-		SIPTransport:           env.get("SIP_TRANSPORT", "transport-udp"),
-		SIPWebRTCTransport:     env.get("SIP_WEBRTC_TRANSPORT", "transport-wss"),
-		SIPWebRTCURL:           env.get("SIP_WEBRTC_URL", ""),
-		TURNURLs:               splitList(env.get("TURN_URLS", "")),
-		TURNUsername:           env.get("TURN_USERNAME", ""),
-		TURNCredential:         env.get("TURN_CREDENTIAL", ""),
-		SIPPublicHost:          env.get("SIP_PUBLIC_HOST", ""),
-		SIPPublicTransport:     env.get("SIP_PUBLIC_TRANSPORT", "udp"),
-		LicenseToken:           env.get("ATSAPBX_LICENSE_TOKEN", ""),
-		JWTPreviousKeysHex:     env.get("ATSAPBX_JWT_PREVIOUS_KEYS", ""),
-		ConsoleURL:             env.get("ATSAPBX_CONSOLE_URL", "http://localhost:8080"),
-		GoogleOIDCClientID:     env.get("GOOGLE_OIDC_CLIENT_ID", ""),
-		GoogleOIDCClientSecret: env.get("GOOGLE_OIDC_CLIENT_SECRET", ""),
-		GoogleOIDCRedirectURL:  env.get("GOOGLE_OIDC_REDIRECT_URL", ""),
-		GoogleOIDCIssuer:       env.get("GOOGLE_OIDC_ISSUER", "https://accounts.google.com"),
-		SMTPAddr:               env.get("ATSAPBX_SMTP_ADDR", ""),
-		SMTPFrom:               env.get("ATSAPBX_SMTP_FROM", "AtsaPBX <no-reply@localhost>"),
-		SMTPUser:               env.get("ATSAPBX_SMTP_USER", ""),
-		SMTPPassword:           env.get("ATSAPBX_SMTP_PASSWORD", ""),
-		SMTPInsecure:           env.get("ATSAPBX_SMTP_INSECURE", "") == "true",
-		CookieInsecure:         env.get("ATSAPBX_COOKIE_INSECURE", "") == "true",
-		TrustedProxies:         env.get("ATSAPBX_TRUSTED_PROXIES", ""),
-		RecordingLocalDir:      env.get("ATSAPBX_RECORDING_LOCAL_DIR", "/var/lib/atsapbx/recordings"),
-		MediaSigningKeyHex:     env.get("ATSAPBX_MEDIA_SIGNING_KEY", ""),
+		SIPRealm:              env.get("SIP_REALM", "asterisk"),
+		SIPTransport:          env.get("SIP_TRANSPORT", "transport-udp"),
+		SIPWebRTCTransport:    env.get("SIP_WEBRTC_TRANSPORT", "transport-wss"),
+		SIPWebRTCURL:          env.get("SIP_WEBRTC_URL", ""),
+		TURNURLs:              splitList(env.get("TURN_URLS", "")),
+		TURNUsername:          env.get("TURN_USERNAME", ""),
+		TURNCredential:        env.get("TURN_CREDENTIAL", ""),
+		SIPPublicHost:         env.get("SIP_PUBLIC_HOST", ""),
+		SIPPublicTransport:    env.get("SIP_PUBLIC_TRANSPORT", "udp"),
+		LicenseToken:          env.get("ATSAPBX_LICENSE_TOKEN", ""),
+		JWTPreviousKeysHex:    env.get("ATSAPBX_JWT_PREVIOUS_KEYS", ""),
+		ConsoleURL:            env.get("ATSAPBX_CONSOLE_URL", "http://localhost:8080"),
+		GoogleOIDCClientID:    env.get("GOOGLE_OIDC_CLIENT_ID", ""),
+		GoogleOIDCRedirectURL: env.get("GOOGLE_OIDC_REDIRECT_URL", ""),
+		GoogleOIDCIssuer:      env.get("GOOGLE_OIDC_ISSUER", "https://accounts.google.com"),
+		SMTPAddr:              env.get("ATSAPBX_SMTP_ADDR", ""),
+		SMTPFrom:              env.get("ATSAPBX_SMTP_FROM", "AtsaPBX <no-reply@localhost>"),
+		SMTPUser:              env.get("ATSAPBX_SMTP_USER", ""),
+		SMTPPassword:          env.get("ATSAPBX_SMTP_PASSWORD", ""),
+		SMTPInsecure:          env.get("ATSAPBX_SMTP_INSECURE", "") == "true",
+		CookieInsecure:        env.get("ATSAPBX_COOKIE_INSECURE", "") == "true",
+		TrustedProxies:        env.get("ATSAPBX_TRUSTED_PROXIES", ""),
+		RecordingLocalDir:     env.get("ATSAPBX_RECORDING_LOCAL_DIR", "/var/lib/atsapbx/recordings"),
+		MediaSigningKeyHex:    env.get("ATSAPBX_MEDIA_SIGNING_KEY", ""),
 	}
+	cfg.GoogleOIDCClientSecret, cfg.GoogleOIDCClientSecretFile = env.reloadable("GOOGLE_OIDC_CLIENT_SECRET")
 	// A refused *_FILE variable is reported before any "is required", so
 	// an operator sees the real cause (a missing Agent file), not its echo.
 	if env.err != nil {
@@ -390,6 +396,26 @@ func (r *envReader) get(key, fallback string) string {
 		return fallback
 	}
 	return v
+}
+
+// reloadable is get for a secret its consumer re-reads on use: with
+// NAME_FILE set it returns the path and no value, and the file need not
+// exist yet (the Agent may render it after the app starts). Setting both
+// NAME and NAME_FILE is refused, as for get.
+func (r *envReader) reloadable(key string) (value, path string) {
+	if r.err != nil {
+		return "", ""
+	}
+	fileVar := key + "_FILE"
+	path = getEnv(fileVar, "")
+	if path == "" {
+		return getEnv(key, ""), ""
+	}
+	if getEnv(key, "") != "" {
+		r.err = fmt.Errorf("%s and %s are both set: use one, not both", key, fileVar)
+		return "", ""
+	}
+	return "", path
 }
 
 // readSecretFile reads a *_FILE value. The error names the variable and
