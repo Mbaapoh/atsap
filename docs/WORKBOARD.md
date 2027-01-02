@@ -8,6 +8,7 @@ Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
+| `ci-test-speed` | Antigravity | `fix/ci-test-speed` | none | `.github/workflows/collab-checks.yml`, `api/internal/postgres/testreset.go` | in progress: fast DB reset in integration tests + tmpfs Postgres + PR path filters |
 | `uat-e2e-automation` | Antigravity | `change/uat-e2e-automation` | none (design only; no schema planned) | none (design/proposal only; `.github/workflows/`, `deploy/`, `api/internal/pbx/e2e/`, `console/e2e/` in build phase) | Draft PR #94 open (awaiting owner approval of OQ-1..OQ-6) |
 | `call-control` | Antigravity (handed over by Claude Code, 2027-01-02) | `change/call-control` | none yet (reserved by its contract task if needed) | `api/proto/atsapbx/v1/` (call-control RPCs, by its 0c contract task) | proposal merged (#78, D-112); queued at step 4 (D-116) |
 | `pbx-voicemail` | Antigravity (handed over by Claude Code, 2027-01-02) | `change/pbx-voicemail` | 0036 (mailboxes, shipped), 0044 (tenant keys, hand-off journal, shipped), 0045 (messages, shipped), 0051 (endpoint MWI, shipped) | `api/proto/atsapbx/v1/pbx.proto` (Voicemail* messages/RPCs only; not FlowMenuNode) | 36/46 done (PRs #40, #45, #57, #58, #59 merged); 10 open (gates, 4.1, 5.1, 6.1, 6.4) |
