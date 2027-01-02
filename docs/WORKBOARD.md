@@ -8,6 +8,7 @@ Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
+| `mvp-plan-decisions` (docs) | Claude Code | `chore/mvp-plan-decisions` | — | — | PR open: D-114/D-115/D-116 and the HANDOFF order (owner 2027-01-02) |
 | `docs-context-slim` (fix) | Antigravity | `fix/docs-context-slim` | none | none (`AGENTS.md`, `openspec/config.yaml`, `docs/`, `scripts/`, `.agents/skills/`) | PR #91 open: progressive-disclosure context, DECISIONS-INDEX, HANDOFF split, AGENT-ORCHESTRATION playbook, skills alignment |
 | `call-control` | Claude Code | `change/call-control` | none yet (reserved by its contract task if needed) | `api/proto/atsapbx/v1/` (call-control RPCs, by its 0c contract task) | PR #78 open: proposal (hold/resume, blind and announced transfer, 3-way conference) |
 | `pbx-voicemail` | Claude Code | `change/pbx-voicemail` | 0036 (mailboxes, shipped), 0044 (tenant keys, hand-off journal, shipped), 0045 (messages, shipped), 0051 (endpoint MWI, shipped) | `api/proto/atsapbx/v1/pbx.proto` (Voicemail* messages/RPCs only; not FlowMenuNode) | 36/46 done (PRs #40, #45, #57, #58, #59 merged); 10 open (gates, 4.1, 5.1, 6.1, 6.4) |
@@ -43,6 +44,18 @@ and Antigravity then post-reviews what merged.
 
 Run `./scripts/openspec-next.sh <heavy|standard>` for live unclaimed work.
 Notable future backlog: `reporting-cdr-ledger` (D-92, before the R1.0 gate).
+
+### MVP plan (owner, 2027-01-02; D-116, recorded in PR `chore/mvp-plan-decisions`)
+
+**Rules.** MVP first; `prod-readiness` slices 3-9 and `recording-store-s3` are parked. Finish before starting: at most one coding change (Track A) and one design change (Track B) at a time. Claude and Antigravity review each other's PRs.
+
+| # | Track A: coding | Track B: design |
+|---|---|---|
+| 1 | Finish `self-signup-google` (S12 e2e, slice 4, slice 5) | Design `uat-e2e-automation` |
+| 2 | Build `uat-e2e-automation` | Dialer design refresh (LLD-04/06, D-114, OpenSpec proposals) |
+| 3 | Finish `pbx-voicemail` (gates via UAT automation) | Supervisor tools / agent screen design |
+| 4 | Call control (#78, approved) | — |
+| 5 | Dialer: compliance, then campaigns (preview, power), then AMD, then predictive | — |
 
 ### Handoff from Claude Code (2027-01-02, owner: Antigravity continues)
 
