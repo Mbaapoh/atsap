@@ -16,6 +16,13 @@ func (i *TokenIssuer) WithVerifyCounter(n *int) *TokenIssuer {
 	return &clone
 }
 
+// WithObserverAttemptTimeout replaces the per-attempt observer deadline.
+func (s *Service) WithObserverAttemptTimeout(d time.Duration) *Service {
+	clone := *s
+	clone.observerAttemptTimeout = d
+	return &clone
+}
+
 // WithObserverBackoff replaces the tenant-status observer's retry waits
 // and records each wait instead of sleeping.
 func (s *Service) WithObserverBackoff(waits []time.Duration, slept *[]time.Duration) *Service {

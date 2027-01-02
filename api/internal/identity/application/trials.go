@@ -64,11 +64,15 @@ func (s *Service) WithTenantStatusObserver(o ports.TenantStatusObserver) *Servic
 // phones registered.
 var DefaultObserverBackoff = []time.Duration{200 * time.Millisecond, time.Second}
 
+// DefaultObserverAttemptTimeout bounds one tenant-status observer call.
+const DefaultObserverAttemptTimeout = 5 * time.Second
+
 // notifyTenantStatus tells the observer, after the commit, retrying a
 // failure with a bounded backoff. The status is already the truth, so a
 // final failure is logged as an error naming the repair (`atsap-api pbx
 // reconcile --fix`), never returned. The calls are not cancelled with the
-// request: a caller that hangs up must not leave the projection stale.
+// request: a caller that hangs up must not leave the projection stale;
+// each attempt has its own deadline (DefaultObserverAttemptTimeout) instead.
 func (s *Service) notifyTenantStatus(ctx context.Context, tenant shareddomain.TenantID, status domain.TenantStatus) {
 	if s.statusObserver == nil {
 		return
@@ -76,7 +80,9 @@ func (s *Service) notifyTenantStatus(ctx context.Context, tenant shareddomain.Te
 	ctx = context.WithoutCancel(ctx)
 	attempts := len(s.observerBackoff) + 1
 	for attempt := 1; ; attempt++ {
-		err := s.statusObserver.TenantStatusChanged(ctx, tenant, status)
+		actx, cancel := context.WithTimeout(ctx, s.observerAttemptTimeout)
+		err := s.statusObserver.TenantStatusChanged(actx, tenant, status)
+		cancel()
 		if err == nil {
 			if attempt > 1 {
 				s.logger.InfoContext(ctx, "identity: tenant status observer succeeded after a retry",

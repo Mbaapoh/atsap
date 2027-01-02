@@ -132,15 +132,19 @@ type Service struct {
 	// a failed call is retried after each observerBackoff wait.
 	statusObserver  ports.TenantStatusObserver
 	observerBackoff []time.Duration
-	sleep           func(time.Duration)
-	oauth           ports.OAuthStateStore
-	google          ports.GoogleAuthenticator
-	googleIssuer    string
-	hasher          *PasswordHasher
-	tokens          *TokenIssuer
-	permissions     map[string][]string
-	logger          *slog.Logger
-	now             func() time.Time
+	// observerAttemptTimeout bounds each observer call: the calls are
+	// detached from the request, so without it a hung engine database
+	// would hold the goroutine indefinitely.
+	observerAttemptTimeout time.Duration
+	sleep                  func(time.Duration)
+	oauth                  ports.OAuthStateStore
+	google                 ports.GoogleAuthenticator
+	googleIssuer           string
+	hasher                 *PasswordHasher
+	tokens                 *TokenIssuer
+	permissions            map[string][]string
+	logger                 *slog.Logger
+	now                    func() time.Time
 
 	mailer ports.Mailer
 	// mailConfigured is false while mailer is the logging fallback, so
@@ -171,7 +175,7 @@ func NewService(stores Stores, tenantCap ports.TenantCap, hasher *PasswordHasher
 		liveness: stores.Liveness, federated: stores.Federated, oauth: stores.OAuth,
 		hasher: hasher, tokens: tokens,
 		permissions: DefaultPermissions, logger: logger, now: time.Now,
-		observerBackoff: DefaultObserverBackoff, sleep: time.Sleep,
+		observerBackoff: DefaultObserverBackoff, observerAttemptTimeout: DefaultObserverAttemptTimeout, sleep: time.Sleep,
 		mailer: logMailer{logger: logger}, policy: domain.DefaultThrottlePolicy, dummyHash: dummy,
 	}
 }

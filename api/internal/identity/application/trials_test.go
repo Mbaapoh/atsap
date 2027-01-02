@@ -417,3 +417,40 @@ func TestTenantStatusObserver_GivesUpAfterBoundedAttemptsWithAnError(t *testing.
 	assert.Contains(t, a.logs.String(), `"level":"ERROR"`)
 	assert.Contains(t, a.logs.String(), "pbx reconcile --fix", "the log names the repair")
 }
+
+// hangingObserver blocks until its context ends, like a hung engine
+// database call.
+type hangingObserver struct {
+	mu    sync.Mutex
+	calls int
+}
+
+func (o *hangingObserver) TenantStatusChanged(ctx context.Context, _ shareddomain.TenantID, _ domain.TenantStatus) error {
+	o.mu.Lock()
+	o.calls++
+	o.mu.Unlock()
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestTenantStatusObserver_EachAttemptHasADeadline(t *testing.T) {
+	a := newAcct(t)
+	obs := &hangingObserver{}
+	var slept []time.Duration
+	svc := a.svc.WithTenantStatusObserver(obs).
+		WithObserverBackoff([]time.Duration{time.Millisecond, time.Millisecond}, &slept).
+		WithObserverAttemptTimeout(50 * time.Millisecond)
+
+	done := make(chan error, 1)
+	go func() {
+		done <- svc.SetTenantStatus(context.Background(), application.SystemActor(), a.tenant.ID, domain.TenantSuspended)
+	}()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("a hung observer held the status change past every attempt deadline")
+	}
+	assert.Equal(t, 3, obs.calls, "every attempt timed out, then it gave up")
+	assert.Contains(t, a.logs.String(), `"event":"tenant_status_observer_failed"`)
+}
