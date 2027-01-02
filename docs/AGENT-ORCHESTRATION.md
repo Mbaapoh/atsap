@@ -95,6 +95,6 @@ Is this a single small/standard task (1 dir, clear spec, CRUD/docs/fix)?
 
 Every enabled skill adds its description to **every turn's system prompt**.
 
-- **Project skills (`.agents/skills/` and `.claude/skills/`):** keep descriptions tight and domain-specific.
-- **Personal/global skills (`~/.agents/skills/`):** avoid leaving unrelated desktop or OS skills (for example `omarchy*`) or overlapping duplicates loaded during AtsaPBX coding sessions.
-- **Known alignment gap (follow-up):** `.claude/skills/` currently contains `agent-delegation` and the 6 `openspec-*` workflow skills, while `.agents/skills/` has only 11 shared skills; and `.claude/skills/agent-delegation/SKILL.md` still describes only Claude vs OpenCode. Aligning both onto `openspec/routing.yaml` is a clean optional follow-up PR.
+- **Project skills (`.agents/skills/`):** single source of truth for all 18 repo skills (`agent-delegation`, the 6 `openspec-*` workflow skills, and the 11 engineering/QA/spec skills). `.claude/skills/` symlinks every entry to `../../.agents/skills/<name>` so AGY, Claude Code, and other agents stay aligned with zero drift.
+- **Global skills (`~/.gemini/config/skills/`, `~/.agents/skills/`):** AGY's project-level `.agents/skills.json` cannot suppress skills inherited from the user's global config. Keep unrelated OS/desktop skills (such as `omarchy*`) or duplicate installs out of global discovery during AtsaPBX-only sessions only if you don't need them globally.
+- **Quality contract:** check [CONSTRAINTS.md](../CONSTRAINTS.md) before modifying lint suppressions, tests, or coverage floors.

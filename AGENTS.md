@@ -15,6 +15,7 @@ Read only what your current task needs:
   - Commands & rig traps: [docs/HANDOFF.md](docs/HANDOFF.md).
   - Status/gaps: grep only the relevant section of [docs/PROGRESS.md](docs/PROGRESS.md).
   - Bounded-context designs: [docs/lld/README.md](docs/lld/README.md) → only the touched LLD section.
+  - Quality floors & hard rules: [CONSTRAINTS.md](CONSTRAINTS.md).
   - Collaboration rules: [docs/COLLABORATION.md](docs/COLLABORATION.md) (run `make install-hooks` once per fresh checkout).
 - **Never read proactively (L3):** `docs/handoff-archive.md`, `openspec/changes/archive/`.
 
