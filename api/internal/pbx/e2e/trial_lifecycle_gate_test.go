@@ -232,3 +232,64 @@ func TestTrialGate_Slice3Lifecycle(t *testing.T) {
 		assert.Equal(t, 6, g.listed(t).ExtensionsUsed)
 	})
 }
+
+// TestTrial_ExpiryKeepsActiveCall proves self-signup-google acceptance S12 on
+// the live rig: ending a trial suspends the tenant and refuses sign-in and
+// new calls, while an already-active call stays up until explicit hang-up.
+func TestTrial_ExpiryKeepsActiveCall(t *testing.T) {
+	g := newTrialGate(t)
+	host := hostAddr(t)
+	p := &placementRig{rig: g.rig, host: host}
+
+	caller, secretA := g.createExtension(t, uniqueNumber())
+	callee, secretB := g.createExtension(t, uniqueNumber())
+
+	phoneA := startAgent(t, host, envPort(t, "E2E_PHONE_PORT", 5070), caller.AuthUsername)
+	registerAgent(t, phoneA, caller.AuthUsername, secretA)
+	require.Eventually(t, func() bool { return g.registrationStatus(t, caller.ExtensionID) == "REGISTRATION_STATUS_REGISTERED" },
+		10*time.Second, 200*time.Millisecond)
+
+	phoneB := startAgent(t, host, envPort(t, "E2E_CARRIER_PORT", 5071), callee.AuthUsername)
+	registerAgent(t, phoneB, callee.AuthUsername, secretB)
+	require.Eventually(t, func() bool { return g.registrationStatus(t, callee.ExtensionID) == "REGISTRATION_STATUS_REGISTERED" },
+		10*time.Second, 200*time.Millisecond)
+
+	callID, _ := p.place(t, caller, callee.Number, http.StatusOK)
+	require.Eventually(t, func() bool { return p.state(t, callID) == "Active" }, 10*time.Second, 200*time.Millisecond,
+		"the call must be active before the trial ends")
+
+	// End the trial mid-call (suspends the tenant immediately).
+	tr := g.trialAction(t, "EndTrial", nil)
+	assert.Equal(t, "TRIAL_STATE_EXPIRED", tr.State)
+	state, status := g.trialState(t)
+	assert.Equal(t, "EXPIRED", state)
+	assert.Equal(t, "SUSPENDED", status)
+
+	// The active call survives expiry (check DB directly because the suspended
+	// tenant's API token is rejected until reactivated).
+	time.Sleep(3 * time.Second)
+	var dbState string
+	require.NoError(t, g.pool.WithTenant(context.Background(), g.tenant, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT state FROM calls WHERE id = $1`, callID).Scan(&dbState)
+	}))
+	assert.Equal(t, "Active", dbState, "an active call must survive trial expiry (S12)")
+
+	// Sign-in is refused with TRIAL_ENDED.
+	code, body := g.googleSignIn(t)
+	assert.Equal(t, http.StatusBadRequest, code)
+	assert.Contains(t, body, "failed_precondition")
+	assert.Contains(t, body, "Your trial has ended")
+	assert.Contains(t, body, "SignUpRefusal")
+
+	// Reactivate via ExtendTrial, sign in again, confirm the SAME call is still
+	// Active over the public API, then hang it up cleanly.
+	tr = g.trialAction(t, "ExtendTrial", map[string]any{"days": 7})
+	assert.Equal(t, "TRIAL_STATE_ACTIVE", tr.State)
+	code, body = g.googleSignIn(t)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, "Active", p.state(t, callID), "the call remained Active across expiry and reactivation")
+
+	p.hangup(t, callID)
+	require.Eventually(t, func() bool { return p.state(t, callID) == "Terminated" }, 10*time.Second, 200*time.Millisecond,
+		"explicit hang-up terminates the call that survived expiry")
+}

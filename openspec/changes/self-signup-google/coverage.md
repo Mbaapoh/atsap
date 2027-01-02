@@ -141,8 +141,8 @@ issuer.
 
 | Scenario | Tier | Test | Task |
 |---|---|---|---|
-| A burst of sign-up requests is banned | K | hubtest `atsapbx-signup-abuse/burst-21` | 4.1 |
-| Normal use is not banned | K | hubtest `atsapbx-signup-abuse/normal-20` | 4.1 |
+| A burst of sign-up requests is banned | K | `scripts/server/test/crowdsec_signup_test.sh` (`crowdsecurity/crowdsec:v1.6.11-slim` container replay via `make ops-check`: 21 requests → 1 `ban` decision for `atsapbx/signup-abuse`) | 4.1 |
+| Normal use is not banned | K | `scripts/server/test/crowdsec_signup_test.sh` (20 requests → 0 alerts; 21 requests from `127.0.0.1` → 0 alerts, whitelisted; D-113 CM allowlist exempts scenario) | 4.1 |
 
 ## identity/trial-tenants
 
@@ -169,7 +169,7 @@ issuer.
 | | I | `TestTrialSweep_ExpirySuspendsAndAudits` | 3.3 |
 | | E | `TestTrialGate_Slice3Lifecycle` (ExpirySuspends) | 3.6 |
 | A call in progress survives expiry | I | `TestTrialSweep_ActiveCallRowUntouched` | 3.3 |
-| | E | planned `TestTrial_ExpiryKeepsActiveCall`: not in 3.6's task text and not written; the I test above covers it (open for the owner) | 3.6 |
+| | E | `api/internal/pbx/e2e/trial_lifecycle_gate_test.go` : `TestTrial_ExpiryKeepsActiveCall` (green on rig 2027-01-02, spare ports 5090/5091) | 3.7 |
 | Signing in to an ended trial explains itself | U | `TestSignIn_EndedTrialAnswersTrialEnded` | 3.3 |
 | | W | `identity/rpc/trials_test.go` : `TestTrialWire_EndedTrialSignInAnswersTrialEnded` (SignIn, CompleteGoogleSignIn, RefreshSession) | 3.4 |
 | | C | `features/trials/trials.test.tsx` : `"Your trial has ended"` (Google, password, restore) | 3.5 |
