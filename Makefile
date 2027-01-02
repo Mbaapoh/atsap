@@ -218,6 +218,7 @@ ops-check: ## K tier for the server stack: shellcheck, compose per env, render a
 	bash scripts/server/test/deploy_test.sh
 	bash scripts/server/test/audit_test.sh
 	bash scripts/server/test/security_log_test.sh
+	bash scripts/server/test/crowdsec_signup_test.sh
 	@if docker info >/dev/null 2>&1; then bash scripts/server/test/db_roles_test.sh && bash scripts/server/test/rotate_test.sh \
 		&& bash scripts/server/test/bao_policy_test.sh && bash scripts/server/test/bao_server_test.sh \
 		&& bash scripts/server/test/bao_agent_test.sh; \
