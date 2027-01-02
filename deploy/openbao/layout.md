@@ -96,7 +96,13 @@ it naming the variable and path). Directory in the app container:
 
 With `DATABASE_PASSWORD_FILE` set, `DATABASE_URL` names the user but no
 password (`postgres://atsapbx_app@postgres:5432/atsapbx?sslmode=disable`);
-a URL with a password plus the file stops start-up. The Agent's API
+a URL with a password plus the file stops start-up.
+
+`GOOGLE_OIDC_CLIENT_SECRET_FILE` is not read at start-up and may be
+missing then: the Google client reads it on use (a 5 s cache) and
+rebuilds itself when the file's modification time or size changes, so a
+secret rendered after the app starts, or rotated, turns Google on without
+a restart. Until then sign-in options report Google off. The Agent's API
 proxy socket is `/run/atsapbx/secrets/agent.sock` (Transit calls, 2.7).
 
 ## Policy rules (checked by `scripts/server/test/bao_policy_test.sh`)

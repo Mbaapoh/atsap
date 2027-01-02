@@ -424,6 +424,14 @@ type GoogleAuthenticator interface {
 	Exchange(ctx context.Context, code, verifier, nonce string) (FederatedAssertion, error)
 }
 
+// GoogleReadiness is implemented by a GoogleAuthenticator whose client
+// secret can appear or change after startup (a file the secret agent
+// renders). Ready reports whether it can serve now; an authenticator
+// without it is always ready.
+type GoogleReadiness interface {
+	Ready() bool
+}
+
 // FederatedAssertion is what an identity provider asserts about a
 // sign-in. Email is informational only: linking is by Issuer+Subject.
 type FederatedAssertion struct {

@@ -493,11 +493,14 @@ const (
 	EventSignInSucceeded AuthEventKind = "sign_in.succeeded"
 	EventSignInFailed    AuthEventKind = "sign_in.failed"
 	EventThrottled       AuthEventKind = "sign_in.throttled"
-	EventPasswordChanged AuthEventKind = "password.changed"
-	EventResetRequested  AuthEventKind = "password.reset_requested"
-	EventResetCompleted  AuthEventKind = "password.reset_completed"
-	EventAdminReset      AuthEventKind = "password.admin_reset"
-	EventSessionRevoked  AuthEventKind = "session.revoked"
+	// EventSignInTrialEnded: the person authenticated, but every tenant
+	// of theirs is an ended trial, so the sign-in was refused.
+	EventSignInTrialEnded AuthEventKind = "sign_in.trial_ended"
+	EventPasswordChanged  AuthEventKind = "password.changed"
+	EventResetRequested   AuthEventKind = "password.reset_requested"
+	EventResetCompleted   AuthEventKind = "password.reset_completed"
+	EventAdminReset       AuthEventKind = "password.admin_reset"
+	EventSessionRevoked   AuthEventKind = "session.revoked"
 	// EventSessionRefreshRetried: a refresh presented the previous secret
 	// within its grace window (a lost response, retried).
 	EventSessionRefreshRetried AuthEventKind = "session.refresh_retried"

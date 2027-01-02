@@ -687,6 +687,8 @@ paths:
          an emailed invitation. An existing email adds a membership only and
          the person keeps their own password. The response is the same either
          way, so nothing reveals that the person already had an account.
+         The response's invitation field says when no invitation email went
+         out (no mail server configured).
       operationId: atsapbx.v1.IdentityService.ProvisionPrincipal
       parameters:
         - name: Connect-Protocol-Version
@@ -5300,6 +5302,17 @@ components:
           additionalProperties: true
       additionalProperties: true
       description: Contains an arbitrary serialized message along with a @type that describes the type of the serialized message.
+    atsapbx.v1.InvitationDelivery:
+      type: string
+      title: InvitationDelivery
+      enum:
+        - INVITATION_DELIVERY_UNSPECIFIED
+        - INVITATION_DELIVERY_NOT_NEEDED
+        - INVITATION_DELIVERY_EMAILED
+        - INVITATION_DELIVERY_MAIL_NOT_CONFIGURED
+      description: |-
+        InvitationDelivery is what happened to the invitation email of an added
+         person.
     atsapbx.v1.PrincipalStatus:
       type: string
       title: PrincipalStatus
@@ -5768,6 +5781,14 @@ components:
         principal:
           title: principal
           $ref: '#/components/schemas/atsapbx.v1.Principal'
+        invitation:
+          title: invitation
+          description: |-
+            invitation says whether an invitation email goes out, so a console can
+             tell the administrator when it does not and what to do instead. It
+             depends only on the request and the installation's mail settings,
+             never on whether the person already had an account (D-61).
+          $ref: '#/components/schemas/atsapbx.v1.InvitationDelivery'
       title: ProvisionPrincipalResponse
       additionalProperties: false
     atsapbx.v1.ProvisionTenantRequest:

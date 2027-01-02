@@ -59,16 +59,50 @@ func (s *Service) WithTenantStatusObserver(o ports.TenantStatusObserver) *Servic
 	return &clone
 }
 
-// notifyTenantStatus tells the observer, after the commit. A failure is
-// logged: the status is already the truth, and pbx's reconciler repairs
-// the projection.
+// DefaultObserverBackoff is the wait before each retry of a failed
+// tenant-status observer call: three attempts within about 1.2 s, so a
+// transient engine-database blip does not leave a suspended tenant's
+// phones registered.
+var DefaultObserverBackoff = []time.Duration{200 * time.Millisecond, time.Second}
+
+// DefaultObserverAttemptTimeout bounds one tenant-status observer call.
+const DefaultObserverAttemptTimeout = 5 * time.Second
+
+// notifyTenantStatus tells the observer, after the commit, retrying a
+// failure with a bounded backoff. The status is already the truth, so a
+// final failure is logged as an error naming the repair (`atsap-api pbx
+// reconcile --fix`), never returned. The calls are not cancelled with the
+// request: a caller that hangs up must not leave the projection stale;
+// each attempt has its own deadline (DefaultObserverAttemptTimeout) instead.
 func (s *Service) notifyTenantStatus(ctx context.Context, tenant shareddomain.TenantID, status domain.TenantStatus) {
 	if s.statusObserver == nil {
 		return
 	}
-	if err := s.statusObserver.TenantStatusChanged(ctx, tenant, status); err != nil {
-		s.logger.ErrorContext(ctx, "identity: tenant status observer failed; reconcile the engine projection",
-			"tenant_id", tenant.String(), "status", string(status), "error", err)
+	ctx = context.WithoutCancel(ctx)
+	attempts := len(s.observerBackoff) + 1
+	for attempt := 1; ; attempt++ {
+		actx, cancel := context.WithTimeout(ctx, s.observerAttemptTimeout)
+		err := s.statusObserver.TenantStatusChanged(actx, tenant, status)
+		cancel()
+		if err == nil {
+			if attempt > 1 {
+				s.logger.InfoContext(ctx, "identity: tenant status observer succeeded after a retry",
+					"event", "tenant_status_observer_recovered", "tenant_id", tenant.String(),
+					"status", string(status), "attempt", attempt)
+			}
+			return
+		}
+		if attempt == attempts {
+			s.logger.ErrorContext(ctx, "identity: tenant status observer failed; run `atsap-api pbx reconcile --fix` to repair the engine projection",
+				"event", "tenant_status_observer_failed", "tenant_id", tenant.String(),
+				"status", string(status), "attempts", attempts, "error", err)
+			return
+		}
+		wait := s.observerBackoff[attempt-1]
+		s.logger.WarnContext(ctx, "identity: tenant status observer failed; retrying",
+			"event", "tenant_status_observer_retry", "tenant_id", tenant.String(),
+			"status", string(status), "attempt", attempt, "retry_in", wait.String(), "error", err)
+		s.sleep(wait)
 	}
 }
 
@@ -524,7 +558,8 @@ func trialExpiryMail(contact string) trialMail {
 // trialEndedRefusal is the answer to a person who authenticated but has
 // no active membership: TRIAL_ENDED with the operator's contact when one
 // of their tenants is an ended trial, nil otherwise. It runs only after
-// authentication, so it reveals nothing to anyone else.
+// authentication, so it reveals nothing to anyone else. A refusal is
+// recorded in the person's authentication history.
 func (s *Service) trialEndedRefusal(ctx context.Context, user domain.UserID) error {
 	if s.trials == nil {
 		return nil
@@ -536,5 +571,6 @@ func (s *Service) trialEndedRefusal(ctx context.Context, user domain.UserID) err
 	if !ended {
 		return nil
 	}
+	s.event(ctx, &user, domain.EventSignInTrialEnded)
 	return &SignUpRefusedError{Reason: SignUpTrialEnded, OperatorContact: s.operatorContact(ctx)}
 }

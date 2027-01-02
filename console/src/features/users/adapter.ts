@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useCallback } from "react";
 import { useApiClients } from "../../api/ApiProvider";
 import { callApi, type ApiError } from "../../api/errors";
-import { PrincipalStatus, type ListedPrincipal } from "../../api/gen/atsapbx/v1/identity_pb";
+import { InvitationDelivery, PrincipalStatus, type ListedPrincipal } from "../../api/gen/atsapbx/v1/identity_pb";
 import { PAGE_SIZE } from "../../components/Pager";
 import { useSession } from "../auth/adapter";
 
@@ -74,32 +74,46 @@ export interface NewUser {
   initialPassword: string;
 }
 
-// useAddUser adds a membership. The initial password goes to the server
-// and nowhere else: the mutation is reset as soon as it settles and never
-// cached (gcTime 0), as with the licence key.
+// AddedUser says whether the person's invitation email went out:
+// "not-sent" means the server has no mail configured, so the administrator
+// must give the person a password another way. The server answers the same
+// for a new and an existing person (D-61), and so does this.
+export type InvitationOutcome = "sent" | "not-needed" | "not-sent";
+
+function invitationOf(d: InvitationDelivery): InvitationOutcome {
+  if (d === InvitationDelivery.MAIL_NOT_CONFIGURED) return "not-sent";
+  if (d === InvitationDelivery.NOT_NEEDED) return "not-needed";
+  return "sent";
+}
+
+// useAddUser adds a membership and reports the invitation outcome. The
+// initial password goes to the server and nowhere else: the mutation is
+// reset as soon as it settles and never cached (gcTime 0), as with the
+// licence key.
 export function useAddUser() {
   const { identity } = useApiClients();
   const tenantId = useTenantId();
   const queryClient = useQueryClient();
-  const mutation = useMutation<void, ApiError, NewUser>({
+  const mutation = useMutation<InvitationOutcome, ApiError, NewUser>({
     mutationFn: (u) =>
       callApi(async () => {
-        await identity.provisionPrincipal({
+        const res = await identity.provisionPrincipal({
           tenantId,
           email: u.email,
           displayName: u.displayName,
           role: u.role,
           password: u.initialPassword,
         });
+        return invitationOf(res.invitation);
       }),
     gcTime: 0,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: userKeys.all(tenantId) }),
   });
   const { mutateAsync, reset } = mutation;
   const add = useCallback(
-    async (u: NewUser) => {
+    async (u: NewUser): Promise<InvitationOutcome> => {
       try {
-        await mutateAsync(u);
+        return await mutateAsync(u);
       } finally {
         reset();
       }

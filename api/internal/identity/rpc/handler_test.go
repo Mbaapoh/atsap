@@ -405,3 +405,24 @@ func TestRawApiKey_IssuedOnceNeverAgain(t *testing.T) {
 	}))
 	require.NoError(t, err)
 }
+
+// TestProvisionPrincipal_ReportsTheInvitationOutcome: without a mail
+// server, Add user says the invitation was not sent instead of dropping it
+// silently; with a password, none was needed.
+func TestProvisionPrincipal_ReportsTheInvitationOutcome(t *testing.T) {
+	e := newEnv(t) // no mailer: mail is not configured
+	tenant := e.seedTenant(t, "Acme")
+	admin := e.seedUser(t, tenant, "admin", "correct-pw-admin-battery", "TENANT_ADMIN", domain.ScopeTenant)
+
+	invited, err := e.h.ProvisionPrincipal(admin.ctx, connect.NewRequest(&atsapbxv1.ProvisionPrincipalRequest{
+		TenantId: tenant.ID.String(), Email: "erin@example.test", DisplayName: "Erin", Role: "AGENT",
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, atsapbxv1.InvitationDelivery_INVITATION_DELIVERY_MAIL_NOT_CONFIGURED, invited.Msg.GetInvitation())
+
+	withPassword, err := e.h.ProvisionPrincipal(admin.ctx, connect.NewRequest(&atsapbxv1.ProvisionPrincipalRequest{
+		TenantId: tenant.ID.String(), Email: "finn@example.test", Password: "finns-first-password", Role: "AGENT",
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, atsapbxv1.InvitationDelivery_INVITATION_DELIVERY_NOT_NEEDED, withPassword.Msg.GetInvitation())
+}

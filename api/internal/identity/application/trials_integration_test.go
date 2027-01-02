@@ -198,6 +198,10 @@ func TestTrialSweep_ExpirySuspendsAuditsAndKeepsActiveCall(t *testing.T) {
 	require.ErrorAs(t, err, &refused)
 	assert.Equal(t, application.SignUpTrialEnded, refused.Reason)
 	assert.Equal(t, "sales@operator.example", refused.OperatorContact)
+	var trialEnded int
+	l.query(t, `SELECT count(*) FROM auth_events e JOIN users u ON u.id = e.user_id
+		WHERE $1::text <> '' AND u.email = 'bob@trial.example' AND e.kind = 'sign_in.trial_ended'`, &trialEnded)
+	assert.Equal(t, 1, trialEnded, "the refusal is in the authentication history")
 
 	// A second sweep does nothing more.
 	res, err = l.svc.SweepTrials(context.Background())
