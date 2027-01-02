@@ -132,6 +132,11 @@ if [ -f "$ctxdoc" ] && [ -f "$lldindex" ]; then
     done
 fi
 
+echo "== 6. docs/DECISIONS-INDEX.md matches docs/DECISIONS.md =="
+if ! bash "$ROOT/scripts/gen-decisions-index.sh" --check; then
+    failures=$((failures + 1))
+fi
+
 if [ "$failures" -ne 0 ]; then
     echo "== $failures documentation check(s) failed =="
     exit 1

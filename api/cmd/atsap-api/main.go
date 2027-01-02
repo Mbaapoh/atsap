@@ -220,6 +220,8 @@ func run() int {
 	}
 	statusRelay := &tenantStatusRelay{}
 	identitySvc = identitySvc.WithTenantStatusObserver(statusRelay)
+	// The Trials view's extension counts come from pbx, wired below.
+	identitySvc = identitySvc.WithExtensionCounter(statusRelay.extensionCounter())
 	trusted, err := identityrpc.ParseTrustedProxies(cfg.TrustedProxies)
 	if err != nil {
 		logger.Error("invalid ATSAPBX_TRUSTED_PROXIES", "error", err)
@@ -357,6 +359,9 @@ func run() int {
 			Emergency: pbxpostgres.NewEmergencyStore(),
 			Legs:      pbxpostgres.NewCallLegStore(),
 			Status:    callStatusAdapter{calls: callStore},
+			// identity's tenant status, read through pbx's own port
+			// (self-signup-google D7, D-20).
+			Tenants: identityStore,
 			// Late binding on purpose: the closure reads the
 			// variable, so health reports land on the fully wired
 			// service, not the pre-inbound clone.

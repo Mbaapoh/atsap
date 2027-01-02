@@ -505,7 +505,7 @@ describe("Google sign-in", () => {
       http.post(COMPLETE_GOOGLE_LINK_URL, () => HttpResponse.json({ email: "ana@example.com" })),
     );
     const linked = renderApp(routes, "/account", signedIn());
-    await userEvent.setup().type(screen.getByLabelText("Your password"), PASSWORD);
+    await userEvent.setup().type(await screen.findByLabelText("Your password"), PASSWORD);
     await userEvent.setup().click(screen.getByRole("button", { name: "Link Google account" }));
     await waitFor(() => expect(begun).toBeDefined());
     linked.unmount();

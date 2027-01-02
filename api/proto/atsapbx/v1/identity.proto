@@ -42,6 +42,8 @@ service IdentityService {
   // an emailed invitation. An existing email adds a membership only and
   // the person keeps their own password. The response is the same either
   // way, so nothing reveals that the person already had an account.
+  // The response's invitation field says when no invitation email went
+  // out (no mail server configured).
   rpc ProvisionPrincipal(ProvisionPrincipalRequest) returns (ProvisionPrincipalResponse);
 
   // SetTenantStatus suspends or reactivates a tenant. Reversible, and it
@@ -248,6 +250,28 @@ message ProvisionPrincipalRequest {
 
 message ProvisionPrincipalResponse {
   Principal principal = 1;
+  // invitation says whether an invitation email goes out, so a console can
+  // tell the administrator when it does not and what to do instead. It
+  // depends only on the request and the installation's mail settings,
+  // never on whether the person already had an account (D-61).
+  InvitationDelivery invitation = 2;
+}
+
+// InvitationDelivery is what happened to the invitation email of an added
+// person.
+enum InvitationDelivery {
+  INVITATION_DELIVERY_UNSPECIFIED = 0;
+  // The request carried a password, so no invitation is sent.
+  INVITATION_DELIVERY_NOT_NEEDED = 1;
+  // The invitation is emailed to a person who has no account yet. Someone
+  // who already has one signs in with their own credentials and gets no
+  // mail; the response does not say which. A send failure is logged on
+  // the server and not reported here, for the same reason.
+  INVITATION_DELIVERY_EMAILED = 2;
+  // No mail server is configured (ATSAPBX_SMTP_ADDR is empty), so no
+  // invitation was sent. The administrator sets a password for the person
+  // (a temporary one through ResetPrincipalPassword) or configures mail.
+  INVITATION_DELIVERY_MAIL_NOT_CONFIGURED = 3;
 }
 
 message SetTenantStatusRequest {

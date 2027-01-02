@@ -32,8 +32,18 @@ func (s *Service) WithGoogle(a ports.GoogleAuthenticator, issuer string) *Servic
 	return &clone
 }
 
-// GoogleEnabled reports whether the installation has a Google client.
-func (s *Service) GoogleEnabled() bool { return s.google != nil }
+// GoogleEnabled reports whether the installation has a Google client that
+// can serve now. A client whose secret is a rendered file becomes ready
+// once the file appears, without a restart.
+func (s *Service) GoogleEnabled() bool {
+	if s.google == nil {
+		return false
+	}
+	if r, ok := s.google.(ports.GoogleReadiness); ok {
+		return r.Ready()
+	}
+	return true
+}
 
 // GoogleRedirect is where the browser must be sent, and the state Google
 // will return. State is not secret; the verifier and nonce stay server-
@@ -115,7 +125,12 @@ func (s *Service) beginGoogleState(ctx context.Context, st ports.OAuthState, ret
 	if err := s.oauth.CreateOAuthState(ctx, st); err != nil {
 		return GoogleRedirect{}, err
 	}
-	return GoogleRedirect{URL: s.google.AuthCodeURL(state, nonce, verifier, returnTo), State: state}, nil
+	redirect := s.google.AuthCodeURL(state, nonce, verifier, returnTo)
+	if redirect == "" {
+		// The client went unavailable after the check above.
+		return GoogleRedirect{}, ports.ErrNotConfigured
+	}
+	return GoogleRedirect{URL: redirect, State: state}, nil
 }
 
 // GoogleResult is the outcome of an external sign-in. Linked reports
@@ -286,6 +301,83 @@ func (s *Service) GoogleLinked(ctx context.Context, tc *ports.TenantContext) (st
 		return "", err
 	}
 	return link.Email, nil
+}
+
+// linkIssuer is the issuer links are stored under: the configured one, or
+// Google's own when the installation has no client (a link made before
+// the client was removed still shows, and can still be removed).
+func (s *Service) linkIssuer() string {
+	if s.googleIssuer == "" {
+		return GoogleIssuer
+	}
+	return s.googleIssuer
+}
+
+// GoogleLinkState is the signed-in person's own Google link, for the
+// account screen. Email and LinkedAt are set only when Linked.
+type GoogleLinkState struct {
+	Linked      bool
+	Email       string
+	LinkedAt    time.Time
+	PasswordSet bool
+}
+
+// GoogleLink reports the caller's own Google link and whether they have a
+// password. It reads only tc's person: there is no way to name another.
+// It answers without a Google client too, since an earlier link remains.
+func (s *Service) GoogleLink(ctx context.Context, tc *ports.TenantContext) (GoogleLinkState, error) {
+	if tc == nil || tc.UserID.IsZero() {
+		return GoogleLinkState{}, ports.ErrPermissionDenied
+	}
+	user, err := s.users.GetUser(ctx, tc.UserID)
+	if err != nil {
+		return GoogleLinkState{}, err
+	}
+	out := GoogleLinkState{PasswordSet: user.Password != nil}
+	link, err := s.federated.FederatedIdentityForUser(ctx, s.linkIssuer(), user.ID)
+	if errors.Is(err, ports.ErrNotFound) {
+		return out, nil
+	}
+	if err != nil {
+		return GoogleLinkState{}, err
+	}
+	out.Linked, out.Email, out.LinkedAt = true, link.Email, link.LinkedAt.UTC()
+	return out, nil
+}
+
+// UnlinkGoogle removes the caller's Google link after the current
+// password is re-entered, so a stolen session cannot take it away
+// (D-67). The password check is throttled like sign-in. A person with no
+// password is refused first (ErrOnlySignInMethod): Google is their only
+// way in. The actor is recorded in the tenant's audit trail.
+func (s *Service) UnlinkGoogle(ctx context.Context, tc *ports.TenantContext, actor Actor, currentPassword string) error {
+	if tc == nil || tc.UserID.IsZero() {
+		return ports.ErrPermissionDenied
+	}
+	user, err := s.users.GetUser(ctx, tc.UserID)
+	if err != nil {
+		return err
+	}
+	if user.Status != domain.UserActive {
+		return ports.ErrInvalidCredentials
+	}
+	if user.Password == nil {
+		return ports.ErrOnlySignInMethod
+	}
+	checked, err := s.checkPassword(ctx, user.Email, currentPassword)
+	if err != nil {
+		return err
+	}
+	if checked.ID != user.ID {
+		return ports.ErrInvalidCredentials
+	}
+	if err := s.federated.UnlinkFederatedIdentity(ctx, s.linkIssuer(), user.ID); err != nil {
+		return err
+	}
+	s.event(ctx, &user.ID, domain.EventGoogleUnlinked)
+	s.record(ctx, actor, tc.TenantID, "user.google.unlink", "user", user.ID.String(),
+		map[string]any{"google_linked": true}, map[string]any{"google_linked": false})
+	return nil
 }
 
 // safeReturnTo keeps the post-sign-in redirect inside the console: an

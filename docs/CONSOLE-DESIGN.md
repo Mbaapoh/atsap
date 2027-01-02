@@ -348,8 +348,13 @@ transfer, park and conference are Phase B. See D-81.
 Allow the signed-in user to change their password, link a Google account
 and sign out. Password change states that other sessions will end.
 Linking asks for the current password, then leaves for Google; the
-callback returns to `/account` (D-67). This page does not manage roles or
-extensions in Phase A.
+callback returns to `/account` (D-67). Once linked, the page shows
+"Linked to <email> since <date>" instead of the link form, and offers
+**Unlink Google account**, which also asks for the current password. A
+person with no password (a self sign-up owner, D-111) cannot unlink:
+Google is their only way in, so the page says so and links to setting a
+password by email. This page does not manage roles or extensions in
+Phase A.
 
 ### Call flows
 

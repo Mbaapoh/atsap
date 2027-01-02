@@ -53,6 +53,7 @@ export function SignInPage() {
   if (session.status === "signed-in") return <Navigate to={returnPath(location.state)} replace />;
   if (session.status === "choosing-tenant") return <Navigate to="/select-tenant" replace state={location.state} />;
   if (session.status === "no-access") return <NoAccess />;
+  if (session.endedReason === "trial-ended") return <Navigate to="/trial-ended" replace />;
 
   function fail(err: unknown, wrongCredentials = WRONG_CREDENTIALS) {
     const e = toApiError(err);

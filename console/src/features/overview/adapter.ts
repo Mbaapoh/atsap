@@ -10,7 +10,8 @@ import { healthRefreshMs } from "../telephony/adapter";
 // compact recent-call and trunk-health summaries (CONSOLE-DESIGN
 // "Overview"). Every value comes from a public API read for the current
 // Tenant; nothing is estimated, and a fact that cannot be read is reported
-// as unknown, never as done or not done.
+// as unknown, never as done or not done. The setup facts take enabled so
+// the page reads them only for a role that can act on the step.
 
 // TERMINATED is the Call lifecycle's final state as the server names it
 // (PRD §11.1); the overview filters on it and shows states verbatim.
@@ -51,29 +52,29 @@ function useTenantId(): string {
 // useUserCount reads how many people (up to two) are members of the
 // Tenant: the checklist needs to know only whether anyone besides the
 // first administrator has been added.
-export function useUserCount() {
+export function useUserCount(enabled = true) {
   const { identity } = useApiClients();
   const tenantId = useTenantId();
   return useQuery<number, ApiError>({
     queryKey: overviewKeys.fact(tenantId, "users"),
     queryFn: () => callApi(async () => (await identity.listPrincipals({ tenantId, limit: 2 })).principals.length),
-    enabled: tenantId !== "",
+    enabled: enabled && tenantId !== "",
   });
 }
 
-export function useHasExtension() {
+export function useHasExtension(enabled = true) {
   const { pbx } = useApiClients();
   const tenantId = useTenantId();
   return useQuery<boolean, ApiError>({
     queryKey: overviewKeys.fact(tenantId, "extensions"),
     queryFn: () => callApi(async () => (await pbx.listExtensions({ tenantId, limit: 1 })).extensions.length > 0),
-    enabled: tenantId !== "",
+    enabled: enabled && tenantId !== "",
   });
 }
 
 // useTrunks returns the Tenant's trunks with the health the platform has
 // observed, for both the checklist and the health summary.
-export function useTrunks() {
+export function useTrunks(enabled = true) {
   const { pbx } = useApiClients();
   const tenantId = useTenantId();
   return useQuery<TrunkHealthRow[], ApiError>({
@@ -88,24 +89,24 @@ export function useTrunks() {
           healthObservedAt: t.healthObservedAt ? timestampDate(t.healthObservedAt) : null,
         })),
       ),
-    enabled: tenantId !== "",
+    enabled: enabled && tenantId !== "",
     refetchInterval: (query) => healthRefreshMs(query.state.data),
   });
 }
 
-export function useHasRoute() {
+export function useHasRoute(enabled = true) {
   const { pbx } = useApiClients();
   const tenantId = useTenantId();
   return useQuery<boolean, ApiError>({
     queryKey: overviewKeys.fact(tenantId, "routes"),
     queryFn: () => callApi(async () => (await pbx.listRoutes({ tenantId, limit: 1 })).routes.length > 0),
-    enabled: tenantId !== "",
+    enabled: enabled && tenantId !== "",
   });
 }
 
 // useHasCompletedCall reports whether any of the most recent ended calls
 // was answered before it ended: a call that actually connected.
-export function useHasCompletedCall() {
+export function useHasCompletedCall(enabled = true) {
   const { telephony } = useApiClients();
   const tenantId = useTenantId();
   return useQuery<boolean, ApiError>({
@@ -114,7 +115,7 @@ export function useHasCompletedCall() {
       callApi(async () =>
         (await telephony.listCalls({ tenantId, state: TERMINATED, limit: COMPLETED_WINDOW })).calls.some((c) => c.answeredAt !== undefined),
       ),
-    enabled: tenantId !== "",
+    enabled: enabled && tenantId !== "",
   });
 }
 

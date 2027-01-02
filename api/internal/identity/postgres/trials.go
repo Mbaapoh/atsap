@@ -45,6 +45,11 @@ const trialColumns = `tenant_id, admin_user_id, version, state, started_at, ends
 	reminded_at, expiry_notified_at`
 
 func scanTrial(row pgx.Row) (ports.TrialRecord, error) {
+	return scanTrialWith(row)
+}
+
+// scanTrialWith scans trialColumns followed by extra destinations.
+func scanTrialWith(row pgx.Row, extra ...any) (ports.TrialRecord, error) {
 	var (
 		r                ports.TrialRecord
 		tenant, admin    uuid.UUID
@@ -53,9 +58,10 @@ func scanTrial(row pgx.Row) (ports.TrialRecord, error) {
 		approvedBy       *uuid.UUID
 	)
 	t := &r.TrialLifecycle
-	if err := row.Scan(&tenant, &admin, &r.Version, &state, &t.StartedAt, &t.EndsAt, &t.ExpiredAt, &t.PurgeDueAt,
+	dest := append([]any{&tenant, &admin, &r.Version, &state, &t.StartedAt, &t.EndsAt, &t.ExpiredAt, &t.PurgeDueAt,
 		&t.ConvertedAt, &maxExt, &maxCalls, &t.OutboundApprovedAt, &approvedBy,
-		&t.RemindedAt, &t.ExpiryNotifiedAt); err != nil {
+		&t.RemindedAt, &t.ExpiryNotifiedAt}, extra...)
+	if err := row.Scan(dest...); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ports.TrialRecord{}, ports.ErrNotFound
 		}
@@ -84,6 +90,70 @@ func (s *Store) GetTrial(ctx context.Context, tenant shareddomain.TenantID) (por
 		return ports.TrialRecord{}, fmt.Errorf("get trial: %w", err)
 	}
 	return r, nil
+}
+
+// TrialListings reads each tenant's trial under that tenant's own RLS,
+// switching app.tenant_id per tenant inside one read-only transaction, as
+// EndedTrialMember does; no cross-tenant policy is involved (D-101).
+// tenants and users carry no tenant RLS, so the names and the
+// administrator's email are read directly. The Trials view is
+// installation-scale (the licence bounds the tenant count), so one query
+// per tenant is acceptable.
+func (s *Store) TrialListings(ctx context.Context, tenants ...shareddomain.TenantID) ([]ports.TrialListing, error) {
+	tx, err := s.pool.Unwrap().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, fmt.Errorf("list trials: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	type named struct {
+		id   uuid.UUID
+		name string
+	}
+	var rows pgx.Rows
+	if len(tenants) == 0 {
+		rows, err = tx.Query(ctx, `SELECT id, name FROM tenants ORDER BY id`)
+	} else {
+		ids := make([]string, len(tenants))
+		for i, t := range tenants {
+			ids[i] = t.String()
+		}
+		rows, err = tx.Query(ctx, `SELECT id, name FROM tenants WHERE id = ANY($1::uuid[]) ORDER BY id`, ids)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list trials: %w", err)
+	}
+	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (named, error) {
+		var n named
+		return n, r.Scan(&n.id, &n.name)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list trials: %w", err)
+	}
+	var out []ports.TrialListing
+	for _, n := range all {
+		if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, n.id.String()); err != nil {
+			return nil, fmt.Errorf("list trials: %w", err)
+		}
+		var email *string
+		rec, err := scanTrialWith(tx.QueryRow(ctx, `SELECT `+trialColumns+`,
+			(SELECT u.email FROM users u WHERE u.id = tenant_trials.admin_user_id)
+			FROM tenant_trials WHERE tenant_id = $1`, n.id.String()), &email)
+		if errors.Is(err, ports.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("list trials: %w", err)
+		}
+		l := ports.TrialListing{TrialRecord: rec, TenantName: n.name}
+		if email != nil {
+			l.AdminEmail = *email
+		}
+		out = append(out, l)
+	}
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', '', true)`); err != nil {
+		return nil, fmt.Errorf("list trials: %w", err)
+	}
+	return out, nil
 }
 
 // UpdateTrial locks the trial row and writes fn's change, the tenant

@@ -8,6 +8,7 @@ import { WRONG_CREDENTIALS } from "./copy";
 import { takeGoogleReturn, takeSignUp } from "./googleReturn";
 import { SIGNUP_EXISTING_NOTICE, SIGNUP_FAILED } from "../signup/copy";
 import { SignUpRefusedError } from "../signup/refusal";
+import { SignUpRefusalReason } from "../../api/gen/atsapbx/v1/auth_pb";
 
 // GoogleCallbackPage finishes "Sign in with Google" (D-67). Google sends
 // the browser here with code and state. A signed-in person is linking an
@@ -64,6 +65,12 @@ export function GoogleCallbackPage() {
           });
         } catch (err) {
           takeGoogleReturn();
+          if (err instanceof SignUpRefusedError && err.reason === SignUpRefusalReason.TRIAL_ENDED) {
+            // The controller ended the session as "trial-ended" with the
+            // contact; that page explains it (design D4).
+            void navigate("/trial-ended", { replace: true });
+            return;
+          }
           if (err instanceof SignUpRefusedError) {
             setFailure(err.text);
             return;

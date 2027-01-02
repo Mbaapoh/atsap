@@ -202,7 +202,7 @@ and on a real carrier (S).
 
 ## pbx-core/call-control
 
-### Requirement: Call control is offered through the public API to a call's parties and to tenant supervisors
+### Requirement: Call control is offered through the public API to a call's parties only (D-112)
 
 | Scenario | Tier | Test | Task |
 |---|---|---|---|
@@ -210,7 +210,7 @@ and on a real carrier (S).
 | | W | `TestHoldCall_PartyOK` | 1.5 |
 | | R | `call-controls.rig.spec.ts` : `"hold and resume between two browser phones"` | 1.7 |
 | A colleague who is not on the call cannot control it | W | `TestHoldCall_NonPartyNotFoundSameAsUnknown` | 1.5 |
-| A supervisor controls a call they are not on, and it is audited | I | `callcontrol_integration_test.go` : `TestCallControl_SupervisorAuditedOnce` | 1.5 |
+| A supervisor who is not on the call cannot control it | W, I | `callcontrol_integration_test.go` : `TestCallControl_SupervisorNotPartyRefused` | 1.5 |
 | Another tenant's call is invisible | I | `TestCallControl_ForeignCallNotFound` | 1.5 |
 | A role without the permission is refused | U | `TestDefaultPermissions_CallControlMatrix` (identity) | 1.5 |
 | | W | `TestHoldCall_NoPermissionText` | 1.5 |

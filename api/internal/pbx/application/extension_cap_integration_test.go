@@ -59,6 +59,11 @@ func TestCreateExtension_ZeroCapIsUnlimited(t *testing.T) {
 		h.create(t, fmt.Sprintf("20%02d", i))
 	}
 	assert.Equal(t, 15, h.countTenantRow(t, `SELECT count(*) FROM extensions`))
+	// CountExtensions (identity's Trials view, self-signup-google 3.4)
+	// reads the same number through the tenant's RLS.
+	n, err := h.svc.CountExtensions(h.ctx, h.tenant)
+	require.NoError(t, err)
+	assert.Equal(t, 15, n)
 }
 
 // An unreadable licence fails closed: defaulting to zero would mean

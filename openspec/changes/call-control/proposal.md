@@ -63,8 +63,7 @@ D-107 (no park, no lamps).
 
 ## What Changes
 
-- **Hold and resume.** A party to a call (or a supervisor or tenant
-  administrator) puts the other party on hold:
+- **Hold and resume.** A party to a call puts the other party on hold:
   - the held party leaves the main bridge and hears music on hold on
     its own channel (D-99; no extra bridge);
   - the holder hears silence, with a reminder tone every 120 s;

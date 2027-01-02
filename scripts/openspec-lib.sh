@@ -10,6 +10,7 @@ MAIN_WT="$(git -C "$ROOT" worktree list --porcelain | sed -n '1s/^worktree //p')
 
 die() { echo "openspec: $1" >&2; exit "${2:-1}"; }
 route() { python3 "$ROOT/scripts/openspec_route.py" "$@"; }
+quota() { python3 "$ROOT/scripts/openspec_quota.py" "$@"; }
 # Prune, or the commits of a deleted branch keep blocking its task.
 fetch() { git -C "$ROOT" fetch --quiet --prune origin; }
 # The worktree remembers which claim made it, so an agent whose lock was taken

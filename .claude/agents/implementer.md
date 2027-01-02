@@ -27,7 +27,7 @@ qa-engineer wrote for the task.
   cross-context table access. No new dependency: stop and report if one
   seems needed.
 - **The console uses only the generated public API clients** (AC-05.1).
-- **Run the fast tiers before returning:**
+- **Run the fast tiers before returning** (prefer `./scripts/openspec-verify.sh <work>` for quiet output):
   - `mise exec -- make lint` (0 issues);
   - `mise exec -- make test`;
   - the affected Go integration package on **your agent's scratch DB**

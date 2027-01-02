@@ -3,10 +3,14 @@ package rpc_test
 import (
 	"context"
 	"crypto/ed25519"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -21,6 +25,7 @@ import (
 
 	atsapbxv1 "atsap-api/internal/genproto/atsapbx/v1"
 	"atsap-api/internal/genproto/atsapbx/v1/atsapbxv1connect"
+	identityoidc "atsap-api/internal/identity/acl/oidc"
 	"atsap-api/internal/identity/application"
 	"atsap-api/internal/identity/domain"
 	"atsap-api/internal/identity/memstore"
@@ -461,4 +466,42 @@ func TestGoogle_RPCsStartSessionAndLink(t *testing.T) {
 	c := cookieFrom(t, signed.Header())
 	assert.Equal(t, rpc.RefreshCookie, c.Name)
 	require.NotNil(t, signed.Msg.GetAccess())
+}
+
+// TestGetSignInOptions_GoogleTurnsOnWhenTheSecretFileAppears: the secret
+// is a file OpenBao's Agent renders, possibly after the app starts (UAT:
+// 14 s later). Sign-in options report Google off until the file appears
+// and on once it does, with no restart.
+func TestGetSignInOptions_GoogleTurnsOnWhenTheSecretFileAppears(t *testing.T) {
+	mux := http.NewServeMux()
+	issuer := httptest.NewServer(mux)
+	t.Cleanup(issuer.Close)
+	base := issuer.URL
+	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,"jwks_uri":%q,"id_token_signing_alg_values_supported":["RS256"]}`,
+			base, base+"/auth", base+"/token", base+"/jwks")
+	})
+	secretFile := filepath.Join(t.TempDir(), "google_oidc_client_secret")
+	google := identityoidc.NewReloading(identityoidc.ReloadingConfig{
+		Issuer: issuer.URL, ClientID: "client-id", RedirectURL: "https://pbx.example.test/cb",
+		SecretFile: secretFile, CheckInterval: time.Nanosecond,
+	})
+	e := newAuthEnv(t)
+	h := rpc.NewAuthHandler(e.svc.WithGoogle(google, issuer.URL), rpc.SourceResolver{}, false)
+	ctx := context.Background()
+
+	opts, err := h.GetSignInOptions(ctx, connect.NewRequest(&atsapbxv1.GetSignInOptionsRequest{}))
+	require.NoError(t, err)
+	assert.False(t, opts.Msg.GetGoogleEnabled(), "no secret file yet")
+	_, err = h.BeginGoogleSignIn(ctx, connect.NewRequest(&atsapbxv1.BeginGoogleSignInRequest{ReturnTo: "/"}))
+	require.Error(t, err, "Google refuses while it is off")
+
+	require.NoError(t, os.WriteFile(secretFile, []byte("rendered-secret\n"), 0o600))
+	opts, err = h.GetSignInOptions(ctx, connect.NewRequest(&atsapbxv1.GetSignInOptionsRequest{}))
+	require.NoError(t, err)
+	assert.True(t, opts.Msg.GetGoogleEnabled(), "on once the Agent renders the file")
+	begin, err := h.BeginGoogleSignIn(ctx, connect.NewRequest(&atsapbxv1.BeginGoogleSignInRequest{ReturnTo: "/"}))
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(begin.Msg.GetRedirectUrl(), issuer.URL+"/auth?"), "redirects to the provider")
 }

@@ -232,8 +232,7 @@ leaving orphans the hold hangs up (normally the holder):
 4. Otherwise `vm-goodbye` plays and the held party leaves with
    `hold_abandoned`.
 
-An emergency call keeps recalling (INV-01). A party held by a supervisor
-who is not on the call is recalled to the agent who was on it.
+An emergency call keeps recalling (INV-01).
 
 **Failure:**
 - MOH fails to start: A goes back into `M`, and the operation ends with

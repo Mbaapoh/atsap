@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { routes } from "../../app/routes";
+import { provisionPrincipalHandler } from "../../api/mocks/users";
 import { PAGE_SIZE } from "../../components/Pager";
 import { OVERVIEW_URLS, server } from "../../test/msw";
 import { renderApp, tenantA } from "../../test/session";
@@ -172,6 +173,44 @@ describe("adding a user", () => {
     await user.click(dialog.getByRole("button", { name: "Add user" }));
     expect(await dialog.findByText("This person is already a member of this tenant.")).toBeInTheDocument();
     expect(sent).toBe(1);
+  });
+
+  it("says plainly when no invitation email was sent, and what to do instead", async () => {
+    server.use(provisionPrincipalHandler({ mail: false }));
+    const user = userEvent.setup();
+    renderApp(routes, "/users");
+    await user.click(await screen.findByRole("button", { name: "Add user" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Add a user" }));
+    await user.type(dialog.getByLabelText("Email"), "dan@example.com");
+    await user.type(dialog.getByLabelText("Name"), "Dan Eko");
+    await user.click(dialog.getByRole("button", { name: "Add user" }));
+
+    const notice = await dialog.findByRole("alert");
+    expect(notice).toHaveTextContent("Dan Eko was added, but no invitation email was sent");
+    expect(notice).toHaveTextContent("no mail server");
+    expect(notice).toHaveTextContent("choose Reset password…");
+    expect(notice).toHaveTextContent("enter an initial password");
+    expect(notice).toHaveFocus();
+    expect(screen.queryByText("Dan Eko added to this tenant.")).not.toBeInTheDocument();
+    expect(dialog.queryByLabelText("Email")).not.toBeInTheDocument();
+
+    await user.click(dialog.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add user" }));
+    expect(within(screen.getByRole("dialog")).getByLabelText("Email")).toHaveValue("");
+  });
+
+  it("confirms as usual when the invitation was emailed", async () => {
+    server.use(provisionPrincipalHandler({ mail: true }));
+    const user = userEvent.setup();
+    renderApp(routes, "/users");
+    await user.click(await screen.findByRole("button", { name: "Add user" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByLabelText("Email"), "eve@example.com");
+    await user.type(dialog.getByLabelText("Name"), "Eve");
+    await user.click(dialog.getByRole("button", { name: "Add user" }));
+    expect(await screen.findByText("Eve added to this tenant.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("offers the platform-administrator role only to a platform administrator", async () => {

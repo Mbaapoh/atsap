@@ -1578,6 +1578,194 @@ func (x *CompleteGoogleLinkResponse) GetEmail() string {
 	return ""
 }
 
+type GetGoogleLinkRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetGoogleLinkRequest) Reset() {
+	*x = GetGoogleLinkRequest{}
+	mi := &file_atsapbx_v1_auth_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetGoogleLinkRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetGoogleLinkRequest) ProtoMessage() {}
+
+func (x *GetGoogleLinkRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_auth_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetGoogleLinkRequest.ProtoReflect.Descriptor instead.
+func (*GetGoogleLinkRequest) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_auth_proto_rawDescGZIP(), []int{25}
+}
+
+type GetGoogleLinkResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Linked bool                   `protobuf:"varint,1,opt,name=linked,proto3" json:"linked,omitempty"`
+	// The Google account's email when it was linked. Set only when linked.
+	Email string `protobuf:"bytes,2,opt,name=email,proto3" json:"email,omitempty"`
+	// Set only when linked.
+	LinkedAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=linked_at,json=linkedAt,proto3" json:"linked_at,omitempty"`
+	// The person can sign in with a password. When false, UnlinkGoogle is
+	// refused (FAILED_PRECONDITION): Google is their only way in.
+	PasswordSet   bool `protobuf:"varint,4,opt,name=password_set,json=passwordSet,proto3" json:"password_set,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetGoogleLinkResponse) Reset() {
+	*x = GetGoogleLinkResponse{}
+	mi := &file_atsapbx_v1_auth_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetGoogleLinkResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetGoogleLinkResponse) ProtoMessage() {}
+
+func (x *GetGoogleLinkResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_auth_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetGoogleLinkResponse.ProtoReflect.Descriptor instead.
+func (*GetGoogleLinkResponse) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_auth_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *GetGoogleLinkResponse) GetLinked() bool {
+	if x != nil {
+		return x.Linked
+	}
+	return false
+}
+
+func (x *GetGoogleLinkResponse) GetEmail() string {
+	if x != nil {
+		return x.Email
+	}
+	return ""
+}
+
+func (x *GetGoogleLinkResponse) GetLinkedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LinkedAt
+	}
+	return nil
+}
+
+func (x *GetGoogleLinkResponse) GetPasswordSet() bool {
+	if x != nil {
+		return x.PasswordSet
+	}
+	return false
+}
+
+type UnlinkGoogleRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	CurrentPassword string                 `protobuf:"bytes,1,opt,name=current_password,json=currentPassword,proto3" json:"current_password,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *UnlinkGoogleRequest) Reset() {
+	*x = UnlinkGoogleRequest{}
+	mi := &file_atsapbx_v1_auth_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnlinkGoogleRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnlinkGoogleRequest) ProtoMessage() {}
+
+func (x *UnlinkGoogleRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_auth_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnlinkGoogleRequest.ProtoReflect.Descriptor instead.
+func (*UnlinkGoogleRequest) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_auth_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *UnlinkGoogleRequest) GetCurrentPassword() string {
+	if x != nil {
+		return x.CurrentPassword
+	}
+	return ""
+}
+
+type UnlinkGoogleResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnlinkGoogleResponse) Reset() {
+	*x = UnlinkGoogleResponse{}
+	mi := &file_atsapbx_v1_auth_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnlinkGoogleResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnlinkGoogleResponse) ProtoMessage() {}
+
+func (x *UnlinkGoogleResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_atsapbx_v1_auth_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnlinkGoogleResponse.ProtoReflect.Descriptor instead.
+func (*UnlinkGoogleResponse) Descriptor() ([]byte, []int) {
+	return file_atsapbx_v1_auth_proto_rawDescGZIP(), []int{28}
+}
+
 type BeginGoogleSignUpRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 1 to 100 characters after trimming.
@@ -1592,7 +1780,7 @@ type BeginGoogleSignUpRequest struct {
 
 func (x *BeginGoogleSignUpRequest) Reset() {
 	*x = BeginGoogleSignUpRequest{}
-	mi := &file_atsapbx_v1_auth_proto_msgTypes[25]
+	mi := &file_atsapbx_v1_auth_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1604,7 +1792,7 @@ func (x *BeginGoogleSignUpRequest) String() string {
 func (*BeginGoogleSignUpRequest) ProtoMessage() {}
 
 func (x *BeginGoogleSignUpRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_atsapbx_v1_auth_proto_msgTypes[25]
+	mi := &file_atsapbx_v1_auth_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1617,7 +1805,7 @@ func (x *BeginGoogleSignUpRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginGoogleSignUpRequest.ProtoReflect.Descriptor instead.
 func (*BeginGoogleSignUpRequest) Descriptor() ([]byte, []int) {
-	return file_atsapbx_v1_auth_proto_rawDescGZIP(), []int{25}
+	return file_atsapbx_v1_auth_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *BeginGoogleSignUpRequest) GetCompanyName() string {
@@ -1650,7 +1838,7 @@ type BeginGoogleSignUpResponse struct {
 
 func (x *BeginGoogleSignUpResponse) Reset() {
 	*x = BeginGoogleSignUpResponse{}
-	mi := &file_atsapbx_v1_auth_proto_msgTypes[26]
+	mi := &file_atsapbx_v1_auth_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1662,7 +1850,7 @@ func (x *BeginGoogleSignUpResponse) String() string {
 func (*BeginGoogleSignUpResponse) ProtoMessage() {}
 
 func (x *BeginGoogleSignUpResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_atsapbx_v1_auth_proto_msgTypes[26]
+	mi := &file_atsapbx_v1_auth_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1675,7 +1863,7 @@ func (x *BeginGoogleSignUpResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginGoogleSignUpResponse.ProtoReflect.Descriptor instead.
 func (*BeginGoogleSignUpResponse) Descriptor() ([]byte, []int) {
-	return file_atsapbx_v1_auth_proto_rawDescGZIP(), []int{26}
+	return file_atsapbx_v1_auth_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *BeginGoogleSignUpResponse) GetRedirectUrl() string {
@@ -1704,7 +1892,7 @@ type SignUpRefusal struct {
 
 func (x *SignUpRefusal) Reset() {
 	*x = SignUpRefusal{}
-	mi := &file_atsapbx_v1_auth_proto_msgTypes[27]
+	mi := &file_atsapbx_v1_auth_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1716,7 +1904,7 @@ func (x *SignUpRefusal) String() string {
 func (*SignUpRefusal) ProtoMessage() {}
 
 func (x *SignUpRefusal) ProtoReflect() protoreflect.Message {
-	mi := &file_atsapbx_v1_auth_proto_msgTypes[27]
+	mi := &file_atsapbx_v1_auth_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1729,7 +1917,7 @@ func (x *SignUpRefusal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignUpRefusal.ProtoReflect.Descriptor instead.
 func (*SignUpRefusal) Descriptor() ([]byte, []int) {
-	return file_atsapbx_v1_auth_proto_rawDescGZIP(), []int{27}
+	return file_atsapbx_v1_auth_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *SignUpRefusal) GetReason() SignUpRefusalReason {
@@ -1837,7 +2025,16 @@ const file_atsapbx_v1_auth_proto_rawDesc = "" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\"2\n" +
 	"\x1aCompleteGoogleLinkResponse\x12\x14\n" +
-	"\x05email\x18\x01 \x01(\tR\x05email\"\x7f\n" +
+	"\x05email\x18\x01 \x01(\tR\x05email\"\x16\n" +
+	"\x14GetGoogleLinkRequest\"\xa1\x01\n" +
+	"\x15GetGoogleLinkResponse\x12\x16\n" +
+	"\x06linked\x18\x01 \x01(\bR\x06linked\x12\x14\n" +
+	"\x05email\x18\x02 \x01(\tR\x05email\x127\n" +
+	"\tlinked_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\blinkedAt\x12!\n" +
+	"\fpassword_set\x18\x04 \x01(\bR\vpasswordSet\"@\n" +
+	"\x13UnlinkGoogleRequest\x12)\n" +
+	"\x10current_password\x18\x01 \x01(\tR\x0fcurrentPassword\"\x16\n" +
+	"\x14UnlinkGoogleResponse\"\x7f\n" +
 	"\x18BeginGoogleSignUpRequest\x12!\n" +
 	"\fcompany_name\x18\x01 \x01(\tR\vcompanyName\x12#\n" +
 	"\rterms_version\x18\x02 \x01(\tR\ftermsVersion\x12\x1b\n" +
@@ -1875,7 +2072,8 @@ const file_atsapbx_v1_auth_proto_rawDesc = "" +
 	")SIGN_UP_REFUSAL_REASON_DOMAIN_NOT_ALLOWED\x10\b\x12+\n" +
 	"'SIGN_UP_REFUSAL_REASON_ALREADY_TRIALLED\x10\t\x12&\n" +
 	"\"SIGN_UP_REFUSAL_REASON_TRIAL_ENDED\x10\n" +
-	"2\xb7\t\n" +
+	"2\xe0\n" +
+	"\n" +
 	"\vAuthService\x12W\n" +
 	"\x0eDiscoverSignIn\x12!.atsapbx.v1.DiscoverSignInRequest\x1a\".atsapbx.v1.DiscoverSignInResponse\x12?\n" +
 	"\x06SignIn\x12\x19.atsapbx.v1.SignInRequest\x1a\x1a.atsapbx.v1.SignInResponse\x12W\n" +
@@ -1888,7 +2086,9 @@ const file_atsapbx_v1_auth_proto_rawDesc = "" +
 	"\x11BeginGoogleSignIn\x12$.atsapbx.v1.BeginGoogleSignInRequest\x1a%.atsapbx.v1.BeginGoogleSignInResponse\x12[\n" +
 	"\x14CompleteGoogleSignIn\x12'.atsapbx.v1.CompleteGoogleSignInRequest\x1a\x1a.atsapbx.v1.SignInResponse\x12Z\n" +
 	"\x0fBeginGoogleLink\x12\".atsapbx.v1.BeginGoogleLinkRequest\x1a#.atsapbx.v1.BeginGoogleLinkResponse\x12c\n" +
-	"\x12CompleteGoogleLink\x12%.atsapbx.v1.CompleteGoogleLinkRequest\x1a&.atsapbx.v1.CompleteGoogleLinkResponse\x12`\n" +
+	"\x12CompleteGoogleLink\x12%.atsapbx.v1.CompleteGoogleLinkRequest\x1a&.atsapbx.v1.CompleteGoogleLinkResponse\x12T\n" +
+	"\rGetGoogleLink\x12 .atsapbx.v1.GetGoogleLinkRequest\x1a!.atsapbx.v1.GetGoogleLinkResponse\x12Q\n" +
+	"\fUnlinkGoogle\x12\x1f.atsapbx.v1.UnlinkGoogleRequest\x1a .atsapbx.v1.UnlinkGoogleResponse\x12`\n" +
 	"\x11BeginGoogleSignUp\x12$.atsapbx.v1.BeginGoogleSignUpRequest\x1a%.atsapbx.v1.BeginGoogleSignUpResponseB2Z0atsap-api/internal/genproto/atsapbx/v1;atsapbxv1b\x06proto3"
 
 var (
@@ -1904,7 +2104,7 @@ func file_atsapbx_v1_auth_proto_rawDescGZIP() []byte {
 }
 
 var file_atsapbx_v1_auth_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_atsapbx_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_atsapbx_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_atsapbx_v1_auth_proto_goTypes = []any{
 	(SignInMethod)(0),                     // 0: atsapbx.v1.SignInMethod
 	(TrialState)(0),                       // 1: atsapbx.v1.TrialState
@@ -1935,55 +2135,64 @@ var file_atsapbx_v1_auth_proto_goTypes = []any{
 	(*BeginGoogleLinkResponse)(nil),       // 26: atsapbx.v1.BeginGoogleLinkResponse
 	(*CompleteGoogleLinkRequest)(nil),     // 27: atsapbx.v1.CompleteGoogleLinkRequest
 	(*CompleteGoogleLinkResponse)(nil),    // 28: atsapbx.v1.CompleteGoogleLinkResponse
-	(*BeginGoogleSignUpRequest)(nil),      // 29: atsapbx.v1.BeginGoogleSignUpRequest
-	(*BeginGoogleSignUpResponse)(nil),     // 30: atsapbx.v1.BeginGoogleSignUpResponse
-	(*SignUpRefusal)(nil),                 // 31: atsapbx.v1.SignUpRefusal
-	(*timestamppb.Timestamp)(nil),         // 32: google.protobuf.Timestamp
+	(*GetGoogleLinkRequest)(nil),          // 29: atsapbx.v1.GetGoogleLinkRequest
+	(*GetGoogleLinkResponse)(nil),         // 30: atsapbx.v1.GetGoogleLinkResponse
+	(*UnlinkGoogleRequest)(nil),           // 31: atsapbx.v1.UnlinkGoogleRequest
+	(*UnlinkGoogleResponse)(nil),          // 32: atsapbx.v1.UnlinkGoogleResponse
+	(*BeginGoogleSignUpRequest)(nil),      // 33: atsapbx.v1.BeginGoogleSignUpRequest
+	(*BeginGoogleSignUpResponse)(nil),     // 34: atsapbx.v1.BeginGoogleSignUpResponse
+	(*SignUpRefusal)(nil),                 // 35: atsapbx.v1.SignUpRefusal
+	(*timestamppb.Timestamp)(nil),         // 36: google.protobuf.Timestamp
 }
 var file_atsapbx_v1_auth_proto_depIdxs = []int32{
 	0,  // 0: atsapbx.v1.DiscoverSignInResponse.method:type_name -> atsapbx.v1.SignInMethod
-	32, // 1: atsapbx.v1.Membership.trial_ends_at:type_name -> google.protobuf.Timestamp
+	36, // 1: atsapbx.v1.Membership.trial_ends_at:type_name -> google.protobuf.Timestamp
 	1,  // 2: atsapbx.v1.Membership.trial_state:type_name -> atsapbx.v1.TrialState
-	32, // 3: atsapbx.v1.AccessToken.expires_at:type_name -> google.protobuf.Timestamp
+	36, // 3: atsapbx.v1.AccessToken.expires_at:type_name -> google.protobuf.Timestamp
 	8,  // 4: atsapbx.v1.SignInResponse.access:type_name -> atsapbx.v1.AccessToken
 	7,  // 5: atsapbx.v1.SignInResponse.memberships:type_name -> atsapbx.v1.Membership
-	32, // 6: atsapbx.v1.SignInResponse.session_expires_at:type_name -> google.protobuf.Timestamp
+	36, // 6: atsapbx.v1.SignInResponse.session_expires_at:type_name -> google.protobuf.Timestamp
 	2,  // 7: atsapbx.v1.SignInResponse.signup_outcome:type_name -> atsapbx.v1.SignUpOutcome
 	8,  // 8: atsapbx.v1.RefreshSessionResponse.access:type_name -> atsapbx.v1.AccessToken
 	7,  // 9: atsapbx.v1.RefreshSessionResponse.memberships:type_name -> atsapbx.v1.Membership
-	32, // 10: atsapbx.v1.RefreshSessionResponse.session_expires_at:type_name -> google.protobuf.Timestamp
-	3,  // 11: atsapbx.v1.SignUpRefusal.reason:type_name -> atsapbx.v1.SignUpRefusalReason
-	4,  // 12: atsapbx.v1.AuthService.DiscoverSignIn:input_type -> atsapbx.v1.DiscoverSignInRequest
-	6,  // 13: atsapbx.v1.AuthService.SignIn:input_type -> atsapbx.v1.SignInRequest
-	10, // 14: atsapbx.v1.AuthService.RefreshSession:input_type -> atsapbx.v1.RefreshSessionRequest
-	12, // 15: atsapbx.v1.AuthService.SignOut:input_type -> atsapbx.v1.SignOutRequest
-	14, // 16: atsapbx.v1.AuthService.ChangePassword:input_type -> atsapbx.v1.ChangePasswordRequest
-	16, // 17: atsapbx.v1.AuthService.RequestPasswordReset:input_type -> atsapbx.v1.RequestPasswordResetRequest
-	18, // 18: atsapbx.v1.AuthService.CompletePasswordReset:input_type -> atsapbx.v1.CompletePasswordResetRequest
-	20, // 19: atsapbx.v1.AuthService.GetSignInOptions:input_type -> atsapbx.v1.GetSignInOptionsRequest
-	22, // 20: atsapbx.v1.AuthService.BeginGoogleSignIn:input_type -> atsapbx.v1.BeginGoogleSignInRequest
-	24, // 21: atsapbx.v1.AuthService.CompleteGoogleSignIn:input_type -> atsapbx.v1.CompleteGoogleSignInRequest
-	25, // 22: atsapbx.v1.AuthService.BeginGoogleLink:input_type -> atsapbx.v1.BeginGoogleLinkRequest
-	27, // 23: atsapbx.v1.AuthService.CompleteGoogleLink:input_type -> atsapbx.v1.CompleteGoogleLinkRequest
-	29, // 24: atsapbx.v1.AuthService.BeginGoogleSignUp:input_type -> atsapbx.v1.BeginGoogleSignUpRequest
-	5,  // 25: atsapbx.v1.AuthService.DiscoverSignIn:output_type -> atsapbx.v1.DiscoverSignInResponse
-	9,  // 26: atsapbx.v1.AuthService.SignIn:output_type -> atsapbx.v1.SignInResponse
-	11, // 27: atsapbx.v1.AuthService.RefreshSession:output_type -> atsapbx.v1.RefreshSessionResponse
-	13, // 28: atsapbx.v1.AuthService.SignOut:output_type -> atsapbx.v1.SignOutResponse
-	15, // 29: atsapbx.v1.AuthService.ChangePassword:output_type -> atsapbx.v1.ChangePasswordResponse
-	17, // 30: atsapbx.v1.AuthService.RequestPasswordReset:output_type -> atsapbx.v1.RequestPasswordResetResponse
-	19, // 31: atsapbx.v1.AuthService.CompletePasswordReset:output_type -> atsapbx.v1.CompletePasswordResetResponse
-	21, // 32: atsapbx.v1.AuthService.GetSignInOptions:output_type -> atsapbx.v1.GetSignInOptionsResponse
-	23, // 33: atsapbx.v1.AuthService.BeginGoogleSignIn:output_type -> atsapbx.v1.BeginGoogleSignInResponse
-	9,  // 34: atsapbx.v1.AuthService.CompleteGoogleSignIn:output_type -> atsapbx.v1.SignInResponse
-	26, // 35: atsapbx.v1.AuthService.BeginGoogleLink:output_type -> atsapbx.v1.BeginGoogleLinkResponse
-	28, // 36: atsapbx.v1.AuthService.CompleteGoogleLink:output_type -> atsapbx.v1.CompleteGoogleLinkResponse
-	30, // 37: atsapbx.v1.AuthService.BeginGoogleSignUp:output_type -> atsapbx.v1.BeginGoogleSignUpResponse
-	25, // [25:38] is the sub-list for method output_type
-	12, // [12:25] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	36, // 10: atsapbx.v1.RefreshSessionResponse.session_expires_at:type_name -> google.protobuf.Timestamp
+	36, // 11: atsapbx.v1.GetGoogleLinkResponse.linked_at:type_name -> google.protobuf.Timestamp
+	3,  // 12: atsapbx.v1.SignUpRefusal.reason:type_name -> atsapbx.v1.SignUpRefusalReason
+	4,  // 13: atsapbx.v1.AuthService.DiscoverSignIn:input_type -> atsapbx.v1.DiscoverSignInRequest
+	6,  // 14: atsapbx.v1.AuthService.SignIn:input_type -> atsapbx.v1.SignInRequest
+	10, // 15: atsapbx.v1.AuthService.RefreshSession:input_type -> atsapbx.v1.RefreshSessionRequest
+	12, // 16: atsapbx.v1.AuthService.SignOut:input_type -> atsapbx.v1.SignOutRequest
+	14, // 17: atsapbx.v1.AuthService.ChangePassword:input_type -> atsapbx.v1.ChangePasswordRequest
+	16, // 18: atsapbx.v1.AuthService.RequestPasswordReset:input_type -> atsapbx.v1.RequestPasswordResetRequest
+	18, // 19: atsapbx.v1.AuthService.CompletePasswordReset:input_type -> atsapbx.v1.CompletePasswordResetRequest
+	20, // 20: atsapbx.v1.AuthService.GetSignInOptions:input_type -> atsapbx.v1.GetSignInOptionsRequest
+	22, // 21: atsapbx.v1.AuthService.BeginGoogleSignIn:input_type -> atsapbx.v1.BeginGoogleSignInRequest
+	24, // 22: atsapbx.v1.AuthService.CompleteGoogleSignIn:input_type -> atsapbx.v1.CompleteGoogleSignInRequest
+	25, // 23: atsapbx.v1.AuthService.BeginGoogleLink:input_type -> atsapbx.v1.BeginGoogleLinkRequest
+	27, // 24: atsapbx.v1.AuthService.CompleteGoogleLink:input_type -> atsapbx.v1.CompleteGoogleLinkRequest
+	29, // 25: atsapbx.v1.AuthService.GetGoogleLink:input_type -> atsapbx.v1.GetGoogleLinkRequest
+	31, // 26: atsapbx.v1.AuthService.UnlinkGoogle:input_type -> atsapbx.v1.UnlinkGoogleRequest
+	33, // 27: atsapbx.v1.AuthService.BeginGoogleSignUp:input_type -> atsapbx.v1.BeginGoogleSignUpRequest
+	5,  // 28: atsapbx.v1.AuthService.DiscoverSignIn:output_type -> atsapbx.v1.DiscoverSignInResponse
+	9,  // 29: atsapbx.v1.AuthService.SignIn:output_type -> atsapbx.v1.SignInResponse
+	11, // 30: atsapbx.v1.AuthService.RefreshSession:output_type -> atsapbx.v1.RefreshSessionResponse
+	13, // 31: atsapbx.v1.AuthService.SignOut:output_type -> atsapbx.v1.SignOutResponse
+	15, // 32: atsapbx.v1.AuthService.ChangePassword:output_type -> atsapbx.v1.ChangePasswordResponse
+	17, // 33: atsapbx.v1.AuthService.RequestPasswordReset:output_type -> atsapbx.v1.RequestPasswordResetResponse
+	19, // 34: atsapbx.v1.AuthService.CompletePasswordReset:output_type -> atsapbx.v1.CompletePasswordResetResponse
+	21, // 35: atsapbx.v1.AuthService.GetSignInOptions:output_type -> atsapbx.v1.GetSignInOptionsResponse
+	23, // 36: atsapbx.v1.AuthService.BeginGoogleSignIn:output_type -> atsapbx.v1.BeginGoogleSignInResponse
+	9,  // 37: atsapbx.v1.AuthService.CompleteGoogleSignIn:output_type -> atsapbx.v1.SignInResponse
+	26, // 38: atsapbx.v1.AuthService.BeginGoogleLink:output_type -> atsapbx.v1.BeginGoogleLinkResponse
+	28, // 39: atsapbx.v1.AuthService.CompleteGoogleLink:output_type -> atsapbx.v1.CompleteGoogleLinkResponse
+	30, // 40: atsapbx.v1.AuthService.GetGoogleLink:output_type -> atsapbx.v1.GetGoogleLinkResponse
+	32, // 41: atsapbx.v1.AuthService.UnlinkGoogle:output_type -> atsapbx.v1.UnlinkGoogleResponse
+	34, // 42: atsapbx.v1.AuthService.BeginGoogleSignUp:output_type -> atsapbx.v1.BeginGoogleSignUpResponse
+	28, // [28:43] is the sub-list for method output_type
+	13, // [13:28] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_atsapbx_v1_auth_proto_init() }
@@ -1997,7 +2206,7 @@ func file_atsapbx_v1_auth_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_atsapbx_v1_auth_proto_rawDesc), len(file_atsapbx_v1_auth_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   28,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

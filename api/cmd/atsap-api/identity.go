@@ -59,7 +59,20 @@ func newIdentity(ctx context.Context, cfg config.Config, pool *corepostgres.Pool
 		logger.Warn("ATSAPBX_SMTP_ADDR is not set: password-reset and invitation mail will not be sent")
 	}
 	svc = svc.WithMailer(mailer, cfg.ConsoleURL)
-	if cfg.GoogleOIDCClientID != "" && cfg.GoogleOIDCClientSecret != "" && cfg.GoogleOIDCRedirectURL != "" {
+	if cfg.GoogleOIDCClientID != "" && cfg.GoogleOIDCClientSecretFile != "" && cfg.GoogleOIDCRedirectURL != "" {
+		// The secret is a file OpenBao's Agent renders, possibly after
+		// this process starts and again on rotation: the client reads it
+		// on use, so Google turns on once it appears, without a restart.
+		google := identityoidc.NewReloading(identityoidc.ReloadingConfig{
+			Issuer: cfg.GoogleOIDCIssuer, ClientID: cfg.GoogleOIDCClientID,
+			RedirectURL: cfg.GoogleOIDCRedirectURL, SecretFile: cfg.GoogleOIDCClientSecretFile, Logger: logger,
+		})
+		if !google.Warm(ctx) {
+			logger.Warn("google sign-in not available yet: waiting for the client secret file",
+				"event", "google_secret_pending", "secret_file", cfg.GoogleOIDCClientSecretFile)
+		}
+		svc = svc.WithGoogle(google, cfg.GoogleOIDCIssuer)
+	} else if cfg.GoogleOIDCClientID != "" && cfg.GoogleOIDCClientSecret != "" && cfg.GoogleOIDCRedirectURL != "" {
 		google, err := identityoidc.New(ctx, identityoidc.Config{
 			Issuer: cfg.GoogleOIDCIssuer, ClientID: cfg.GoogleOIDCClientID,
 			ClientSecret: cfg.GoogleOIDCClientSecret, RedirectURL: cfg.GoogleOIDCRedirectURL,
@@ -91,6 +104,20 @@ func (r *tenantStatusRelay) TenantStatusChanged(ctx context.Context, tenant shar
 		return errors.New("pbx is not wired yet")
 	}
 	return r.pbx.ReprojectTenant(ctx, tenant)
+}
+
+// countExtensions counts a tenant's extensions through pbx, for the Trials
+// view (self-signup-google task 3.4).
+func (r *tenantStatusRelay) countExtensions(ctx context.Context, tenant shareddomain.TenantID) (int, error) {
+	if r.pbx == nil {
+		return 0, errors.New("pbx is not wired yet")
+	}
+	return r.pbx.CountExtensions(ctx, tenant)
+}
+
+// extensionCounter is countExtensions as identity's port.
+func (r *tenantStatusRelay) extensionCounter() identityports.ExtensionCounter {
+	return identityports.ExtensionCounterFunc(r.countExtensions)
 }
 
 // noTenantCap is for operator commands that never provision past the

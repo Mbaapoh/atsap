@@ -604,6 +604,14 @@ type TenantZones interface {
 	TenantTimeZone(ctx context.Context, tenantID shareddomain.TenantID) (string, error)
 }
 
+// TenantStatusReader reads a tenant's status ("ACTIVE", "SUSPENDED", ...;
+// "" for a tenant that does not exist) for self-signup-google design D7.
+// identity owns the tenants table, so pbx asks through this port rather
+// than reading the column (D-20); identity's store implements it.
+type TenantStatusReader interface {
+	TenantStatus(ctx context.Context, tenantID shareddomain.TenantID) (string, error)
+}
+
 // ScheduleCommand creates or replaces a schedule. An empty Zone takes the
 // tenant's zone at the time of the save.
 type ScheduleCommand struct {
@@ -1042,6 +1050,9 @@ type ExtensionStore interface {
 	// plain count at READ COMMITTED would let two concurrent creations
 	// both see room for one more and both commit.
 	CountForCreate(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID) (int, error)
+	// Count counts the tenant's extensions, without CountForCreate's lock:
+	// a read for display (the Trials view's "used out of the limit").
+	Count(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID) (int, error)
 	List(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, page Page) ([]domain.Extension, error)
 
 	// FindByNumber resolves a tenant-local extension number, the dial

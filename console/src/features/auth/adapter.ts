@@ -1,12 +1,14 @@
 import { timestampDate, type Timestamp } from "@bufbuild/protobuf/wkt";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useSyncExternalStore } from "react";
-import type { ApiClients } from "../../api/ApiProvider";
-import { ApiError, callApi } from "../../api/errors";
-import { asSignUpError } from "../signup/refusal";
+import { useApiClients, type ApiClients } from "../../api/ApiProvider";
+import { ApiError, callApi, toApiError } from "../../api/errors";
+import { asSignUpError, SignUpRefusedError } from "../signup/refusal";
 import { codePoints } from "../../components/text";
 import {
   SignInMethod,
   SignUpOutcome,
+  SignUpRefusalReason,
   TrialState,
   type AccessToken,
   type Membership as WireMembership,
@@ -90,6 +92,7 @@ function toState(res: SignInResponse | RefreshSessionResponse): SessionState {
     passwordChangeRequired: res.passwordChangeRequired,
     sessionExpiresAt: dateOrNull(res.sessionExpiresAt),
     endedReason: null,
+    operatorContact: "",
   };
 }
 
@@ -128,14 +131,28 @@ export class SessionController {
     this.options.onScopeChange?.();
   }
 
+  // endedTrial ends the session in memory as "trial-ended", keeping the
+  // operator's contact for the "Your trial has ended" page, when err is
+  // the server's TRIAL_ENDED refusal (self-signup-google design D4), and
+  // reports whether it was.
+  private endedTrial(err: unknown): boolean {
+    const refused = err instanceof SignUpRefusedError ? err : asSignUpError(err);
+    if (!(refused instanceof SignUpRefusedError) || refused.reason !== SignUpRefusalReason.TRIAL_ENDED) return false;
+    this.scopeChanged();
+    this.store.clear("trial-ended", refused.operatorContact);
+    return true;
+  }
+
   // restore tries the refresh cookie once on load.
   restore(): Promise<void> {
     this.restoring ??= (async () => {
       try {
-        const res = await callApi(() => withRefreshLock(() => this.auth.refreshSession({})));
+        const res = await withRefreshLock(() => this.auth.refreshSession({}));
         this.store.set(toState(res));
-      } catch (err) {
-        this.store.clear(err instanceof ApiError && err.kind === "unavailable" ? "unavailable" : null);
+      } catch (raw) {
+        if (this.endedTrial(raw)) return;
+        const err = toApiError(raw);
+        this.store.clear(err.kind === "unavailable" ? "unavailable" : null);
       }
     })();
     return this.restoring;
@@ -189,7 +206,9 @@ export class SessionController {
     try {
       res = await this.auth.completeGoogleSignIn({ state, code });
     } catch (err) {
-      throw asSignUpError(err);
+      const refused = asSignUpError(err);
+      this.endedTrial(refused);
+      throw refused;
     }
     this.scopeChanged();
     this.store.set(toState(res));
@@ -213,8 +232,16 @@ export class SessionController {
     return (await callApi(() => this.auth.completeGoogleLink({ state, code }))).email;
   }
 
+  // signIn starts a session. A member of an ended trial is not refused as
+  // unknown: the session ends as "trial-ended" with the contact.
   async signIn(email: string, password: string): Promise<void> {
-    const res = await callApi(() => this.auth.signIn({ email, password }));
+    let res: SignInResponse;
+    try {
+      res = await this.auth.signIn({ email, password });
+    } catch (err) {
+      if (this.endedTrial(err)) return;
+      throw toApiError(err);
+    }
     this.scopeChanged();
     this.store.set(toState(res));
   }
@@ -233,10 +260,11 @@ export class SessionController {
   refresh = (): Promise<boolean> => {
     this.inflight ??= (async () => {
       try {
-        const res = await callApi(() => withRefreshLock(() => this.auth.refreshSession({})));
+        const res = await withRefreshLock(() => this.auth.refreshSession({}));
         this.store.set(toState(res));
         return this.store.get().status === "signed-in";
-      } catch {
+      } catch (err) {
+        if (this.endedTrial(err)) return false;
         this.scopeChanged();
         this.store.clear("expired");
         return false;
@@ -297,4 +325,55 @@ export function useSessionController(): SessionController {
 export function useSession(): SessionState {
   const { store } = useSessionController();
   return useSyncExternalStore(store.subscribe, store.get, store.get);
+}
+
+// --- the signed-in person's Google link (Account page) -----------------
+
+// GoogleLinkView is the signed-in person's own Google link, as the
+// Account page shows it. passwordSet false means Google is their only way
+// to sign in, so the server refuses to unlink it.
+export type GoogleLinkView =
+  | { linked: false; passwordSet: boolean }
+  | { linked: true; email: string; linkedAt: Date | null; passwordSet: boolean };
+
+// googleLinkKeys are keyed by the person's principal, so a tenant switch
+// or another sign-in in the same tab never shows a stale link.
+export const googleLinkKeys = {
+  state: (principalId: string) => ["account", "google-link", principalId] as const,
+};
+
+// useGoogleLink reads the caller's own link. Not while a must-change
+// password holds the session: that token may only change the password.
+export function useGoogleLink() {
+  const { auth } = useApiClients();
+  const session = useSession();
+  const principalId = session.access?.principalId ?? "";
+  return useQuery<GoogleLinkView, ApiError>({
+    queryKey: googleLinkKeys.state(principalId),
+    queryFn: () =>
+      callApi(async () => {
+        const res = await auth.getGoogleLink({});
+        return res.linked
+          ? { linked: true, email: res.email, linkedAt: res.linkedAt ? timestampDate(res.linkedAt) : null, passwordSet: res.passwordSet }
+          : { linked: false, passwordSet: res.passwordSet };
+      }),
+    enabled: principalId !== "" && !session.passwordChangeRequired,
+  });
+}
+
+// useUnlinkGoogle removes the link after the current password. The
+// password is a mutation variable, so the mutation is never cached
+// (gcTime 0) and the state is refetched rather than assumed.
+export function useUnlinkGoogle() {
+  const { auth } = useApiClients();
+  const queryClient = useQueryClient();
+  const principalId = useSession().access?.principalId ?? "";
+  return useMutation<void, ApiError, string>({
+    mutationFn: (currentPassword) =>
+      callApi(async () => {
+        await auth.unlinkGoogle({ currentPassword });
+      }),
+    gcTime: 0,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: googleLinkKeys.state(principalId) }),
+  });
 }

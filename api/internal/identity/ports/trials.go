@@ -41,9 +41,23 @@ type TrialChange struct {
 	Audit        *domain.AuditEntry
 }
 
+// TrialListing is one trial as the platform administrator's Trials view
+// shows it: the row with its tenant's name and the email of the
+// administrator the sign-up created.
+type TrialListing struct {
+	TrialRecord
+	TenantName string
+	AdminEmail string
+}
+
 // TrialStore reads and changes trials (design D4).
 type TrialStore interface {
 	TrialScanner
+	// TrialListings reads the trials of the given tenants, or of every
+	// tenant when none is given, each under its own tenant's RLS (no
+	// cross-tenant policy is involved), in one read-only transaction.
+	// A tenant without a trial is left out. Order is unspecified.
+	TrialListings(ctx context.Context, tenants ...shareddomain.TenantID) ([]TrialListing, error)
 	// GetTrial reads tenant's trial; ErrNotFound when it has none.
 	GetTrial(ctx context.Context, tenant shareddomain.TenantID) (TrialRecord, error)
 	// UpdateTrial locks tenant's trial row (SELECT … FOR UPDATE, under the
@@ -76,4 +90,19 @@ type TenantStatusObserverFunc func(ctx context.Context, tenant shareddomain.Tena
 // TenantStatusChanged calls f.
 func (f TenantStatusObserverFunc) TenantStatusChanged(ctx context.Context, tenant shareddomain.TenantID, status domain.TenantStatus) error {
 	return f(ctx, tenant, status)
+}
+
+// ExtensionCounter counts a tenant's extensions, for the Trials view's
+// "used out of the limit". pbx owns extensions and satisfies it at the
+// composition root (D-20).
+type ExtensionCounter interface {
+	CountExtensions(ctx context.Context, tenant shareddomain.TenantID) (int, error)
+}
+
+// ExtensionCounterFunc adapts a function to ExtensionCounter.
+type ExtensionCounterFunc func(ctx context.Context, tenant shareddomain.TenantID) (int, error)
+
+// CountExtensions calls f.
+func (f ExtensionCounterFunc) CountExtensions(ctx context.Context, tenant shareddomain.TenantID) (int, error) {
+	return f(ctx, tenant)
 }
