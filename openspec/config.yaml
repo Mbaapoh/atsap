@@ -6,13 +6,18 @@ context: |
   criteria, lifecycle state tables). Read these for *what* and *why*.
 
   docs/DECISIONS.md is an append-only log of decisions already taken, with
-  reasoning (commercial, architecture, process). READ THIS BEFORE PROPOSING
-  AN ALTERNATIVE APPROACH — most obvious-looking suggestions (microservices,
-  event sourcing/CQRS, per-entity repositories, sequential specialist
-  dispatch, 5-nines availability, predictive dialling before power dialling,
-  etc.) have already been considered and rejected there. Do not re-litigate
-  a decision in that log; if a change genuinely warrants revisiting one,
-  say so explicitly rather than silently drifting from it.
+  reasoning (commercial, architecture, process). Scan docs/DECISIONS-INDEX.md
+  FIRST and read only the matching D-xxx line range in docs/DECISIONS.md —
+  never load the whole 244 KB file. Most obvious-looking suggestions
+  (microservices, event sourcing/CQRS, per-entity repositories, sequential
+  specialist dispatch, 5-nines availability, predictive dialling before power
+  dialling, etc.) have already been considered and rejected there. Do not
+  re-litigate a decision in that log; if a change genuinely warrants revisiting
+  one, say so explicitly rather than silently drifting from it.
+
+  Context hygiene: never load whole BRD/PRD/TRD/LLD files. Search headings or
+  grep keywords and read only the matching section. See
+  docs/AGENT-ORCHESTRATION.md for L0-L3 memory tiers and routing patterns.
 
   docs/TRD.md and docs/hld/ form the cross-cutting technical baseline:
   docs/hld/ (markers TRD-HLD-01 through TRD-HLD-17) provides the modular
@@ -35,7 +40,7 @@ context: |
   specs are the per-domain behavioural requirements+scenarios derived from
   BRD/PRD/TRD/HLD/LLD.
 
-  Tech stack & toolset: Go 1.25 (api/), Asterisk 22.x LTS (core/), Postgres 16
+  Tech stack & toolset: Go 1.26 (api/), Asterisk 22.x LTS (core/), Postgres 16
   (deploy/postgres), Docker Compose for local/prod deploy.
   All agents and engineers MUST adhere to docs/TOOLSET.md (pgx/v5, connectrpc,
   nats.go, slog; no ORMs, no unapproved web frameworks, no unvetted agent skills).
@@ -69,14 +74,12 @@ rules:
 #     tasks:
 #       - Break tasks into chunks of max 2 hours
 
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+operations:
+  apply:
+    guidance:
+      - "One task = one commit; use ./scripts/openspec-verify.sh <work> for quiet verification and read only the active slice of tasks.md/design.md."
+      - "Keep test summaries concise (command + counts/floors, not full raw logs)."
+  archive:
+    guidance:
+      - "Summarize the archive outcome, synced living specs, and validation status in one short block."
+      - "Update docs/PROGRESS.md on archive and run ./scripts/gen-decisions-index.sh if any D-number was added."
