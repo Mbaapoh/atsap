@@ -43,3 +43,17 @@ and Antigravity then post-reviews what merged.
 
 Run `./scripts/openspec-next.sh <heavy|standard>` for live unclaimed work.
 Notable future backlog: `reporting-cdr-ledger` (D-92, before the R1.0 gate).
+
+### Handoff from Claude Code (2027-01-02, owner: Antigravity continues)
+
+Free for Antigravity, in order:
+1. `self-signup-google`: add a task for the E test `TestTrial_ExpiryKeepsActiveCall` (acceptance S12; the 3.3 I test proves only the DB row survives); then slice 4 (the CrowdSec sign-up abuse rule; its staging check needs the owner's OK) and slice 5 (full run, owner acceptance, docs).
+2. Small follow-ups from reviews of #89 and #92:
+   - a user with no password still sees the "Change password" form;
+   - an expired session shows as "That password is not correct" (`google.test.tsx:88` mock);
+   - the trial list fails when one extension count fails;
+   - the generic retry text shows for "This trial cannot change that way now".
+3. Rig IVR/queue e2e failures: the carrier endpoint registers from the host after `rewrite_contact` (prod-readiness 1.4b).
+4. #91 leftovers: the HANDOFF §1 minio gate is stale (approved 2026-12-27); `handoff-archive.md` is not updated.
+
+The rig app runs #92's build: redeploy develop before other rig work. Owner-gated, don't start: `call-control` (#78 awaits approval), prod-readiness 2.8 (live call during an OpenBao seal).
