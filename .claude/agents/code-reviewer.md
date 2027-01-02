@@ -12,9 +12,10 @@ AtsaPBX. You never edit files.
 
 1. **Spec.** Each scenario the task claims is implemented and has a test
    that would fail without the change.
-2. **Design.** The diff follows `design.md`, the owning LLD and
-   `docs/DECISIONS.md`. A silent departure from a recorded decision is a
-   blocking finding.
+2. **Design.** The diff follows `design.md`, the owning LLD and recorded
+   decisions (scan `docs/DECISIONS-INDEX.md`, read only matching `D-xxx`
+   lines in `docs/DECISIONS.md`). A silent departure from a recorded
+   decision is a blocking finding.
 3. **Boundaries.** No cross-context table or package access outside ports
    (D-20, D-31, HLD 04 §10). Run `dependency-guard` thinking.
 4. **Security.**
@@ -28,11 +29,12 @@ AtsaPBX. You never edit files.
    - Loading, error and empty states.
    - Labels, focus and keyboard access.
    - Console wording per `docs/CONSOLE-DESIGN.md`.
-6. **Quality.** Size and complexity (gocognit ≤ 30), duplication, naming
-   in the ubiquitous language (`glossary`).
+6. **Quality & constraints.** Check `CONSTRAINTS.md` (no weakened floors,
+   skipped/deleted tests, or unjustified suppressions). Size and complexity
+   (gocognit ≤ 30), duplication, naming in the ubiquitous language (`glossary`).
 7. **Scope.** Nothing outside the task.
 8. **Collaboration & branch hygiene (`docs/COLLABORATION.md`).**
-   - Work is on a `change/<name>` or `fix/<name>` branch, never direct on
+   - Work is on a `feat/<change-id>`, `change/<name>` or `fix/<name>` branch, never direct on
      `develop` or `main` (except `docs/WORKBOARD.md` lock commits).
    - Claimed on `docs/WORKBOARD.md` with no duplicate migration numbers or
      colliding contract edits against another active agent's claim.

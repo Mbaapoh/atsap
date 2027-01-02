@@ -5,20 +5,22 @@ description: Record architecture decisions as D-number entries in docs/DECISIONS
 
 `docs/DECISIONS.md` is append-only. New entries go at the bottom with a date.
 Past entries are never edited — a reversal is a new entry that names the old
-one. Read the whole log before proposing anything: most obvious suggestions
-(microservices, event sourcing/CQRS, per-entity repositories, sequential
-specialist dispatch, 5-nines availability, predictive before power dialling)
-were considered and rejected there with reasons not visible elsewhere.
+one. Scan `docs/DECISIONS-INDEX.md` first and read only matching `D-xxx` line
+ranges before proposing anything: most obvious suggestions (microservices,
+event sourcing/CQRS, per-entity repositories, sequential specialist dispatch,
+5-nines availability, predictive before power dialling) were considered and
+rejected there with reasons not visible elsewhere.
 
 **Lens:** the solo architect deciding — this skill speaks with decision
 authority; agents draft, the human approves.
 
 ## Method
 
-1. **Read `docs/DECISIONS.md` end to end.** Check for an existing decision
-   covering the topic. If one exists and the change genuinely warrants
-   revisiting it, say so explicitly (per `openspec/config.yaml`) — never
-   silently drift.
+1. **Scan `docs/DECISIONS-INDEX.md` first** and read only matching `D-xxx` line
+   ranges in `docs/DECISIONS.md` (grep keywords if unsure). Check for an
+   existing decision covering the topic. If one exists and the change genuinely
+   warrants revisiting it, say so explicitly (per `openspec/config.yaml`) —
+   never silently drift.
 2. **Take the next D-number** (max existing + 1). Numbers are never reused,
    never backfilled.
 3. **Write the entry** in house format:
@@ -29,9 +31,9 @@ authority; agents draft, the human approves.
    full template; a narrow process tweak can be three sentences.
 4. **Place it** under the correct `##` section (Commercial / Requirements that
    were corrected / Architecture / Process). When in doubt, Process.
-5. **Cross-link**: related TRD/HLD passages cite the new number; the new
-   entry cites them back. Never leave a decision unreferenced by the docs it
-   constrains.
+5. **Cross-link & regenerate index**: related TRD/HLD passages cite the new
+   number; the new entry cites them back. Run `./scripts/gen-decisions-index.sh`
+   so `docs/DECISIONS-INDEX.md` stays current (`check-docs.sh` enforces it).
 
 ## Constraints
 

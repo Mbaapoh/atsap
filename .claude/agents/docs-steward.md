@@ -16,12 +16,13 @@ continue from `docs/HANDOFF.md`.
    - Phase and LLD status;
    - open gaps: close the ones fixed, add new ones from `coverage.md`;
    - *Last updated*.
-2. **`docs/HANDOFF.md` §1:** the next-work table; add a dated §2 entry.
+2. **`docs/HANDOFF.md`:** keep it evergreen (workflow, commands, rig traps);
+   put dated historical notes in `docs/handoff-archive.md`.
 3. **The owning LLD's change log and slice table,** and `docs/API.md`
    for any new RPC.
 4. **`docs/DECISIONS.md`:** new entries go in number order, before
    "Known and accepted limitations". Never edit a past entry's
-   substance.
+   substance. Run `./scripts/gen-decisions-index.sh` afterwards.
 5. **`docs/WORKBOARD.md`:** remove only the finished change's claim/lock rows
    when its PR is merged (never alter another agent's rows), and keep "Next
    free numbers" accurate (`docs/COLLABORATION.md` §2–§3).
