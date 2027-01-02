@@ -2,8 +2,7 @@
 
 ### Requirement: Call control is offered through the public API to a call's parties
 
-The system SHALL let a person hold, resume, transfer, consult, add to and remove from a call through the public API when one of these holds:
-they have a live participant on that call and hold `call.control`. In R1.0 nobody, including a supervisor or tenant administrator, may control a call they are not on (D-112): taking over another person's call comes with `pbx-supervision`, scoped to the supervisor's queues and audited.
+The system SHALL let a person hold, resume, transfer, consult, add to and remove from a call through the public API only when they have a live participant on that call and hold `call.control`. In R1.0 nobody, including a supervisor or tenant administrator, may control a call they are not on (D-112): taking over another person's call comes with `pbx-supervision`, scoped to the supervisor's queues and audited.
 
 A person who may not control a call SHALL receive the same not-found answer as for a call that does not exist or belongs to another tenant. Every removal of a party SHALL be audited.
 

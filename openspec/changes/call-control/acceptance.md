@@ -33,7 +33,7 @@ Every Verdict starts as `pending`. At task 6.2 the values are
 | Receptionist (Rita) | AGENT on a browser phone | answers carrier calls, holds, checks who is free, transfers blind or announced |
 | Office employee (Ben) | AGENT on a desk phone | holds and transfers with the phone's own keys; uses the console for the same call |
 | Contact-centre agent (Ama) | AGENT logged in to a queue | consults a supervisor, adds a third party, transfers to another queue |
-| Supervisor (Sam) | SUPERVISOR | takes over a struggling call by transferring it; is audited |
+| Supervisor (Sam) | SUPERVISOR | controls only calls he is a party to in R1.0 (D-112; no take-over until `pbx-supervision`) |
 | Tenant administrator (Tess) | TENANT_ADMIN | checks Reports and spend after transfers |
 
 ## S1. Hold (US-03.2, AC-03.2)

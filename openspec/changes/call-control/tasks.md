@@ -180,7 +180,6 @@ X (an outside probe) is not used: no port or exposure changes.
 - [ ] 1.5 pbx and API (implements 1.0c):
   - authorization (`call.control` as a live party only, D-112);
     `NOT_FOUND` for not-mine;
-  - the audit of every `RemoveFromCall`;
   - `HoldCall`/`ResumeCall` with `request_id` and idempotent repeats;
   - `ListMyCalls`/`GetLiveCall` built from telephony's live snapshot and
     pbx display names;
