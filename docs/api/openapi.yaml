@@ -460,6 +460,94 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/atsapbx.v1.CompleteGoogleLinkResponse'
+  /atsapbx.v1.AuthService/GetGoogleLink:
+    post:
+      tags:
+        - atsapbx.v1.AuthService
+      summary: GetGoogleLink
+      description: |-
+        GetGoogleLink reports whether the signed-in person has a Google
+         account linked, which email and since when. Only the person
+         themselves: it reads the caller's own link and takes no user id.
+         Answered whether or not the installation has a Google client, since a
+         link made earlier still exists.
+      operationId: atsapbx.v1.AuthService.GetGoogleLink
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.GetGoogleLinkRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.GetGoogleLinkResponse'
+  /atsapbx.v1.AuthService/UnlinkGoogle:
+    post:
+      tags:
+        - atsapbx.v1.AuthService
+      summary: UnlinkGoogle
+      description: |-
+        UnlinkGoogle removes the signed-in person's Google link after the
+         current password is re-entered, like linking (D-67). Only the person
+         themselves. Audited, with a google.unlinked authentication event.
+
+         Errors: FAILED_PRECONDITION "set a password before unlinking Google:
+         it is your only way to sign in" when the person has no password (a
+         self sign-up owner, D-111), checked first so the refusal never asks
+         for a password they do not have; INVALID_ARGUMENT "current password is
+         not correct"; RESOURCE_EXHAUSTED with Retry-After after repeated wrong
+         passwords (throttled like sign-in); NOT_FOUND when no Google account
+         is linked.
+      operationId: atsapbx.v1.AuthService.UnlinkGoogle
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+        - name: Connect-Timeout-Ms
+          in: header
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/atsapbx.v1.UnlinkGoogleRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/atsapbx.v1.UnlinkGoogleResponse'
   /atsapbx.v1.AuthService/BeginGoogleSignUp:
     post:
       tags:
@@ -4846,6 +4934,32 @@ components:
              (D-67).
       title: DiscoverSignInResponse
       additionalProperties: false
+    atsapbx.v1.GetGoogleLinkRequest:
+      type: object
+      title: GetGoogleLinkRequest
+      additionalProperties: false
+    atsapbx.v1.GetGoogleLinkResponse:
+      type: object
+      properties:
+        linked:
+          type: boolean
+          title: linked
+        email:
+          type: string
+          title: email
+          description: The Google account's email when it was linked. Set only when linked.
+        linkedAt:
+          title: linked_at
+          description: Set only when linked.
+          $ref: '#/components/schemas/google.protobuf.Timestamp'
+        passwordSet:
+          type: boolean
+          title: password_set
+          description: |-
+            The person can sign in with a password. When false, UnlinkGoogle is
+             refused (FAILED_PRECONDITION): Google is their only way in.
+      title: GetGoogleLinkResponse
+      additionalProperties: false
     atsapbx.v1.GetSignInOptionsRequest:
       type: object
       title: GetSignInOptionsRequest
@@ -5021,6 +5135,18 @@ components:
          carries an email, token, code, state, verifier or nonce. An unverified
          Google email carries none: it is answered exactly as a refused Google
          sign-in.
+    atsapbx.v1.UnlinkGoogleRequest:
+      type: object
+      properties:
+        currentPassword:
+          type: string
+          title: current_password
+      title: UnlinkGoogleRequest
+      additionalProperties: false
+    atsapbx.v1.UnlinkGoogleResponse:
+      type: object
+      title: UnlinkGoogleResponse
+      additionalProperties: false
     google.protobuf.Timestamp:
       type: string
       examples:

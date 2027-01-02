@@ -374,6 +374,43 @@ func TestAccounts_GoogleLinksAndOAuthState(t *testing.T) {
 	assert.ErrorIs(t, err, ports.ErrNotFound, "an expired state cannot be used")
 }
 
+// TestAccounts_GoogleUnlinkRemovesOnlyThatPersonsLink: unlinking deletes
+// the person's row for the issuer and nobody else's, a second unlink is
+// ErrNotFound, and the same Google account can be linked again after.
+func TestAccounts_GoogleUnlinkRemovesOnlyThatPersonsLink(t *testing.T) {
+	store, tenant, _ := newStore(t)
+	ctx := context.Background()
+	const issuer = "https://accounts.google.com"
+	ana := newPrincipal(t, store, tenant, "unlink-ana")
+	bob := newPrincipal(t, store, tenant, "unlink-bob")
+	linkedAt := time.Date(2027, 1, 2, 9, 30, 0, 0, time.UTC)
+	for _, l := range []ports.FederatedIdentity{
+		{Issuer: issuer, Subject: "sub-ana", Email: "ana@gmail.com", UserID: ana.UserID, LinkedAt: linkedAt},
+		{Issuer: issuer, Subject: "sub-bob", Email: "bob@gmail.com", UserID: bob.UserID, LinkedAt: linkedAt},
+	} {
+		require.NoError(t, store.LinkFederatedIdentity(ctx, l))
+	}
+	got, err := store.FederatedIdentityForUser(ctx, issuer, ana.UserID)
+	require.NoError(t, err)
+	assert.Equal(t, "ana@gmail.com", got.Email)
+	assert.True(t, linkedAt.Equal(got.LinkedAt), "linked_at round-trips: %v", got.LinkedAt)
+
+	assert.ErrorIs(t, store.UnlinkFederatedIdentity(ctx, "https://other.example", ana.UserID), ports.ErrNotFound, "another issuer's link is not touched")
+	require.NoError(t, store.UnlinkFederatedIdentity(ctx, issuer, ana.UserID))
+	_, err = store.FederatedIdentityForUser(ctx, issuer, ana.UserID)
+	assert.ErrorIs(t, err, ports.ErrNotFound)
+	_, err = store.UserForFederatedIdentity(ctx, issuer, "sub-ana")
+	assert.ErrorIs(t, err, ports.ErrNotFound)
+	stillBob, err := store.UserForFederatedIdentity(ctx, issuer, "sub-bob")
+	require.NoError(t, err)
+	assert.Equal(t, bob.UserID, stillBob, "another person's link stays")
+	assert.ErrorIs(t, store.UnlinkFederatedIdentity(ctx, issuer, ana.UserID), ports.ErrNotFound)
+
+	require.NoError(t, store.LinkFederatedIdentity(ctx, ports.FederatedIdentity{
+		Issuer: issuer, Subject: "sub-ana", Email: "ana@gmail.com", UserID: ana.UserID, LinkedAt: linkedAt,
+	}), "the same Google account can be linked again")
+}
+
 func applicationSecret() (raw, digest string, err error) {
 	b := make([]byte, 32)
 	if _, err = rand.Read(b); err != nil {

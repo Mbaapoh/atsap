@@ -881,6 +881,18 @@ func (s *Store) FederatedIdentityForUser(_ context.Context, issuer string, user 
 	return ports.FederatedIdentity{}, ports.ErrNotFound
 }
 
+func (s *Store) UnlinkFederatedIdentity(_ context.Context, issuer string, user domain.UserID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, e := range s.federated {
+		if e.Issuer == issuer && e.UserID == user {
+			delete(s.federated, k)
+			return nil
+		}
+	}
+	return ports.ErrNotFound
+}
+
 func (s *Store) CreateOAuthState(_ context.Context, st ports.OAuthState) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -70,6 +70,11 @@ var (
 	// able to administer it (console-apis-phase-a, identity/public-api).
 	ErrLastAdministrator = errors.New("cannot revoke the last tenant administrator")
 
+	// ErrOnlySignInMethod refuses removing a person's Google link when
+	// they have no password: Google is then their only way to sign in
+	// (a self sign-up owner, D-111), and unlinking would lock them out.
+	ErrOnlySignInMethod = errors.New("google is the only way to sign in")
+
 	// ErrEntitlementExceeded is the installation lacking the licence for
 	// an operation, as distinct from the caller lacking the permission.
 	// It is never folded into ErrPermissionDenied: a licence refusal in
@@ -368,6 +373,9 @@ type FederatedIdentityStore interface {
 	// FederatedIdentityForUser returns the person's link for issuer;
 	// ErrNotFound when none.
 	FederatedIdentityForUser(ctx context.Context, issuer string, user domain.UserID) (FederatedIdentity, error)
+	// UnlinkFederatedIdentity removes the person's link for issuer;
+	// ErrNotFound when none.
+	UnlinkFederatedIdentity(ctx context.Context, issuer string, user domain.UserID) error
 }
 
 // OAuthStatePurpose is why a state was issued.

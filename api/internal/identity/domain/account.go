@@ -503,6 +503,7 @@ const (
 	EventSessionRefreshRetried AuthEventKind = "session.refresh_retried"
 	EventInvitationAccepted    AuthEventKind = "invitation.accepted"
 	EventGoogleLinked          AuthEventKind = "google.linked"
+	EventGoogleUnlinked        AuthEventKind = "google.unlinked"
 )
 
 // AuthEvent is one entry in a person's authentication history. UserID is
