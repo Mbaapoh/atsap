@@ -16,17 +16,27 @@ Choreography patterns and memory tiers live in
 **Right tier for the job; never delegate ambiguity; the reviewer is never the
 author's model family.**
 
+**This is project policy** and outranks the generic routing default in the
+`dispatcher` skill (§0 precedence, aligned with `docs/COLLABORATION.md` §8).
+
 Sending judgement work to a cheap/standard model creates confident wrong
 architecture. Sending mechanical work to a heavy reasoning model burns quota
 for nothing.
 
-## Tier assignment (aligned with `openspec/routing.yaml`)
+## Tier assignment
 
-| Tier | Keep for | Models / harnesses |
-|---|---|---|
-| `heavy` | `docs/DECISIONS.md` entries, HLD/LLD and bounded-context rules, OpenSpec `proposal.md`/`design.md`/delta `specs/`, security/auth/RLS/tenant isolation, empirical spikes, ARI/AMI state machines, dialer pacing, race fixes, multi-service refactors, ≥2 decoupled directories | AGY Orchestrator (Gemini Neon + Helium), Claude Opus, Codex `high`, Grok reasoning |
-| `standard` | CRUD endpoints, REST/WebSocket wiring, single-component React/TS changes, dialplan config, repetitive edits with a fixed pattern, `buf generate`, scaffolding matching an existing example, unit-test scaffolding, docs | Claude Sonnet, Gemini Helium (standalone, `medium`/`low`), Codex `medium`, DeepSeek chat, Kimi K2 |
-| `audit` | PR diff review against `proposal.md`, `tasks.md`, `coverage.md`, and `CONSTRAINTS.md` | DeepSeek reasoner, Claude Sonnet, Gemini Helium (**different model family from author**) |
+Authoritative model lists, swarm caps, and quota rules live in
+[openspec/routing.yaml](../../../openspec/routing.yaml) (do not copy them
+elsewhere where they can drift). Summary of judgement scope:
+
+- **`heavy`:** `docs/DECISIONS.md` entries, HLD/LLD and bounded-context calls,
+  OpenSpec `proposal.md`/`design.md`/delta `specs/`, security/auth/RLS/tenant
+  isolation, empirical spikes, ARI/AMI state machines, races, ≥2 decoupled dirs.
+- **`standard`:** CRUD, wiring, single-component UI, dialplan config,
+  repetitive edits with a fixed pattern, `buf generate`, scaffolding matching an
+  existing example, unit-test scaffolding, docs.
+- **`audit`:** PR review against `proposal.md`, `tasks.md`, `coverage.md`, and
+  `CONSTRAINTS.md` (**different model family from the author**).
 
 Check live pool headroom before starting new work:
 
@@ -46,10 +56,11 @@ Check live pool headroom before starting new work:
 
 ## How to write a delegation brief
 
-1. **Reference the spec, do not paraphrase:** point to `openspec/changes/<id>/proposal.md`, exact task IDs, and the matching LLD section (`StartLine`/`EndLine`).
+1. **Reference the spec, do not paraphrase:** point to `openspec/changes/<id>/proposal.md`, exact task IDs, the matching LLD section, and any relevant `Lines` range from `docs/DECISIONS-INDEX.md`.
 2. **Name what must not change:** state bounded-context and directory boundaries explicitly (e.g. "do not edit `internal/telephony/`").
 3. **Require quiet, verifiable proof:** run `./scripts/openspec-verify.sh <work>` (or exact pinned binary paths) and paste the verbatim pass/fail summary — never paraphrase test results.
 4. **Verify independently before accepting:** inspect `git diff` and re-run affected gates before ticking `tasks.md` or merging.
+5. **Record what was delegated** in the task's completion note (audit trail).
 
 ## OpenCode / CLI harness gotchas
 
@@ -60,6 +71,6 @@ When delegating mechanical runs to `opencode run`:
 
 ## Cost discipline
 
-Delegating is cheaper per token and more expensive per mistake. If verifying
-the output takes as much effort as doing the task, keep it in the current
-session on the matching tier.
+Budget pressure is a reason to delegate more mechanical work. **It is never a
+reason to delegate judgement, skip the verification step, or accept an unread
+diff.**

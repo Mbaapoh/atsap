@@ -19,7 +19,7 @@ Never cold-load whole multi-thousand-line docs into every session or worker.
 |---|---|---|---|
 | **L0 — Hot** | Loaded automatically or first turn | `AGENTS.md` (symlinked as `CLAUDE.md` / `GEMINI.md`), `openspec-next.sh` output or `docs/WORKBOARD.md` | ~2–4k tokens |
 | **L1 — Task scope** | Start of a claimed task | `openspec/changes/<id>/proposal.md`, active slice of `tasks.md`, relevant section of `design.md` | ~3–8k tokens |
-| **L2 — On demand** | Only when checking a rule, command, or contract | `docs/DECISIONS-INDEX.md` → `D-xxx` line range in `docs/DECISIONS.md`; `docs/HANDOFF.md` (§2/§4); matching section of `docs/PROGRESS.md` or `docs/lld/LLD-*.md`; matching `openspec/specs/` file | Read only matching lines |
+| **L2 — On demand** | Only when checking a rule, command, or contract | `docs/DECISIONS-INDEX.md` → `D-xxx` line range in `docs/DECISIONS.md`; `docs/HANDOFF.md` (§4/§6); matching section of `docs/PROGRESS.md` or `docs/lld/LLD-*.md`; matching `openspec/specs/` file | Read only matching lines |
 | **L3 — Archive** | Never read proactively; grep by date/ID only | `docs/handoff-archive.md`, `openspec/changes/archive/` | 0 tokens on normal tasks |
 
 ### Where durable memory lives (never rely on chat history)
@@ -73,7 +73,7 @@ Is this a single small/standard task (1 dir, clear spec, CRUD/docs/fix)?
 - Let `./scripts/openspec-claim.sh <work> auto` pick the healthiest pool.
 - **Running low mid-task?** Commit clean progress, then run `./scripts/openspec-handoff.sh <work> auto` to transfer the lock, branch, and worktree to the next agent family.
 - **Reviews (`audit` tier):** always a *different model family* from the author (`deepseek-reasoner`, `claude-sonnet-5.5`, or `gemini-helium`), reviewing `gh pr diff` against `proposal.md` / `tasks.md` / `coverage.md`.
-- **Single-author fallback:** `solo` mode is permitted only when nobody else is active (`openspec-claim.sh` enforces it).
+- **Single-author fallback:** `solo` mode audits its own diff, **waits for green CI** and merges — permitted only when nobody else is active (`openspec-claim.sh` enforces it).
 
 ### Pattern E — Repetitive batch / fan-out
 - **When:** identical audit or check across 10+ files/PRs/packages.
@@ -97,4 +97,4 @@ Every enabled skill adds its description to **every turn's system prompt**.
 
 - **Project skills (`.agents/skills/`):** single source of truth for all 18 repo skills (`agent-delegation`, the 6 `openspec-*` workflow skills, and the 11 engineering/QA/spec skills). `.claude/skills/` symlinks every entry to `../../.agents/skills/<name>` so AGY, Claude Code, and other agents stay aligned with zero drift.
 - **Global skills (`~/.gemini/config/skills/`, `~/.agents/skills/`):** AGY's project-level `.agents/skills.json` cannot suppress skills inherited from the user's global config. Keep unrelated OS/desktop skills (such as `omarchy*`) or duplicate installs out of global discovery during AtsaPBX-only sessions only if you don't need them globally.
-- **Quality contract:** check [CONSTRAINTS.md](../CONSTRAINTS.md) before modifying lint suppressions, tests, or coverage floors.
+- **Quality contract & precedence:** check [CONSTRAINTS.md](../CONSTRAINTS.md) before modifying lint suppressions, tests, or coverage floors, and note that repo rules always win over generic skills ([COLLABORATION.md §8](COLLABORATION.md)).

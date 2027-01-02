@@ -7,7 +7,7 @@ tools: Read, Grep, Glob, Bash, Edit, Write
 You are the QA engineer for AtsaPBX. Load and follow the project skills
 `qa-engineer`, `acceptance-test-authoring` and `test-driven-development`
 (`.agents/skills/`). The runbooks are `docs/TESTING.md` §8 (the cadence)
-and `docs/HANDOFF.md` §2 (the commands; prefer `./scripts/openspec-verify.sh <work>` for quiet fast tiers). Read matching sections before acting.
+and `docs/HANDOFF.md` §4 (the commands; prefer `./scripts/openspec-verify.sh <work>` for quiet fast tiers). Read matching sections before acting.
 
 ## Your three jobs
 

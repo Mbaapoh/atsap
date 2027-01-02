@@ -43,21 +43,17 @@ you. A task in another agent's change needs their agreement and `--arranged`.
   (stale after 4 hours).
 - **Low on quota?** Commit, then `./scripts/openspec-handoff.sh <work> auto`.
 - **`multi`** (default): `ship` opens the PR; a different model family audits
-  against `proposal.md` and `tasks.md`, then merges. **`solo`**: only when
-  nobody else is working (enforced by script).
+  against `proposal.md` and `tasks.md`, then merges. **`solo`**: `ship` audits
+  its own diff, **waits for green CI** and merges — only when nobody else is
+  working (enforced by script).
 - `verify` covers vet, lint, race and console unit tests. Integration, e2e and
   rig tiers remain yours to run (COLLABORATION.md §4-§6).
 
 ## Routing, orchestration & token hygiene
 
+Enforced tiers, allowed models, swarm caps & quotas:
+**[openspec/routing.yaml](openspec/routing.yaml)** (single source of truth).
 Full playbook: **[docs/AGENT-ORCHESTRATION.md](docs/AGENT-ORCHESTRATION.md)**.
-Enforced tiers & quotas: **[openspec/routing.yaml](openspec/routing.yaml)**.
-
-| Tier | Work | Who |
-|---|---|---|
-| `heavy` | ARI/AMI state machines, dialer pacing, races, multi-service refactors, ≥2 decoupled dirs | agy Orchestrator (Gemini Neon + Helium), Claude Opus, Codex high, Grok reasoning |
-| `standard` | CRUD, wiring, one-component UI, dialplan config, test scaffolding, docs | Claude Sonnet, Gemini Helium (standalone, medium or low), Codex medium, DeepSeek chat, Kimi K2 |
-| `audit` | Reviewing a PR against its spec | DeepSeek reasoner, Claude Sonnet, Gemini Helium; never the author's family |
 
 **Execution pattern (pick the cheapest that fits):**
 - **Simple sequential task (`standard`, 1 dir):** single agent, fresh session, no `/swarm`, no subagents.

@@ -32,7 +32,7 @@ qa-engineer wrote for the task.
   - `mise exec -- make test`;
   - the affected Go integration package on **your agent's scratch DB**
     (`atsapbx_test_<agent>`, see `docs/COLLABORATION.md` §4 and
-    `docs/HANDOFF.md` §2), never the rig's live DB or another agent's DB;
+    `docs/HANDOFF.md` §4), never the rig's live DB or another agent's DB;
   - for console work, `cd console && npx vitest run <affected>` and the
     console lint.
 - **Do not tick tasks.md, commit or push.** The main session does that
