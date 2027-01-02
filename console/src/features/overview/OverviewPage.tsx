@@ -9,6 +9,7 @@ import { ToneIcon } from "../../components/icons";
 import { usePermissions } from "../auth/permissions";
 import { useLicenceStatus, type LicenceSummary } from "../licence/adapter";
 import { licencePresentation } from "../licence/LicenceStatusPill";
+import { useOwnedMailboxes } from "../voicemail/adapter";
 import { RECENT_CALLS, useHasCompletedCall, useHasExtension, useHasRoute, useRecentCalls, useTrunks, useUserCount, type RecentCall, type TrunkHealthRow } from "./adapter";
 import { Checklist, type ChecklistItem, type ItemState } from "./Checklist";
 import { directionLabel, durationLabel } from "./copy";
@@ -71,18 +72,26 @@ const trunkColumns: Column<TrunkHealthRow>[] = [
 // checklist, and the latest calls and trunk health when there are any.
 // Every fact is read from a public API for the current Tenant.
 export function OverviewPage() {
+  const { canAdminister, seesTenantCalls, selfVoicemail } = usePermissions();
   const licence = useLicenceStatus();
-  const users = useUserCount();
-  const extension = useHasExtension();
-  const trunks = useTrunks();
-  const route = useHasRoute();
-  const completed = useHasCompletedCall();
+  // The setup steps are tenant administration: only a role that can act
+  // on them reads their facts or sees them. Showing is not allowing; the
+  // server still checks every request.
+  const users = useUserCount(canAdminister);
+  const extension = useHasExtension(canAdminister);
+  const trunks = useTrunks(canAdminister);
+  const route = useHasRoute(canAdminister);
+  const completed = useHasCompletedCall(canAdminister);
   const calls = useRecentCalls();
-  const { seesTenantCalls } = usePermissions();
+  // Every extension has a mailbox, so a member's own mailboxes say
+  // whether an extension is assigned to them without extension.read.
+  const owned = useOwnedMailboxes(selfVoicemail && !canAdminister);
+  const noExtension = !canAdminister && owned.data?.length === 0;
 
-  const items: ChecklistItem[] = [
+  const steps: (ChecklistItem & { actionable: boolean })[] = [
     {
       id: "licence",
+      actionable: canAdminister,
       title: "Apply a licence",
       rule: "Done when a licence is in force.",
       state: stateOf(licence, (s) => s.condition !== LicenseCondition.SETUP && s.condition !== LicenseCondition.UNSPECIFIED),
@@ -91,6 +100,7 @@ export function OverviewPage() {
     },
     {
       id: "user",
+      actionable: canAdminister,
       title: "Add a user",
       rule: "Done when this tenant has a user besides its first administrator.",
       state: stateOf(users, (n) => n > 1),
@@ -99,6 +109,7 @@ export function OverviewPage() {
     },
     {
       id: "extension",
+      actionable: canAdminister,
       title: "Add an extension",
       rule: "Done when this tenant has at least one extension.",
       state: stateOf(extension, Boolean),
@@ -107,6 +118,7 @@ export function OverviewPage() {
     },
     {
       id: "trunk",
+      actionable: canAdminister,
       title: "Connect a trunk and a route",
       rule: "Done when this tenant has at least one trunk and one route.",
       state: both(stateOf(trunks, (t) => t.length > 0), stateOf(route, Boolean)),
@@ -115,6 +127,7 @@ export function OverviewPage() {
     },
     {
       id: "call",
+      actionable: canAdminister,
       title: "Complete a call",
       rule: "Done when one of the latest ended calls was answered before it ended.",
       state: stateOf(completed, Boolean),
@@ -122,16 +135,26 @@ export function OverviewPage() {
       link: { to: "/calls", label: "Call history" },
     },
   ];
+  const items: ChecklistItem[] = steps.filter((step) => step.actionable);
 
   return (
     <section className="page" aria-labelledby="page-title">
-      <PageHeader title="Overview" description="Setup progress and recent activity for this tenant." />
+      <PageHeader title="Overview" description={items.length > 0 ? "Setup progress and recent activity for this tenant." : "Recent activity for this tenant."} />
       {licence.data ? <LicenceSummaryCard s={licence.data} /> : null}
 
-      <section aria-labelledby="checklist-title" className="overview-section">
-        <h2 id="checklist-title">Setup</h2>
-        <Checklist items={items} />
-      </section>
+      {noExtension ? (
+        <section aria-labelledby="phone-title" className="overview-section">
+          <h2 id="phone-title">Your phone</h2>
+          <EmptyState title="No extension is assigned to you">Ask an administrator to assign you one. You need an extension to make and take calls.</EmptyState>
+        </section>
+      ) : null}
+
+      {items.length > 0 ? (
+        <section aria-labelledby="checklist-title" className="overview-section">
+          <h2 id="checklist-title">Setup</h2>
+          <Checklist items={items} />
+        </section>
+      ) : null}
 
       <section aria-labelledby="calls-title" className="overview-section">
         <h2 id="calls-title">Recent calls</h2>

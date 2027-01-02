@@ -162,3 +162,76 @@ describe("recent calls wording by role (calls-role-scoping 3.1)", () => {
     expect(screen.queryByText("Calls you took part in")).not.toBeInTheDocument();
   });
 });
+
+// UAT gap: an agent was shown the administrator's setup steps, each
+// "could not check", and no word about their missing extension.
+const MAILBOXES_URL = "http://localhost:3000/atsapbx.v1.PbxService/ListMailboxes";
+const agentSession = () => signedIn({ memberships: [{ ...tenantA, roles: ["AGENT"] }] });
+
+describe("setup steps by role", () => {
+  it("an administrator still sees every setup step", async () => {
+    renderApp(routes, "/");
+    expect(await screen.findByRole("list", { name: "Setup checklist" })).toBeInTheDocument();
+    for (const t of ["Apply a licence", "Add a user", "Add an extension", "Connect a trunk and a route", "Complete a call"]) {
+      expect(await item(t)).toBeInTheDocument();
+    }
+    expect(screen.getByText("Setup progress and recent activity for this tenant.")).toBeInTheDocument();
+  });
+
+  it("an agent sees no setup section and reads none of its facts", async () => {
+    const read: string[] = [];
+    server.use(
+      ...(["principals", "extensions", "trunks", "routes"] as const).map((name) =>
+        http.post(OVERVIEW_URLS[name], () => {
+          read.push(name);
+          return HttpResponse.json({});
+        }),
+      ),
+      http.post(MAILBOXES_URL, () => HttpResponse.json({ mailboxes: [{ mailboxId: "m1", number: "1001" }] })),
+    );
+    renderApp(routes, "/", agentSession());
+    expect(await screen.findByText("Calls you took part in")).toBeInTheDocument();
+    expect(await screen.findByText("Recent activity for this tenant.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Setup" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Setup checklist" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your role cannot see this/)).not.toBeInTheDocument();
+    expect(read).toEqual([]);
+  });
+
+  it("a supervisor sees no setup section either", async () => {
+    renderApp(routes, "/", signedIn({ memberships: [{ ...tenantA, roles: ["SUPERVISOR"] }] }));
+    expect(await screen.findByText("No calls yet")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Setup" })).not.toBeInTheDocument();
+  });
+});
+
+describe("no extension assigned", () => {
+  it("tells an agent without an extension to ask an administrator", async () => {
+    server.use(http.post(MAILBOXES_URL, () => HttpResponse.json({ mailboxes: [] })));
+    renderApp(routes, "/", agentSession());
+    const phone = within(await screen.findByRole("region", { name: "Your phone" }));
+    expect(phone.getByText("No extension is assigned to you")).toBeInTheDocument();
+    expect(phone.getByText("Ask an administrator to assign you one. You need an extension to make and take calls.")).toBeInTheDocument();
+  });
+
+  it("says nothing to an agent who has an extension", async () => {
+    server.use(http.post(MAILBOXES_URL, () => HttpResponse.json({ mailboxes: [{ mailboxId: "m1", number: "1001" }] })));
+    renderApp(routes, "/", agentSession());
+    expect(await screen.findByText("Calls you took part in")).toBeInTheDocument();
+    await expect.poll(() => screen.queryByRole("region", { name: "Recent calls" })).not.toBeNull();
+    expect(screen.queryByText("No extension is assigned to you")).not.toBeInTheDocument();
+  });
+
+  it("does not guess when the extension check fails", async () => {
+    server.use(http.post(MAILBOXES_URL, () => HttpResponse.json({ code: "unavailable", message: "x" }, { status: 503 })));
+    renderApp(routes, "/", agentSession());
+    expect(await screen.findByText("Calls you took part in")).toBeInTheDocument();
+    expect(screen.queryByText("No extension is assigned to you")).not.toBeInTheDocument();
+  });
+
+  it("is never shown to an administrator", async () => {
+    renderApp(routes, "/");
+    await item("Add an extension");
+    expect(screen.queryByRole("region", { name: "Your phone" })).not.toBeInTheDocument();
+  });
+});
