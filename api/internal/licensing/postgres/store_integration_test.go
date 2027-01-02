@@ -45,9 +45,7 @@ func migrationsDir(t *testing.T) string {
 func newStore(t *testing.T) (*licensingpg.Store, *pgxpool.Pool) {
 	t.Helper()
 	url := databaseURL(t)
-	_ = corepostgres.MigrateDownAll(url, migrationsDir(t))
-	require.NoError(t, corepostgres.MigrateUp(url, migrationsDir(t)))
-	t.Cleanup(func() { _ = corepostgres.MigrateDownAll(url, migrationsDir(t)) })
+	require.NoError(t, corepostgres.ResetTestDB(url, migrationsDir(t)))
 
 	pool, err := pgxpool.New(context.Background(), url)
 	require.NoError(t, err)
