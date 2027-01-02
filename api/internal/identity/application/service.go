@@ -128,16 +128,19 @@ type Service struct {
 	federated  ports.FederatedIdentityStore
 	signUp     *signUpDeps
 	trials     ports.TrialStore
-	// statusObserver is told after a tenant's status changes (design D7).
-	statusObserver ports.TenantStatusObserver
-	oauth          ports.OAuthStateStore
-	google         ports.GoogleAuthenticator
-	googleIssuer   string
-	hasher         *PasswordHasher
-	tokens         *TokenIssuer
-	permissions    map[string][]string
-	logger         *slog.Logger
-	now            func() time.Time
+	// statusObserver is told after a tenant's status changes (design D7);
+	// a failed call is retried after each observerBackoff wait.
+	statusObserver  ports.TenantStatusObserver
+	observerBackoff []time.Duration
+	sleep           func(time.Duration)
+	oauth           ports.OAuthStateStore
+	google          ports.GoogleAuthenticator
+	googleIssuer    string
+	hasher          *PasswordHasher
+	tokens          *TokenIssuer
+	permissions     map[string][]string
+	logger          *slog.Logger
+	now             func() time.Time
 
 	mailer ports.Mailer
 	// mailConfigured is false while mailer is the logging fallback, so
@@ -168,6 +171,7 @@ func NewService(stores Stores, tenantCap ports.TenantCap, hasher *PasswordHasher
 		liveness: stores.Liveness, federated: stores.Federated, oauth: stores.OAuth,
 		hasher: hasher, tokens: tokens,
 		permissions: DefaultPermissions, logger: logger, now: time.Now,
+		observerBackoff: DefaultObserverBackoff, sleep: time.Sleep,
 		mailer: logMailer{logger: logger}, policy: domain.DefaultThrottlePolicy, dummyHash: dummy,
 	}
 }

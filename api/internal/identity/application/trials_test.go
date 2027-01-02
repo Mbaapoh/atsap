@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -355,4 +356,64 @@ func TestSignIn_EndedTrialAnswersTrialEnded(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, trialEnded, "one sign_in.trial_ended event for the one refusal")
+}
+
+// flakyObserver fails its first `failures` calls and records whether each
+// call's context was already cancelled.
+type flakyObserver struct {
+	mu        sync.Mutex
+	failures  int
+	calls     int
+	cancelled []bool
+}
+
+func (o *flakyObserver) TenantStatusChanged(ctx context.Context, _ shareddomain.TenantID, _ domain.TenantStatus) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.calls++
+	o.cancelled = append(o.cancelled, ctx.Err() != nil)
+	if o.calls <= o.failures {
+		return errors.New("engine database unavailable")
+	}
+	return nil
+}
+
+func TestTenantStatusObserver_RetriedWithBackoffThenRecovers(t *testing.T) {
+	a := newAcct(t)
+	obs := &flakyObserver{failures: 2}
+	var slept []time.Duration
+	svc := a.svc.WithTenantStatusObserver(obs).
+		WithObserverBackoff([]time.Duration{200 * time.Millisecond, time.Second}, &slept)
+
+	// The caller has already gone: the projection is still repaired.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	require.NoError(t, svc.SetTenantStatus(ctx, application.SystemActor(), a.tenant.ID, domain.TenantSuspended))
+
+	assert.Equal(t, 3, obs.calls, "two failures, then success")
+	assert.Equal(t, []bool{false, false, false}, obs.cancelled, "observer calls outlive the request")
+	assert.Equal(t, []time.Duration{200 * time.Millisecond, time.Second}, slept, "backoff between attempts")
+	assert.Equal(t, 2, strings.Count(a.logs.String(), `"event":"tenant_status_observer_retry"`))
+	assert.Contains(t, a.logs.String(), `"event":"tenant_status_observer_recovered"`)
+	assert.NotContains(t, a.logs.String(), `"event":"tenant_status_observer_failed"`)
+}
+
+func TestTenantStatusObserver_GivesUpAfterBoundedAttemptsWithAnError(t *testing.T) {
+	a := newAcct(t)
+	obs := &flakyObserver{failures: 100}
+	var slept []time.Duration
+	svc := a.svc.WithTenantStatusObserver(obs).
+		WithObserverBackoff([]time.Duration{200 * time.Millisecond, time.Second}, &slept)
+
+	require.NoError(t, svc.SetTenantStatus(context.Background(), application.SystemActor(), a.tenant.ID, domain.TenantSuspended),
+		"the status change stands; the observer failure is not the caller's")
+	tenant, err := a.st.GetTenant(context.Background(), a.tenant.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.TenantSuspended, tenant.Status)
+
+	assert.Equal(t, 3, obs.calls, "bounded: three attempts")
+	assert.Len(t, slept, 2)
+	assert.Equal(t, 1, strings.Count(a.logs.String(), `"event":"tenant_status_observer_failed"`))
+	assert.Contains(t, a.logs.String(), `"level":"ERROR"`)
+	assert.Contains(t, a.logs.String(), "pbx reconcile --fix", "the log names the repair")
 }
