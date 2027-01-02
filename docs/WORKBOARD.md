@@ -46,7 +46,7 @@ Notable future backlog: `reporting-cdr-ledger` (D-92, before the R1.0 gate).
 
 ### MVP plan (owner, 2027-01-02; D-116, recorded in PR `chore/mvp-plan-decisions`)
 
-**Rules.** MVP first; `prod-readiness` slices 3-9 and `recording-store-s3` are parked. Finish before starting: at most one coding change (Track A) and one design change (Track B) at a time. Claude and Antigravity review each other's PRs.
+**Rules.** MVP first; `prod-readiness` slices 3-9 and `recording-store-s3` are parked. Finish before starting: at most one coding change (Track A) and one design change (Track B) at a time. Claude and Antigravity review each other's PRs. **Reviewer fallback (owner, 2027-01-02):** when the other agent is away, the author's tool assigns a reviewer sub-agent on a *different model family* (for example Antigravity → Claude or DeepSeek; Claude Code → DeepSeek or Gemini via opencode). That reviewer posts APPROVE or CHANGES REQUESTED and merges on green CI. The author's own model never approves its own PR.
 
 | # | Track A: coding | Track B: design |
 |---|---|---|
