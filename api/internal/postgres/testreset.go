@@ -21,12 +21,28 @@ func ResetTestDB(databaseURL, migrationsDir string) error {
 	}
 	if err := MigrateUp(databaseURL, migrationsDir); err != nil {
 		// Recover if a prior migration test left a dirty or partial schema.
+		forceCleanIfDirty(context.Background(), databaseURL, migrationsDir)
 		_ = MigrateDownAll(databaseURL, migrationsDir)
 		if err := MigrateUp(databaseURL, migrationsDir); err != nil {
 			return fmt.Errorf("reset test db migrate up: %w", err)
 		}
 	}
 	return truncateAllUserTables(context.Background(), databaseURL)
+}
+
+func forceCleanIfDirty(ctx context.Context, databaseURL, migrationsDir string) {
+	conn, err := pgx.Connect(ctx, databaseURL)
+	if err != nil {
+		return
+	}
+	defer func() { _ = conn.Close(ctx) }()
+
+	var version int64
+	var dirty bool
+	if err := conn.QueryRow(ctx, `SELECT version, dirty FROM schema_migrations LIMIT 1`).Scan(&version, &dirty); err != nil || !dirty {
+		return
+	}
+	_ = ForceVersion(databaseURL, migrationsDir, int(version))
 }
 
 func ensureTestDatabaseURL(databaseURL string) error {
@@ -72,8 +88,16 @@ func truncateAllUserTables(ctx context.Context, databaseURL string) error {
 		FROM pg_class c
 		JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE n.nspname = 'public'
-		  AND c.relkind IN ('r', 'p')
-		  AND (c.relname = 'queue_events' OR c.relname LIKE 'queue_events_%')
+		  AND (
+		    c.relname = 'queue_events'
+		    OR c.oid IN (
+		      SELECT i.inhrelid
+		      FROM pg_inherits i
+		      JOIN pg_class p ON p.oid = i.inhparent
+		      JOIN pg_namespace pn ON pn.oid = p.relnamespace
+		      WHERE pn.nspname = 'public' AND p.relname = 'queue_events'
+		    )
+		  )
 		ORDER BY c.relname`)
 	if err != nil {
 		return fmt.Errorf("reset test db list queue_events tables: %w", err)

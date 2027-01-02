@@ -72,3 +72,24 @@ func TestResetTestDB_TruncatesRestoresSeedAndKeepsQueueEventsAppendOnly(t *testi
 	_, err = pool.Unwrap().Exec(ctx, `TRUNCATE TABLE queue_events`)
 	require.Error(t, err, "atsapbx_app must still not have TRUNCATE privilege on queue_events after reset")
 }
+
+func TestResetTestDB_RecoversFromDirtySchema(t *testing.T) {
+	url := testDatabaseURL(t)
+	dir := migrationsDir(t)
+	ctx := context.Background()
+
+	require.NoError(t, postgres.ResetTestDB(url, dir))
+
+	pool, err := postgres.Open(ctx, url)
+	require.NoError(t, err)
+	defer pool.Close()
+
+	_, err = pool.Unwrap().Exec(ctx, `UPDATE schema_migrations SET dirty = true`)
+	require.NoError(t, err)
+
+	require.NoError(t, postgres.ResetTestDB(url, dir))
+
+	var dirty bool
+	require.NoError(t, pool.Unwrap().QueryRow(ctx, `SELECT dirty FROM schema_migrations LIMIT 1`).Scan(&dirty))
+	assert.False(t, dirty)
+}
