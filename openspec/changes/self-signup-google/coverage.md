@@ -17,7 +17,7 @@ exist today. Task 0.1 reviews this file against the final specs.
 | E | Go e2e on the rig after `rig-restore`, under the rig lock: `api/internal/identity/e2e/signup_test.go` *(new)*, against the local OIDC test issuer the D-83 adapter tests use |
 | C | console component (vitest + Testing Library + MSW) |
 | B | Playwright mocked transport (`console/e2e/signup.spec.ts`, `trials.spec.ts` *(new)*); imports `test` from `./support/test` (axe, D-103) |
-| R | Playwright on the rig API (`signup.rig.spec.ts`, `trials.rig.spec.ts` *(new)*) |
+| R | Playwright on the rig API (`signup.rig.spec.ts`, `trials.rig.spec.ts`) |
 | K | `cscli hubtest` in CI's ephemeral job (`deploy/crowdsec/tests/atsapbx-signup-abuse/` *(new)*) |
 | A | UAT `docs/uat/self-signup.md` *(new, task 5.1)* with live Google on staging |
 
@@ -164,15 +164,16 @@ issuer.
 |---|---|---|---|
 | A reminder is sent once | U | `trial_state_test.go` : `TestDueEvents_RemindOnce` | 3.1 |
 | | I | `TestTrialSweep_TwoSweepersOneReminder` | 3.3 |
-| | E | `TestTrial_ReminderMailInMailpit` | 3.6 |
+| | E | `TestTrialGate_Slice3Lifecycle` (ReminderMailInMailpit) | 3.6 |
 | The trial ends | U | `TestNextTrialState_Expire` | 3.1 |
 | | I | `TestTrialSweep_ExpirySuspendsAndAudits` | 3.3 |
-| | E | `TestTrial_ExpirySuspends` | 3.6 |
+| | E | `TestTrialGate_Slice3Lifecycle` (ExpirySuspends) | 3.6 |
 | A call in progress survives expiry | I | `TestTrialSweep_ActiveCallRowUntouched` | 3.3 |
-| | E | `TestTrial_ExpiryKeepsActiveCall` (browser-phone call between two trial extensions, from the rig) | 3.6 |
+| | E | planned `TestTrial_ExpiryKeepsActiveCall`: not in 3.6's task text and not written; the I test above covers it (open for the owner) | 3.6 |
 | Signing in to an ended trial explains itself | U | `TestSignIn_EndedTrialAnswersTrialEnded` | 3.3 |
-| | W | `TestSignIn_TrialEndedReason` | 3.4 |
-| | B | `trials.spec.ts` : `"trial-ended page shows the contact"` | 3.5 |
+| | W | `identity/rpc/trials_test.go` : `TestTrialWire_EndedTrialSignInAnswersTrialEnded` (SignIn, CompleteGoogleSignIn, RefreshSession) | 3.4 |
+| | C | `features/trials/trials.test.tsx` : `"Your trial has ended"` (Google, password, restore) | 3.5 |
+| | B | `trials.spec.ts` : `"trials: signing in to an ended trial opens 'Your trial has ended' with the contact"` | 3.5 |
 
 ### Requirement: An ended trial is kept for 30 days and then marked for purge
 
@@ -187,21 +188,22 @@ issuer.
 | Scenario | Tier | Test | Task |
 |---|---|---|---|
 | The Trials view lists every trial | I | `postgres/trial_scan_integration_test.go` *(new)* : `TestTrialScan_FlagGatedAndCleared` | 3.2 |
-| | W | `TestListTrials_PlatformAdmin` | 3.4 |
-| | C | `features/trials/trials.test.tsx` *(new)* : it `"lists trials with days left and usage"` | 3.5 |
+| | W | `TestTrialWire_ListShowsTheTrialForPlatformAdministratorsOnly`; I: `TestTrialListings_EveryTrialWithNameAndAdminEmail` | 3.4 |
+| | C | `features/trials/trials.test.tsx` : `"lists every trial with state, days left, extensions used of the limit, outbound approval and the purge-due count"` | 3.5 |
+| | B | `trials.spec.ts` : `"trials: a platform administrator sees every trial and the purge-due count"` | 3.5 |
 | | R | `trials.rig.spec.ts` : `"platform admin lists trials"` | 3.5 |
 | Approving outbound calling | U | `TestNextTrialState_ApproveOutbound` | 3.1 |
 | | I | `TestApproveTrialOutbound_Audited` | 3.3 |
-| | E | `TestTrial_ApprovedInternationalReachesCarrier` | 3.6 |
-| | R | `"platform admin approves outbound"` | 3.5 |
+| | E | `TestTrialGate_Slice3Lifecycle` (ApprovedInternationalReachesCarrier) | 3.6 |
+| | R | `trials.rig.spec.ts` : `"platform admin approves outbound and extends a trial from the Trials view"` | 3.5 |
 | Extending a trial | U | `TestNextTrialState_ExtendFromExpired` | 3.1 |
-| | E | `TestTrial_ExtendReactivates` | 3.6 |
-| | R | `"platform admin extends a trial"` | 3.5 |
+| | E | `TestTrialGate_Slice3Lifecycle` (ExtendReactivates) | 3.6 |
+| | R | `trials.rig.spec.ts` : `"platform admin approves outbound and extends a trial from the Trials view"` | 3.5 |
 | An extension beyond the bound is refused | U | `TestNextTrialState_ExtendBounds` | 3.1 |
-| | W | `TestExtendTrial_OutOfRange` | 3.4 |
+| | W | `TestTrialWire_LifecycleThroughTheRPCs` (0, 31 and -1 days) | 3.4 |
 | Converting a trial | U | `TestNextTrialState_Convert` | 3.1 |
-| | E | `TestTrial_ConvertLiftsExtensionLimit` | 3.6 |
-| A tenant administrator cannot approve their own trial | W | `TestTrialRPCs_TenantAdminDenied` (table over the four mutations) | 3.4 |
+| | E | `TestTrialGate_Slice3Lifecycle` (ConvertLiftsExtensionLimit) | 3.6 |
+| A tenant administrator cannot approve their own trial | W | `TestTrialWire_TrialAdministratorIsRefusedAndNothingChanges` (the four mutations) | 3.4 |
 | Trial operations are audited | I | `TestTrialOperations_OneAuditEntryEach` | 3.3 |
 
 ## identity/authentication (modified)
@@ -222,7 +224,7 @@ issuer.
 | | E | `TestTrial_SixthExtensionRefused` | 2.6 |
 | Two concurrent creations cannot exceed the limit | I | `TestCreateExtension_TrialLimitConcurrent` | 2.2 |
 | Conversion lifts the trial limit | I | `TestCreateExtension_ConvertedTrialUsesInstallationCap` | 2.2 |
-| | E | `TestTrial_ConvertLiftsExtensionLimit` | 3.6 |
+| | E | `TestTrialGate_Slice3Lifecycle` (ConvertLiftsExtensionLimit) | 3.6 |
 
 ## pbx-core/call-placement (added)
 

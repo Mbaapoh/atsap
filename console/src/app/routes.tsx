@@ -8,6 +8,8 @@ import { ResetPasswordPage } from "../features/auth/ResetPasswordPage";
 import { SelectTenantPage } from "../features/auth/SelectTenantPage";
 import { SessionExpiryNotice } from "../features/auth/SessionExpiryNotice";
 import { SignInPage } from "../features/auth/SignInPage";
+import { TrialEndedPage } from "../features/auth/TrialEndedPage";
+import { TrialsPage } from "../features/trials/TrialsPage";
 import { SignUpPage } from "../features/signup/SignUpPage";
 import { SignUpSettingsPage } from "../features/signup/SignUpSettingsPage";
 import { SignUpNotice, TrialBanner } from "../features/signup/TrialBanner";
@@ -51,6 +53,7 @@ const appRoutes: RouteObject[] = [
   { path: "/select-tenant", element: <SelectTenantPage /> },
   { path: "/forgot-password", element: <ForgotPasswordPage /> },
   { path: "/auth/google", element: <GoogleCallbackPage /> },
+  { path: "/trial-ended", element: <TrialEndedPage /> },
   { path: "/reset", element: <ResetPasswordPage purpose="reset" /> },
   { path: "/invite", element: <ResetPasswordPage purpose="invite" /> },
   {
@@ -79,6 +82,7 @@ const appRoutes: RouteObject[] = [
       { index: true, element: <OverviewPage /> },
       { path: "licence", element: <LicencePage /> },
       { path: "settings/signup", element: <SignUpSettingsPage /> },
+      { path: "trials", element: <TrialsPage /> },
       { path: "agent", element: <AgentPage /> },
       { path: "users", element: <UsersPage /> },
       {

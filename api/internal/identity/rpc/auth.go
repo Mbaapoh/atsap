@@ -71,7 +71,9 @@ func (h *AuthHandler) DiscoverSignIn(ctx context.Context, req *connect.Request[a
 func (h *AuthHandler) SignIn(ctx context.Context, req *connect.Request[atsapbxv1.SignInRequest]) (*connect.Response[atsapbxv1.SignInResponse], error) {
 	res, err := h.svc.SignIn(h.withSource(ctx, req), req.Msg.GetEmail(), req.Msg.GetPassword())
 	if err != nil {
-		return nil, mapErr(err)
+		// mapSignUpErr: a member of an ended trial is told TRIAL_ENDED
+		// with the operator's contact (design D4); anything else is mapErr.
+		return nil, mapSignUpErr(err)
 	}
 	resp := connect.NewResponse(signInResponse(res))
 	h.setCookie(resp.Header(), res.RefreshSecret, res.ExpiresAt)
@@ -208,7 +210,9 @@ func (h *AuthHandler) RefreshSession(ctx context.Context, req *connect.Request[a
 		return nil, h.unusable()
 	}
 	if err != nil {
-		return nil, mapErr(err)
+		// TRIAL_ENDED keeps the cookie: the session is left as it was, so
+		// it refreshes again once the trial is extended (design D4).
+		return nil, mapSignUpErr(err)
 	}
 	resp := connect.NewResponse(&atsapbxv1.RefreshSessionResponse{
 		Access:                 toProtoAccess(res.Access),

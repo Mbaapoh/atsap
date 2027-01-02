@@ -40,6 +40,7 @@ export const primaryNav: NavItem[] = [
   { path: "/voicemail", label: "Voicemail", voicemail: true },
   { path: "/calls", label: "Call history" },
   { path: "/reports", label: "Reports" },
+  { path: "/trials", label: "Trials", platformOnly: true },
   { path: "/settings/signup", label: "Sign-up settings", platformOnly: true },
 ];
 

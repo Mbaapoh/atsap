@@ -107,6 +107,23 @@ DELETE FROM login_throttle WHERE updated_at >= '${startedAt}';
   };
 }
 
+// seedTrial makes tenant (seeded by seedUser) a self-signed-up trial
+// administered by email's person: active, ending in endsInDays, 5
+// extensions and 2 calls, outbound not approved (self-signup-google D4).
+// Its cleanup must run before the owner's seedUser cleanup.
+export function seedTrial(tenantId: string, email: string, endsInDays = 10): () => void {
+  const digest = () => randomUUID().replaceAll("-", "").padEnd(64, "0");
+  psql(`
+BEGIN;
+SELECT set_config('app.tenant_id', '${tenantId}', true);
+INSERT INTO tenant_trials (tenant_id, state, started_at, ends_at, max_extensions, max_concurrent_calls,
+  subject_digest, mailbox_digest, admin_user_id, email_domain, source_digest)
+VALUES ('${tenantId}', 'TRIAL', now() - interval '4 days', now() + interval '${endsInDays} days', 5, 2,
+  '${digest()}', '${digest()}', (SELECT id FROM users WHERE email = '${email}'), 'example.test', '${digest()}');
+COMMIT;`);
+  return () => psql(`DELETE FROM tenant_trials WHERE tenant_id = '${tenantId}';`);
+}
+
 // latestLink waits for the newest email to `to` and returns the console
 // link in it (/reset#… or /invite#…).
 export async function latestLink(to: string, timeoutMs = 15_000): Promise<string> {
