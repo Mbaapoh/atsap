@@ -8,8 +8,6 @@ Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `mvp-plan-decisions` (docs) | Claude Code | `chore/mvp-plan-decisions` | — | — | PR open: D-114/D-115/D-116 and the HANDOFF order (owner 2027-01-02) |
-| `docs-context-slim` (fix) | Antigravity | `fix/docs-context-slim` | none | none (`AGENTS.md`, `openspec/config.yaml`, `docs/`, `scripts/`, `.agents/skills/`) | PR #91 open: progressive-disclosure context, DECISIONS-INDEX, HANDOFF split, AGENT-ORCHESTRATION playbook, skills alignment |
 | `call-control` | Antigravity (handed over by Claude Code, 2027-01-02) | `change/call-control` | none yet (reserved by its contract task if needed) | `api/proto/atsapbx/v1/` (call-control RPCs, by its 0c contract task) | PR #78 open: proposal (hold/resume, blind and announced transfer, 3-way conference) |
 | `pbx-voicemail` | Antigravity (handed over by Claude Code, 2027-01-02) | `change/pbx-voicemail` | 0036 (mailboxes, shipped), 0044 (tenant keys, hand-off journal, shipped), 0045 (messages, shipped), 0051 (endpoint MWI, shipped) | `api/proto/atsapbx/v1/pbx.proto` (Voicemail* messages/RPCs only; not FlowMenuNode) | 36/46 done (PRs #40, #45, #57, #58, #59 merged); 10 open (gates, 4.1, 5.1, 6.1, 6.4) |
 | `self-signup-google` | Antigravity (handed over by Claude Code, 2027-01-02) | `change/self-signup-google` | 0048, 0049, 0053 (all shipped; 0050 unused per D-100) | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | 20/28 done (slices 0–3.3a merged: #64, #66–#73, #76, #80–#84); 8 open |
