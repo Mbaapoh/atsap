@@ -119,3 +119,6 @@ open only the range in the `Lines` column.
 | D-110 | [L4474-L4508](DECISIONS.md#L4474-L4508) | Process | OpenBao is optional for a self-hosted install: on by default for AtsaPBX's own staging and production, off by choice for a partner's infrastructure (owner, 2026-12-29) |
 | D-111 | [L4509-L4566](DECISIONS.md#L4509-L4566) | Process | Self sign-up with Google creates a trial company (owner, 2026-12-28; recorded 2026-12-30, self-signup-google task 0.2) |
 | D-113 | [L4567-L4579](DECISIONS.md#L4567-L4579) | Process | CrowdSec never bans Cameroonian addresses for web scenarios (owner, 2027-01-02) |
+| D-114 | [L4580-L4595](DECISIONS.md#L4580-L4595) | Process | Predictive pacing and answering-machine detection join the MVP, switched on per campaign once power dialling has data (owner, 2027-01-02) |
+| D-115 | [L4596-L4607](DECISIONS.md#L4596-L4607) | Process | No VICIdial code; its behaviour only (owner, 2027-01-02) |
+| D-116 | [L4608-L4637](DECISIONS.md#L4608-L4637) | Process | MVP first: production readiness parked, finish before starting, two tracks, automated UAT testing (owner, 2027-01-02) |

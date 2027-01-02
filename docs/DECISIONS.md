@@ -4577,6 +4577,64 @@ Cameroonian address can keep guessing console passwords without a
 firewall ban; the app's own sign-in throttle and generic refusal still
 apply.
 
+**D-114 · Predictive pacing and answering-machine detection join the
+MVP, switched on per campaign once power dialling has data (owner,
+2027-01-02).** *Amends D-27 and D-45.*
+
+The owner wants the dialer features that sell call-centre platforms
+(VICIdial, Five9, Amazon Connect) in the MVP, not R2. Predictive pacing
+(LLD-06 §6.5: the binomial expected-abandon model with feedback, its
+floors and ceilings, and the in-repo discrete-event simulator) and
+automatic answering-machine detection (LLD-06 §6.8) are built and
+fully tested in the MVP. D-27's reasoning still holds as a *run-time*
+rule: a campaign may use PREDICTIVE only after the power loop has
+produced `abandon_min_sample` answers, and the pacer already falls back
+to power-1.0 below that sample. The order of work stays compliance, then
+campaigns with preview and power, then AMD, then predictive.
+*Trade-off:* more work before R1.0; accepted for the MVP.
+
+**D-115 · No VICIdial code; its behaviour only (owner, 2027-01-02).**
+
+VICIdial is published under a copyleft licence. Copying or porting its
+code into AtsaPBX, a product sold with licence keys, could oblige
+publishing AtsaPBX's source. It is also Perl/PHP/MySQL with logic in
+dialplan scripts and cron jobs, which does not fit the Go/Postgres/ARI
+architecture. AtsaPBX adopts VICIdial's proven *behaviour and concepts*
+(hopper, dial level, adaptive pacing, list mix, recycling, drop seconds
+and the safe-harbour message, pause codes), as LLD-06 §2 already does,
+and implements them cleanly. The same rule applies to other
+copyleft call-centre code.
+
+**D-116 · MVP first: production readiness parked, finish before
+starting, two tracks, automated UAT testing (owner, 2027-01-02).**
+
+1. **MVP first.** The goal is a working, demonstrable MVP on the cloud
+   UAT. `prod-readiness` slices 3-9 are parked, and a slice is reopened
+   only when the MVP truly needs it. Every design keeps the production
+   patterns (OpenBao secrets, re-appliable migrations, settings in
+   configuration), so converting to production is configuration work,
+   not a rewrite.
+2. **Finish before starting.** At most one coding change and one design
+   change are in progress at a time. A new change starts only when the
+   current one is 100% done and merged.
+3. **Two tracks.** Track A (coding; Claude and Antigravity take turns,
+   each reviewing the other) and Track B (design: docs and OpenSpec
+   proposals only) run in parallel. The order is in WORKBOARD.md and
+   HANDOFF.md §1.
+4. **Automated testing on UAT replaces human testers.** A
+   `uat-e2e-automation` change adds software test phones and a carrier
+   simulator to the UAT stack (their own compose profile and test
+   tenant, credentials in OpenBao) and a scheduled job running the Go
+   e2e and Playwright suites against UAT. Gates that need a live call
+   close through it.
+5. **`recording-store-s3` moves to production readiness.** The owner's
+   approval of minio-go and the MinIO image (2026-12-27) stands, but the
+   change is not started (0 of 17 tasks), so it is parked with
+   `prod-readiness`. The MVP keeps the `local` encrypted recording
+   store.
+6. **Call control is approved** as proposed in PR #78 with the answers
+   in D-112; it is built at step 4 of the order.
+
 ## Known and accepted limitations
 
 - A call already in progress on a failed carrier route cannot be moved. External
