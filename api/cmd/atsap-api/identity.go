@@ -67,7 +67,7 @@ func newIdentity(ctx context.Context, cfg config.Config, pool *corepostgres.Pool
 			Issuer: cfg.GoogleOIDCIssuer, ClientID: cfg.GoogleOIDCClientID,
 			RedirectURL: cfg.GoogleOIDCRedirectURL, SecretFile: cfg.GoogleOIDCClientSecretFile, Logger: logger,
 		})
-		if !google.Ready() {
+		if !google.Warm(ctx) {
 			logger.Warn("google sign-in not available yet: waiting for the client secret file",
 				"event", "google_secret_pending", "secret_file", cfg.GoogleOIDCClientSecretFile)
 		}

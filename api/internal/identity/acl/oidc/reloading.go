@@ -99,13 +99,17 @@ func NewReloading(cfg ReloadingConfig) *Reloading {
 }
 
 // Ready reports whether a client is available, reading the secret file
-// first if the cache has expired.
-func (r *Reloading) Ready() bool { return r.client() != nil }
+// first if the cache has expired. It has no caller context (discovery
+// reports it as a flag), so a build runs under its own timeout.
+func (r *Reloading) Ready() bool { return r.client(context.Background()) != nil }
+
+// Warm is Ready for a caller with a context, such as start-up.
+func (r *Reloading) Warm(ctx context.Context) bool { return r.client(ctx) != nil }
 
 // AuthCodeURL builds the provider redirect, or "" when no client is
 // available (callers check Ready first).
 func (r *Reloading) AuthCodeURL(state, nonce, verifier, returnTo string) string {
-	c := r.client()
+	c := r.client(context.Background())
 	if c == nil {
 		return ""
 	}
@@ -114,7 +118,7 @@ func (r *Reloading) AuthCodeURL(state, nonce, verifier, returnTo string) string 
 
 // Exchange redeems the code with the current client.
 func (r *Reloading) Exchange(ctx context.Context, code, verifier, nonce string) (ports.FederatedAssertion, error) {
-	c := r.client()
+	c := r.client(ctx)
 	if c == nil {
 		return ports.FederatedAssertion{}, ErrNotReady
 	}
@@ -124,7 +128,7 @@ func (r *Reloading) Exchange(ctx context.Context, code, verifier, nonce string) 
 // client returns the current client after re-reading the secret file when
 // the cache has expired and the file has changed. One caller builds at a
 // time; the others keep using the current client meanwhile.
-func (r *Reloading) client() ports.GoogleAuthenticator {
+func (r *Reloading) client(ctx context.Context) ports.GoogleAuthenticator {
 	r.mu.Lock()
 	now := r.now()
 	if r.building || (!r.checkedAt.IsZero() && now.Sub(r.checkedAt) < r.cfg.CheckInterval) {
@@ -153,7 +157,7 @@ func (r *Reloading) client() ports.GoogleAuthenticator {
 	r.building = true
 	r.mu.Unlock()
 
-	next, err := r.load()
+	next, err := r.load(ctx)
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -178,8 +182,9 @@ func (r *Reloading) client() ports.GoogleAuthenticator {
 	return r.current
 }
 
-// load reads the secret and builds a client from it.
-func (r *Reloading) load() (ports.GoogleAuthenticator, error) {
+// load reads the secret and builds a client from it. The build is not
+// cancelled with the caller, whose request only happened to trigger it.
+func (r *Reloading) load(ctx context.Context) (ports.GoogleAuthenticator, error) {
 	secret, err := readSecret(r.cfg.SecretFile)
 	if err != nil {
 		return nil, err
@@ -187,7 +192,7 @@ func (r *Reloading) load() (ports.GoogleAuthenticator, error) {
 	if secret == "" {
 		return nil, fmt.Errorf("%s is empty", r.cfg.SecretFile)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), buildTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), buildTimeout)
 	defer cancel()
 	return r.build(ctx, Config{
 		Issuer: r.cfg.Issuer, ClientID: r.cfg.ClientID, ClientSecret: secret, RedirectURL: r.cfg.RedirectURL,
