@@ -18,15 +18,22 @@ When this file disagrees with `PROGRESS.md`, `DECISIONS.md`, or
 Phase A is **done** and pilot-ready (see [PROGRESS.md](PROGRESS.md)); Phase B
 is in progress. Live claims and task counts are in [WORKBOARD.md](WORKBOARD.md).
 
-| # | What | State / owner gate |
+**Order (D-116: MVP first, finish before starting, one coding and one
+design change at a time).**
+
+| # | Track A: coding (one at a time) | Track B: design (parallel) |
 |---|---|---|
-| −1 | **Owner decisions** in `docs/lld/OPEN-DECISIONS.md` (A1–A24: dependencies, security trade-offs, legal and scope), then the spikes listed there | Walk with the owner; record answers as D-numbers |
-| 1 | **`pbx-voicemail`** (LLD-03 §3.4, D-106) and shared encrypted recording store (`local`, `rewrap`) | In progress (see WORKBOARD for open tasks/gates) |
-| 2 | **`recording-store-s3`** (`s3` backend & bring-your-own bucket) | Proposal merged (#12); **blocked** on owner approval of `github.com/minio/minio-go/v7` and MinIO image (D-106 VQ-13) and renumbering migration 0046 above shipped max |
-| 3 | **`reporting-cdr-ledger`** (event-fed INSERT-only CDR, D-92) | Unclaimed; before the R1.0 gate |
-| 4 | **Call control** (hold, transfer, conference; FBR-R1-01; park dropped per D-107) | Proposal PR #78 open; **ask the owner where it goes** in order |
-| 5 | **AI audio-tap spike** (snoop/external media over ARI, VP-5 / D-23; LLD-10) | Before R1.0 gate (streams to 2 providers); **ask the owner when** |
-| 6 | **MFA and company-domain SSO** (LLD-02 rev 4) | Designed; before GA |
+| 1 | Finish `self-signup-google` (S12 e2e live call survives expiry; slice 4; slice 5) | Design `uat-e2e-automation` (test phones, carrier simulator, test tenant, scheduled e2e + Playwright on UAT) |
+| 2 | Build `uat-e2e-automation` | Dialer design refresh: LLD-04 and LLD-06 renumbered and reconciled with shipped work; D-114; LLD-04 §12 owner decisions; OpenSpec proposals |
+| 3 | Finish `pbx-voicemail` (console 4.5 and the slice gates, closed through UAT automation) | Supervisor tools, agent screen and blending design |
+| 4 | Call control (PR #78, approved; D-112) | — |
+| 5 | Dialer: compliance, then campaigns with preview and power, then AMD, then predictive (D-114; no VICIdial code, D-115) | — |
+| 6 | Agent screen, blending, supervisor tools, wallboards | — |
+
+Parked (D-116): `prod-readiness` slices 3-9 and `recording-store-s3`
+(minio approved 2026-12-27; MVP uses the `local` store). Before R1.0:
+`reporting-cdr-ledger` (D-92), the AI audio-tap spike, MFA and
+company-domain SSO. Owner decisions still open: `docs/lld/OPEN-DECISIONS.md`.
 
 **Open follow-ups (none proposed yet):**
 - **F-A:** flow refusals name no field (map server field violation to DID/prompt/destination).
