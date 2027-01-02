@@ -210,3 +210,41 @@ Node 24 (`console/mise.toml`); `mise exec` can hang (call the pinned tools
 directly); the machine crashes under parallel load (run heavy tiers one at
 a time); the Go e2e tier needs `E2E_DATABASE_URL` set to the rig's database;
 never run `atsap-api` bare inside the app container.
+
+## 8. Skills in the workflow
+
+Some agents have global skills installed (addyosmani/agent-skills in
+`~/.agents/skills/`, and `impeccable`). **Repo rules win wherever a skill
+disagrees**: AGENTS.md, this file, OpenSpec, the
+[workboard](WORKBOARD.md) and reviewer-merges (§1) govern. A skill is a
+checklist inside our process, never a replacement for it. An agent without
+the skills installed still applies the checklists by hand.
+
+| OpenSpec stage | Skill | What it adds that we lack |
+|---|---|---|
+| Proposal, owner questions | `interview-me`, `idea-refine` | One question at a time until the intent is clear; options before converging |
+| UI-heavy design | impeccable `shape` | UX and UI plan before code |
+| N.0c contract tasks | `api-and-interface-design` | Contract stability and boundary checks |
+| Migrations | `deprecation-and-migration` | Expand/contract steps; numbering stays per D-100 (next free number at proposal, reserved on the workboard) |
+| Console tasks, before ticking C/B/R | impeccable `critique`, `audit`, `polish`; `clarify` for refusal and error texts; `accessibility-engineering` | A heuristic UX review and a manual WCAG walk that complement axe (D-103), not replace it. The console mode is **Operate**: no `bolder`, `overdrive` or `delight` unless the owner asks |
+| Reviewer agents | `code-review-and-quality`, `security-and-hardening`; plus `doubt-driven-development` on heavy tier (ARI/AMI state machines, auth, OpenBao, money paths) | Multi-axis review, a threat list, adversarial checking of each decision |
+| Debugging | `debugging-and-error-recovery` | Root cause before a fix |
+| Prod-readiness gates | `observability-and-instrumentation`, `performance-optimization`, `shipping-and-launch` | Signals, budgets, rollout and rollback checklists |
+
+The quality bar is indexed in [CONSTRAINTS.md](../CONSTRAINTS.md) (read by
+`constraint-driven-development`), and the design system pointer for
+impeccable is [DESIGN.md](../DESIGN.md), which points to
+[CONSOLE-DESIGN.md](CONSOLE-DESIGN.md).
+
+**Not used here (they duplicate our process):** `git-workflow-and-versioning`
+(§1), `spec-driven-development` and `planning-and-task-breakdown` (OpenSpec
+proposals and `tasks.md`), and the generic TDD *workflow* (our test tiers
+govern). impeccable's per-edit design hook is **not** enabled: it affects every
+agent, so turning it on is an owner decision. `browser-testing-with-devtools`
+needs an MCP server we do not run.
+
+**Reviewer prompt requirement:** a reviewer agent applies
+`code-review-and-quality` and `security-and-hardening` (plus
+`doubt-driven-development` on heavy tier) and reports any weakened bar listed
+in [CONSTRAINTS.md](../CONSTRAINTS.md) "Never lower the bar" as a blocking
+finding.
