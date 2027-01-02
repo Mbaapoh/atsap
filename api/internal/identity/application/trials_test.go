@@ -342,4 +342,17 @@ func TestSignIn_EndedTrialAnswersTrialEnded(t *testing.T) {
 
 	_, err = r.svc.SignIn(context.Background(), "ana@acme.example", "wrong password!!")
 	require.ErrorIs(t, err, ports.ErrInvalidCredentials, "only after authentication")
+
+	// The refusal is in the person's authentication history, once.
+	u, err := r.st.GetUserByEmail(context.Background(), "ana@acme.example")
+	require.NoError(t, err)
+	events, err := r.st.ListAuthEvents(context.Background(), u.ID, 20)
+	require.NoError(t, err)
+	trialEnded := 0
+	for _, e := range events {
+		if e.Kind == domain.EventSignInTrialEnded {
+			trialEnded++
+		}
+	}
+	assert.Equal(t, 1, trialEnded, "one sign_in.trial_ended event for the one refusal")
 }

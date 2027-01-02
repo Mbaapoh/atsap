@@ -401,7 +401,8 @@ func trialExpiryMail(contact string) trialMail {
 // trialEndedRefusal is the answer to a person who authenticated but has
 // no active membership: TRIAL_ENDED with the operator's contact when one
 // of their tenants is an ended trial, nil otherwise. It runs only after
-// authentication, so it reveals nothing to anyone else.
+// authentication, so it reveals nothing to anyone else. A refusal is
+// recorded in the person's authentication history.
 func (s *Service) trialEndedRefusal(ctx context.Context, user domain.UserID) error {
 	if s.trials == nil {
 		return nil
@@ -413,5 +414,6 @@ func (s *Service) trialEndedRefusal(ctx context.Context, user domain.UserID) err
 	if !ended {
 		return nil
 	}
+	s.event(ctx, &user, domain.EventSignInTrialEnded)
 	return &SignUpRefusedError{Reason: SignUpTrialEnded, OperatorContact: s.operatorContact(ctx)}
 }
