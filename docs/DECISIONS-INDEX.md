@@ -118,7 +118,8 @@ open only the range in the `Lines` column.
 | D-109 | [L4274-L4473](DECISIONS.md#L4274-L4473) | Process | Production readiness: the owner's answers OQ-1 to OQ-12, the approved dependencies and the decisions taken DT-1 to DT-20 (owner's answers 2026-12-28, owner instruction D-104) |
 | D-110 | [L4474-L4508](DECISIONS.md#L4474-L4508) | Process | OpenBao is optional for a self-hosted install: on by default for AtsaPBX's own staging and production, off by choice for a partner's infrastructure (owner, 2026-12-29) |
 | D-111 | [L4509-L4566](DECISIONS.md#L4509-L4566) | Process | Self sign-up with Google creates a trial company (owner, 2026-12-28; recorded 2026-12-30, self-signup-google task 0.2) |
-| D-113 | [L4567-L4579](DECISIONS.md#L4567-L4579) | Process | CrowdSec never bans Cameroonian addresses for web scenarios (owner, 2027-01-02) |
-| D-114 | [L4580-L4595](DECISIONS.md#L4580-L4595) | Process | Predictive pacing and answering-machine detection join the MVP, switched on per campaign once power dialling has data (owner, 2027-01-02) |
-| D-115 | [L4596-L4607](DECISIONS.md#L4596-L4607) | Process | No VICIdial code; its behaviour only (owner, 2027-01-02) |
-| D-116 | [L4608-L4637](DECISIONS.md#L4608-L4637) | Process | MVP first: production readiness parked, finish before starting, two tracks, automated UAT testing (owner, 2027-01-02) |
+| D-112 | [L4567-L4595](DECISIONS.md#L4567-L4595) | Process | Call control: the owner's answers to OQ-1 to OQ-7 (owner, 2026-12-31; call-control proposal) |
+| D-113 | [L4596-L4608](DECISIONS.md#L4596-L4608) | Process | CrowdSec never bans Cameroonian addresses for web scenarios (owner, 2027-01-02) |
+| D-114 | [L4609-L4624](DECISIONS.md#L4609-L4624) | Process | Predictive pacing and answering-machine detection join the MVP, switched on per campaign once power dialling has data (owner, 2027-01-02) |
+| D-115 | [L4625-L4636](DECISIONS.md#L4625-L4636) | Process | No VICIdial code; its behaviour only (owner, 2027-01-02) |
+| D-116 | [L4637-L4666](DECISIONS.md#L4637-L4666) | Process | MVP first: production readiness parked, finish before starting, two tracks, automated UAT testing (owner, 2027-01-02) |

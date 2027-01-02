@@ -4564,6 +4564,35 @@ under `MaxTenants` before sign-up is switched on there (UAT's licence has
 no tenant limit).
 ---
 
+**D-112 · Call control: the owner's answers to OQ-1 to OQ-7 (owner,
+2026-12-31; call-control proposal).**
+
+The owner asked for the industry-standard choice of a 2026 PBX or UC
+system (Teams Phone, Zoom Phone, RingCentral, Webex Calling, 3CX,
+Genesys) on each open question:
+
+1. A consult leg or an added conference party takes one licence channel
+   while it is live (AtsaPBX licenses channels, as 3CX does). It does not
+   count against a trial's concurrent-call limit, which counts calls.
+   Emergency targets are exempt from both.
+2. An unanswered blind transfer follows the target's own no-answer rule;
+   with none, it rings the transferor back for 20 s, then announces and
+   ends.
+3. An ad-hoc conference holds 3 parties by default
+   (`ATSAPBX_CONFERENCE_ADHOC_MAX`, 3–5). Larger groups are conference
+   rooms.
+4. Two external parties may stay bridged (transfer to my mobile), under
+   the transferor's outbound class (D-82), the fraud guard (D-85) and the
+   trial block (D-111).
+5. No forced maximum hold; a reminder tone every 120 s
+   (`ATSAPBX_HOLD_REMINDER`, 0 turns it off).
+6. No in-call DTMF transfer codes in R1.0.
+7. **Changed from the recommendation:** in R1.0 only a call's own parties
+   may control it, a supervisor or tenant administrator included; there
+   is no `call.control.any`. Supervisor take-over comes with
+   `pbx-supervision`, scoped to the supervisor's queues and audited
+   (least privilege, as Genesys, Five9 and Teams call queues do).
+
 **D-113 · CrowdSec never bans Cameroonian addresses for web scenarios
 (owner, 2027-01-02).**
 
