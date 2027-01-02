@@ -364,6 +364,15 @@ design; *accepted* = no fix planned.
 | Static fixtures 1000/1001 cannot dial (no tenant) | inbound G5 | Accepted |
 | e2e/UAT need the host firewall to admit the Docker bridge on UDP 5070–5071 and 18000–18039 | call-placement G7 | Environment |
 | No live test of a full trunk being passed over, or of a trunk failing to originate | inbound G4, call-placement G8 | Low: proven at integration |
+| The Account page shows no linked-Google state and has no unlink | UAT 2027-01 | Medium — *pilot* |
+| Add user silently drops the invitation email when no SMTP is configured; it should refuse or warn | UAT 2027-01 | Medium — *pilot* |
+| A changed Google OIDC secret needs an app restart: the app reads the secret file once, and the deploy can start the app before the OpenBao Agent renders the new secret | UAT 2027-01 | Medium — *pilot* |
+| UAT has no real outbound email (Mailpit only); password resets, invitations, trial reminders and voicemail notices need it before real users | UAT 2027-01 | **High** — before real users |
+| Rig IVR/queue e2e fail (`TestIVR_*`, `TestQueues_MaxWait…`): the carrier-container endpoint registers from the host after `rewrite_contact` | rig e2e, prod-readiness 1.4b | Medium — *hardening* |
+| A TRIAL_ENDED refusal writes no auth event; a failed tenant-status observer call is not retried (the reconciler is manual) | review 2027-01 | Low — *hardening* |
+| The CrowdSec Cameroon allowlist (D-113) is host-wide on a shared host; revisit per-service scoping | D-113 review | Low — revisit |
+| `docs/CONSOLE-DESIGN.md` is a Phase A admin brief (updated 2026-10-11): no agent/supervisor audience, nothing on the built queue, IVR and browser-phone screens, and no PRODUCT.md for impeccable | skills-dev-flow (impeccable pointer) | Low — update the brief with the owner; do not invent it |
+| Faulty RAM on the owner's dev machine makes local runs unreliable (btrfs checksum errors) | owner machine | Environment — replace the stick |
 
 ## Architecture review 2026-11-07
 
