@@ -40,6 +40,12 @@ const (
 	trialTextRefused         = "This trial cannot change that way now"
 )
 
+// trialRefusal is a refusal carrying the contract's text as it is: the
+// console matches it, so it keeps its capital and wording.
+func trialRefusal(code connect.Code, text string) error {
+	return connect.NewError(code, errors.New(text))
+}
+
 // authorizeSystem requires a system-scope binding for action and returns
 // the caller's context and audit actor.
 func (h *IdentityHandler) authorizeSystem(ctx context.Context, action string, req connect.AnyRequest) (*ports.TenantContext, application.Actor, error) {
@@ -90,7 +96,7 @@ func (h *IdentityHandler) trialMutation(ctx context.Context, req connect.AnyRequ
 		return nil, err
 	}
 	if _, ok := req.Any().(*atsapbxv1.ExtendTrialRequest); ok && (days < domain.MinTrialExtendDays || days > domain.MaxTrialExtendDays) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(trialTextExtendBounds))
+		return nil, trialRefusal(connect.CodeInvalidArgument, trialTextExtendBounds)
 	}
 	tenant, err := shareddomain.ParseTenantID(tenantRaw)
 	if err != nil {
@@ -102,7 +108,7 @@ func (h *IdentityHandler) trialMutation(ctx context.Context, req connect.AnyRequ
 	version, err := strconv.ParseInt(etag, 10, 64)
 	if err != nil {
 		// Not an etag this server issued: it cannot be current.
-		return nil, connect.NewError(connect.CodeAborted, errors.New(trialTextStale))
+		return nil, trialRefusal(connect.CodeAborted, trialTextStale)
 	}
 	if _, err := op(ctx, application.TrialRequest{
 		Actor: actor, By: tc.UserID, Tenant: tenant, IfVersion: version, Days: int(days),
@@ -153,19 +159,19 @@ func (h *IdentityHandler) ConvertTrial(ctx context.Context, req *connect.Request
 func mapTrialErr(err error) error {
 	switch {
 	case errors.Is(err, ports.ErrStale):
-		return connect.NewError(connect.CodeAborted, errors.New(trialTextStale))
+		return trialRefusal(connect.CodeAborted, trialTextStale)
 	case errors.Is(err, ports.ErrNotFound):
-		return connect.NewError(connect.CodeNotFound, errors.New(trialTextNotFound))
+		return trialRefusal(connect.CodeNotFound, trialTextNotFound)
 	case errors.Is(err, domain.ErrTrialConverted):
-		return connect.NewError(connect.CodeFailedPrecondition, errors.New(trialTextConverted))
+		return trialRefusal(connect.CodeFailedPrecondition, trialTextConverted)
 	case errors.Is(err, domain.ErrTrialAlreadyEnded):
-		return connect.NewError(connect.CodeFailedPrecondition, errors.New(trialTextAlreadyEnded))
+		return trialRefusal(connect.CodeFailedPrecondition, trialTextAlreadyEnded)
 	case errors.Is(err, domain.ErrTrialApprovePurgeDue):
-		return connect.NewError(connect.CodeFailedPrecondition, errors.New(trialTextPurgeDueApprove))
+		return trialRefusal(connect.CodeFailedPrecondition, trialTextPurgeDueApprove)
 	case errors.Is(err, domain.ErrTrialExtendOutOfRange):
-		return connect.NewError(connect.CodeInvalidArgument, errors.New(trialTextExtendBounds))
+		return trialRefusal(connect.CodeInvalidArgument, trialTextExtendBounds)
 	case errors.Is(err, domain.ErrTrialTransitionRefused), errors.Is(err, domain.ErrTrialEventNotDue):
-		return connect.NewError(connect.CodeFailedPrecondition, errors.New(trialTextRefused))
+		return trialRefusal(connect.CodeFailedPrecondition, trialTextRefused)
 	case errors.Is(err, ports.ErrInvalidInput):
 		return mapSettingsErr(err)
 	default:

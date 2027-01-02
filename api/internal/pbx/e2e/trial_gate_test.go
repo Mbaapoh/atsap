@@ -43,6 +43,7 @@ type trialGate struct {
 	opToken string
 	company string
 	founder string
+	subject string // the founder's subject at the rig's OIDC issuer
 }
 
 func newTrialGate(t *testing.T) *trialGate {
@@ -52,7 +53,8 @@ func newTrialGate(t *testing.T) *trialGate {
 	require.NoError(t, err, "dev Postgres must be up with migrations applied")
 	t.Cleanup(pool.Close)
 	run := fmt.Sprint(time.Now().UnixNano())
-	g := &trialGate{rig: &rig{pool: pool}, company: "E2E Trial Gate " + run, founder: "founder-" + run + "@e2e.example.com"}
+	g := &trialGate{rig: &rig{pool: pool}, company: "E2E Trial Gate " + run, founder: "founder-" + run + "@e2e.example.com",
+		subject: "e2e-gate-sub-" + run}
 
 	// A platform operator turns sign-up on, and the settings are restored.
 	opTenant := shareddomain.NewTenantID()
@@ -131,7 +133,7 @@ func newTrialGate(t *testing.T) *trialGate {
 	u, err := url.Parse(begun.RedirectURL)
 	require.NoError(t, err)
 	q := u.Query()
-	q.Set("test_sub", "e2e-gate-sub-"+run)
+	q.Set("test_sub", g.subject)
 	q.Set("test_email", g.founder)
 	u.RawQuery = q.Encode()
 	noFollow := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
