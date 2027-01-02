@@ -7,7 +7,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
-| `docs-context-slim` (fix) | Antigravity | `fix/docs-context-slim` | none | none (`AGENTS.md`, `openspec/config.yaml`, `docs/`, `scripts/`) | in progress: progressive-disclosure context, DECISIONS-INDEX, HANDOFF split, AGENT-ORCHESTRATION playbook |
+| `docs-context-slim` (fix) | Antigravity | `fix/docs-context-slim` | none | none (`AGENTS.md`, `openspec/config.yaml`, `docs/`, `scripts/`) | PR #91 open: progressive-disclosure context, DECISIONS-INDEX, HANDOFF split, AGENT-ORCHESTRATION playbook |
 | `identity-mail-secret-gaps` (fix) | Claude Code | `fix/identity-mail-secret-gaps` | — | `api/proto/atsapbx/v1/identity.proto` (invitation delivery result, additive) | in progress: no silent invite drop, Google secret reload, TRIAL_ENDED auth event, observer retry (PROGRESS gaps) |
 | `self-signup-google` | Claude Code | `change/self-signup-google` | 0048, 0049, 0053 (0041 renumbered; 3.2 moved off 0050 because pbx-voicemail's migration landed first, then up one place for `voicemail-mwi-wiring`, D-100) | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposal merged (#22, D-111); ready for slice 0/1 |
 | `signin-duplicate-roles` | Claude Code | `fix/signin-duplicate-roles` | none | none | in progress |
@@ -27,7 +27,6 @@ This file is the only one any agent may push straight to `develop`.
 | Task | Agent | Branch | Locked at (UTC) | State |
 |---|---|---|---|---|
 | `self-signup-google/3.4–3.6` | Claude Code | `change/self-signup-google-trials-34` | 2027-01-02 10:09 | in progress (owner go 2027-01-02): trial API, Trials screen, slice-3 gate |
-| `docs-context-slim` (context slimming & orchestration playbook) | Antigravity | `fix/docs-context-slim` | 2027-01-02T10:09Z | in progress |
 | `call-control` proposal (proposal, design, tasks, spec deltas) | Claude Code | `change/call-control` | 2026-12-31T11:45Z | in progress |
 | `prod-readiness` 2.8 (OpenBao sealed or down: readiness, runbook) | Claude Code | `change/prod-readiness` | 2026-12-28T21:15Z | merged (#30, #31); S open: owner call + voicemail (2.7) |
 
