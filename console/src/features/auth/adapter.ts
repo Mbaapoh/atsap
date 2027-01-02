@@ -1,6 +1,7 @@
 import { timestampDate, type Timestamp } from "@bufbuild/protobuf/wkt";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useSyncExternalStore } from "react";
-import type { ApiClients } from "../../api/ApiProvider";
+import { useApiClients, type ApiClients } from "../../api/ApiProvider";
 import { ApiError, callApi } from "../../api/errors";
 import { asSignUpError } from "../signup/refusal";
 import { codePoints } from "../../components/text";
@@ -297,4 +298,55 @@ export function useSessionController(): SessionController {
 export function useSession(): SessionState {
   const { store } = useSessionController();
   return useSyncExternalStore(store.subscribe, store.get, store.get);
+}
+
+// --- the signed-in person's Google link (Account page) -----------------
+
+// GoogleLinkView is the signed-in person's own Google link, as the
+// Account page shows it. passwordSet false means Google is their only way
+// to sign in, so the server refuses to unlink it.
+export type GoogleLinkView =
+  | { linked: false; passwordSet: boolean }
+  | { linked: true; email: string; linkedAt: Date | null; passwordSet: boolean };
+
+// googleLinkKeys are keyed by the person's principal, so a tenant switch
+// or another sign-in in the same tab never shows a stale link.
+export const googleLinkKeys = {
+  state: (principalId: string) => ["account", "google-link", principalId] as const,
+};
+
+// useGoogleLink reads the caller's own link. Not while a must-change
+// password holds the session: that token may only change the password.
+export function useGoogleLink() {
+  const { auth } = useApiClients();
+  const session = useSession();
+  const principalId = session.access?.principalId ?? "";
+  return useQuery<GoogleLinkView, ApiError>({
+    queryKey: googleLinkKeys.state(principalId),
+    queryFn: () =>
+      callApi(async () => {
+        const res = await auth.getGoogleLink({});
+        return res.linked
+          ? { linked: true, email: res.email, linkedAt: res.linkedAt ? timestampDate(res.linkedAt) : null, passwordSet: res.passwordSet }
+          : { linked: false, passwordSet: res.passwordSet };
+      }),
+    enabled: principalId !== "" && !session.passwordChangeRequired,
+  });
+}
+
+// useUnlinkGoogle removes the link after the current password. The
+// password is a mutation variable, so the mutation is never cached
+// (gcTime 0) and the state is refetched rather than assumed.
+export function useUnlinkGoogle() {
+  const { auth } = useApiClients();
+  const queryClient = useQueryClient();
+  const principalId = useSession().access?.principalId ?? "";
+  return useMutation<void, ApiError, string>({
+    mutationFn: (currentPassword) =>
+      callApi(async () => {
+        await auth.unlinkGoogle({ currentPassword });
+      }),
+    gcTime: 0,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: googleLinkKeys.state(principalId) }),
+  });
 }
