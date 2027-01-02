@@ -232,3 +232,47 @@ func TestLoad_FileRefusalReturnsNoPartialConfig(t *testing.T) {
 		t.Error("Load() returned secrets alongside a refusal")
 	}
 }
+
+// The Google client secret is re-read on use (fix/identity-mail-secret-gaps):
+// with GOOGLE_OIDC_CLIENT_SECRET_FILE set, Load records the path and does
+// not need the file to exist yet, since the Agent may render it after the
+// app starts.
+func TestLoad_GoogleSecretFileIsReloadableAndMayAppearLater(t *testing.T) {
+	setRequired(t)
+	missing := filepath.Join(t.TempDir(), "google_oidc_client_secret")
+	t.Setenv("GOOGLE_OIDC_CLIENT_SECRET_FILE", missing)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() with a not-yet-rendered secret file returned error: %v", err)
+	}
+	if cfg.GoogleOIDCClientSecretFile != missing {
+		t.Errorf("GoogleOIDCClientSecretFile = %q, want %q", cfg.GoogleOIDCClientSecretFile, missing)
+	}
+	if cfg.GoogleOIDCClientSecret != "" {
+		t.Errorf("GoogleOIDCClientSecret = %q, want empty: the client reads the file", cfg.GoogleOIDCClientSecret)
+	}
+}
+
+func TestLoad_GoogleSecretPlainAndFileBothSetIsRefused(t *testing.T) {
+	setRequired(t)
+	t.Setenv("GOOGLE_OIDC_CLIENT_SECRET", fileSecret)
+	t.Setenv("GOOGLE_OIDC_CLIENT_SECRET_FILE", writeSecret(t, "other"))
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "GOOGLE_OIDC_CLIENT_SECRET and GOOGLE_OIDC_CLIENT_SECRET_FILE are both set") {
+		t.Fatalf("Load() error = %v, want both-set refusal", err)
+	}
+	requireNoSecret(t, err, fileSecret, "other")
+}
+
+func TestLoad_GoogleSecretPlainValueStillWorks(t *testing.T) {
+	setRequired(t)
+	t.Setenv("GOOGLE_OIDC_CLIENT_SECRET", "plain-google-secret")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() returned error: %v", err)
+	}
+	if cfg.GoogleOIDCClientSecret != "plain-google-secret" || cfg.GoogleOIDCClientSecretFile != "" {
+		t.Errorf("secret = %q, file = %q; want the plain value and no file", cfg.GoogleOIDCClientSecret, cfg.GoogleOIDCClientSecretFile)
+	}
+}

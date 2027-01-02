@@ -59,7 +59,20 @@ func newIdentity(ctx context.Context, cfg config.Config, pool *corepostgres.Pool
 		logger.Warn("ATSAPBX_SMTP_ADDR is not set: password-reset and invitation mail will not be sent")
 	}
 	svc = svc.WithMailer(mailer, cfg.ConsoleURL)
-	if cfg.GoogleOIDCClientID != "" && cfg.GoogleOIDCClientSecret != "" && cfg.GoogleOIDCRedirectURL != "" {
+	if cfg.GoogleOIDCClientID != "" && cfg.GoogleOIDCClientSecretFile != "" && cfg.GoogleOIDCRedirectURL != "" {
+		// The secret is a file OpenBao's Agent renders, possibly after
+		// this process starts and again on rotation: the client reads it
+		// on use, so Google turns on once it appears, without a restart.
+		google := identityoidc.NewReloading(identityoidc.ReloadingConfig{
+			Issuer: cfg.GoogleOIDCIssuer, ClientID: cfg.GoogleOIDCClientID,
+			RedirectURL: cfg.GoogleOIDCRedirectURL, SecretFile: cfg.GoogleOIDCClientSecretFile, Logger: logger,
+		})
+		if !google.Ready() {
+			logger.Warn("google sign-in not available yet: waiting for the client secret file",
+				"event", "google_secret_pending", "secret_file", cfg.GoogleOIDCClientSecretFile)
+		}
+		svc = svc.WithGoogle(google, cfg.GoogleOIDCIssuer)
+	} else if cfg.GoogleOIDCClientID != "" && cfg.GoogleOIDCClientSecret != "" && cfg.GoogleOIDCRedirectURL != "" {
 		google, err := identityoidc.New(ctx, identityoidc.Config{
 			Issuer: cfg.GoogleOIDCIssuer, ClientID: cfg.GoogleOIDCClientID,
 			ClientSecret: cfg.GoogleOIDCClientSecret, RedirectURL: cfg.GoogleOIDCRedirectURL,

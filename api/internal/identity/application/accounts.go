@@ -138,7 +138,7 @@ type SignInMethod struct {
 // only on the email's domain, never on whether an account exists, so it is
 // not an account-existence oracle.
 func (s *Service) DiscoverSignIn(ctx context.Context, rawEmail string) (SignInMethod, error) {
-	method := SignInMethod{Google: s.googleEnabled()}
+	method := SignInMethod{Google: s.GoogleEnabled()}
 	email, err := domain.NormalizeEmail(rawEmail)
 	if err != nil {
 		return method, nil //nolint:nilerr // garbage gets the default answer, like any unknown email (D-63: no account oracle)
@@ -155,8 +155,6 @@ func (s *Service) DiscoverSignIn(ctx context.Context, rawEmail string) (SignInMe
 	}
 	return method, nil
 }
-
-func (s *Service) googleEnabled() bool { return s.google != nil }
 
 // --- sessions --------------------------------------------------------------
 
