@@ -7,6 +7,7 @@ is merged. Rules: [COLLABORATION.md](COLLABORATION.md).
 
 | Change / fix | Agent | Branch | Migrations reserved | Contract files touched | Status |
 |---|---|---|---|---|---|
+| `crowdsec-cameroon-allowlist` (fix) | Claude Code | `fix/crowdsec-cameroon-allowlist` | — | — | in progress: owner-approved CrowdSec web allowlist for CM in bootstrap.sh |
 | `self-signup-google` | Claude Code | `change/self-signup-google` | 0048, 0049, 0053 (0041 renumbered; 3.2 moved off 0050 because pbx-voicemail's migration landed first, then up one place for `voicemail-mwi-wiring`, D-100) | `api/proto/atsapbx/v1/auth.proto` (sign-up RPCs, additive) | proposal merged (#22, D-111); ready for slice 0/1 |
 | `signin-duplicate-roles` | Claude Code | `fix/signin-duplicate-roles` | none | none | in progress |
 | `prod-readiness` | **Claude Code** (all slices while Antigravity is away until 2027-01-04) | `change/prod-readiness` | 0040 (endpoint NAT, 1.4b) | `pbx.proto` (IceServer.credential_expires_at) | proposal merged (#16, #18, #19); implementing: 0.x and slice 1 |
