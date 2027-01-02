@@ -74,6 +74,26 @@ service AuthService {
   // the caller is already signed in.
   rpc CompleteGoogleLink(CompleteGoogleLinkRequest) returns (CompleteGoogleLinkResponse);
 
+  // GetGoogleLink reports whether the signed-in person has a Google
+  // account linked, which email and since when. Only the person
+  // themselves: it reads the caller's own link and takes no user id.
+  // Answered whether or not the installation has a Google client, since a
+  // link made earlier still exists.
+  rpc GetGoogleLink(GetGoogleLinkRequest) returns (GetGoogleLinkResponse);
+
+  // UnlinkGoogle removes the signed-in person's Google link after the
+  // current password is re-entered, like linking (D-67). Only the person
+  // themselves. Audited, with a google.unlinked authentication event.
+  //
+  // Errors: FAILED_PRECONDITION "set a password before unlinking Google:
+  // it is your only way to sign in" when the person has no password (a
+  // self sign-up owner, D-111), checked first so the refusal never asks
+  // for a password they do not have; INVALID_ARGUMENT "current password is
+  // not correct"; RESOURCE_EXHAUSTED with Retry-After after repeated wrong
+  // passwords (throttled like sign-in); NOT_FOUND when no Google account
+  // is linked.
+  rpc UnlinkGoogle(UnlinkGoogleRequest) returns (UnlinkGoogleResponse);
+
   // BeginGoogleSignUp starts a self sign-up (D-111): it checks the company
   // name, the accepted terms version, the throttles and the licence, then
   // returns the Google redirect URL. CompleteGoogleSignIn finishes it; the
@@ -254,6 +274,25 @@ message CompleteGoogleLinkRequest {
 message CompleteGoogleLinkResponse {
   string email = 1;
 }
+
+message GetGoogleLinkRequest {}
+
+message GetGoogleLinkResponse {
+  bool linked = 1;
+  // The Google account's email when it was linked. Set only when linked.
+  string email = 2;
+  // Set only when linked.
+  google.protobuf.Timestamp linked_at = 3;
+  // The person can sign in with a password. When false, UnlinkGoogle is
+  // refused (FAILED_PRECONDITION): Google is their only way in.
+  bool password_set = 4;
+}
+
+message UnlinkGoogleRequest {
+  string current_password = 1;
+}
+
+message UnlinkGoogleResponse {}
 
 message BeginGoogleSignUpRequest {
   // 1 to 100 characters after trimming.

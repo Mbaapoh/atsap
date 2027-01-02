@@ -67,6 +67,12 @@ const (
 	// AuthServiceCompleteGoogleLinkProcedure is the fully-qualified name of the AuthService's
 	// CompleteGoogleLink RPC.
 	AuthServiceCompleteGoogleLinkProcedure = "/atsapbx.v1.AuthService/CompleteGoogleLink"
+	// AuthServiceGetGoogleLinkProcedure is the fully-qualified name of the AuthService's GetGoogleLink
+	// RPC.
+	AuthServiceGetGoogleLinkProcedure = "/atsapbx.v1.AuthService/GetGoogleLink"
+	// AuthServiceUnlinkGoogleProcedure is the fully-qualified name of the AuthService's UnlinkGoogle
+	// RPC.
+	AuthServiceUnlinkGoogleProcedure = "/atsapbx.v1.AuthService/UnlinkGoogle"
 	// AuthServiceBeginGoogleSignUpProcedure is the fully-qualified name of the AuthService's
 	// BeginGoogleSignUp RPC.
 	AuthServiceBeginGoogleSignUpProcedure = "/atsapbx.v1.AuthService/BeginGoogleSignUp"
@@ -114,6 +120,24 @@ type AuthServiceClient interface {
 	// CompleteGoogleLink finishes that link. It does not start a session:
 	// the caller is already signed in.
 	CompleteGoogleLink(context.Context, *connect.Request[v1.CompleteGoogleLinkRequest]) (*connect.Response[v1.CompleteGoogleLinkResponse], error)
+	// GetGoogleLink reports whether the signed-in person has a Google
+	// account linked, which email and since when. Only the person
+	// themselves: it reads the caller's own link and takes no user id.
+	// Answered whether or not the installation has a Google client, since a
+	// link made earlier still exists.
+	GetGoogleLink(context.Context, *connect.Request[v1.GetGoogleLinkRequest]) (*connect.Response[v1.GetGoogleLinkResponse], error)
+	// UnlinkGoogle removes the signed-in person's Google link after the
+	// current password is re-entered, like linking (D-67). Only the person
+	// themselves. Audited, with a google.unlinked authentication event.
+	//
+	// Errors: FAILED_PRECONDITION "set a password before unlinking Google:
+	// it is your only way to sign in" when the person has no password (a
+	// self sign-up owner, D-111), checked first so the refusal never asks
+	// for a password they do not have; INVALID_ARGUMENT "current password is
+	// not correct"; RESOURCE_EXHAUSTED with Retry-After after repeated wrong
+	// passwords (throttled like sign-in); NOT_FOUND when no Google account
+	// is linked.
+	UnlinkGoogle(context.Context, *connect.Request[v1.UnlinkGoogleRequest]) (*connect.Response[v1.UnlinkGoogleResponse], error)
 	// BeginGoogleSignUp starts a self sign-up (D-111): it checks the company
 	// name, the accepted terms version, the throttles and the licence, then
 	// returns the Google redirect URL. CompleteGoogleSignIn finishes it; the
@@ -214,6 +238,18 @@ func NewAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(authServiceMethods.ByName("CompleteGoogleLink")),
 			connect.WithClientOptions(opts...),
 		),
+		getGoogleLink: connect.NewClient[v1.GetGoogleLinkRequest, v1.GetGoogleLinkResponse](
+			httpClient,
+			baseURL+AuthServiceGetGoogleLinkProcedure,
+			connect.WithSchema(authServiceMethods.ByName("GetGoogleLink")),
+			connect.WithClientOptions(opts...),
+		),
+		unlinkGoogle: connect.NewClient[v1.UnlinkGoogleRequest, v1.UnlinkGoogleResponse](
+			httpClient,
+			baseURL+AuthServiceUnlinkGoogleProcedure,
+			connect.WithSchema(authServiceMethods.ByName("UnlinkGoogle")),
+			connect.WithClientOptions(opts...),
+		),
 		beginGoogleSignUp: connect.NewClient[v1.BeginGoogleSignUpRequest, v1.BeginGoogleSignUpResponse](
 			httpClient,
 			baseURL+AuthServiceBeginGoogleSignUpProcedure,
@@ -237,6 +273,8 @@ type authServiceClient struct {
 	completeGoogleSignIn  *connect.Client[v1.CompleteGoogleSignInRequest, v1.SignInResponse]
 	beginGoogleLink       *connect.Client[v1.BeginGoogleLinkRequest, v1.BeginGoogleLinkResponse]
 	completeGoogleLink    *connect.Client[v1.CompleteGoogleLinkRequest, v1.CompleteGoogleLinkResponse]
+	getGoogleLink         *connect.Client[v1.GetGoogleLinkRequest, v1.GetGoogleLinkResponse]
+	unlinkGoogle          *connect.Client[v1.UnlinkGoogleRequest, v1.UnlinkGoogleResponse]
 	beginGoogleSignUp     *connect.Client[v1.BeginGoogleSignUpRequest, v1.BeginGoogleSignUpResponse]
 }
 
@@ -300,6 +338,16 @@ func (c *authServiceClient) CompleteGoogleLink(ctx context.Context, req *connect
 	return c.completeGoogleLink.CallUnary(ctx, req)
 }
 
+// GetGoogleLink calls atsapbx.v1.AuthService.GetGoogleLink.
+func (c *authServiceClient) GetGoogleLink(ctx context.Context, req *connect.Request[v1.GetGoogleLinkRequest]) (*connect.Response[v1.GetGoogleLinkResponse], error) {
+	return c.getGoogleLink.CallUnary(ctx, req)
+}
+
+// UnlinkGoogle calls atsapbx.v1.AuthService.UnlinkGoogle.
+func (c *authServiceClient) UnlinkGoogle(ctx context.Context, req *connect.Request[v1.UnlinkGoogleRequest]) (*connect.Response[v1.UnlinkGoogleResponse], error) {
+	return c.unlinkGoogle.CallUnary(ctx, req)
+}
+
 // BeginGoogleSignUp calls atsapbx.v1.AuthService.BeginGoogleSignUp.
 func (c *authServiceClient) BeginGoogleSignUp(ctx context.Context, req *connect.Request[v1.BeginGoogleSignUpRequest]) (*connect.Response[v1.BeginGoogleSignUpResponse], error) {
 	return c.beginGoogleSignUp.CallUnary(ctx, req)
@@ -347,6 +395,24 @@ type AuthServiceHandler interface {
 	// CompleteGoogleLink finishes that link. It does not start a session:
 	// the caller is already signed in.
 	CompleteGoogleLink(context.Context, *connect.Request[v1.CompleteGoogleLinkRequest]) (*connect.Response[v1.CompleteGoogleLinkResponse], error)
+	// GetGoogleLink reports whether the signed-in person has a Google
+	// account linked, which email and since when. Only the person
+	// themselves: it reads the caller's own link and takes no user id.
+	// Answered whether or not the installation has a Google client, since a
+	// link made earlier still exists.
+	GetGoogleLink(context.Context, *connect.Request[v1.GetGoogleLinkRequest]) (*connect.Response[v1.GetGoogleLinkResponse], error)
+	// UnlinkGoogle removes the signed-in person's Google link after the
+	// current password is re-entered, like linking (D-67). Only the person
+	// themselves. Audited, with a google.unlinked authentication event.
+	//
+	// Errors: FAILED_PRECONDITION "set a password before unlinking Google:
+	// it is your only way to sign in" when the person has no password (a
+	// self sign-up owner, D-111), checked first so the refusal never asks
+	// for a password they do not have; INVALID_ARGUMENT "current password is
+	// not correct"; RESOURCE_EXHAUSTED with Retry-After after repeated wrong
+	// passwords (throttled like sign-in); NOT_FOUND when no Google account
+	// is linked.
+	UnlinkGoogle(context.Context, *connect.Request[v1.UnlinkGoogleRequest]) (*connect.Response[v1.UnlinkGoogleResponse], error)
 	// BeginGoogleSignUp starts a self sign-up (D-111): it checks the company
 	// name, the accepted terms version, the throttles and the licence, then
 	// returns the Google redirect URL. CompleteGoogleSignIn finishes it; the
@@ -443,6 +509,18 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(authServiceMethods.ByName("CompleteGoogleLink")),
 		connect.WithHandlerOptions(opts...),
 	)
+	authServiceGetGoogleLinkHandler := connect.NewUnaryHandler(
+		AuthServiceGetGoogleLinkProcedure,
+		svc.GetGoogleLink,
+		connect.WithSchema(authServiceMethods.ByName("GetGoogleLink")),
+		connect.WithHandlerOptions(opts...),
+	)
+	authServiceUnlinkGoogleHandler := connect.NewUnaryHandler(
+		AuthServiceUnlinkGoogleProcedure,
+		svc.UnlinkGoogle,
+		connect.WithSchema(authServiceMethods.ByName("UnlinkGoogle")),
+		connect.WithHandlerOptions(opts...),
+	)
 	authServiceBeginGoogleSignUpHandler := connect.NewUnaryHandler(
 		AuthServiceBeginGoogleSignUpProcedure,
 		svc.BeginGoogleSignUp,
@@ -475,6 +553,10 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 			authServiceBeginGoogleLinkHandler.ServeHTTP(w, r)
 		case AuthServiceCompleteGoogleLinkProcedure:
 			authServiceCompleteGoogleLinkHandler.ServeHTTP(w, r)
+		case AuthServiceGetGoogleLinkProcedure:
+			authServiceGetGoogleLinkHandler.ServeHTTP(w, r)
+		case AuthServiceUnlinkGoogleProcedure:
+			authServiceUnlinkGoogleHandler.ServeHTTP(w, r)
 		case AuthServiceBeginGoogleSignUpProcedure:
 			authServiceBeginGoogleSignUpHandler.ServeHTTP(w, r)
 		default:
@@ -532,6 +614,14 @@ func (UnimplementedAuthServiceHandler) BeginGoogleLink(context.Context, *connect
 
 func (UnimplementedAuthServiceHandler) CompleteGoogleLink(context.Context, *connect.Request[v1.CompleteGoogleLinkRequest]) (*connect.Response[v1.CompleteGoogleLinkResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.AuthService.CompleteGoogleLink is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) GetGoogleLink(context.Context, *connect.Request[v1.GetGoogleLinkRequest]) (*connect.Response[v1.GetGoogleLinkResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.AuthService.GetGoogleLink is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) UnlinkGoogle(context.Context, *connect.Request[v1.UnlinkGoogleRequest]) (*connect.Response[v1.UnlinkGoogleResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("atsapbx.v1.AuthService.UnlinkGoogle is not implemented"))
 }
 
 func (UnimplementedAuthServiceHandler) BeginGoogleSignUp(context.Context, *connect.Request[v1.BeginGoogleSignUpRequest]) (*connect.Response[v1.BeginGoogleSignUpResponse], error) {
