@@ -37,9 +37,7 @@ func migrationsDir(t *testing.T) string {
 
 func TestStore_ListAndExportCallRecords(t *testing.T) {
 	url := testDB(t)
-	_ = corepostgres.MigrateDownAll(url, migrationsDir(t))
-	require.NoError(t, corepostgres.MigrateUp(url, migrationsDir(t)))
-	t.Cleanup(func() { _ = corepostgres.MigrateDownAll(url, migrationsDir(t)) })
+	require.NoError(t, corepostgres.ResetTestDB(url, migrationsDir(t)))
 	pool, err := corepostgres.Open(context.Background(), url)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)

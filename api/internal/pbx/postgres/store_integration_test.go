@@ -51,9 +51,7 @@ type harness struct {
 func newStore(t *testing.T) *harness {
 	t.Helper()
 	databaseURL := testDatabaseURL(t)
-	_ = corepostgres.MigrateDownAll(databaseURL, migrationsDir(t))
-	require.NoError(t, corepostgres.MigrateUp(databaseURL, migrationsDir(t)))
-	t.Cleanup(func() { _ = corepostgres.MigrateDownAll(databaseURL, migrationsDir(t)) })
+	require.NoError(t, corepostgres.ResetTestDB(databaseURL, migrationsDir(t)))
 
 	pool, err := corepostgres.Open(context.Background(), databaseURL)
 	require.NoError(t, err)

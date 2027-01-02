@@ -50,9 +50,7 @@ func integrationMigrationsDir(t *testing.T) string {
 func newLiveHarness(t *testing.T) (*application.Service, *identitypostgres.Store, *bytes.Buffer) {
 	t.Helper()
 	databaseURL := integrationDatabaseURL(t)
-	_ = corepostgres.MigrateDownAll(databaseURL, integrationMigrationsDir(t))
-	require.NoError(t, corepostgres.MigrateUp(databaseURL, integrationMigrationsDir(t)))
-	t.Cleanup(func() { _ = corepostgres.MigrateDownAll(databaseURL, integrationMigrationsDir(t)) })
+	require.NoError(t, corepostgres.ResetTestDB(databaseURL, integrationMigrationsDir(t)))
 
 	pool, err := corepostgres.Open(context.Background(), databaseURL)
 	require.NoError(t, err)

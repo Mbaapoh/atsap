@@ -115,12 +115,31 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Check relevant changes
+        id: changes
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ] || [ "${{ github.base_ref }}" = "main" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD" \
+            | grep -qE '^(deploy/|scripts/server/|core/conf\.prod/|Makefile$|\.github/workflows/collab-checks\.yml$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No matching changes on this PR; fast-passing (full suite runs on push to develop/main)."
+          fi
 
       # shellcheck, jq and docker compose come with the runner image; the
       # engine load test needs an atsap-core image and runs locally
       # (CORE_IMAGE=... make ops-check). The DB role stage test pulls
       # postgres:16-alpine and uses throwaway containers.
       - name: make ops-check
+        if: steps.changes.outputs.run == 'true'
         run: make ops-check
 
   go-quality:
@@ -131,21 +150,43 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Check relevant changes
+        id: changes
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ] || [ "${{ github.base_ref }}" = "main" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD" \
+            | grep -qE '^(api/|quality/|Makefile$|\.mise\.toml$|\.golangci\.yml$|scripts/coverage-go\.sh$|\.github/workflows/collab-checks\.yml$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No matching changes on this PR; fast-passing (full suite runs on push to develop/main)."
+          fi
 
       - name: Install pinned toolchain (mise)
+        if: steps.changes.outputs.run == 'true'
         uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
 
       - name: Go lint (including integration and e2e build tags)
+        if: steps.changes.outputs.run == 'true'
         run: mise exec -- make lint
 
       - name: Go vulnerability check (govulncheck)
+        if: steps.changes.outputs.run == 'true'
         run: mise exec -- make vuln
 
       - name: Go unit tests, race, and coverage floors
+        if: steps.changes.outputs.run == 'true'
         run: TIERS="unit" mise exec -- ./scripts/coverage-go.sh
 
       - name: Upload Go coverage and JUnit reports
-        if: always()
+        if: always() && steps.changes.outputs.run == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: go-coverage-reports
@@ -167,6 +208,7 @@ jobs:
         ports:
           - 15432:5432
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=1g
           --health-cmd="pg_isready -U asterisk -d asterisk"
           --health-interval=5s
           --health-timeout=5s
@@ -180,11 +222,31 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Check relevant changes
+        id: changes
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ] || [ "${{ github.base_ref }}" = "main" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD" \
+            | grep -qE '^(api/|deploy/postgres/|\.mise\.toml$|\.github/workflows/collab-checks\.yml$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No matching changes on this PR; fast-passing (full suite runs on push to develop/main)."
+          fi
 
       - name: Install pinned toolchain (mise)
+        if: steps.changes.outputs.run == 'true'
         uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
 
       - name: Start NATS JetStream
+        if: steps.changes.outputs.run == 'true'
         run: |
           set -euo pipefail
           docker run -d --name nats -p 4222:4222 -p 8222:8222 nats:2.10-alpine -js -m 8222
@@ -200,13 +262,17 @@ jobs:
           exit 1
 
       - name: Provision scratch database and roles from 02-atsapbx.sql
+        if: steps.changes.outputs.run == 'true'
         env:
           PGPASSWORD: devpassword123
         run: |
           sed 's/DATABASE atsapbx/DATABASE atsapbx_test/g' deploy/postgres/init/02-atsapbx.sql \
             | psql -h localhost -p 15432 -U asterisk -d postgres -v ON_ERROR_STOP=1
+          psql -h localhost -p 15432 -U asterisk -d postgres -v ON_ERROR_STOP=1 \
+            -c "ALTER SYSTEM SET synchronous_commit = off; ALTER SYSTEM SET full_page_writes = off; SELECT pg_reload_conf();"
 
       - name: Run Go integration tests (excluding rig-bound Asterisk packages)
+        if: steps.changes.outputs.run == 'true'
         run: |
           set -euo pipefail
           cd api
@@ -225,8 +291,28 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Check relevant changes
+        id: changes
+        working-directory: .
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ] || [ "${{ github.base_ref }}" = "main" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD" \
+            | grep -qE '^(console/|api/proto/|quality/|\.github/workflows/collab-checks\.yml$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No matching changes on this PR; fast-passing (full suite runs on push to develop/main)."
+          fi
 
       - name: Setup Node 24
+        if: steps.changes.outputs.run == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
@@ -234,18 +320,23 @@ jobs:
           cache-dependency-path: console/package-lock.json
 
       - name: Install dependencies (npm ci)
+        if: steps.changes.outputs.run == 'true'
         run: npm ci
 
       - name: Console lint (Oxlint)
+        if: steps.changes.outputs.run == 'true'
         run: npm run lint
 
       - name: Console typecheck
+        if: steps.changes.outputs.run == 'true'
         run: npm run typecheck
 
       - name: Console component tests & coverage floors
+        if: steps.changes.outputs.run == 'true'
         run: npm run coverage
 
       - name: Console production dependency audit
+        if: steps.changes.outputs.run == 'true'
         run: npm run audit:prod
 
   security:
@@ -282,15 +373,35 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Check relevant changes
+        id: changes
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ] || [ "${{ github.base_ref }}" = "main" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD" \
+            | grep -qE '^(api/|core/|console/|deploy/|Makefile$|\.mise\.toml$|quality/|\.github/workflows/collab-checks\.yml$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No matching changes on this PR; fast-passing (full suite runs on push to develop/main)."
+          fi
 
       - name: Install pinned toolchain (mise)
+        if: steps.changes.outputs.run == 'true'
         uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
 
       - name: Build production images and scan with Trivy
+        if: steps.changes.outputs.run == 'true'
         run: mise exec -- make image-scan
 
       - name: Upload Trivy report
-        if: always()
+        if: always() && steps.changes.outputs.run == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: trivy-reports

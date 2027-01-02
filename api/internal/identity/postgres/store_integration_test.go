@@ -44,9 +44,7 @@ func migrationsDir(t *testing.T) string {
 func newStore(t *testing.T) (*identitypostgres.Store, shareddomain.TenantID, shareddomain.TenantID) {
 	t.Helper()
 	databaseURL := testDatabaseURL(t)
-	_ = corepostgres.MigrateDownAll(databaseURL, migrationsDir(t))
-	require.NoError(t, corepostgres.MigrateUp(databaseURL, migrationsDir(t)))
-	t.Cleanup(func() { _ = corepostgres.MigrateDownAll(databaseURL, migrationsDir(t)) })
+	require.NoError(t, corepostgres.ResetTestDB(databaseURL, migrationsDir(t)))
 
 	pool, err := corepostgres.Open(context.Background(), databaseURL)
 	require.NoError(t, err)
