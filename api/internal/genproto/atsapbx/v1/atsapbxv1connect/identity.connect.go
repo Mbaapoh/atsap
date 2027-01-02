@@ -116,6 +116,8 @@ type IdentityServiceClient interface {
 	// an emailed invitation. An existing email adds a membership only and
 	// the person keeps their own password. The response is the same either
 	// way, so nothing reveals that the person already had an account.
+	// The response's invitation field says when no invitation email went
+	// out (no mail server configured).
 	ProvisionPrincipal(context.Context, *connect.Request[v1.ProvisionPrincipalRequest]) (*connect.Response[v1.ProvisionPrincipalResponse], error)
 	// SetTenantStatus suspends or reactivates a tenant. Reversible, and it
 	// never terminates a call already in progress (INV-03).
@@ -499,6 +501,8 @@ type IdentityServiceHandler interface {
 	// an emailed invitation. An existing email adds a membership only and
 	// the person keeps their own password. The response is the same either
 	// way, so nothing reveals that the person already had an account.
+	// The response's invitation field says when no invitation email went
+	// out (no mail server configured).
 	ProvisionPrincipal(context.Context, *connect.Request[v1.ProvisionPrincipalRequest]) (*connect.Response[v1.ProvisionPrincipalResponse], error)
 	// SetTenantStatus suspends or reactivates a tenant. Reversible, and it
 	// never terminates a call already in progress (INV-03).
