@@ -107,12 +107,28 @@ func (h *IdentityHandler) ProvisionPrincipal(ctx context.Context, req *connect.R
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid tenant_id"))
 	}
-	principal, err := h.svc.ProvisionPrincipal(ctx, actor, tenantID,
+	principal, invitation, err := h.svc.ProvisionPrincipalInvited(ctx, actor, tenantID,
 		req.Msg.GetEmail(), req.Msg.GetDisplayName(), req.Msg.GetPassword(), req.Msg.GetRole())
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	return connect.NewResponse(&atsapbxv1.ProvisionPrincipalResponse{Principal: toProtoPrincipal(principal)}), nil
+	return connect.NewResponse(&atsapbxv1.ProvisionPrincipalResponse{
+		Principal: toProtoPrincipal(principal), Invitation: toProtoInvitation(invitation),
+	}), nil
+}
+
+// toProtoInvitation maps the invitation outcome onto the contract enum.
+func toProtoInvitation(d application.InvitationDelivery) atsapbxv1.InvitationDelivery {
+	switch d {
+	case application.InvitationNotNeeded:
+		return atsapbxv1.InvitationDelivery_INVITATION_DELIVERY_NOT_NEEDED
+	case application.InvitationEmailed:
+		return atsapbxv1.InvitationDelivery_INVITATION_DELIVERY_EMAILED
+	case application.InvitationMailNotConfigured:
+		return atsapbxv1.InvitationDelivery_INVITATION_DELIVERY_MAIL_NOT_CONFIGURED
+	default:
+		return atsapbxv1.InvitationDelivery_INVITATION_DELIVERY_UNSPECIFIED
+	}
 }
 
 func (h *IdentityHandler) SetTenantStatus(ctx context.Context, req *connect.Request[atsapbxv1.SetTenantStatusRequest]) (*connect.Response[atsapbxv1.SetTenantStatusResponse], error) {

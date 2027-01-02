@@ -139,9 +139,12 @@ type Service struct {
 	logger         *slog.Logger
 	now            func() time.Time
 
-	mailer     ports.Mailer
-	consoleURL string
-	policy     domain.ThrottlePolicy
+	mailer ports.Mailer
+	// mailConfigured is false while mailer is the logging fallback, so
+	// an added person's invitation is reported as not sent.
+	mailConfigured bool
+	consoleURL     string
+	policy         domain.ThrottlePolicy
 	// dummyHash is verified against when there is no account or no
 	// password, so an unknown email costs the same Argon2id work as a
 	// wrong password (LLD-02 §10.10).
@@ -176,6 +179,7 @@ func (s *Service) WithMailer(m ports.Mailer, consoleURL string) *Service {
 	clone := *s
 	if m != nil {
 		clone.mailer = m
+		clone.mailConfigured = true
 	}
 	clone.consoleURL = strings.TrimRight(consoleURL, "/")
 	return &clone
@@ -234,7 +238,32 @@ func (s *Service) ProvisionTenant(ctx context.Context, actor Actor, name, reside
 	return tenant, nil
 }
 
-// ProvisionPrincipal adds a person to a tenant by email (D-61).
+// InvitationDelivery is what happened to an added person's invitation
+// mail. It follows the request and the mail settings only, never whether
+// the person already had an account (D-61).
+type InvitationDelivery string
+
+// Invitation outcomes.
+const (
+	// InvitationNotNeeded: the request carried a password.
+	InvitationNotNeeded InvitationDelivery = "not_needed"
+	// InvitationEmailed: a new person is emailed an invitation; a person
+	// who already has an account gets none, and the outcome is the same.
+	InvitationEmailed InvitationDelivery = "emailed"
+	// InvitationMailNotConfigured: no SMTP server, so no invitation went
+	// out and the administrator must set a password instead.
+	InvitationMailNotConfigured InvitationDelivery = "mail_not_configured"
+)
+
+// ProvisionPrincipal adds a person to a tenant by email (D-61). It is
+// ProvisionPrincipalInvited without the invitation outcome.
+func (s *Service) ProvisionPrincipal(ctx context.Context, actor Actor, tenantID shareddomain.TenantID, email, displayName, password, role string) (domain.Principal, error) {
+	p, _, err := s.ProvisionPrincipalInvited(ctx, actor, tenantID, email, displayName, password, role)
+	return p, err
+}
+
+// ProvisionPrincipalInvited adds a person to a tenant by email (D-61) and
+// reports what happened to the invitation.
 //
 // A new email creates the person — with password if one is given,
 // otherwise without one and with an emailed invitation. An existing email
@@ -243,21 +272,26 @@ func (s *Service) ProvisionTenant(ctx context.Context, actor Actor, name, reside
 // from identifiers, so the administrator never learns that the person
 // already had an account, let alone where (identity/user-accounts). The
 // password, when given, is validated in both cases for the same reason.
-func (s *Service) ProvisionPrincipal(ctx context.Context, actor Actor, tenantID shareddomain.TenantID, email, displayName, password, role string) (domain.Principal, error) {
+//
+// The invitation outcome is computed from the request and the mail
+// settings alone, so it is the same for a new and an existing person. A
+// send failure for a new person is logged, not reported, for the same
+// reason.
+func (s *Service) ProvisionPrincipalInvited(ctx context.Context, actor Actor, tenantID shareddomain.TenantID, email, displayName, password, role string) (domain.Principal, InvitationDelivery, error) {
 	normalized, err := domain.NormalizeEmail(email)
 	if err != nil {
-		return domain.Principal{}, err
+		return domain.Principal{}, "", err
 	}
 	if password != "" {
 		if err := domain.ValidatePassword(password); err != nil {
-			return domain.Principal{}, err
+			return domain.Principal{}, "", err
 		}
 	}
 	now := s.now().UTC()
 
 	user, created, err := s.findOrCreateUser(ctx, normalized, displayName, password, now)
 	if err != nil {
-		return domain.Principal{}, err
+		return domain.Principal{}, "", err
 	}
 
 	principal := domain.Principal{
@@ -267,7 +301,7 @@ func (s *Service) ProvisionPrincipal(ctx context.Context, actor Actor, tenantID 
 		CreatedAt: now,
 	}
 	if err := s.principals.CreatePrincipal(ctx, principal); err != nil {
-		return domain.Principal{}, err
+		return domain.Principal{}, "", err
 	}
 
 	// Create the binding the role names, so `role` is authority rather
@@ -282,7 +316,7 @@ func (s *Service) ProvisionPrincipal(ctx context.Context, actor Actor, tenantID 
 			Role: role, Scope: domain.ScopeTenant, CreatedAt: principal.CreatedAt,
 		}
 		if err := s.bindings.CreateRoleBinding(ctx, binding); err != nil {
-			return domain.Principal{}, fmt.Errorf("bind provisioned role: %w", err)
+			return domain.Principal{}, "", fmt.Errorf("bind provisioned role: %w", err)
 		}
 	}
 
@@ -294,10 +328,22 @@ func (s *Service) ProvisionPrincipal(ctx context.Context, actor Actor, tenantID 
 		"email": normalized, "role": role, "status": string(principal.Status),
 	})
 
+	invitation := InvitationEmailed
+	switch {
+	case password != "":
+		invitation = InvitationNotNeeded
+	case !s.mailConfigured:
+		invitation = InvitationMailNotConfigured
+		// Logged for every such add, new person or not, so the log says
+		// nothing the response does not.
+		s.logger.WarnContext(ctx, "identity: invitation not sent, no SMTP server configured; set a password for the person",
+			"event", "invitation_not_sent", "reason", string(invitation),
+			"tenant_id", tenantID.String(), "principal_id", principal.ID.String())
+	}
 	if created && password == "" {
 		s.sendTicket(ctx, user, domain.TicketInvite)
 	}
-	return principal, nil
+	return principal, invitation, nil
 }
 
 // findOrCreateUser returns the person for a normalized email, creating
