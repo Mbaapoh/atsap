@@ -128,6 +128,8 @@ type Service struct {
 	federated  ports.FederatedIdentityStore
 	signUp     *signUpDeps
 	trials     ports.TrialStore
+	// extensionCounter counts a tenant's extensions for the Trials view.
+	extensionCounter ports.ExtensionCounter
 	// statusObserver is told after a tenant's status changes (design D7).
 	statusObserver ports.TenantStatusObserver
 	oauth          ports.OAuthStateStore

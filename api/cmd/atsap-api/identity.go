@@ -93,6 +93,20 @@ func (r *tenantStatusRelay) TenantStatusChanged(ctx context.Context, tenant shar
 	return r.pbx.ReprojectTenant(ctx, tenant)
 }
 
+// countExtensions counts a tenant's extensions through pbx, for the Trials
+// view (self-signup-google task 3.4).
+func (r *tenantStatusRelay) countExtensions(ctx context.Context, tenant shareddomain.TenantID) (int, error) {
+	if r.pbx == nil {
+		return 0, errors.New("pbx is not wired yet")
+	}
+	return r.pbx.CountExtensions(ctx, tenant)
+}
+
+// extensionCounter is countExtensions as identity's port.
+func (r *tenantStatusRelay) extensionCounter() identityports.ExtensionCounter {
+	return identityports.ExtensionCounterFunc(r.countExtensions)
+}
+
 // noTenantCap is for operator commands that never provision past the
 // first tenant.
 var noTenantCap = identityports.TenantCapFunc(func(context.Context) (int, error) { return 0, nil })

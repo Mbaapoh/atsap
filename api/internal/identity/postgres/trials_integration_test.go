@@ -167,3 +167,34 @@ func TestTrialScan_NotExecutableByPublic(t *testing.T) {
 	}
 	require.Contains(t, acl, "atsapbx_app=X")
 }
+
+// TrialListings (task 3.4) reads every tenant's trial under that tenant's
+// own RLS, with its name and administrator's email; tenants without a
+// trial are left out, and the tenant filter narrows it.
+func TestTrialListings_EveryTrialWithNameAndAdminEmail(t *testing.T) {
+	store, fx := newScanFixture(t)
+	ctx := context.Background()
+	all, err := store.TrialListings(ctx)
+	require.NoError(t, err)
+	byTenant := map[shareddomain.TenantID]ports.TrialListing{}
+	for _, l := range all {
+		byTenant[l.Tenant] = l
+	}
+	require.Len(t, byTenant, 5, "the two plain tenants of newStore have no trial and are left out")
+	require.Equal(t, domain.TrialPurgeDue, byTenant[fx.purgeDue].State)
+	require.Equal(t, domain.TrialExpired, byTenant[fx.recent].State)
+	later := byTenant[fx.later]
+	require.Equal(t, domain.TrialActive, later.State)
+	require.Equal(t, "Acme sub-scan-later", later.TenantName)
+	require.Equal(t, "scan-later@example.cm", later.AdminEmail)
+	require.Equal(t, int64(1), later.Version)
+
+	one, err := store.TrialListings(ctx, fx.due)
+	require.NoError(t, err)
+	require.Len(t, one, 1)
+	require.Equal(t, fx.due, one[0].Tenant)
+
+	none, err := store.TrialListings(ctx, shareddomain.NewTenantID())
+	require.NoError(t, err)
+	require.Empty(t, none)
+}

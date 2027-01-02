@@ -28,3 +28,17 @@ func (s *Service) ReprojectTenant(ctx context.Context, tenant shareddomain.Tenan
 		return nil
 	})
 }
+
+// CountExtensions counts tenant's extensions, for identity's Trials view
+// (self-signup-google task 3.4), wired at the composition root as
+// identity's ExtensionCounter. It authorizes nothing: identity has already
+// required a platform administrator, and no RPC reaches it.
+func (s *Service) CountExtensions(ctx context.Context, tenant shareddomain.TenantID) (int, error) {
+	var n int
+	err := s.pool.WithTenant(ctx, tenant, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		n, err = s.store.Count(ctx, tx, tenant)
+		return err
+	})
+	return n, err
+}

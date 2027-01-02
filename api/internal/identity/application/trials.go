@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -71,7 +72,129 @@ func (s *Service) notifyTenantStatus(ctx context.Context, tenant shareddomain.Te
 	}
 }
 
+// WithExtensionCounter sets who counts a tenant's extensions for the
+// Trials view (pbx, wired at the composition root). Unset, the count
+// reads 0.
+func (s *Service) WithExtensionCounter(c ports.ExtensionCounter) *Service {
+	clone := *s
+	clone.extensionCounter = c
+	return &clone
+}
+
 var errTrialsUnavailable = errors.New("trial lifecycle is not configured")
+
+// Trial list bounds (identity.proto ListTrials).
+const (
+	DefaultTrialPage = 50
+	MaxTrialPage     = 200
+)
+
+// TrialView is one trial with its tenant's name, administrator's email
+// and extension count, as the platform administrator sees it.
+type TrialView struct {
+	ports.TrialListing
+	ExtensionsUsed int
+}
+
+// TrialPage is one page of trials and the installation's purge-due count,
+// whatever the filter.
+type TrialPage struct {
+	Trials        []TrialView
+	PurgeDueCount int
+}
+
+// TrialFilter selects a page of trials: State "" is every state; Limit 0
+// is DefaultTrialPage.
+type TrialFilter struct {
+	State         domain.TrialState
+	Limit, Offset int
+}
+
+// ListTrials lists trials across tenants, the soonest to end first (a
+// converted trial, which has no end, last), filtered by state. The caller
+// authorizes (AuthorizeSystem, task 3.4). ports.ErrInvalidInput for a
+// limit or offset out of range.
+func (s *Service) ListTrials(ctx context.Context, f TrialFilter) (TrialPage, error) {
+	if s.trials == nil {
+		return TrialPage{}, errTrialsUnavailable
+	}
+	if f.Limit == 0 {
+		f.Limit = DefaultTrialPage
+	}
+	if f.Limit < 1 || f.Limit > MaxTrialPage {
+		return TrialPage{}, fmt.Errorf("%w: limit must be 1-%d", ports.ErrInvalidInput, MaxTrialPage)
+	}
+	if f.Offset < 0 {
+		return TrialPage{}, fmt.Errorf("%w: offset must not be negative", ports.ErrInvalidInput)
+	}
+	all, err := s.trials.TrialListings(ctx)
+	if err != nil {
+		return TrialPage{}, err
+	}
+	var page TrialPage
+	matching := make([]ports.TrialListing, 0, len(all))
+	for _, l := range all {
+		if l.State == domain.TrialPurgeDue {
+			page.PurgeDueCount++
+		}
+		if f.State == "" || l.State == f.State {
+			matching = append(matching, l)
+		}
+	}
+	sort.SliceStable(matching, func(i, j int) bool {
+		a, b := matching[i], matching[j]
+		ac, bc := a.State == domain.TrialConverted, b.State == domain.TrialConverted
+		if ac != bc {
+			return bc
+		}
+		if !a.EndsAt.Equal(b.EndsAt) {
+			return a.EndsAt.Before(b.EndsAt)
+		}
+		return a.Tenant.String() < b.Tenant.String()
+	})
+	if f.Offset >= len(matching) {
+		return page, nil
+	}
+	matching = matching[f.Offset:min(len(matching), f.Offset+f.Limit)]
+	page.Trials = make([]TrialView, 0, len(matching))
+	for _, l := range matching {
+		v, err := s.trialView(ctx, l)
+		if err != nil {
+			return TrialPage{}, err
+		}
+		page.Trials = append(page.Trials, v)
+	}
+	return page, nil
+}
+
+// TrialViewOf reads one tenant's trial as the Trials view shows it, for
+// a mutation's answer. ports.ErrNotFound when the tenant has no trial.
+func (s *Service) TrialViewOf(ctx context.Context, tenant shareddomain.TenantID) (TrialView, error) {
+	if s.trials == nil {
+		return TrialView{}, errTrialsUnavailable
+	}
+	ls, err := s.trials.TrialListings(ctx, tenant)
+	if err != nil {
+		return TrialView{}, err
+	}
+	if len(ls) == 0 {
+		return TrialView{}, ports.ErrNotFound
+	}
+	return s.trialView(ctx, ls[0])
+}
+
+func (s *Service) trialView(ctx context.Context, l ports.TrialListing) (TrialView, error) {
+	v := TrialView{TrialListing: l}
+	if s.extensionCounter == nil {
+		return v, nil
+	}
+	n, err := s.extensionCounter.CountExtensions(ctx, l.Tenant)
+	if err != nil {
+		return TrialView{}, fmt.Errorf("count extensions: %w", err)
+	}
+	v.ExtensionsUsed = n
+	return v, nil
+}
 
 // TrialRequest is one platform administrator's trial operation. By is
 // the administrator's person, recorded as the outbound approver;

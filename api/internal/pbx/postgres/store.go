@@ -96,6 +96,15 @@ func (s *Store) CountForCreate(ctx context.Context, tx pgx.Tx, tenantID shareddo
 	return count, nil
 }
 
+// Count counts the tenant's extensions through RLS, without a lock.
+func (s *Store) Count(ctx context.Context, tx pgx.Tx, _ shareddomain.TenantID) (int, error) {
+	var count int
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM extensions`).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count extensions: %w", err)
+	}
+	return count, nil
+}
+
 // Update rewrites an extension's mutable columns inside tx, keyed by id
 // alone. Tenancy is not part of the WHERE clause: the caller's
 // transaction already carries the app.tenant_id context, and RLS is what

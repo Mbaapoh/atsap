@@ -1050,6 +1050,9 @@ type ExtensionStore interface {
 	// plain count at READ COMMITTED would let two concurrent creations
 	// both see room for one more and both commit.
 	CountForCreate(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID) (int, error)
+	// Count counts the tenant's extensions, without CountForCreate's lock:
+	// a read for display (the Trials view's "used out of the limit").
+	Count(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID) (int, error)
 	List(ctx context.Context, tx pgx.Tx, tenantID shareddomain.TenantID, page Page) ([]domain.Extension, error)
 
 	// FindByNumber resolves a tenant-local extension number, the dial

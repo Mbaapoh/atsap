@@ -15,11 +15,12 @@ import (
 	"atsap-api/internal/genproto/atsapbx/v1/atsapbxv1connect"
 )
 
-// TestTrialContract_EveryRPCIsMountedAndUnimplemented is the contract wire
-// test of self-signup-google task 3.0c: the five trial RPCs are reachable
-// through the generated client at their public procedure paths, over
-// HTTP, and answer UNIMPLEMENTED (never an unknown route) until task 3.4.
-func TestTrialContract_EveryRPCIsMountedAndUnimplemented(t *testing.T) {
+// TestTrialContract_EveryRPCIsMountedAndImplemented is the contract wire
+// test of self-signup-google task 3.0c, updated by 3.4: the five trial
+// RPCs are reachable through the generated client at their public
+// procedure paths, over HTTP, and are implemented: without a token each is
+// refused as UNAUTHENTICATED (never UNIMPLEMENTED or an unknown route).
+func TestTrialContract_EveryRPCIsMountedAndImplemented(t *testing.T) {
 	e := newAuthEnv(t)
 	mux := http.NewServeMux()
 	mux.Handle(atsapbxv1connect.NewIdentityServiceHandler(e.h))
@@ -59,7 +60,7 @@ func TestTrialContract_EveryRPCIsMountedAndUnimplemented(t *testing.T) {
 			assert.Equal(t, c.want, c.procedure, "the public procedure path")
 			err := c.call()
 			require.Error(t, err)
-			assert.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err), "%s is mounted and unimplemented until 3.4: %v", name, err)
+			assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err), "%s is mounted, implemented and authenticated: %v", name, err)
 		})
 	}
 	assert.Len(t, calls, 5)

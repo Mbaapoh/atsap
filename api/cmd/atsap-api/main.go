@@ -220,6 +220,8 @@ func run() int {
 	}
 	statusRelay := &tenantStatusRelay{}
 	identitySvc = identitySvc.WithTenantStatusObserver(statusRelay)
+	// The Trials view's extension counts come from pbx, wired below.
+	identitySvc = identitySvc.WithExtensionCounter(statusRelay.extensionCounter())
 	trusted, err := identityrpc.ParseTrustedProxies(cfg.TrustedProxies)
 	if err != nil {
 		logger.Error("invalid ATSAPBX_TRUSTED_PROXIES", "error", err)
