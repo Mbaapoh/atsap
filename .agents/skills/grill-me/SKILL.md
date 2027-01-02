@@ -13,12 +13,12 @@ Ask the questions one at a time.
 If a question can be answered by exploring the codebase, explore the
 codebase instead.
 
-## Ground truth (read before the first question)
+## Ground truth (search & read matching sections on demand)
 
-- `docs/BRD.md`, `docs/PRD.md` — what is being built and why (FBRs,
-  stories, ACs, invariants). The plan under grill must trace here.
-- `docs/DECISIONS.md` — read end to end. Most "obvious" designs were
-  already considered and rejected; never re-litigate silently. A plan that
+- `docs/BRD.md`, `docs/PRD.md` — matching FBRs, stories, ACs, invariants only.
+  The plan under grill must trace here.
+- `docs/DECISIONS-INDEX.md` — scan first, then read only matching `D-xxx` line
+  ranges in `docs/DECISIONS.md`. Never re-litigate silently; a plan that
   contradicts a D-entry is grill material, not a silent pass.
 - `docs/TRD.md`, `docs/hld/`, `docs/lld/` — the locked technical surface
   to grill against: ports & adapters with one Asterisk ACL (D-15/D-16/D-20),

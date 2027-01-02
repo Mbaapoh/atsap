@@ -13,7 +13,7 @@ docs, code, and tests.
 
 ## Source-of-truth order (highest wins)
 
-1. `docs/DECISIONS.md` — renames and term rulings (D-17/D-18, D-32).
+1. `docs/DECISIONS-INDEX.md` → matching `D-xxx` lines in `docs/DECISIONS.md` (renames and term rulings, e.g. D-17/D-18, D-32).
 2. `docs/TRD.md` terminology note + Domain model section.
 3. `docs/hld/03-domain-model.md` — entity names and lifecycle terms.
 4. Code identifiers (`api/...`) — must match 1–3; code that disagrees is the

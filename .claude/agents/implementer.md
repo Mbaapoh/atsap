@@ -27,12 +27,12 @@ qa-engineer wrote for the task.
   cross-context table access. No new dependency: stop and report if one
   seems needed.
 - **The console uses only the generated public API clients** (AC-05.1).
-- **Run the fast tiers before returning:**
+- **Run the fast tiers before returning** (prefer `./scripts/openspec-verify.sh <work>` for quiet output):
   - `mise exec -- make lint` (0 issues);
   - `mise exec -- make test`;
   - the affected Go integration package on **your agent's scratch DB**
     (`atsapbx_test_<agent>`, see `docs/COLLABORATION.md` §4 and
-    `docs/HANDOFF.md` §4), never the rig's live DB or another agent's DB;
+    `docs/HANDOFF.md` §2), never the rig's live DB or another agent's DB;
   - for console work, `cd console && npx vitest run <affected>` and the
     console lint.
 - **Do not tick tasks.md, commit or push.** The main session does that
